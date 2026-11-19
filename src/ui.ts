@@ -142,6 +142,7 @@ export function openOverlay(dialog: HTMLElement, opts: { onClose?: () => void; m
     if (!open) return;
     open = false;
     overlay.remove();
+    markOverlays();
     document.removeEventListener("keydown", onKey, true);
     opts.onClose?.();
   };
@@ -156,8 +157,13 @@ export function openOverlay(dialog: HTMLElement, opts: { onClose?: () => void; m
   (overlay as HTMLElement & { closeOverlay?: () => void }).closeOverlay = close;
   overlay.append(dialog);
   document.body.append(overlay);
+  markOverlays();
   return close;
 }
+
+/** `body.has-overlay` while a dialog is open (a class, not `body:has(…)`,
+ *  which would make the browser re-check the page on every keystroke). */
+const markOverlays = () => document.body.classList.toggle("has-overlay", !!document.querySelector(".dialog-overlay"));
 
 /** Close the open dialogs (those whose overlay has class `cls`, or all),
  *  running each one's own clean-up. */
@@ -166,6 +172,7 @@ export function closeAllOverlays(cls = "") {
     if (o.closeOverlay) o.closeOverlay();
     else o.remove();
   }
+  markOverlays();
 }
 
 /** "Delete 2026 and its 4 documents?": resolves true to go ahead. The safe

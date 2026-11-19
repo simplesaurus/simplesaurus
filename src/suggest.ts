@@ -56,7 +56,8 @@ export function suggest(config: SuggestConfig) {
           let dismissedAt = -1;
 
           const close = () => {
-            popup.hidden = true;
+            // Only when open: setting it again still makes the browser re-check styles.
+            if (!popup.hidden) popup.hidden = true;
             range = null;
           };
 

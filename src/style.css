@@ -924,8 +924,8 @@ html, body { background: transparent; }
 .link-archive-button:hover { background: var(--hover); color: var(--text); }
 
 /* While a dialog is open, the page behind it doesn't scroll. */
-body:has(.dialog-overlay) #app,
-body:has(.dialog-overlay) .editor-root { overflow: hidden; }
+body.has-overlay #app,
+body.has-overlay .editor-root { overflow: hidden; }
 .dialog-overlay { overscroll-behavior: contain; }
 
 /* Immediate feedback on hover; the card itself follows after a short rest. */
@@ -1232,7 +1232,7 @@ body::before {
 }
 :root:not([data-book="true"]) .book-sheets { display: none; }
 /* The editor area hosts the sheets layer. */
-.milkdown > div:has(> .ProseMirror) { position: relative; }
+.milkdown .editor-host { position: relative; }
 
 /* ------------------------------------------------ review: slide-out panel */
 
@@ -1817,7 +1817,7 @@ body.dragging-doc .folder-tab[data-droppable="true"] { border-style: dashed; }
 .settings-pane .setting > div:first-child { flex: 1 1 50%; max-width: 440px; }
 .settings-pane .setting > :last-child { flex: 0 1 auto; }
 .settings-pane .setting-detail { line-height: 1.45; }
-body:has(.dialog-overlay) .trash-bin { display: none; }
+body.has-overlay .trash-bin { display: none; }
 .source-frame-hint { position: sticky; top: 0; z-index: 1; padding: 6px 12px; font-size: 12px; color: var(--muted); background: var(--surface); border-bottom: 1px solid var(--border); }
 .source-frame-hint button { color: var(--accent); }
 .history-view .source-frame, .source-view .source-frame-hint + .source-frame { height: calc(100% - 30px); }

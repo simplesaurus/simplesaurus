@@ -9,7 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { htmlToText } from "./extract";
 import { sourceIdentity } from "./citestyle";
 import { settings, update } from "./settings";
-import { el } from "./ui";
+import { closeAllOverlays, el } from "./ui";
 
 /** Can a check run? The evaluator turns itself on when its model is here
  *  (pressing the button is asking for it); otherwise, why not. */
@@ -32,7 +32,7 @@ export function notReady(message: string): HTMLElement {
   if (!document.documentElement.classList.contains("guest")) {
     const b = el("button", "text-button", "Download it in Settings → Local AI");
     b.addEventListener("click", () => {
-      document.querySelector(".cite-dialog-overlay")?.remove();
+      closeAllOverlays("cite-dialog-overlay");
       openLocalAiSettings();
     });
     box.append(b);
