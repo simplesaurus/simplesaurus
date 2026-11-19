@@ -1,0 +1,70 @@
+{
+  "_": "Cases for the public-link check, run by both copies of it: cargo test (src-tauri/src/public_check.rs) and vitest (tests/public-check.test.ts).",
+  "address": [
+    ["https://user:pw@example.com/x", "blocked"],
+    ["https://u:p@example.com/", "blocked"],
+    ["https://example.com/f?token=abc", "blocked"],
+    ["https://bucket.s3.amazonaws.com/f?X-Amz-Signature=abc&X-Amz-Expires=60", "blocked"],
+    ["https://acct.blob.core.windows.net/c/f?sv=2022&sig=abc", "blocked"],
+    ["http://localhost:3000/", "blocked"],
+    ["https://wiki.corp/page", "blocked"],
+    ["https://jenkins/job/1", "blocked"],
+    ["http://10.1.2.3/admin", "blocked"],
+    ["http://2130706433/", "blocked"],
+    ["http://[fd00::1]/", "blocked"],
+    ["http://[::1]:8080/", "blocked"],
+    ["http://[::ffff:127.0.0.1]/", "blocked"],
+    ["http://[::ffff:192.168.1.1]/admin", "blocked"],
+    ["http://[fe80::1]/", "blocked"],
+    ["ftp://example.com/", "blocked"],
+    ["https://valkey.io/docs?page=2", null],
+    ["http://[2606:4700::1111]/", null],
+    ["http://[::ffff:1.1.1.1]/", null],
+    ["https://1.1.1.1/", null]
+  ],
+  "private": [
+    ["10.0.0.1", true], ["172.20.1.1", true], ["192.168.1.1", true], ["127.0.0.1", true], ["169.254.1.1", true],
+    ["100.100.1.1", true], ["0.0.0.0", true], ["198.18.0.1", true], ["224.0.0.1", true], ["255.255.255.255", true],
+    ["::1", true], ["::", true], ["fe80::1", true], ["fd12::1", true], ["fc00::1", true],
+    ["::ffff:192.168.1.1", true], ["::ffff:c0a8:101", true], ["::ffff:7f00:1", true],
+    ["1.1.1.1", false], ["142.250.1.1", false], ["172.32.0.1", false], ["100.128.0.1", false],
+    ["2606:4700::1111", false], ["::ffff:101:101", false]
+  ],
+  "workspace": [
+    ["https://acme.atlassian.net/browse/DM-1", "Jira or Confluence"],
+    ["https://acme.slack.com/archives/C1", "Slack"],
+    ["https://app.slack.com/client/T1", "Slack"],
+    ["https://www.notion.so/acme/Plan-abc", "Notion"],
+    ["https://acme.notion.site/Public-abc", null],
+    ["https://www.atlassian.com/software/jira", null]
+  ],
+  "share": [
+    ["https://docs.google.com/document/d/abc/edit", true],
+    ["https://www.dropbox.com/s/abc/f.pdf", true],
+    ["https://acme.sharepoint.com/:w:/s/team/abc", true],
+    ["https://gist.github.com/someone/abc", true],
+    ["https://github.com/rust-lang/rust", false],
+    ["https://www.sqlite.org/wal.html", false]
+  ],
+  "signIn": [
+    ["https://login.microsoftonline.com/common/oauth2", true],
+    ["https://acme.okta.com/app/x", true],
+    ["https://github.com/login?return_to=x", true],
+    ["https://jira.example.com/login.jsp?os_destination=x", true],
+    ["https://gitlab.example.com/users/sign_in", true],
+    ["https://okta.community.example.org/wiki", false],
+    ["https://www.sqlite.org/whentouse.html", false]
+  ],
+  "robots": [
+    ["noindex, nofollow", "", true],
+    [null, "<head><meta name=\"robots\" content=\"noarchive\"></head>", true],
+    [null, "<meta name=\"description\" content=\"none of it\">", false],
+    ["all", "<p>hello</p>", false]
+  ],
+  "password": [
+    ["<form><input type=\"password\" name=\"p\"></form>", true],
+    ["<input type='password'>", true],
+    ["<input type=password>", true],
+    ["<p>Choose a strong password.</p>", false]
+  ]
+}
