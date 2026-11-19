@@ -12,10 +12,11 @@ import "./style.css";
 import { loadSettings } from "./settings";
 import { renderHome, setNav } from "./home";
 import { installWindowFrame } from "./window";
-import { nextPaint, placeholder } from "./ui";
+import { installFastPress, nextPaint, placeholder } from "./ui";
 
 const page = document.getElementById("app")!;
 installWindowFrame();
+installFastPress();
 
 let loaded = false;
 let loading: Promise<typeof import("./app")> | null = null;

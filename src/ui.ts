@@ -31,6 +31,41 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+/** Buttons act when pressed, not when let go (a click holds the button
+ *  down for a tenth of a second or so): the press clicks the button, and
+ *  the click the browser sends on letting go is dropped. The press doesn't
+ *  move focus, so a dialog it opens keeps its own. The keyboard (Enter,
+ *  Space) clicks as usual. Not in the editor (its own controls), and not
+ *  on what can be dragged. Installed once, by main.ts. */
+export function installFastPress() {
+  let handled = false;
+  document.addEventListener(
+    "mousedown",
+    (e) => {
+      handled = false;
+      if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
+      const b = (e.target as Element).closest?.("button");
+      if (!b || b.disabled || b.closest(".milkdown, [draggable='true']")) return;
+      e.preventDefault();
+      handled = true;
+      b.click();
+    },
+    true,
+  );
+  // The click from letting go, wherever it lands (what was pressed may have
+  // made way for something else under the pointer).
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!handled || e.detail === 0) return;
+      handled = false;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    },
+    true,
+  );
+}
+
 /** Run `onClick` for each click on `b`. An action that takes a while (it
  *  returns a promise) shows the button busy until it's done, and further
  *  clicks meanwhile do nothing (STYLE.md: Buttons). */

@@ -52,9 +52,11 @@ Rules:
   instead of being replaced.
 - **On / pressed:** `--accent-soft` fill with `--accent` text, plus
   `aria-pressed` or `aria-current`.
-- **Pressed:** every button shrinks a little while held down (global rule
-  in style.css), so a click always shows at once, even before its action
-  has done anything.
+- **Pressed:** buttons act when pressed, not when let go
+  (`installFastPress` in ui.ts, for every button outside the editor), and
+  shrink a little while held down (style.css), so a click always shows at
+  once. Something draggable keeps acting on click (a press may be the start
+  of a drag): give it a head start on hover instead (see Loading).
 - **Busy:** an action that takes a while shows on its button: make the
   button with `iconButton`/`toolButton`, or wire it with `onPress`, and
   return the action's promise. The button dims and ignores clicks until
