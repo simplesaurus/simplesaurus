@@ -9,7 +9,8 @@ import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { analyze, entryUrl, insertCitation, referToFigure, removeCitation, flash } from "./references";
 import { figuresOf } from "./figure-plugin";
-import { closeSourcePanel, openSourcePanel } from "./source-panel";
+import { openSourcePanel } from "./source-panel";
+import { closePanel, openPanel, panelOn } from "./side-panel";
 import { evaluateSource, evaluatorReady, notReady, rememberedEvaluation } from "./source-evaluator";
 import { isChecking, setChecking } from "./claims-check";
 
@@ -35,29 +36,18 @@ export const docWatch = $prose(
 );
 
 export const onDocChange = (f: () => void) => (watchers.add(f), () => watchers.delete(f));
-/** Panels opening or closing: the corner buttons follow. */
-export const panelsChanged = () => window.dispatchEvent(new Event("simplesaurus:panels"));
-
-const isOpen = () => !!document.querySelector(".citations-panel");
-export const isCitationsOpen = isOpen;
+export const isCitationsOpen = () => !!panelOn("right", "citations-panel");
 
 export function closeCitations() {
-  document.querySelector(".citations-panel")?.remove();
-  if (!document.querySelector(".source-panel")) document.querySelector(".editor-page")?.classList.remove("with-source");
-  panelsChanged();
+  if (isCitationsOpen()) closePanel("right");
 }
 
 const VERDICT = { human: "Reads human", some: "Some AI-like text", much: "Reads like AI" } as const;
 
 /** Open the list. `newCitation()` opens the citation window. */
 export function openCitations(view: EditorView, newCitation: () => void) {
-  const body = document.querySelector<HTMLElement>(".editor-body");
-  if (!body) return;
-  closeSourcePanel();
-  document.querySelector(".history-panel")?.remove();
   const p = el("aside", "source-panel citations-panel");
-  body.append(p);
-  body.closest(".editor-page")?.classList.add("with-source");
+  if (!openPanel("right", p, { onClose: () => watchers.delete(draw) })) return;
 
   const head = el("header", "source-head");
   const titles = el("div", "source-titles");
@@ -229,5 +219,4 @@ export function openCitations(view: EditorView, newCitation: () => void) {
   search.addEventListener("input", draw);
   watchers.add(draw);
   draw();
-  panelsChanged();
 }

@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { onAttachmentsChange, readAttachments, setAttachments, type Attachment } from "./attachments";
 import { el } from "./ui";
+import { closePanel, openPanel } from "./side-panel";
 
 
 const WIDTH_KEY = "simplesaurus:attach-width";
@@ -92,10 +93,9 @@ let panel: HTMLElement | null = null;
 
 export const isAttachmentsOpen = () => !!panel;
 
+/** Close the panel; with `docId`, remember it closed for that document. */
 export function closeAttachments(docId?: string) {
-  panel?.remove();
-  panel = null;
-  window.dispatchEvent(new Event("simplesaurus:panels"));
+  closePanel("left");
   if (docId) remember(docId, false);
 }
 
@@ -143,40 +143,10 @@ export async function addFiles(view: EditorView, paths: string[]): Promise<strin
 
 /** Open the panel for the document in `view` (with `docId` for remembering). */
 export async function openAttachments(view: EditorView, docId: string, show?: string) {
-  const body = document.querySelector<HTMLElement>(".editor-body");
-  if (!body) return;
-  closeAttachments();
   const p = el("aside", "attach-panel");
+  if (!openPanel("left", p, { onClose: () => (panel = null), width: { key: WIDTH_KEY, min: 260, onResized: () => void drawCurrent() } })) return;
   panel = p;
   remember(docId, true);
-  try {
-    const w = Number(localStorage.getItem(WIDTH_KEY));
-    if (w) p.style.width = `${w}px`;
-  } catch {
-    /* no storage */
-  }
-  body.prepend(p);
-
-  const grip = el("div", "attach-grip");
-  grip.addEventListener("mousedown", (e) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const start = p.offsetWidth;
-    const max = body.clientWidth - 360;
-    const move = (m: MouseEvent) => (p.style.width = `${Math.max(260, Math.min(max, start + m.clientX - startX))}px`);
-    const up = () => {
-      document.removeEventListener("mousemove", move);
-      document.removeEventListener("mouseup", up);
-      try {
-        localStorage.setItem(WIDTH_KEY, String(p.offsetWidth));
-      } catch {
-        /* no storage */
-      }
-      void drawCurrent();
-    };
-    document.addEventListener("mousemove", move);
-    document.addEventListener("mouseup", up);
-  });
 
   const head = el("header", "attach-head");
   const picker = el("select", "attach-picker");
@@ -191,7 +161,7 @@ export async function openAttachments(view: EditorView, docId: string, show?: st
   close.addEventListener("click", () => closeAttachments(docId));
   head.append(picker, add, more, close);
   const viewer = el("div", "attach-view");
-  p.append(grip, head, viewer);
+  p.append(head, viewer);
 
   let current: Attachment | null = null;
   const list = () => readAttachments(view.state.doc);

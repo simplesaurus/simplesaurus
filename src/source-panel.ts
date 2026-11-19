@@ -17,6 +17,7 @@ import { setOpenSource } from "./references";
 import { evaluatorBox } from "./source-evaluator";
 import { settings } from "./settings";
 import { el } from "./ui";
+import { closePanel, openPanel, panelOn } from "./side-panel";
 
 type Page = { url: string; content_type: string; html: string };
 type Saved = { title: string; text: string; fetched: string; private: boolean };
@@ -87,59 +88,28 @@ let panel: HTMLElement | null = null;
 /** Stops the live view following the panel (observers). */
 let liveCleanup: (() => void) | null = null;
 
+/** Close the source (not the citations list or history, which share its side). */
 export function closeSourcePanel() {
-  setOpenSource(null);
-  // The citations list shares this side of the window (citations-panel.ts).
-  document.querySelector(".citations-panel")?.remove();
-  if (panel) void invoke("live_hide", { close: true }).catch(() => null);
-  liveCleanup?.();
-  liveCleanup = null;
-  panel?.remove();
-  panel = null;
-  document.querySelector(".editor-page")?.classList.remove("with-source");
-  window.dispatchEvent(new Event("simplesaurus:panels"));
+  if (panel && panelOn("right") === panel) closePanel("right");
 }
 
-/** Open `url` beside the document (replacing what the panel showed). */
+/** Open `url` beside the document (replacing what that side showed). */
 export async function openSourcePanel(opts: { url: string; title?: string; archived?: string | null; label?: string; back?: { label: string; run: () => void } }) {
-  const body = document.querySelector<HTMLElement>(".editor-body");
-  if (!body) return;
-  closeSourcePanel();
   const p = el("aside", "source-panel");
+  const shown = openPanel("right", p, {
+    width: { key: WIDTH_KEY, min: 300 },
+    onClose: () => {
+      setOpenSource(null);
+      void invoke("live_hide", { close: true }).catch(() => null);
+      liveCleanup?.();
+      liveCleanup = null;
+      panel = null;
+    },
+  });
+  if (!shown) return;
   panel = p;
-  try {
-    const w = Number(localStorage.getItem(WIDTH_KEY));
-    if (w) p.style.width = `${w}px`;
-  } catch {
-    /* no storage */
-  }
-  body.append(p);
-  body.closest(".editor-page")?.classList.add("with-source");
   // Its citations in the text light up while it's open.
   setOpenSource(opts.label ?? null);
-
-  // Resizing: drag the left edge.
-  const grip = el("div", "source-grip");
-  grip.addEventListener("mousedown", (e) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const start = p.offsetWidth;
-    const max = body.clientWidth - 360;
-    p.classList.add("resizing");
-    const move = (m: MouseEvent) => (p.style.width = `${Math.max(300, Math.min(max, start + startX - m.clientX))}px`);
-    const up = () => {
-      p.classList.remove("resizing");
-      document.removeEventListener("mousemove", move);
-      document.removeEventListener("mouseup", up);
-      try {
-        localStorage.setItem(WIDTH_KEY, String(p.offsetWidth));
-      } catch {
-        /* no storage */
-      }
-    };
-    document.addEventListener("mousemove", move);
-    document.addEventListener("mouseup", up);
-  });
 
   const head = el("header", "source-head");
   const back = el("button", "source-icon");
@@ -190,7 +160,7 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
   bar.append(tabs, which, note);
 
   const view = el("div", "source-view");
-  p.append(grip, head, bar, view);
+  p.append(head, bar, view);
   // Settings → Local AI → Source evaluator.
   if (settings.aiSourceEvaluator && !document.documentElement.classList.contains("guest")) {
     const box = evaluatorBox(() => currentUrl);

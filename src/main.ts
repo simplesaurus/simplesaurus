@@ -45,8 +45,8 @@ import { figurePlugin } from "./figure-plugin";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
 import { openExportDialog } from "./export";
-import { closeSourcePanel } from "./source-panel";
-import { openHistoryPanel, closeHistoryPanel } from "./history-panel";
+import { openHistoryPanel } from "./history-panel";
+import { closeAllPanels, onPanelsChange } from "./side-panel";
 
 import { markExit } from "./mark-exit";
 import { pagination, pageBreaks, withPageBreaks, isPaged, LAYOUTS, layoutOf, setLayout, onPagesMeasured } from "./pagination";
@@ -146,7 +146,6 @@ async function closeEditor() {
   await flush();
   // A closed document's last state goes into the history.
   if (currentId) void invoke("history_commit").catch(() => null);
-  closeHistoryPanel();
   // Closing a shared document ends the sharing; guests are told. A kept
   // one stays open on the server: remember the text as left, to merge
   // changes made to the file meanwhile on return.
@@ -171,8 +170,7 @@ async function closeEditor() {
   titleEl = null;
   document.querySelectorAll(".suggest-popup").forEach((p) => p.remove());
   closeAllOverlays();
-  closeSourcePanel();
-  closeAttachments();
+  closeAllPanels();
 }
 
 function editorView() {
@@ -562,8 +560,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   const unwatchAttachments = onAttachmentsChange(() => (attachBtn.isConnected ? attachCount() : unwatchAttachments()));
   // Counts and button states as the document and panels change.
   const unwatchDoc = onDocChange(() => (attachBtn.isConnected ? attachCount() : unwatchDoc()));
-  const onPanels = () => (attachBtn.isConnected ? attachCount() : window.removeEventListener("simplesaurus:panels", onPanels));
-  window.addEventListener("simplesaurus:panels", onPanels);
+  const unwatchPanels = onPanelsChange(() => (attachBtn.isConnected ? attachCount() : unwatchPanels()));
   if (!builtIn && currentId && wasOpen(currentId)) {
     void openAttachments(editorView(), currentId);
     attachBtn.classList.add("on");

@@ -2,7 +2,7 @@
 // (history.rs), what changed since each, and Restore.
 
 import { invoke } from "@tauri-apps/api/core";
-import { closeSourcePanel } from "./source-panel";
+import { closePanel, openPanel, panelOn } from "./side-panel";
 import { el } from "./ui";
 
 export interface Version {
@@ -62,22 +62,15 @@ const when = (ms: number) => {
 let panel: HTMLElement | null = null;
 
 export function closeHistoryPanel() {
-  panel?.remove();
-  panel = null;
-  document.querySelector(".editor-page")?.classList.remove("with-source");
+  if (panel && panelOn("right") === panel) closePanel("right");
 }
 
 /** Open the history of document `id`. `current()` is its text now;
  *  `restore(text, label)` puts an old version back. */
 export async function openHistoryPanel(id: string, current: () => string, restore: (text: string, label: string) => void) {
-  const body = document.querySelector<HTMLElement>(".editor-body");
-  if (!body) return;
-  closeSourcePanel();
-  closeHistoryPanel();
   const p = el("aside", "source-panel history-panel");
+  if (!openPanel("right", p, { onClose: () => (panel = null) })) return;
   panel = p;
-  body.append(p);
-  body.closest(".editor-page")?.classList.add("with-source");
 
   const head = el("header", "source-head");
   const titles = el("div", "source-titles");
