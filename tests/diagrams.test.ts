@@ -10,7 +10,7 @@ import { getMarkdown } from "@milkdown/kit/utils";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { diagramWarnings, render, tree, timeline, flowchart, sequence, layers } from "../src/diagrams/render";
 import { strWidth } from "../src/diagrams/canvas";
-import { diagrams, findLinks, hash, insertDiagram, updateDiagram } from "../src/diagrams/plugin";
+import { diagrams, findLinks, insertDiagram, updateDiagram } from "../src/diagrams/plugin";
 
 describe("renderers", () => {
   it("tree", () => {

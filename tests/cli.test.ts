@@ -2,7 +2,7 @@
 // What the `simplesaurus` command writes must be exactly what the app writes:
 // load it in the app's editor and check every feature is recognised and the
 // file comes back unchanged.
-import { metaToEnd, stripMeta } from "../src/format/meta";
+import { metaToEnd } from "../src/format/meta";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 

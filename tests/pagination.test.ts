@@ -7,11 +7,11 @@ import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import { getMarkdown } from "@milkdown/kit/utils";
 import { serializerCtx } from "@milkdown/kit/core";
-import { layout, withPageBreaks, A4_LONG as PAGE_H, MARGIN } from "../src/pagination";
+import { layout, withPageBreaks, A4_LONG as PAGE_H, MARGIN, type Box } from "../src/pagination";
 
 const CONTENT = PAGE_H - 2 * MARGIN;
 /** Blocks of the given heights, 10px apart. */
-const blocks = (...hs: number[]) => {
+const blocks = (...hs: number[]): Box[] => {
   let y = 0;
   return hs.map((h, i) => {
     const b = { pos: i * 10, top: y, bottom: y + h };

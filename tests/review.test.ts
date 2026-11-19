@@ -11,7 +11,7 @@ import { callCommand } from "@milkdown/kit/utils";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { reviewSchema, collectItems, stripReview, enc, dec } from "../src/review/model";
-import { reviewPlugin, fileMarkdown, setSuggesting, acceptItem, rejectItem, addNote, setNoteText, removeNote, resolveAll, suggestReplace } from "../src/review/plugin";
+import { reviewPlugin, fileMarkdown, setSuggesting, acceptItem, addNote, setNoteText, removeNote, resolveAll, suggestReplace } from "../src/review/plugin";
 
 async function editor(markdown: string) {
   const root = document.createElement("div");

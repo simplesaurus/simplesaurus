@@ -23,6 +23,6 @@ describe("attachments", () => {
     const md = `# Essay\n\n${attachmentsBlock([{ path: ".attachments/a.pdf", label: "Brief", brief: true }])}\n\nText added later.\n`;
     const n = normalise(md);
     expect(n.trimEnd().endsWith("-->")).toBe(true);
-    expect(exportMarkdown(n)).not.toContain("attachments");
+    expect(exportMarkdown(n, "apa")).not.toContain("attachments");
   });
 });

@@ -5,7 +5,6 @@ import { Editor, rootCtx, defaultValueCtx, editorViewCtx } from "@milkdown/kit/c
 import type { Ctx } from "@milkdown/kit/ctx";
 import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
-import { TextSelection } from "@milkdown/kit/prose/state";
 import { reviewSchema } from "../src/review/model";
 import { reviewPlugin, fileMarkdown } from "../src/review/plugin";
 import { highlightMark } from "../src/highlight";
