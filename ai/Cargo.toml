@@ -1,0 +1,36 @@
+[package]
+name = "simplesaurus-ai"
+version = "0.1.0"
+edition = "2021"
+description = "Simplesaurus's local AI tools. The models' list and where they live (the app downloads them), and with the `run` feature the program that runs them, apart from the app: built for processors with AVX2, started only while a tool is on, and stopped to free its memory."
+
+[features]
+default = ["run"]
+run = ["dep:serde_json", "dep:candle-core", "dep:candle-nn", "dep:candle-transformers", "dep:tokenizers", "dep:tracing", "dep:num_cpus", "dep:libc"]
+
+[dependencies]
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true }
+candle-core = { version = "0.11.1", optional = true }
+candle-nn = { version = "0.11.1", optional = true }
+candle-transformers = { version = "0.11.1", optional = true }
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"], optional = true }
+tracing = { version = "0.1", optional = true }
+num_cpus = { version = "1", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { version = "0.2", optional = true }
+
+[[bin]]
+name = "simplesaurus-ai"
+path = "src/main.rs"
+required-features = ["run"]
+
+[profile.release]
+debug = false
+
+# The models' matrix code is tens of times slower unoptimised, even in a
+# debug build; this crate's own code stays quick to rebuild.
+[profile.dev.package."*"]
+opt-level = 3

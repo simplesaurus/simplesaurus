@@ -1,90 +1,143 @@
-//! Local AI tools: small language models that run on this computer (with
-//! candle), downloaded on request from Settings → Local AI. Nothing the
-//! user writes or reads is sent anywhere by these tools.
-//!
-//! - Text prediction: the next few words, as grey text (word-completion.ts).
-//! - Citation prediction: how likely a sentence is to need a source
-//!   (claims-check.ts), asked as a yes/no question.
-//! - Source evaluator: how much a source's text reads like AI writing, by
-//!   Fast-DetectGPT (Bao et al., ICLR 2024) with one model for sampling and
-//!   scoring (the analytic form): how much more predictable each token was
-//!   than the model expected, over the whole text.
+//! Local AI tools (Settings → Local AI): downloading the models, and
+//! asking the helper program that runs them. The models and the program are
+//! in the `simplesaurus-ai` crate (ai/ at the top of the repository; its
+//! lib.rs says why they run apart from the app). The helper starts with the
+//! first request, and stops when the last model is unloaded (no tool that's
+//! on uses one), which frees all its memory.
 
-mod qwen2;
-
-use candle_core::{quantized::gguf_file, DType, Device, Tensor, D};
-use serde::Serialize;
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use crate::lock;
+use serde::Serialize;
+use serde_json::{json, Value};
+use simplesaurus_ai::{info, models_dir, MODELS, TOKENIZER_URL};
+use std::collections::HashMap;
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::Emitter;
-use tokenizers::Tokenizer;
+use tokio::sync::oneshot;
 
-pub struct ModelInfo {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub file: &'static str,
-    pub url: &'static str,
-    pub size: u64,
-}
+const UNSUPPORTED: &str = "This computer's processor can't run the local AI tools: they need AVX2, which most processors since 2013 have, but not the Celeron and Pentium Silver/N-series of many budget laptops.";
 
-/// Qwen2.5 Instruct, quantised (Apache 2.0). All share one tokenizer.
-pub const MODELS: &[ModelInfo] = &[
-    ModelInfo {
-        id: "qwen-0.5b",
-        name: "Qwen2.5 0.5B",
-        file: "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-        url: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-        size: 491_400_032,
-    },
-    ModelInfo {
-        id: "qwen-1.5b",
-        name: "Qwen2.5 1.5B",
-        file: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        size: 1_117_320_736,
-    },
-    ModelInfo {
-        id: "qwen-7b",
-        name: "Qwen2.5 7B",
-        file: "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
-        url: "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf",
-        size: 4_683_074_240,
-    },
-];
-const TOKENIZER_URL: &str = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/main/tokenizer.json";
+type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
-fn info(id: &str) -> Result<&'static ModelInfo, String> {
-    MODELS.iter().find(|m| m.id == id).ok_or_else(|| format!("unknown model {id}"))
-}
-
-/// Where models live: the app's data folder, never the library (which is
-/// synced and kept in version history).
-pub fn models_dir() -> Result<PathBuf, String> {
-    let dir = dirs::data_dir().ok_or("no data folder")?.join("simplesaurus/models");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir)
-}
-
-struct Loaded {
-    model: qwen2::ModelWeights,
-    tokenizer: Tokenizer,
-    /// The tokens the model's KV cache holds, when text prediction left it:
-    /// the next prediction reads only what's new since (anything else that
-    /// uses the model clears it).
-    fed: Vec<u32>,
+/// The helper while it runs.
+struct Running {
+    child: Child,
+    stdin: ChildStdin,
+    /// Requests sent, by id, waiting for their answers.
+    waiting: Waiting,
+    /// Cleared when it stops (its output ends).
+    alive: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
 pub struct LocalAi {
-    loaded: Mutex<HashMap<&'static str, Arc<Mutex<Loaded>>>>,
     downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
-    /// Held while a model loads, so it is never loaded twice at once.
-    loading: Mutex<()>,
-    /// The newest text-prediction request: older ones give up.
-    latest_completion: std::sync::atomic::AtomicU64,
+    helper: Mutex<Option<Running>>,
+    /// Request ids. Text prediction's are in order, so the helper can tell
+    /// the newest and let older ones give up.
+    next: AtomicU64,
+}
+
+/// Where the helper is: $SIMPLESAURUS_AI; next to the app (or in
+/// ../lib/simplesaurus, as the Linux packages install it); in a development
+/// build, where `npm run build:ai` leaves it.
+fn helper_path() -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "simplesaurus-ai.exe" } else { "simplesaurus-ai" };
+    let mut places: Vec<PathBuf> = std::env::var_os("SIMPLESAURUS_AI").map(PathBuf::from).into_iter().collect();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+        places.push(dir.join(exe));
+        places.push(dir.join("../lib/simplesaurus").join(exe));
+    }
+    if cfg!(debug_assertions) {
+        places.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../ai/target/release")).join(exe));
+    }
+    places.into_iter().find(|p| p.is_file())
+}
+
+fn start() -> Result<Running, String> {
+    let path = helper_path().ok_or("The local AI tools aren't installed with this copy of Simplesaurus (the simplesaurus-ai program is missing).")?;
+    let mut child = Command::new(path)
+        .arg("serve")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| format!("The local AI tools didn't start: {e}"))?;
+    let stdin = child.stdin.take().ok_or("no stdin")?;
+    let stdout = child.stdout.take().ok_or("no stdout")?;
+    let waiting: Waiting = Arc::default();
+    let alive = Arc::new(AtomicBool::new(true));
+    let (w, a) = (waiting.clone(), alive.clone());
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+            let Some(tx) = v["id"].as_u64().and_then(|id| lock(&w).remove(&id)) else { continue };
+            let _ = tx.send(match v.get("err") {
+                Some(e) => Err(e.as_str().unwrap_or("the local AI tools failed").to_owned()),
+                None => Ok(v["ok"].clone()),
+            });
+        }
+        a.store(false, Ordering::Relaxed);
+        // Whatever was still waiting won't be answered.
+        for (_, tx) in lock(&w).drain() {
+            let _ = tx.send(Err("The local AI tools stopped unexpectedly; try again.".into()));
+        }
+    });
+    Ok(Running { child, stdin, waiting, alive })
+}
+
+impl LocalAi {
+    /// Send `req` to the helper (starting it if need be) and wait for its answer.
+    async fn ask(&self, mut req: Value) -> Result<Value, String> {
+        if !simplesaurus_ai::supported() {
+            return Err(UNSUPPORTED.into());
+        }
+        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        req["id"] = json!(id);
+        let answer = {
+            let mut h = lock(&self.helper);
+            if !h.as_ref().is_some_and(|r| r.alive.load(Ordering::Relaxed)) {
+                if let Some(mut old) = h.take() {
+                    let _ = old.child.kill();
+                    let _ = old.child.wait();
+                }
+                *h = Some(start()?);
+            }
+            let r = h.as_mut().expect("started");
+            let (tx, rx) = oneshot::channel();
+            lock(&r.waiting).insert(id, tx);
+            if let Err(e) = writeln!(r.stdin, "{req}").and_then(|_| r.stdin.flush()) {
+                lock(&r.waiting).remove(&id);
+                r.alive.store(false, Ordering::Relaxed);
+                return Err(format!("The local AI tools stopped: {e}"));
+            }
+            rx
+        };
+        answer.await.map_err(|_| "The local AI tools stopped unexpectedly; try again.".to_owned())?
+    }
+
+    /// Free a model's memory in the helper, if it's running (the helper
+    /// stops when none is left).
+    fn unload(&self, id: &str) {
+        let running = lock(&self.helper).as_ref().is_some_and(|r| r.alive.load(Ordering::Relaxed));
+        if running {
+            let req = json!({ "cmd": "unload", "model": id });
+            // Answered or not, nothing waits on it.
+            if let Some(r) = lock(&self.helper).as_mut() {
+                let _ = writeln!(r.stdin, "{req}").and_then(|_| r.stdin.flush());
+            }
+        }
+    }
+}
+
+/// Whether this computer can run the local AI tools (the helper needs AVX2).
+#[tauri::command]
+pub fn ai_supported() -> bool {
+    simplesaurus_ai::supported()
 }
 
 #[derive(Serialize)]
@@ -228,7 +281,7 @@ pub fn ai_cancel(state: tauri::State<'_, LocalAi>, id: String) {
 pub fn ai_delete(state: tauri::State<'_, LocalAi>, id: String) -> Result<(), String> {
     let m = info(&id)?;
     let dir = models_dir()?;
-    lock(&state.loaded).remove(m.id);
+    state.unload(m.id);
     for f in [dir.join(m.file), dir.join(format!("{}.part", m.file))] {
         if f.exists() {
             std::fs::remove_file(f).map_err(|e| e.to_string())?;
@@ -241,357 +294,67 @@ pub fn ai_delete(state: tauri::State<'_, LocalAi>, id: String) -> Result<(), Str
     Ok(())
 }
 
-/// The model, loaded once and kept.
-fn model(state: &LocalAi, id: &str) -> Result<Arc<Mutex<Loaded>>, String> {
-    let m = info(id)?;
-    let loaded = || lock(&state.loaded).get(m.id).cloned();
-    if let Some(l) = loaded() {
-        return Ok(l);
-    }
-    let _one = lock(&state.loading);
-    if let Some(l) = loaded() {
-        return Ok(l); // loaded while we waited
-    }
-    let dir = models_dir()?;
-    let path = dir.join(m.file);
-    if !path.is_file() {
-        return Err(format!("{} isn't downloaded (Settings → Local AI).", m.name));
-    }
-    let mut f = std::fs::File::open(&path).map_err(|e| e.to_string())?;
-    let content = gguf_file::Content::read(&mut f).map_err(|e| format!("{} can't be read ({e}); delete and download it again.", m.name))?;
-    let model = qwen2::ModelWeights::from_gguf(content, &mut f, &Device::Cpu).map_err(|e| e.to_string())?;
-    let tokenizer = Tokenizer::from_file(dir.join("tokenizer.json")).map_err(|e| e.to_string())?;
-    let l = Arc::new(Mutex::new(Loaded { model, tokenizer, fed: Vec::new() }));
-    lock(&state.loaded).insert(m.id, l.clone());
-    Ok(l)
-}
 
 /// Load a model ahead of use (when its tool is on), so the first
 /// prediction doesn't wait seconds for it. Nothing if it isn't downloaded.
 #[tauri::command]
 pub async fn ai_warm(state: tauri::State<'_, LocalAi>, id: String) -> Result<(), String> {
-    let state: &LocalAi = &state;
-    let m = info(&id)?;
-    if !models_dir()?.join(m.file).is_file() {
+    if !simplesaurus_ai::supported() || !models_dir()?.join(info(&id)?.file).is_file() {
         return Ok(());
     }
-    tokio::task::block_in_place(|| in_background(|| model(state, &id).map(|_| ())))
+    state.ask(json!({ "cmd": "warm", "model": id })).await.map(|_| ())
 }
 
 /// Free a model's memory (no tool that's on uses it any more).
 #[tauri::command]
 pub fn ai_unload(state: tauri::State<'_, LocalAi>, id: String) {
-    lock(&state.loaded).remove(id.as_str());
+    state.unload(&id);
 }
 
-/// Leave the window a core: the model's threads (candle's) are one fewer
-/// than the computer's cores. Called once, before any model is used.
-pub fn share_cores() {
-    if std::env::var_os("RAYON_NUM_THREADS").is_none() {
-        let cores = num_cpus::get_physical().max(1);
-        std::env::set_var("RAYON_NUM_THREADS", (cores - 1).max(1).to_string());
-    }
-}
-
-/// Model work on a thread of its own at low priority, so the window (and
-/// typing) comes first; candle's worker threads are started from it the
-/// first time, and inherit the priority.
-fn in_background<R: Send>(f: impl FnOnce() -> R + Send) -> R {
-    std::thread::scope(|s| {
-        s.spawn(|| {
-            #[cfg(target_os = "linux")]
-            // SAFETY: setpriority on this thread's own id; no memory involved.
-            unsafe {
-                libc::setpriority(libc::PRIO_PROCESS, libc::syscall(libc::SYS_gettid) as libc::id_t, 10);
-            }
-            f()
-        })
-        .join()
-        .unwrap_or_else(|p| std::panic::resume_unwind(p))
-    })
-}
-
-fn encode(t: &Tokenizer, text: &str) -> Result<Vec<u32>, String> {
-    Ok(t.encode(text, false).map_err(|e| e.to_string())?.get_ids().to_vec())
-}
-
-// ------------------------------------------------------------ text prediction
-
-/// How much of the text before the cursor text prediction reads.
-const CONTEXT_CHARS: usize = 400;
-
-/// How sure the model must be of a word to show it: the first word most.
-const FIRST_MIN: f32 = 0.12;
-const NEXT_MIN: f32 = 0.08;
-
-/// The next few words after `context` (the text before the cursor), or ""
-/// when the model has nothing confident to add. `id` is the request's
-/// number: a newer request makes this one give up.
-pub fn complete(state: &LocalAi, context: &str, max_tokens: usize, id: u64) -> Result<String, String> {
-    let l = model(state, "qwen-0.5b")?;
-    let mut l = lock(&l);
-    let Loaded { model, tokenizer, fed } = &mut *l;
-    // The last few hundred characters: plenty for the next few words, and
-    // reading is most of the work (on a laptop's processor, seconds for each
-    // thousand characters). They start at a line's start where there is
-    // one, so that while typing the text read begins in the same place each
-    // time and what was read last time is reused.
-    let cut = context.char_indices().rev().nth(CONTEXT_CHARS).map(|(i, _)| i).unwrap_or(0);
-    let start = if cut == 0 { 0 } else { context[cut..].find('\n').map(|i| cut + i + 1).filter(|&i| i < context.len()).unwrap_or(cut) };
-    let mut ids = encode(tokenizer, &context[start..])?;
-    if ids.is_empty() {
-        return Ok(String::new());
-    }
-    // What the cache already holds of this text; at least one token is read.
-    let same = fed.iter().zip(&ids).take_while(|(a, b)| a == b).count().min(ids.len() - 1);
-    model.truncate_kv_cache(same).map_err(|e| e.to_string())?;
-    fed.truncate(same);
-    let mut out: Vec<u32> = Vec::new();
-    let mut pos = same;
-    let mut input = ids[same..].to_vec();
-    for _ in 0..max_tokens {
-        if state.latest_completion.load(Ordering::Relaxed) != id {
-            return Ok(String::new());
-        }
-        let x = Tensor::new(input.as_slice(), &Device::Cpu).and_then(|t| t.unsqueeze(0)).map_err(|e| e.to_string())?;
-        let logits = model.forward(&x, pos).and_then(|t| t.squeeze(0)).and_then(|t| t.to_dtype(DType::F32));
-        let logits = match logits {
-            Ok(l) => l,
-            Err(e) => {
-                fed.clear();
-                model.clear_kv_cache();
-                return Err(e.to_string());
-            }
-        };
-        pos += input.len();
-        fed.extend_from_slice(&input);
-        let probs = candle_nn::ops::softmax(&logits, 0).map_err(|e| e.to_string())?;
-        let next = probs.argmax(0).and_then(|t| t.to_scalar::<u32>()).map_err(|e| e.to_string())?;
-        let p = probs.get(next as usize).and_then(|t| t.to_scalar::<f32>()).map_err(|e| e.to_string())?;
-        // Only a confident guess is worth showing: the first word needs it most.
-        if p < if out.is_empty() { FIRST_MIN } else { NEXT_MIN } {
-            break;
-        }
-        let piece = tokenizer.decode(&[next], false).map_err(|e| e.to_string())?;
-        if piece.contains('\n') || next >= 151_643 {
-            break;
-        }
-        out.push(next);
-        ids.push(next);
-        input = vec![next];
-        let text = tokenizer.decode(&out, false).map_err(|e| e.to_string())?;
-        if text.trim_end().ends_with(['.', '!', '?', ';', ':']) {
-            break;
-        }
-    }
-    tokenizer.decode(&out, false).map_err(|e| e.to_string())
-}
-
+/// Text prediction: the next few words after `context`, or "".
 #[tauri::command]
 pub async fn ai_complete(state: tauri::State<'_, LocalAi>, context: String, max_tokens: Option<usize>) -> Result<String, String> {
-    let id = state.latest_completion.fetch_add(1, Ordering::Relaxed) + 1;
-    let state: &LocalAi = &state;
-    // The model is synchronous: run it off the async threads.
-    tokio::task::block_in_place(|| in_background(|| complete(state, &context, max_tokens.unwrap_or(6).min(16), id)))
+    let v = state.ask(json!({ "cmd": "complete", "context": context, "max_tokens": max_tokens.unwrap_or(6) })).await?;
+    Ok(v.as_str().unwrap_or_default().to_owned())
 }
 
-// -------------------------------------------------------- citation prediction
-
-/// For each sentence, the chance (0–1) that a careful writer would support
-/// it with a source.
-pub fn claims(state: &LocalAi, sentences: &[String]) -> Result<Vec<f32>, String> {
-    let l = model(state, "qwen-1.5b")?;
-    let mut l = lock(&l);
-    let Loaded { model, tokenizer, fed } = &mut *l;
-    fed.clear();
-    let yes = tokenizer.token_to_id("Yes").ok_or("tokenizer has no Yes")?;
-    let no = tokenizer.token_to_id("No").ok_or("tokenizer has no No")?;
-    let mut out = Vec::with_capacity(sentences.len());
-    for s in sentences {
-        let prompt = format!(
-            "<|im_start|>system\nYou check writing for claims that need a citation.<|im_end|>\n<|im_start|>user\nDoes this sentence state a fact that a careful writer would support with a source (a statistic, a finding, a historical fact, a claim about others)? Opinions, instructions, definitions and the writer's own plans or results don't need one. Answer Yes or No.\n\nSentence: {}<|im_end|>\n<|im_start|>assistant\n",
-            s.chars().take(600).collect::<String>()
-        );
-        let ids = encode(tokenizer, &prompt)?;
-        model.clear_kv_cache();
-        let x = Tensor::new(ids.as_slice(), &Device::Cpu).and_then(|t| t.unsqueeze(0)).map_err(|e| e.to_string())?;
-        let logits = model.forward(&x, 0).and_then(|t| t.squeeze(0)).and_then(|t| t.to_dtype(DType::F32)).map_err(|e| e.to_string())?;
-        let p = candle_nn::ops::softmax(&logits, 0).map_err(|e| e.to_string())?;
-        let get = |i: u32| p.get(i as usize).and_then(|t| t.to_scalar::<f32>()).map_err(|e| e.to_string());
-        let (py, pn) = (get(yes)?, get(no)?);
-        out.push(if py + pn > 0.0 { py / (py + pn) } else { 0.0 });
-    }
-    Ok(out)
-}
-
+/// Citation prediction: for each sentence, the chance it needs a source.
 #[tauri::command]
 pub async fn ai_claims(state: tauri::State<'_, LocalAi>, sentences: Vec<String>) -> Result<Vec<f32>, String> {
-    let state: &LocalAi = &state;
-    tokio::task::block_in_place(|| in_background(|| claims(state, &sentences)))
+    let v = state.ask(json!({ "cmd": "claims", "sentences": sentences })).await?;
+    serde_json::from_value(v).map_err(|e| e.to_string())
 }
 
-// ------------------------------------------------------------ source evaluator
-
-#[derive(Serialize)]
-pub struct Passage {
-    pub text: String,
-    pub score: f32,
-}
-
-#[derive(Serialize)]
-pub struct Evaluation {
-    /// Fast-DetectGPT's criterion over all the text read: around 0 or below
-    /// for typical human writing, higher the more it reads like AI.
-    pub score: f32,
-    /// "human", "some" or "much" (thresholds from calibration: see MAINTENANCE.md).
-    pub verdict: &'static str,
-    pub words: usize,
-    /// The passages that read most like AI, highest first.
-    pub passages: Vec<Passage>,
-    pub model: &'static str,
-}
-
-/// Sums for one piece of text: (log-likelihood − expected, variance, tokens).
-fn discrepancy(l: &mut Loaded, text: &str) -> Result<(f32, f32, usize), String> {
-    let ids = encode(&l.tokenizer, text)?;
-    let ids: Vec<u32> = ids.into_iter().take(512).collect();
-    if ids.len() < 8 {
-        return Ok((0.0, 0.0, ids.len()));
-    }
-    let e = |e: candle_core::Error| e.to_string();
-    l.model.clear_kv_cache();
-    l.fed.clear();
-    let input = Tensor::new(ids.as_slice(), &Device::Cpu).and_then(|t| t.unsqueeze(0)).map_err(e)?;
-    let logits = l.model.forward_all(&input, 0).and_then(|t| t.squeeze(0)).and_then(|t| t.to_dtype(DType::F32)).map_err(e)?;
-    let logits = logits.narrow(0, 0, ids.len() - 1).map_err(e)?;
-    let lp = candle_nn::ops::log_softmax(&logits, D::Minus1).map_err(e)?;
-    let p = lp.exp().map_err(e)?;
-    let labels = Tensor::new(&ids[1..], &Device::Cpu).and_then(|t| t.unsqueeze(1)).map_err(e)?;
-    let ll = lp.gather(&labels, 1).and_then(|t| t.sum_all()).and_then(|t| t.to_scalar::<f32>()).map_err(e)?;
-    let mu = (&p * &lp).and_then(|t| t.sum(D::Minus1)).map_err(e)?;
-    let ex2 = (&p * lp.sqr().map_err(e)?).and_then(|t| t.sum(D::Minus1)).map_err(e)?;
-    let var = (ex2 - mu.sqr().map_err(e)?).and_then(|t| t.sum_all()).and_then(|t| t.to_scalar::<f32>()).map_err(e)?;
-    let mu = mu.sum_all().and_then(|t| t.to_scalar::<f32>()).map_err(e)?;
-    Ok((ll - mu, var, ids.len()))
-}
-
-/// Score bands, from calibration on human (Wikipedia) and AI text with the
-/// 1.5B model: every human sample scored below −0.25.
-pub fn verdict(score: f32) -> &'static str {
-    if score >= 1.0 {
-        "much"
-    } else if score >= 0.0 {
-        "some"
-    } else {
-        "human"
-    }
-}
-
-/// Split text into passages of a few sentences (about 120 words each).
-fn passages(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for para in text.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
-        for sentence in para.split_inclusive(['.', '!', '?']) {
-            cur.push_str(sentence);
-            if cur.split_whitespace().count() >= 120 {
-                out.push(std::mem::take(&mut cur).trim().to_owned());
-            }
-        }
-        if cur.split_whitespace().count() >= 60 {
-            out.push(std::mem::take(&mut cur).trim().to_owned());
-        } else if !cur.is_empty() {
-            cur.push(' ');
-        }
-    }
-    if cur.split_whitespace().count() >= 30 {
-        out.push(cur.trim().to_owned());
-    }
-    out
-}
-
-pub fn evaluate(state: &LocalAi, text: &str, accurate: bool) -> Result<Evaluation, String> {
-    let id = if accurate { "qwen-7b" } else { "qwen-1.5b" };
-    let words = text.split_whitespace().count();
-    if words < 150 {
-        return Err("Too short to judge: at least 150 words are needed.".into());
-    }
-    let l = model(state, id)?;
-    let mut l = lock(&l);
-    // About the first 1,500 words: enough to judge, and a minute at most.
-    let mut parts = passages(text);
-    let mut total = 0;
-    parts.retain(|p| {
-        total += p.split_whitespace().count();
-        total <= 1500
-    });
-    let (mut num, mut var) = (0.0f32, 0.0f32);
-    let mut scored = Vec::new();
-    for p in parts {
-        let (n, v, tokens) = discrepancy(&mut l, &p)?;
-        num += n;
-        var += v;
-        if tokens >= 40 && v > 0.0 {
-            scored.push(Passage { score: n / v.sqrt(), text: p });
-        }
-    }
-    let score = if var > 0.0 { num / var.sqrt() } else { 0.0 };
-    scored.sort_by(|a, b| b.score.total_cmp(&a.score));
-    scored.truncate(3);
-    Ok(Evaluation { score, verdict: verdict(score), words, passages: scored, model: info(id)?.name })
-}
-
+/// The source evaluator: how much `text` reads like AI writing.
 #[tauri::command]
-pub async fn ai_evaluate(state: tauri::State<'_, LocalAi>, text: String, accurate: Option<bool>) -> Result<Evaluation, String> {
-    let state: &LocalAi = &state;
-    tokio::task::block_in_place(|| in_background(|| evaluate(state, &text, accurate.unwrap_or(false))))
+pub async fn ai_evaluate(state: tauri::State<'_, LocalAi>, text: String, accurate: Option<bool>) -> Result<Value, String> {
+    state.ask(json!({ "cmd": "evaluate", "text": text, "accurate": accurate.unwrap_or(false) })).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn passages_are_a_few_sentences_each() {
-        let s = "This is a sentence of ten words, give or take. ".repeat(40);
-        let p = passages(&s);
-        assert!(p.len() >= 2, "{}", p.len());
-        assert!(p.iter().all(|x| x.split_whitespace().count() >= 30));
-    }
-
-    #[test]
-    fn verdict_bands() {
-        assert_eq!(verdict(-1.5), "human");
-        assert_eq!(verdict(0.4), "some");
-        assert_eq!(verdict(2.2), "much");
-    }
-
-    /// A prediction that reuses what the last one read gives the same words
-    /// as one read from scratch (needs the 0.5B model downloaded).
-    #[test]
+    /// The app asking the helper: answers matched to requests, a newer
+    /// prediction making an older one give up, and the helper ending when
+    /// its last model is unloaded (needs `npm run build:ai` and the 0.5B
+    /// model downloaded).
+    #[tokio::test(flavor = "multi_thread")]
     #[ignore]
-    fn reused_reading_predicts_the_same() {
-        let state = LocalAi::default();
-        let fresh = |text: &str| {
-            let l = model(&state, "qwen-0.5b").unwrap();
-            let mut l = lock(&l);
-            l.model.clear_kv_cache();
-            l.fed.clear();
-            drop(l);
-            let id = state.latest_completion.load(Ordering::Relaxed);
-            complete(&state, text, 6, id).unwrap()
-        };
-        let reuse = |text: &str| complete(&state, text, 6, state.latest_completion.load(Ordering::Relaxed)).unwrap();
-        let base = "Data masking replaces sensitive values with realistic but fictional ones. ".repeat(20);
-        let texts = [format!("{base}It is used"), format!("{base}It is used to protect"), format!("{base}Masking is"), format!("{base}It is used to protect personal")];
-        let t = std::time::Instant::now();
-        let expected: Vec<String> = texts.iter().map(|x| fresh(x)).collect();
-        let from_scratch = t.elapsed();
-        reuse(&texts[0]);
-        let t = std::time::Instant::now();
-        let got: Vec<String> = texts.iter().map(|x| reuse(x)).collect();
-        eprintln!("from scratch {from_scratch:?}, reusing {:?}: {got:?}", t.elapsed());
-        assert_eq!(got, expected);
+    async fn asks_the_helper() {
+        let ai = LocalAi::default();
+        let ctx = "Data masking replaces sensitive values with realistic but fictional ones. It is used";
+        let (old, new) = tokio::join!(ai.ask(json!({ "cmd": "complete", "context": ctx })), async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            ai.ask(json!({ "cmd": "complete", "context": ctx })).await
+        });
+        assert_eq!(old.unwrap(), json!(""), "the older prediction gave up");
+        assert!(new.unwrap().as_str().unwrap().len() > 3);
+        ai.unload("qwen-0.5b");
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(!lock(&ai.helper).as_ref().unwrap().alive.load(Ordering::Relaxed), "the helper ended");
+        // And starts again when asked.
+        assert!(ai.ask(json!({ "cmd": "complete", "context": ctx })).await.is_ok());
     }
 
     /// Pausing a download and resuming it gives the whole file (network).
@@ -622,47 +385,5 @@ mod tests {
         assert_eq!(std::fs::metadata(&to).unwrap().len(), 7_031_645);
         assert!(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&to).unwrap()).is_ok());
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    /// The calibration set through the app's own path (passages, combined):
-    /// CAL=~/.cache/simplesaurus-dev/aical cargo test --release calibration -- --ignored --nocapture
-    #[test]
-    #[ignore]
-    fn calibration() {
-        let state = LocalAi::default();
-        let root = std::path::PathBuf::from(std::env::var("CAL").unwrap());
-        for kind in ["human", "ai"] {
-            let mut files: Vec<_> = std::fs::read_dir(root.join(kind)).unwrap().flatten().map(|e| e.path()).collect();
-            files.sort();
-            for f in files {
-                let text = std::fs::read_to_string(&f).unwrap();
-                let t = std::time::Instant::now();
-                let e = evaluate(&state, &text, std::env::var("ACCURATE").is_ok()).unwrap();
-                println!("{kind:5} {:6.2} {:5} {:4.1}s {}", e.score, e.verdict, t.elapsed().as_secs_f32(), f.file_name().unwrap().to_string_lossy());
-            }
-        }
-    }
-
-    /// With the models downloaded (to this computer's models folder):
-    /// cargo test --release local_ai -- --ignored --nocapture
-    #[test]
-    #[ignore]
-    fn the_models_work() {
-        let state = LocalAi::default();
-        let human = "Tides are the periodic rise and fall of sea level caused by the gravitational forces exerted by the Moon and the Sun, combined with the rotation of the Earth. ".repeat(1)
-            + &std::fs::read_to_string(std::env::var("HUMAN").unwrap_or_default()).unwrap_or_default();
-        state.latest_completion.store(1, Ordering::Relaxed);
-        for ctx in ["Data masking replaces sensitive values with", "The main reason we chose PostgreSQL over MySQL was", "Thank you for your email. I will get back to you", "In this report we look at how the cache behaves under", "The results show that the new algorithm is significantly", "Photosynthesis is the process by which plants convert", "We met on Tuesday to discuss the"] {
-            let t = std::time::Instant::now();
-            let c = complete(&state, ctx, 6, 1).unwrap();
-            println!("complete: {ctx} ⟶ {c:?} ({:.2}s)", t.elapsed().as_secs_f32());
-        }
-        let p = claims(&state, &["Most data breaches start with stolen passwords.".into(), "Click Save to keep your changes.".into()]).unwrap();
-        println!("claims: {p:?}");
-        assert!(p[0] > 0.5 && p[1] < 0.2);
-        if human.split_whitespace().count() >= 150 {
-            let e = evaluate(&state, &human, false).unwrap();
-            println!("human: {} {}", e.score, e.verdict);
-        }
     }
 }

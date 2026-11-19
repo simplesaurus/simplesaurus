@@ -1,6 +1,6 @@
 // "Check for AI writing" (Settings → Local AI → Source evaluator): how much
 // of a source's text reads like AI-generated writing, by Fast-DetectGPT on
-// a model on this computer (local_ai/ in the backend). Shown as a warning
+// a model on this computer (the simplesaurus-ai program, ai/). Shown as a warning
 // sign with the passages that scored highest, never as a verdict. Results
 // are remembered on this computer, per source.
 

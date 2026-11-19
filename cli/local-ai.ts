@@ -1,8 +1,8 @@
 // The app's local AI tools (Settings → Local AI) for the command line. The
-// models run in Rust (src-tauri/src/local_ai/), so the command asks a small
-// helper program built from the same code, `simplesaurus-ai`, which
-// `npm run install:cli` builds and puts next to the bundled command
-// (cli/dist/). The app needn't be running. Nothing leaves this computer.
+// models run in Rust, in the helper program the app uses too
+// (`simplesaurus-ai`, ai/), which `npm run install:cli` builds and puts next
+// to the bundled command (cli/dist/). The app needn't be running. Nothing
+// leaves this computer.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -27,6 +27,8 @@ function ask(args: string[], input: string): unknown {
   }
   const r = spawnSync(bin, args, { input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new Unavailable(`the local AI helper didn't run: ${r.error.message}`);
+  // Built for processors with AVX2 (ai/build.mjs): an older one can't run it.
+  if (r.signal === "SIGILL") throw new Unavailable("this computer's processor is too old for the local AI tools (they need AVX2, which most processors since 2013 have).");
   if (r.status !== 0) {
     const msg = r.stderr.trim() || `the local AI helper failed (exit ${r.status})`;
     // "Qwen2.5 1.5B isn't downloaded (Settings → Local AI)."

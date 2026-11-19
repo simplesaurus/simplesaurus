@@ -2,8 +2,6 @@
 name = "simplesaurus"
 version = "0.1.0"
 edition = "2021"
-# The app; src/bin/simplesaurus-ai.rs is a helper for the command line (cli/).
-default-run = "simplesaurus"
 
 [lib]
 name = "simplesaurus_lib"
@@ -21,13 +19,9 @@ serde = { version = "1", features = ["derive"] }
 dirs = "6"
 sha2 = "0.10"
 base64 = "0.22"
-# Local AI tools (local_ai/): language models run on this computer.
-candle-core = "0.11.1"
-candle-nn = "0.11.1"
-candle-transformers = "0.11.1"
-num_cpus = "1"
-tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
-tracing = "0.1"
+# Local AI tools: the models' list (local_ai/); the program that runs them is
+# built apart, from the same crate (ai/build.mjs).
+simplesaurus-ai = { path = "../ai", default-features = false }
 serde_json = "1"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "stream"] }
@@ -51,11 +45,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0"
 gtk = "0.18"
-# Model threads at low priority (local_ai/).
-libc = "0.2"
 
-# Dependencies optimised even in `tauri dev`: the local AI models (candle's
-# matrix code) are tens of times slower unoptimised. Simplesaurus's own code
-# stays quick to rebuild.
+# Dependencies optimised even in `tauri dev` (the local AI models, which
+# needed it most, are now in ai/). Simplesaurus's own code stays quick to
+# rebuild.
 [profile.dev.package."*"]
 opt-level = 3

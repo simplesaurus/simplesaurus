@@ -1,10 +1,10 @@
 // Settings → Local AI: the tools that run language models on this
-// computer (local_ai/ in the backend), each with its model to download and
+// computer (the simplesaurus-ai program, ai/), each with its model to download and
 // a switch.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Settings } from "./settings";
+import { aiSupported, type Settings } from "./settings";
 import { el } from "./ui";
 
 export interface ModelStatus {
@@ -139,6 +139,13 @@ function modelControl(id: string, usedBy: string[], onChange: () => void): HTMLE
 /** The section's body. */
 export function localAiSection(settings: Settings, update: (p: Partial<Settings>) => Promise<void>): HTMLElement {
   const wrap = el("div", "ai-tools");
+  if (!aiSupported) {
+    wrap.append(
+      el("p", "ai-tool-what", "This computer's processor can't run the local AI tools. They need a processor with AVX2: most made since 2013 have it, but not the Celeron and Pentium Silver or N-series chips in many budget laptops."),
+      el("p", "ai-tool-hint", "Everything else in Simplesaurus works as usual, including spelling and grammar, word completion and Check claims."),
+    );
+    return wrap;
+  }
   const redraws: (() => void)[] = [];
   const redrawAll = () => redraws.forEach((f) => f());
 

@@ -6,3 +6,4 @@ cli/dist
 relay/target
 server/target
 .claude/
+ai/target

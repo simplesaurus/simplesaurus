@@ -48,9 +48,16 @@ const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, use
 
 export let settings: Settings = { ...DEFAULTS };
 
+/** Whether this computer can run the local AI tools (their program needs a
+ *  processor with AVX2). When not, they stay off and Settings says why. */
+export let aiSupported = true;
+
 export async function loadSettings() {
   try {
-    settings = { ...DEFAULTS, ...(await invoke<Partial<Settings>>("get_settings")) };
+    const [saved, supported] = await Promise.all([invoke<Partial<Settings>>("get_settings"), invoke<boolean>("ai_supported").catch(() => false)]);
+    settings = { ...DEFAULTS, ...saved };
+    aiSupported = supported;
+    if (!supported) Object.assign(settings, { aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false });
     // The tools' models load once the app has settled.
     setTimeout(() => syncLocalAi(settings), 4000);
   } catch {

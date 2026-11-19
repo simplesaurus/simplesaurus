@@ -8,6 +8,7 @@
     "build": "tsc && vite build && npm run build:cli",
     "tauri": "tauri",
     "test": "vitest run",
+    "build:ai": "node ai/build.mjs",
     "build:cli": "esbuild cli/simplesaurus.ts --bundle --platform=node --format=esm --target=node20 --outfile=cli/dist/simplesaurus.mjs --log-level=warning",
     "install:cli": "npm run build:cli && node cli/install.mjs"
   },

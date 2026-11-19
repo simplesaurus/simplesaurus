@@ -11,7 +11,7 @@ mod trash;
 mod history;
 mod merge;
 mod code_cite;
-pub mod local_ai;
+mod local_ai;
 mod attachments;
 mod pdf;
 mod sync;
@@ -167,7 +167,6 @@ fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: S
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    local_ai::share_cores();
     tauri::Builder::default()
         .manage(share::Share::default())
         .manage(local_ai::LocalAi::default())
@@ -241,6 +240,7 @@ pub fn run() {
             local_ai::ai_cancel,
             local_ai::ai_delete,
             local_ai::ai_complete,
+            local_ai::ai_supported,
             local_ai::ai_claims,
             local_ai::ai_evaluate,
             local_ai::ai_warm,

@@ -30,13 +30,15 @@ Things to come back to as Simplesaurus's dependencies move on.
 
 CodeMirror draws only the lines near the visible part of the window and estimates the height of the rest, so the measured height of a long code block can differ by a few tens of pixels depending on what is on screen. When such a block ends right at the foot of a page, its last line can land on the next page at one window size and not at another. Found 18 November 2026 while testing page scaling (`pagination.ts`, `code-pages.ts` `lineTops`). A fix would measure every line of a code block on pages (making CodeMirror draw them all, or measuring from its line heights only once they're all known).
 
-## Local AI tools (src-tauri/src/local_ai/)
+## Local AI tools (ai/, and src-tauri/src/local_ai/ for downloads)
 
-- **Runtime:** candle (pure Rust, no system libraries), pinned to 0.11.1. `local_ai/qwen2.rs` is vendored from candle-transformers 0.11.1, with one addition, `forward_all` (logits at every position), which Fast-DetectGPT needs. When updating candle, re-copy the file from the new version and re-apply `forward_all`.
-- **Dev builds:** `[profile.dev.package."*"] opt-level = 3` in `src-tauri/Cargo.toml`. Without it, inference in `tauri dev` is tens of times slower. The first build after a clean takes about 10 minutes.
+- **A program of its own:** the models run in `simplesaurus-ai` (the `ai/` crate), not in the app. The app starts it with the first request (`serve`: JSON lines on stdin/stdout, described in `ai/src/main.rs`), and it ends when the last model is unloaded, which frees its memory. The command line runs it once per command (`cli/local-ai.ts`). It runs at low priority with one core left free, so typing comes first.
+- **Built for AVX2:** `ai/build.mjs` (`npm run build:ai`, run before `tauri dev` and `tauri build`, and by `npm run install:cli`) builds it with `-C target-cpu=x86-64-v3` on x86-64: candle's fast quantised routines are only compiled in for processors with AVX2. The app itself stays built for any x86-64 processor; on one without AVX2 (`simplesaurus_ai::supported`) it never starts the helper, and Settings → Local AI says why. Linux packages install the helper as `/usr/lib/simplesaurus/simplesaurus-ai` (`bundle.linux` in `tauri.conf.json`); the app also looks next to itself and, in debug builds, in `ai/target/release`.
+- **Runtime:** candle (pure Rust, no system libraries), pinned to 0.11.1. `ai/src/qwen2.rs` is vendored from candle-transformers 0.11.1, with three additions: `forward_all` (logits at every position, for Fast-DetectGPT), `truncate_kv_cache` (text prediction reuses what it read last time) and a cap on the cached attention masks. When updating candle, re-copy the file from the new version and re-apply them.
+- **Dev builds:** `[profile.dev.package."*"] opt-level = 3` in `ai/Cargo.toml`. Without it, inference in a debug build is tens of times slower.
 - **Models:** the URLs and byte sizes are in `MODELS` (a size mismatch fails the download). If Hugging Face moves a file, update both.
 - **Source evaluator thresholds:** score < 0 human, 0–1 some, ≥ 1 much. Calibrated on 2026-11-19 with the 1.5B model on 8 Wikipedia intros (human: −6.1 to −1.35) and 6 chatbot-style explainers on the same topics (AI: 0.62 to 3.16).
-  - Re-run after changing models: `CAL=~/.cache/simplesaurus-dev/aical cargo test --release calibration -- --ignored --nocapture`.
+  - Re-run after changing models, in `ai/`: `CAL=~/.cache/simplesaurus-dev/aical cargo test --release calibration -- --ignored --nocapture`.
   - The 7B model has not been calibrated separately; its scores run on the same scale in the paper, but check before trusting its bands.
-- **Real-model checks:** `cargo test --release local_ai -- --ignored --nocapture` (needs the models downloaded) and `downloads_pause_and_resume` (needs the network).
+- **Real-model checks:** in `ai/`, `cargo test --release -- --ignored --nocapture` (needs the models downloaded; includes a check that reusing what text prediction read gives the same words); in `src-tauri/`, `downloads_pause_and_resume` (needs the network).
 
