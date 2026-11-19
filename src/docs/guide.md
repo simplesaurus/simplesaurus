@@ -467,13 +467,12 @@ The clean formats always leave out notes, figure and diagram metadata, archived-
 - **Stopping.** **Stop sharing**, closing the document or quitting Simplesaurus ends the session. While anyone is in, Simplesaurus asks first (“Sam is still in this document”) and **Keep sharing** is the default. Guests are told, and their copy stops changing. The links stop working: opening one shows a page saying the document isn't shared any more (on this network, for 30 minutes after the last share stops; Simplesaurus then stops its sharing server). Sharing again gives new links, on the same port when it's free.
 - **Changes from outside** (the `simplesaurus` command, another editor) while sharing are applied as one change that everyone sees, rather than reopening the document.
 - **What guests can use:** editing, notes, suggestions, citations (looked up through your computer), diagrams, spelling (their own dictionary, kept in their browser) and Export. Not the library, settings, archiving or saving files.
-- **Keep it open** (through a server only): the document stays open on the server after you close it, so people keep working, and the server keeps it (saved to disk) until you **Stop sharing**. People you let in come back without a new code. When you open it again you get everyone's changes; changes made to the file while you were away (by an agent, say) are merged in, and where they clash with someone else's, theirs show as suggestions. Closing a kept document doesn't ask first, since nobody is disconnected.
-- **Across networks.** With a Simplesaurus Server set in **Settings → Sharing server** (its address and your access key; **Check** confirms them), **Share** makes links on that server, which work from any network. Everything else is the same: codes, roles, people, Stop sharing. The server keeps no documents; the session ends when you close the document. To run one (at home or on a rented server), see `server/README.md` in Simplesaurus's source.
+- **Across networks.** For people on other networks, use your organisation's shared folder on a Simplesaurus Server instead (section 11c): its documents are in everyone's Simplesaurus, and edited together live.
 - **On a phone.** The link works in a phone's browser. On a screen under 760 px wide the text flows to the screen's width whatever the document's page layout (the layout itself is unchanged), the top bar and the formatting bar each fit on one row that scrolls sideways, and the source panel fills the screen. Tap a citation or an underlined word to open its card; tap elsewhere to close it.
 - **Security.**
   - **Links** are long random addresses that work only while you share; codes keep out people who merely see a link; view-only is enforced by the sharing server, not just the browser.
   - **Your computer.** Guests can't read your files or use Simplesaurus's functions. The few lookups they can ask your computer to do (citation details and images from a web page) work only for people you let in, and only reach public web addresses: never your computer, your network, or anything that resolves to a private address, even by redirect. At most 50 people can be in a document.
-  - **On this network, the connection isn't encrypted** (plain HTTP): anyone on the same network can read what passes, and could alter it. Share on networks you trust. On a café or conference network, share through a Simplesaurus Server over HTTPS instead (section 11a, **Across networks**).
+  - **On this network, the connection isn't encrypted** (plain HTTP): anyone on the same network can read what passes, and could alter it. Share on networks you trust. On a café or conference network, work through your organisation's server over HTTPS instead (section 11c).
 
 ## 11b. Version history and syncing
 
@@ -494,12 +493,27 @@ Simplesaurus keeps a history of the library as you work: a version a minute afte
 - **Several computers.** Give each the same remote. A computer with no history yet takes the library from the remote; documents already in its folder are kept beside it.
 - **Working offline.** Edit on any computer without a connection; the next sync brings everything together, document by document.
   - **Changes to different parts of a document combine.**
-  - **The same lines changed on two computers:** this computer's text stays, and the other computer's change appears as a suggested edit (red and green), to accept or reject like any other.
+  - **The same lines changed on two computers:** this computer's text stays, and the other computer's change appears as a suggested edit (red and green), so nothing is lost. A bar above the document says so; **Resolve…** opens the conflict editor (section 11c, **Clashes**).
   - **A document deleted on one computer but edited on the other is kept.**
 - **Safe while you type.** If a document changes during a sync, the sync stops before touching anything and tries again a little later.
-- **A Simplesaurus Server as the remote.** With a sharing server set (section 11a), **Use the sharing server** makes it the remote: your library's history is kept on it, privately, signed in with your access key (sent with each sync; never stored in the address).
+- **A Simplesaurus Server as the remote.** Connected to one (section 11c), **Use the server** makes it the remote: your library's history is kept on it, privately, signed in with your access key (sent with each sync; never stored in the address).
 - **Sign-in.** Syncing runs this computer's `git` program (which must be installed), with the sign-in it already has for the remote: an SSH key, or `gh auth login` for GitHub. Simplesaurus never asks for or stores a password.
 - **Messages.** Simplesaurus says when documents came in from another computer, or when overlapping edits became suggestions, and says once if a sync fails.
+
+## 11c. Working with your organisation
+
+A **Simplesaurus Server** holds organisations. Each has one **shared folder**, which every member has in their own library and Simplesaurus keeps in step: write in it, and everyone in the organisation has it. Documents outside it stay yours.
+
+- **Connecting.** Your organisation's admin gives you the server's address and your access key. Enter both in **Settings → Organisation** and press **Connect**. The shared folder appears on the home page as a tab with the organisation's name and a people icon. **Disconnect** stops syncing; the documents stay with you, as your own.
+- **Roles.** Each member **can edit**, **can suggest** (their changes are suggestions, and they can't switch to editing) or **can view** (read only), as the admin sets. Settings shows yours; in a document, a badge beside its name says when you suggest or view.
+- **Syncing.** The folder syncs every minute and after each change, through the server. **Settings → Organisation** shows when it last did; **Sync now** does it straight away.
+- **Editing together.** Open a document in the shared folder while others have it open, and you edit it together: everyone's changes appear as they type, with names beside cursors and initials in the top bar. Each person's Simplesaurus saves its own copy.
+- **Offline.** Everything works without the server: you edit your copy, and it syncs when the server is back (**Settings → Organisation** says "Offline"). Opening a document that others are editing live, after editing it offline, merges your changes in.
+- **Moving documents in and out.** Dragging a document onto the shared folder's tab shares it with everyone; moving one out, or to the trash, removes it from everyone's folder. Simplesaurus asks first. A document removed stays in the folder's history.
+- **Clashes.** When two people changed the same lines while apart (offline, or between syncs), nothing is lost: your text stays, the other person's shows as suggestions, and a bar above the document says “Sam's changes met yours in 2 places”. **Resolve…** opens the conflict editor: for each place, the text before either change, yours and theirs side by side, with **Keep mine**, **Keep Sam's**, **Keep both** and **Edit…** to write what it should say. Each choice goes into the document at once. A place already sorted out by hand is left as it is.
+- **History.** The shared folder has its own version history, apart from your library's (in `.simplesaurus/org.git`); **Version history…** works the same.
+- **Administering.** An admin sees **Administer…** in **Settings → Organisation**: the server's health and storage, its organisations (server admins only, who can add them), members (add one, and give them the access key shown once; change roles and admins; make a new key; remove), and the documents open live, which can be closed. Admins see names, sizes and dates, never what documents say or their titles.
+- **Running a server.** One small program, for any number of organisations. See `server/README.md` in Simplesaurus's source.
 
 ## 12. Settings
 

@@ -1,9 +1,12 @@
 # Simplesaurus Server
 
-Two jobs for its members:
+One small program that lets people work together in Simplesaurus, for any number of organisations:
 
-- **Sharing across networks.** Someone opens a link in their browser and edits, suggests or views, after the host lets them in by their two-digit code. The server keeps no shared documents; a session ends when its host closes the document.
-- **Backing up libraries.** Each member's library history is kept here as a private git repository (`data/libraries/…/library.git`), which Simplesaurus syncs with: backup, full version history, and the same library on every computer the member uses. Needs `git` installed on the server (the Docker image has it). Pushes can only add history, never rewrite or delete it.
+- **An organisation's shared folder.** Each organisation has one folder of documents (`data/orgs/<id>/org.git`) that every member has in their own Simplesaurus, kept in step through the server. Members edit (the default), suggest or view. Two people with a document open edit it together live; the server holds the live document in memory only, and each person's Simplesaurus saves its own copy. Offline edits sync when people are back, and clashes go to the app's conflict editor.
+- **Backing up libraries.** Each member's own library history can be kept here as a private git repository (`data/libraries/…/library.git`): backup, full version history, and the same library on every computer the member uses.
+- **Administration** from the app: **Settings → Organisation → Administer** for server admins and organisation admins (health, storage, members, roles, keys, live documents), without seeing what documents say.
+
+It serves no web pages: only the Simplesaurus app talks to it. It needs `git` installed (the Docker image has it). Pushes can only add history, never rewrite or delete it.
 
 ## Run it
 
