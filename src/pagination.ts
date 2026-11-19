@@ -133,18 +133,23 @@ export function layout(boxes: Box[], height = A4_LONG - 2 * MARGIN): { breaks: P
   // between blocks count once, as the browser collapses them (adding each
   // block's margins would overcount, and every page would end early).
   const usedBy = (start: number, end: number) => (end > start ? Math.max(...boxes.slice(start, end).map((b) => b.bottom)) - boxes[start].top : 0);
+  // The lowest bottom on this page so far (usedBy, kept as it goes).
+  let lowest = -Infinity;
   while (i < boxes.length) {
+    const next = Math.max(lowest, boxes[i].bottom);
     // (A pixel's grace: measured positions carry sub-pixel rounding, more so
     // on pages scaled to fit the window, and a block that overflows by less
     // than a pixel shouldn't move to the next page on one screen only.)
-    if (i > pageStart && usedBy(pageStart, i + 1) > height + 1) {
+    if (i > pageStart && next - boxes[pageStart].top > height + 1) {
       let at = i;
       while (at - 1 > pageStart && boxes[at - 1].keep) at--;
       breaks.push({ pos: boxes[at].pos, fill: Math.max(0, Math.round(height - usedBy(pageStart, at))), page: breaks.length + 1, ...(boxes[at].line !== undefined ? { line: boxes[at].line } : {}) });
       pageStart = at;
       i = at;
+      lowest = -Infinity;
       continue;
     }
+    lowest = next;
     i++;
   }
   return { breaks, lastUsed: usedBy(pageStart, boxes.length) };
@@ -267,9 +272,11 @@ const SPLITTABLE = new Set(["table", "bullet_list", "ordered_list"]);
  *  pixels: its on-screen position with the translations book layout applies
  *  (to it and its ancestors) taken back out. offsetTop would round to whole
  *  pixels, and the rounding adds up over a long document. */
+let transformed = false;
 function layoutTop(el: HTMLElement, root: HTMLElement): number {
   let shift = 0;
-  for (let e: HTMLElement | null = el; e && e !== root; e = e.parentElement) {
+  // (Only book layout moves blocks by transforms.)
+  if (transformed) for (let e: HTMLElement | null = el; e && e !== root; e = e.parentElement) {
     const t = getComputedStyle(e).transform;
     if (t && t !== "none") shift += new DOMMatrixReadOnly(t).m42;
   }
@@ -292,19 +299,35 @@ function fitWideBlocks(view: EditorView, only?: (text: string) => boolean) {
       nv.initializeCodeMirror();
     }
   });
+  // Only blocks that changed (or all, when the width or the rule did), and
+  // all the resets, then all the measuring, then all the sizes: measuring
+  // between changes would make the browser lay the page out once per block.
+  const width = view.dom.clientWidth;
+  const rule = only ? "diagrams" : "all";
+  const todo: { content: HTMLElement; sc: HTMLElement; fit: boolean }[] = [];
   view.state.doc.forEach((node, pos) => {
     if (node.type.name !== "code_block") return;
     const d = view.nodeDOM(pos);
     if (!(d instanceof HTMLElement)) return;
+    // (The code editor's element is made again when it's redrawn: then it's new.)
+    const was = fitted.get(d);
+    if (was && was.node === node && was.width === width && was.rule === rule && was.content.isConnected && d.contains(was.content)) return;
     const content = d.querySelector<HTMLElement>(".cm-content");
     const sc = d.querySelector<HTMLElement>(".cm-scroller");
     if (!content || !sc) return;
-    content.style.fontSize = "";
-    if (only && !only(node.textContent)) return;
-    const ratio = sc.clientWidth / sc.scrollWidth;
-    if (ratio < 0.999) content.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(content).fontSize) * ratio * 10) / 10}px`;
+    fitted.set(d, { node, width, rule, content });
+    todo.push({ content, sc, fit: !only || only(node.textContent) });
   });
+  for (const t of todo) t.content.style.fontSize = "";
+  const sizes = todo.map((t) => {
+    if (!t.fit) return "";
+    const ratio = t.sc.clientWidth / t.sc.scrollWidth;
+    return ratio < 0.999 ? `${Math.floor(parseFloat(getComputedStyle(t.content).fontSize) * ratio * 10) / 10}px` : "";
+  });
+  todo.forEach((t, i) => (t.content.style.fontSize = sizes[i]));
 }
+/** What each code block was last fitted for. */
+const fitted = new WeakMap<HTMLElement, { node: PMNode; width: number; rule: string; content: HTMLElement }>();
 
 /** A diagram's drawing: box-drawing characters. */
 const isDiagram = (text: string) => /[┌┐└┘├┤┬┴┼│─╭╮╰╯▲▼◀▶]/.test(text);
@@ -451,6 +474,8 @@ export const pagination = $prose(
         },
       },
       view(view: EditorView) {
+        // The editor area hosts the sheets layer (style.css: .editor-host).
+        view.dom.parentElement?.classList.add("editor-host");
         let frame = 0;
         let shown: Layout | null = null;
 
@@ -508,7 +533,6 @@ export const pagination = $prose(
         // Leaving book layout: put back everything book layout moved.
         const unshift = () => {
           for (const el of view.dom.children) if (el instanceof HTMLElement && el.style.transform) el.style.transform = "";
-          if (!isPaged()) for (const el of view.dom.querySelectorAll<HTMLElement>(".cm-content[style*='font-size']")) el.style.fontSize = "";
           view.dom.style.removeProperty("--book-collapse");
           sheets?.remove();
           sheets = null;
@@ -520,11 +544,23 @@ export const pagination = $prose(
           if (!same) view.dispatch(view.state.tr.setMeta(pagesKey, { breaks, pages: breaks.length + 1 }).setMeta("addToHistory", false));
         };
 
-        const measure = () => {
+        // Since the last measure: the part of the document edits changed
+        // (null: nothing, or measure it all).
+        let dirty: { from: number; to: number } | null = null;
+        let all = true;
+        // The last page's used height, as last measured.
+        let lastUsedBefore = 0;
+        const measure = (whole = true) => {
+          all ||= whole;
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(() => {
             if (view.isDestroyed) return;
+            const wholeDoc = all || !dirty;
+            const edited = dirty;
+            all = false;
+            dirty = null;
             const mode = current();
+            transformed = mode === "a4-book";
             fitPages(view, mode);
             if (mode !== "a4-book") unshift();
             if (!isPaged()) {
@@ -550,20 +586,38 @@ export const pagination = $prose(
             // doesn't depend on itself.
             clearLineBreaks(view.dom);
             fitWideBlocks(view);
-            const widgets = [...view.dom.querySelectorAll<HTMLElement>(":scope > .page-break")];
-            const rowBreaks = [...view.dom.querySelectorAll<HTMLElement>(".row-break")];
-            // Everything page breaks added above an element: break widgets,
-            // and the space above rows that start a page.
-            const addedAbove = (el: HTMLElement) =>
-              widgets.filter((w) => w.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).reduce((h, w) => h + heightOf(w), 0) +
-              rowBreaks.filter((r) => r !== el && r.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && !r.contains(el)).reduce((h, r) => h + rowShift(r), 0);
-            const boxes: Box[] = [];
-            view.state.doc.forEach((node, pos) => {
+            // Everything page breaks added above each top-level element
+            // (break widgets, and the space above table rows and list items
+            // that start a page), in one pass down the document.
+            const above = new Map<Element, number>();
+            const rowBreaksIn = new Map<Element, HTMLElement[]>();
+            for (const r of view.dom.querySelectorAll<HTMLElement>(".row-break")) {
+              let top: HTMLElement = r;
+              while (top.parentElement && top.parentElement !== view.dom) top = top.parentElement;
+              rowBreaksIn.set(top, [...(rowBreaksIn.get(top) ?? []), r]);
+            }
+            let added = 0;
+            for (const child of view.dom.children) {
+              above.set(child, added);
+              if (!(child instanceof HTMLElement)) continue;
+              if (child.classList.contains("page-break")) added += heightOf(child);
+              else for (const r of rowBreaksIn.get(child) ?? []) added += rowShift(r);
+            }
+            // A row's: what's above its block, and the row breaks before it in the block.
+            const addedAboveRow = (block: HTMLElement, row: HTMLElement) => {
+              let h = above.get(block) ?? 0;
+              for (const r of rowBreaksIn.get(block) ?? []) {
+                if (r === row || r.contains(row) || !(r.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+                h += rowShift(r);
+              }
+              return h;
+            };
+            // One top-level block's boxes.
+            const boxesOf = (node: PMNode, pos: number, boxes: Box[]) => {
               const dom = view.nodeDOM(pos);
               if (!(dom instanceof HTMLElement) || dom.offsetParent === null) return; // hidden metadata
-              const above = addedAbove(dom);
               const cs = getComputedStyle(dom);
-              let top = layoutTop(dom, view.dom) - above;
+              let top = layoutTop(dom, view.dom) - (above.get(dom) ?? 0);
               // Widgets just above a block (a diagram's "Edit" bar) go to the
               // same page as it: its box starts at the first of them.
               let lead = 0;
@@ -571,7 +625,7 @@ export const pagination = $prose(
                 lead = layoutTop(dom, view.dom) - layoutTop(w, view.dom) + parseFloat(getComputedStyle(w).marginTop);
               }
               // The table's own row spacers aren't part of its height.
-              const inner = rowBreaks.filter((r) => dom.contains(r)).reduce((h, r) => h + rowShift(r), 0);
+              const inner = (rowBreaksIn.get(dom) ?? []).reduce((h, r) => h + rowShift(r), 0);
               const box = { pos, top: top - (lead || parseFloat(cs.marginTop)), bottom: top + heightOf(dom) - inner + parseFloat(cs.marginBottom), keep: keepWithNext(node) };
               top = top + 0;
               // A table can break between its rows, as in a word processor;
@@ -599,7 +653,7 @@ export const pagination = $prose(
                 node.forEach((row, _o, i) => {
                   // The space a break adds sits inside the row (above its
                   // content), so the row's top already excludes it.
-                  const y = layoutTop(rows[i], view.dom) - addedAbove(rows[i]);
+                  const y = layoutTop(rows[i], view.dom) - addedAboveRow(dom, rows[i]);
                   boxes.push({
                     pos: rpos,
                     top: i === 0 ? box.top : y,
@@ -609,12 +663,57 @@ export const pagination = $prose(
                   rpos += row.nodeSize;
                 });
               } else boxes.push(box);
-            });
-            const { breaks, lastUsed } = layout(boxes, contentHeight());
+            };
+
+            // After an edit, only from the page before the one it's on:
+            // nothing above it moved, so the breaks above stay. And only
+            // down to where a page starts at the same block as before:
+            // every page after that is as it was, so its breaks stay too.
+            const old = pagesKey.getState(view.state)!.breaks;
+            let keep = 0;
+            if (!wholeDoc && edited) {
+              // (A page that starts between two blocks, not inside a code
+              // block, table or list: measuring goes a whole block at a time.)
+              const size = view.state.doc.content.size;
+              const between = (b: PageBreak) => b.line === undefined && b.pos <= size && view.state.doc.resolve(b.pos).depth === 0;
+              let k = -1;
+              old.forEach((b, i) => between(b) && b.pos < edited.from && (k = i));
+              // The page before, which the edit may let take more.
+              let prevPage = k - 1;
+              while (prevPage >= 0 && !between(old[prevPage])) prevPage--;
+              keep = Math.max(0, prevPage + 1);
+            }
+            const startAt = keep ? old[keep - 1].pos : 0;
+            const blocks: [PMNode, number][] = [];
+            view.state.doc.forEach((node, pos) => void (pos >= startAt && blocks.push([node, pos])));
+            const boxes: Box[] = [];
+            let found: PageBreak[] = [];
+            let lastUsed = 0;
+            let tail: PageBreak[] | null = null;
+            const height = contentHeight();
+            for (let i = 0; i < blocks.length; ) {
+              // A few blocks at a time, checking after each lot whether the
+              // pages have come back into step with the last measure.
+              for (const end = Math.min(blocks.length, i + 24); i < end; i++) boxesOf(blocks[i][0], blocks[i][1], boxes);
+              ({ breaks: found, lastUsed } = layout(boxes, height));
+              if (wholeDoc || !edited || i >= blocks.length) continue;
+              const same = found.findIndex(
+                (b) => b.pos > edited.to && b.line === undefined && old.some((o) => o.pos === b.pos && o.line === undefined && Math.abs(o.fill - b.fill) < 1),
+              );
+              if (same >= 0) {
+                const from = old.findIndex((o) => o.pos === found[same].pos && o.line === undefined);
+                tail = old.slice(from + 1);
+                found = found.slice(0, same + 1);
+                break;
+              }
+            }
+            if (tail) lastUsed = lastUsedBefore;
+            lastUsedBefore = lastUsed;
+            const breaks = [...old.slice(0, keep), ...found, ...(tail ?? [])].map((b, i) => ({ ...b, page: i + 1 }));
             // For diagnosing layout problems from the browser's console.
-            (view.dom as HTMLElement & { simplesaurusPages?: unknown }).simplesaurusPages = { boxes, breaks };
+            (view.dom as HTMLElement & { simplesaurusPages?: unknown }).simplesaurusPages = { boxes, breaks, from: startAt };
             const pages = breaks.length + 1;
-            view.dom.style.setProperty("--last-fill", `${Math.max(0, contentHeight() - lastUsed)}px`);
+            view.dom.style.setProperty("--last-fill", `${Math.max(0, height - lastUsed)}px`);
             view.dom.dataset.pages = String(pages);
             publish(breaks);
             // The page's height has settled: take back the space the scaled
@@ -637,10 +736,19 @@ export const pagination = $prose(
         let width = -1;
         let heightOnly: number[] = [];
         let settled = false;
-        const fresh = () => {
+        const fresh = (whole = true) => {
           heightOnly = [];
           settled = false;
-          measure();
+          clearTimeout(checkTimer);
+          measure(whole);
+        };
+        // Heights that change by themselves (an image or a code editor
+        // loading) are measured again over the whole document, once things
+        // are quiet: an edit's own change of height is measured with the edit.
+        let checkTimer = 0;
+        const checkLater = () => {
+          clearTimeout(checkTimer);
+          checkTimer = window.setTimeout(() => measure(true), 600);
         };
         const ro = new ResizeObserver((entries) => {
           const w = Math.round(entries[entries.length - 1]?.contentRect.width ?? 0);
@@ -656,7 +764,7 @@ export const pagination = $prose(
             return;
           }
           heightOnly.push(now);
-          measure();
+          checkLater();
         });
         ro.observe(view.dom);
         // A narrower or wider window changes how much the pages are scaled.
@@ -674,15 +782,26 @@ export const pagination = $prose(
         };
         NARROW.addEventListener("change", onNarrow);
         // Text size and fonts change heights.
-        window.addEventListener("simplesaurus:settings", fresh);
+        const onSettings = () => fresh();
+        window.addEventListener("simplesaurus:settings", onSettings);
         sync();
         measure();
         return {
           update: (v, prev) => {
-            if (v.state.doc !== prev.doc) {
-              sync();
-              fresh();
+            if (v.state.doc === prev.doc) return;
+            // What changed, in this document's positions, added to what
+            // changed since the last measure.
+            const from = prev.doc.content.findDiffStart(v.state.doc.content);
+            if (from !== null) {
+              const end = prev.doc.content.findDiffEnd(v.state.doc.content);
+              const to = Math.max(from, end?.b ?? from);
+              const grew = v.state.doc.content.size - prev.doc.content.size;
+              dirty = dirty
+                ? { from: Math.min(dirty.from, from), to: Math.max(dirty.to >= from ? dirty.to + grew : dirty.to, to) }
+                : { from, to };
             }
+            sync();
+            fresh(false);
           },
           destroy: () => {
             unshift();
@@ -691,7 +810,8 @@ export const pagination = $prose(
             setPageZoom(1);
             const host = view.dom.parentElement as HTMLElement | null;
             if (host) host.style.transform = host.style.transformOrigin = host.style.width = host.style.marginBottom = "";
-            window.removeEventListener("simplesaurus:settings", fresh);
+            window.removeEventListener("simplesaurus:settings", onSettings);
+            clearTimeout(checkTimer);
             NARROW.removeEventListener("change", onNarrow);
             cancelAnimationFrame(frame);
             applyLayout(null);
