@@ -39,9 +39,12 @@ export interface Settings {
   aiSourceEvaluator: boolean;
   /** The source evaluator uses the 7B model rather than the 1.5B. */
   aiEvaluatorAccurate: boolean;
+  /** What the word count includes besides the writer's own text (word-count.ts). */
+  countCitations: boolean;
+  countReferences: boolean;
 }
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false };
 
 export let settings: Settings = { ...DEFAULTS };
 

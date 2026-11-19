@@ -1,4 +1,5 @@
 // First: in a browser that opened a share link, it stands in for the backend.
+import { wordCounter } from "./word-count";
 import { h, iconButton, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON } from "./icons";
 import { renderHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
@@ -81,6 +82,8 @@ setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => open
 onLibraryMoved(() => void showHome());
 /** The open document's Export window (Ctrl+Shift+E). */
 let openExportNow: (() => void) | null = null;
+/** The open document's word count breakdown (Ctrl+Shift+C). */
+let openWordCount: (() => void) | null = null;
 
 /** Leave the open document (asking first if people are in it) for the home page. */
 async function showHomeNow() {
@@ -223,6 +226,8 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   home.addEventListener("click", () => void showHome());
   titleEl = h("div", { class: "doc-name", textContent: guest ? guest.title : titleOf(markdown) });
   statusEl = h("span", { class: "status", textContent: builtIn ? "Read only" : isTemplate ? "Editing a template" : "" });
+  const wordsBtn = h("button", { class: "word-count", title: "Word count: what it includes (Ctrl+Shift+C)" });
+  openWordCount = () => wordsBtn.click();
 
   // Who else is in the document (shared documents).
   const presence = h("div", { class: "presence" });
@@ -438,6 +443,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
             isTemplate ? h("span", { class: "badge", textContent: "Template" }) : null,
             guest ? h("span", { class: "role-badge", textContent: { edit: "Can edit", suggest: "Suggesting", view: "Viewing" }[guest.role] }) : null,
             statusEl,
+            wordsBtn,
           ),
         ),
         h("span", { class: "spacer", dataset: { tauriDragRegion: "" } }),
@@ -514,6 +520,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     .use(metaHide)
     .use(attachmentsMeta)
     .use(docWatch)
+    .use(wordCounter(wordsBtn))
     .use(wordCompletion(() => {
       // Touch keyboards predict for themselves; read-only documents take no typing.
       const on = !readOnly && !guest && !matchMedia("(pointer: coarse)").matches;
@@ -700,6 +707,9 @@ document.addEventListener("keydown", (e) => {
   } else if (mod && e.altKey && e.key.toLowerCase() === "m" && crepe) {
     e.preventDefault();
     noteAtCursor();
+  } else if (mod && e.shiftKey && e.key.toLowerCase() === "c" && crepe) {
+    e.preventDefault();
+    openWordCount?.();
   } else if (mod && e.shiftKey && e.key.toLowerCase() === "e" && crepe) {
     e.preventDefault();
     openExportNow?.();

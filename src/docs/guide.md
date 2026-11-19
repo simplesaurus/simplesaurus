@@ -159,6 +159,16 @@ Right-click a cell to insert rows and columns, delete them, align a column, or d
 
 This documentation is the only read-only document. Editing tools are hidden, typing is ignored, it is never saved, and spelling isn't checked. **⋮ → Copy as Markdown** still works.
 
+### 4.5 Word count
+
+The count under the document's title ("1,234 words") updates as you type; with text selected it shows "120 of 1,234 words". Click it (or press **Ctrl+Shift+C**) for the breakdown:
+
+- **Your text**: headings, paragraphs, lists, tables and captions. Hidden metadata, diagram boxes and suggested deletions don't count; suggested additions do.
+- **In-text citations**: the words your citation style puts in the text, such as "(IBM, 2024)" in APA. Numbered styles add no words.
+- **Reference list**: the entries at the end.
+
+Most assignments count your text and in-text citations but not the reference list, so that's the default. Switch either on or off in the breakdown to match your brief; the choice is remembered for every document.
+
 ## 4a. Find and replace
 
 **Ctrl+F** (or **Ctrl+H**) opens the find bar over the document, with its replace field. **⇄** hides the replace field, and it stays hidden until you show it again. Any selected text is searched for straight away.
@@ -562,6 +572,7 @@ Hidden blocks are recognised only when the comment starts a line, so an example 
 | Ctrl+W | Back to the home page |
 | Ctrl+, | Settings |
 | Ctrl+Shift+E | Export |
+| Ctrl+Shift+C | Word count |
 | F1 | This documentation |
 | Ctrl+F | Find |
 | Ctrl+H (or Ctrl+Alt+F) | Find and replace |
