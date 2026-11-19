@@ -819,7 +819,8 @@ async function showConflicts() {
   const id = currentId;
   if (!id || !crepe || readOnly) return;
   document.querySelector(".conflict-bar")?.remove();
-  const rec = await clashesIn(id, currentText);
+  // (Closed while the record was read: no text, and nothing cleared.)
+  const rec = await clashesIn(id, () => (crepe && currentId === id ? currentText() : null));
   if (!rec || currentId !== id) return;
   const bar = conflictBar(rec, () =>
     openConflictEditor(rec, {

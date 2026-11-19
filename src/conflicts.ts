@@ -39,13 +39,16 @@ export function resolveText(text: string, clash: Clash, choice: string): string 
 export const waiting = (rec: ConflictRecord, text: string) => rec.clashes.filter((c) => resolveText(text, c, c.ours) !== null);
 
 /** A document's clashes still waiting; a record whose clashes have all been
- *  dealt with (by hand) is cleared. */
-export async function clashesIn(path: string, text: () => string): Promise<ConflictRecord | null> {
+ *  dealt with (by hand) is cleared. `text` gives the document's text, or
+ *  null when it has closed meanwhile (then nothing is cleared). */
+export async function clashesIn(path: string, text: () => string | null): Promise<ConflictRecord | null> {
   const rec = await invoke<ConflictRecord | null>("conflict_get", { path }).catch(() => null);
   if (!rec) return null;
   // (The document's text only when there's a record: in a long one, making
   // it takes a moment, on every opening otherwise.)
-  const left = waiting(rec, text());
+  const now = text();
+  if (now === null) return null;
+  const left = waiting(rec, now);
   if (!left.length) {
     await invoke("conflict_clear", { path }).catch(() => {});
     return null;

@@ -11,7 +11,8 @@ import { gfm } from "@milkdown/kit/preset/gfm";
 import { reviewSchema } from "../src/review/model";
 import { fileMarkdown, reviewPlugin } from "../src/review/plugin";
 import { metaToEnd } from "../src/format/meta";
-import { resolveText, waiting, type Clash } from "../src/conflicts";
+import { invoke } from "@tauri-apps/api/core";
+import { clashesIn, resolveText, waiting, type Clash } from "../src/conflicts";
 
 // As merge.rs writes a clash (its test "two computers work apart").
 const clash: Clash = {
@@ -32,6 +33,17 @@ describe("resolving a clash", () => {
   it("leaves a place already dealt with by hand", () => {
     expect(resolveText("# Notes\n\nSecond, both ways.\n", clash, clash.ours)).toBeNull();
     expect(waiting({ path: "n.md", from: "A", at: 0, clashes: [clash] }, "# Notes\n")).toEqual([]);
+  });
+
+  it("clears nothing when the document closed while its clashes were read", async () => {
+    const rec = { path: "n.md", from: "A", at: 0, clashes: [clash] };
+    const calls: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => (calls.push(cmd), cmd === "conflict_get" ? rec : null));
+    expect(await clashesIn("n.md", () => null)).toBeNull();
+    expect(calls).toEqual(["conflict_get"]);
+    // Still open, with the place already sorted out by hand: cleared.
+    expect(await clashesIn("n.md", () => "# Notes\n")).toBeNull();
+    expect(calls).toContain("conflict_clear");
   });
 
   it("finds the merge's text in the document as the editor saves it", async () => {
