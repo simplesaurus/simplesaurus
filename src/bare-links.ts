@@ -9,46 +9,42 @@ import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { invoke } from "@tauri-apps/api/core";
 import { settings } from "./settings";
 import { toast } from "./ui";
+import { descend, perBlock } from "./per-block";
 
 export interface BareLink { from: number; to: number; url: string; href: string }
 
 // http(s)://… or www.…, not ending in punctuation that usually closes a sentence.
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>()[\]{}"']+[^\s<>()[\]{}"'.,;:!?]/gi;
 
-const cache = new WeakMap<PMNode, BareLink[]>();
-
 /** Plain-text web addresses: not already links, not in code. */
-export function findBareLinks(doc: PMNode): BareLink[] {
-  const hit = cache.get(doc);
-  if (hit) return hit;
-  const out: BareLink[] = [];
-  doc.descendants((node, pos) => {
-    if (node.type.spec.code) return false;
-    if (!node.isTextblock) return true;
-    // Runs of plain text (no link or code mark), joined across adjacent nodes.
-    let runStart = -1;
-    let runText = "";
-    const flush = () => {
-      if (runStart < 0) return;
-      for (const m of runText.matchAll(URL_RE)) {
-        const url = m[0];
-        out.push({ from: runStart + m.index!, to: runStart + m.index! + url.length, url, href: /^www\./i.test(url) ? `https://${url}` : url });
-      }
-      runStart = -1;
-      runText = "";
-    };
-    node.forEach((child, offset) => {
-      const plain = child.isText && !child.marks.some((mk) => mk.type.name === "link" || mk.type.name === "inlineCode");
-      if (!plain) return flush();
-      if (runStart < 0) runStart = pos + 1 + offset;
-      runText += child.text;
-    });
-    flush();
-    return false;
-  });
-  cache.set(doc, out);
-  return out;
-}
+export const findBareLinks: (doc: PMNode) => BareLink[] = perBlock<BareLink>(
+  (top, at, out) =>
+    descend(top, at, (node, pos) => {
+      if (node.type.spec.code) return false;
+      if (!node.isTextblock) return true;
+      // Runs of plain text (no link or code mark), joined across adjacent nodes.
+      let runStart = -1;
+      let runText = "";
+      const flush = () => {
+        if (runStart < 0) return;
+        for (const m of runText.matchAll(URL_RE)) {
+          const url = m[0];
+          out.push({ from: runStart + m.index!, to: runStart + m.index! + url.length, url, href: /^www\./i.test(url) ? `https://${url}` : url });
+        }
+        runStart = -1;
+        runText = "";
+      };
+      node.forEach((child, offset) => {
+        const plain = child.isText && !child.marks.some((mk) => mk.type.name === "link" || mk.type.name === "inlineCode");
+        if (!plain) return flush();
+        if (runStart < 0) runStart = pos + 1 + offset;
+        runText += child.text;
+      });
+      flush();
+      return false;
+    }),
+  (l, by) => ({ ...l, from: l.from + by, to: l.to + by }),
+);
 
 export function makeLink(view: EditorView, link: BareLink, title?: string) {
   const { schema } = view.state;
@@ -67,16 +63,21 @@ export function makeAllLinks(view: EditorView) {
 }
 
 
+const drawn = new WeakMap<PMNode, DecorationSet | null>();
+
 export const bareLinks = $prose(
   () =>
     new Plugin({
       key: new PluginKey("bare-links"),
       props: {
         decorations(state) {
-          const links = findBareLinks(state.doc);
-          return links.length
-            ? DecorationSet.create(state.doc, links.map((l) => Decoration.inline(l.from, l.to, { class: "bare-link" })))
-            : null;
+          let set = drawn.get(state.doc);
+          if (set === undefined) {
+            const links = findBareLinks(state.doc);
+            set = links.length ? DecorationSet.create(state.doc, links.map((l) => Decoration.inline(l.from, l.to, { class: "bare-link" }))) : null;
+            drawn.set(state.doc, set);
+          }
+          return set;
         },
       },
       view(view) {

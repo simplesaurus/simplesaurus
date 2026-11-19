@@ -16,6 +16,7 @@
 //  - GitHub's parser rejects inline comments containing "--", so "--" in
 //    note/suggestion text is written as "-&#45;" and restored on load.
 
+import { descend, perBlock } from "../per-block";
 import { $markSchema } from "@milkdown/kit/utils";
 import { Fragment, type Mark, type Node as PMNode, type Schema } from "@milkdown/kit/prose/model";
 
@@ -317,25 +318,32 @@ export type Item =
   | { kind: "note"; id: string; text: string; from: number; to: number; quote: string }
   | { kind: "suggestion"; from: number; to: number; added: string; deleted: string; ranges: { type: "add" | "del"; from: number; to: number }[] };
 
-/** Everything the margin shows, in document order. */
-export function collectItems(doc: PMNode): Item[] {
-  const notes = new Map<string, Extract<Item, { kind: "note" }>>();
-  const suggestions: Extract<Item, { kind: "suggestion" }>[] = [];
-  doc.descendants((block, blockPos) => {
+type Note = Extract<Item, { kind: "note" }>;
+type Suggestion = Extract<Item, { kind: "suggestion" }>;
+
+const shiftItem = (i: Item, by: number): Item =>
+  i.kind === "note"
+    ? { ...i, from: i.from + by, to: i.to + by }
+    : { ...i, from: i.from + by, to: i.to + by, ranges: i.ranges.map((r) => ({ ...r, from: r.from + by, to: r.to + by })) };
+
+/** Notes (one piece per textblock they touch) and suggestions, per block. */
+const itemPieces = perBlock<Item>((top, at, out) =>
+  descend(top, at, (block, blockPos) => {
     if (!block.isTextblock) return true;
     interface Run { type: "add" | "del"; from: number; to: number; text: string }
     let run: Run | null = null as Run | null;
     const runs: Run[] = [];
+    let note: Note | null = null;
     block.forEach((c, offset) => {
       const pos = blockPos + 1 + offset;
-      const note = c.marks.find((m) => m.type.name === NOTE);
-      if (note) {
-        const id = note.attrs.id as string;
-        const n = notes.get(id);
-        if (n) {
-          n.to = pos + c.nodeSize;
-          n.quote += c.textContent;
-        } else notes.set(id, { kind: "note", id, text: note.attrs.text, from: pos, to: pos + c.nodeSize, quote: c.textContent });
+      const mark = c.marks.find((m) => m.type.name === NOTE);
+      const open = note as Note | null;
+      if (mark && open && open.id === mark.attrs.id) {
+        open.to = pos + c.nodeSize;
+        open.quote += c.textContent;
+      } else if (mark) {
+        note = { kind: "note", id: mark.attrs.id, text: mark.attrs.text, from: pos, to: pos + c.nodeSize, quote: c.textContent };
+        out.push(note);
       }
       const type = c.marks.some((m) => m.type.name === ADD) ? "add" : c.marks.some((m) => m.type.name === DEL) ? "del" : null;
       if (type && run && run.type === type && run.to === pos) {
@@ -352,13 +360,33 @@ export function collectItems(doc: PMNode): Item[] {
       const b = runs[i + 1];
       if (b && a.to === b.from && a.type !== b.type) {
         const [d, ad] = a.type === "del" ? [a, b] : [b, a];
-        suggestions.push({ kind: "suggestion", from: a.from, to: b.to, added: ad.text, deleted: d.text, ranges: [a, b] });
+        out.push({ kind: "suggestion", from: a.from, to: b.to, added: ad.text, deleted: d.text, ranges: [a, b] });
         i++;
       } else {
-        suggestions.push({ kind: "suggestion", from: a.from, to: a.to, added: a.type === "add" ? a.text : "", deleted: a.type === "del" ? a.text : "", ranges: [a] });
+        out.push({ kind: "suggestion", from: a.from, to: a.to, added: a.type === "add" ? a.text : "", deleted: a.type === "del" ? a.text : "", ranges: [a] });
       }
     }
     return false;
-  });
-  return [...notes.values(), ...suggestions].sort((x, y) => x.from - y.from);
+  }), shiftItem);
+
+const itemsCache = new WeakMap<PMNode, Item[]>();
+
+/** Everything the margin shows, in document order. */
+export function collectItems(doc: PMNode): Item[] {
+  const hit = itemsCache.get(doc);
+  if (hit) return hit;
+  const notes = new Map<string, Note>();
+  const suggestions: Suggestion[] = [];
+  for (const i of itemPieces(doc)) {
+    if (i.kind === "suggestion") suggestions.push(i);
+    else {
+      // A note across several blocks: one item from its start to its end.
+      const n = notes.get(i.id);
+      if (n) notes.set(i.id, { ...n, to: i.to, quote: n.quote + i.quote });
+      else notes.set(i.id, i);
+    }
+  }
+  const items = [...notes.values(), ...suggestions].sort((x, y) => x.from - y.from);
+  itemsCache.set(doc, items);
+  return items;
 }
