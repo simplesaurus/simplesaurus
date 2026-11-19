@@ -35,6 +35,7 @@ use axum::{
     Json, Router,
 };
 
+mod admin;
 mod backup;
 mod state;
 use state::{Member, Role, Store};
@@ -74,6 +75,7 @@ struct App {
     data: PathBuf,
     store: Arc<Store>,
     public_url: Arc<Mutex<Option<String>>>,
+    started: std::time::Instant,
 }
 
 impl App {
@@ -187,6 +189,7 @@ fn router(app: App) -> Router {
         .route("/api/rooms", post(open_room).delete(close_room))
         .route("/git/{*path}", axum::routing::any(git).layer(axum::extract::DefaultBodyLimit::max(backup::MAX_PUSH)))
         .route("/healthz", get(|| async { "ok" }))
+        .merge(admin::routes())
         .with_state(app.clone());
     api.merge(app.relay.router(Arc::new(NoSite)))
 }
@@ -291,7 +294,7 @@ async fn serve(args: &[String], data: PathBuf) {
     if store.orgs().is_empty() {
         eprintln!("Not set up yet: simplesaurus-server setup \"Organisation\" \"Your name\" --data {}", data.display());
     }
-    let app = App { relay: Relay::default(), data: data.clone(), store: store.clone(), public_url: Arc::new(Mutex::new(public_url)) };
+    let app = App { relay: Relay::default(), data: data.clone(), store: store.clone(), public_url: Arc::new(Mutex::new(public_url)), started: std::time::Instant::now() };
     // Kept documents: loaded now, saved every few seconds.
     app.relay.keep_in(data.join("rooms"));
     let saver = app.relay.clone();
@@ -354,7 +357,7 @@ mod tests {
         let vic = store.add_member("Vic", "Acme", Role::View, false, false).unwrap();
         store.add_org("Globex").unwrap();
         let gus = store.add_member("Gus", "Globex", Role::Edit, false, false).unwrap();
-        let app = App { relay: Relay::default(), data: data.clone(), store: Arc::new(store), public_url: Arc::new(Mutex::new(None)) };
+        let app = App { relay: Relay::default(), data: data.clone(), store: Arc::new(store), public_url: Arc::new(Mutex::new(None)), started: std::time::Instant::now() };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, router(app)).await.unwrap() });
