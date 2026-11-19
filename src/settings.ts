@@ -133,8 +133,9 @@ function serverBox(): HTMLElement {
     if (!settings.serverUrl) return void (status.textContent = "Not set: sharing works on this network only.");
     status.textContent = "Checking…";
     try {
-      const name = await invoke<string>("server_check", { url: settings.serverUrl, key: settings.serverKey });
-      status.textContent = `Connected as ${name}. Share now makes links that work from any network.`;
+      const me = await invoke<{ name: string; organisation: string }>("server_check", { url: settings.serverUrl, key: settings.serverKey });
+      const org = await invoke<{ folder: string }>("org_join");
+      status.textContent = `Connected as ${me.name}, in ${me.organisation}. Its shared folder is “${org.folder}” in your library.`;
     } catch (e) {
       status.textContent = String(e);
     }

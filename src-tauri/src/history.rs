@@ -14,6 +14,11 @@
 //!
 //! Left out of history: the trash, Simplesaurus's own hidden files, and
 //! anything else hidden.
+//!
+//! The organisation's shared folder (a Simplesaurus Server) has a history
+//! of its own, `.simplesaurus/org.git` with that folder as its working
+//! folder, which all the organisation's members sync with; the library's
+//! history leaves the folder out. [`Hist`] says which one.
 
 use git2::{DiffFindOptions, DiffOptions, IndexAddOption, Oid, Repository, RepositoryInitOptions, Signature, Sort};
 use serde::Serialize;
@@ -29,29 +34,84 @@ pub const AGENT_WRITES: &str = "agent-writes";
 
 /// What git leaves out: everything hidden, and the trash.
 const EXCLUDE: &str = "# Simplesaurus: not part of the library's history\n.*\n!.attachments/\n.trash/\n";
+/// Where the name of the organisation's folder is kept, once the app knows it.
+const ORG_FOLDER: &str = "org";
 
-fn git_dir(root: &Path) -> PathBuf {
-    root.join(DIR).join(GIT_DIR)
+/// The organisation's shared folder in this library, if there is one.
+pub fn org_folder(root: &Path) -> Option<String> {
+    fs::read_to_string(root.join(DIR).join(ORG_FOLDER)).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
-/// The library's history repository, made on first use.
-pub fn open(root: &Path) -> Result<Repository, String> {
-    let gd = git_dir(root);
+/// Record the organisation's folder (`None`: no organisation).
+pub fn set_org_folder(root: &Path, folder: Option<&str>) -> Result<(), String> {
+    let file = root.join(DIR).join(ORG_FOLDER);
+    match folder {
+        Some(f) => {
+            fs::create_dir_all(root.join(DIR)).map_err(|e| e.to_string())?;
+            fs::write(file, f).map_err(|e| e.to_string())
+        }
+        None => {
+            let _ = fs::remove_file(file);
+            Ok(())
+        }
+    }
+}
+
+/// A history: a git repository whose data is in `git_dir`, for the files in
+/// `work`, leaving out what `exclude` lists.
+#[derive(Clone, Debug)]
+pub struct Hist {
+    pub work: PathBuf,
+    pub git_dir: PathBuf,
+    exclude: String,
+}
+
+impl Hist {
+    /// The library's, which leaves out the organisation's folder.
+    pub fn library(root: &Path) -> Hist {
+        let mut exclude = EXCLUDE.to_owned();
+        if let Some(f) = org_folder(root) {
+            exclude.push_str(&format!("/{f}/\n"));
+        }
+        Hist { work: root.to_path_buf(), git_dir: root.join(DIR).join(GIT_DIR), exclude }
+    }
+
+    /// The organisation's shared folder's, if the library has one.
+    pub fn org(root: &Path) -> Option<Hist> {
+        let f = org_folder(root)?;
+        Some(Hist { work: root.join(f), git_dir: root.join(DIR).join("org.git"), exclude: EXCLUDE.to_owned() })
+    }
+}
+
+/// The history a library path belongs to, and the path within it: a
+/// document in the organisation's folder is in that folder's history.
+pub fn for_path(root: &Path, path: &str) -> (Hist, String) {
+    if let (Some(f), Some(org)) = (org_folder(root), Hist::org(root)) {
+        if let Some(rest) = path.strip_prefix(&format!("{f}/")) {
+            return (org, rest.to_owned());
+        }
+    }
+    (Hist::library(root), path.to_owned())
+}
+
+/// A history's repository, made on first use.
+pub fn open_at(h: &Hist) -> Result<Repository, String> {
+    let (gd, root) = (&h.git_dir, &h.work);
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let repo = if gd.join("HEAD").exists() {
         Repository::open_bare(&gd).map_err(|e| e.to_string())?
     } else {
-        fs::create_dir_all(&gd).map_err(|e| e.to_string())?;
+        fs::create_dir_all(gd).map_err(|e| e.to_string())?;
         let mut opts = RepositoryInitOptions::new();
         opts.bare(false).no_dotgit_dir(true).workdir_path(root).initial_head("main");
-        let r = Repository::init_opts(&gd, &opts).map_err(|e| e.to_string())?;
-        fs::write(gd.join("info").join("exclude"), EXCLUDE).map_err(|e| e.to_string())?;
-        r
+        Repository::init_opts(gd, &opts).map_err(|e| e.to_string())?
     };
-    // Libraries made before a change to the list get the new one.
+    // Kept up to date (a library made before a change to the list, or one
+    // that has just joined an organisation).
     let exclude = gd.join("info").join("exclude");
-    if fs::read_to_string(&exclude).ok().as_deref() != Some(EXCLUDE) {
+    if fs::read_to_string(&exclude).ok().as_deref() != Some(h.exclude.as_str()) {
         fs::create_dir_all(gd.join("info")).map_err(|e| e.to_string())?;
-        fs::write(&exclude, EXCLUDE).map_err(|e| e.to_string())?;
+        fs::write(&exclude, &h.exclude).map_err(|e| e.to_string())?;
     }
     repo.set_workdir(root, false).map_err(|e| e.to_string())?;
     Ok(repo)
@@ -74,10 +134,16 @@ fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map(|(f, _)| f).unwrap_or("")
 }
 
-/// Commit whatever has changed since the last commit. Returns the new
-/// commit's id, or None when nothing changed.
+/// Commit whatever has changed in the library since the last commit.
+/// Returns the new commit's id, or None when nothing changed.
 pub fn commit(root: &Path, author: &str) -> Result<Option<String>, String> {
-    let repo = open(root)?;
+    commit_at(&Hist::library(root), author)
+}
+
+/// Commit whatever has changed in a history's files since its last commit.
+pub fn commit_at(h: &Hist, author: &str) -> Result<Option<String>, String> {
+    let repo = open_at(h)?;
+    let root = h.work.as_path();
     let mut index = repo.index().map_err(|e| e.to_string())?;
     // Everything in the library, as it is now (deleted files drop out).
     index.add_all(["*"].iter(), IndexAddOption::DEFAULT, None).map_err(|e| e.to_string())?;
@@ -150,8 +216,8 @@ pub struct Version {
 
 /// The versions of the document now at `path`, newest first, following it
 /// back through renames and moves. Only versions where it changed.
-pub fn versions(root: &Path, path: &str, limit: usize) -> Result<Vec<Version>, String> {
-    let repo = open(root)?;
+pub fn versions(h: &Hist, path: &str, limit: usize) -> Result<Vec<Version>, String> {
+    let repo = open_at(h)?;
     let Ok(head) = repo.head().and_then(|h| h.peel_to_commit()) else { return Ok(Vec::new()) };
     let mut walk = repo.revwalk().map_err(|e| e.to_string())?;
     walk.push(head.id()).map_err(|e| e.to_string())?;
@@ -198,8 +264,8 @@ pub fn versions(root: &Path, path: &str, limit: usize) -> Result<Vec<Version>, S
 }
 
 /// A document's text in one version.
-pub fn read(root: &Path, id: &str, path: &str) -> Result<String, String> {
-    let repo = open(root)?;
+pub fn read(h: &Hist, id: &str, path: &str) -> Result<String, String> {
+    let repo = open_at(h)?;
     let c = repo.find_commit(Oid::from_str(id).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let entry = c.tree().map_err(|e| e.to_string())?.get_path(Path::new(path)).map_err(|_| "That version doesn't have this document.".to_string())?;
     let blob = repo.find_blob(entry.id()).map_err(|e| e.to_string())?;
@@ -274,14 +340,14 @@ mod tests {
         fs::write(root.join(DIR).join(AGENT_WRITES), "2026/caching-notes-revised.md\n").unwrap();
         commit(&root, "Ollie").unwrap();
 
-        let v = versions(&root, "2026/caching-notes-revised.md", 50).unwrap();
+        let v = versions(&Hist::library(&root), "2026/caching-notes-revised.md", 50).unwrap();
         let summaries: Vec<_> = v.iter().map(|x| x.summary.as_str()).collect();
         assert_eq!(summaries, ["Moved Caching notes, revised to 2026", "Renamed Caching notes, revised", "Edited Caching notes", "Started the history (1 documents)"]);
         assert!(v[0].agent && !v[1].agent);
         assert_eq!(v[3].path, "a.md");
-        assert_eq!(read(&root, &v[2].id, &v[2].path).unwrap(), "# Caching notes\n\nOne. Two.\n");
+        assert_eq!(read(&Hist::library(&root), &v[2].id, &v[2].path).unwrap(), "# Caching notes\n\nOne. Two.\n");
         // The trash isn't history.
-        assert!(read(&root, &v[3].id, ".trash/old.md").is_err());
+        assert!(read(&Hist::library(&root), &v[3].id, ".trash/old.md").is_err());
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -292,7 +358,7 @@ mod tests {
         commit(&root, "").unwrap();
         fs::remove_file(root.join("b.md")).unwrap();
         let id = commit(&root, "").unwrap().unwrap();
-        let repo = open(&root).unwrap();
+        let repo = open_at(&Hist::library(&root)).unwrap();
         let msg = repo.find_commit(Oid::from_str(&id).unwrap()).unwrap().message().unwrap().to_owned();
         assert!(msg.starts_with("Deleted Bee"), "{msg}");
         fs::remove_dir_all(&root).unwrap();
@@ -308,7 +374,7 @@ mod tests {
         fs::write(root.join(".attachments/brief-1.pdf"), b"%PDF").unwrap();
         fs::write(root.join(".scratch/x.md"), "# X\n").unwrap();
         // A library made before attachments: the old list, which skipped them.
-        let gd = git_dir(&root);
+        let gd = Hist::library(&root).git_dir;
         fs::create_dir_all(gd.join("info")).unwrap();
         commit(&root, "Test").unwrap();
         let repo = Repository::open_bare(&gd).unwrap();

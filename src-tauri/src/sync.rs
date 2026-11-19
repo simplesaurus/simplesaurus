@@ -16,8 +16,9 @@
 //! sign-in people already have for their remote (SSH keys, `gh auth
 //! login`, a credential helper) just works. Everything else is done here.
 
+use crate::history::{self, Hist};
 use crate::library::write_atomic;
-use crate::{history, merge};
+use crate::merge;
 use git2::{ObjectType, Repository, Signature, Tree};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -30,7 +31,8 @@ const REMOTE_REF: &str = "refs/remotes/origin/main";
 
 #[derive(Serialize, Debug, Default, Clone)]
 pub struct Outcome {
-    /// "pushed", "pulled", "merged", "up to date", "busy".
+    /// "pushed", "pulled", "merged", "up to date", "busy", or "offline"
+    /// (the remote can't be reached: the changes wait here, committed).
     pub result: String,
     /// Files changed in the library by the sync.
     pub changed: Vec<String>,
@@ -38,12 +40,20 @@ pub struct Outcome {
     pub with_suggestions: Vec<String>,
 }
 
-/// Run git on the library's history. `key` is the access key when the
-/// remote is a Simplesaurus Server: sent as a header, passed in git's
-/// environment (not its command line, which other programs can see) and
-/// never written into the URL or the repository's settings.
-fn git(root: &Path, key: Option<&str>, args: &[&str]) -> Result<String, String> {
-    let gd = root.join(history::DIR).join("history.git");
+/// What `git` says when the remote can't be reached at all: offline, not a fault.
+const OFFLINE: &str = "offline";
+fn unreachable(err: &str) -> bool {
+    ["Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "Network is unreachable", "Could not resolve hostname", "Operation timed out"]
+        .iter()
+        .any(|m| err.contains(m))
+}
+
+/// Run git on a history. `key` is the access key when the remote is a
+/// Simplesaurus Server: sent as a header, passed in git's environment (not
+/// its command line, which other programs can see) and never written into
+/// the URL or the repository's settings.
+fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
+    let (gd, root) = (&h.git_dir, &h.work);
     let mut cmd = Command::new("git");
     if let Some(key) = key {
         cmd.env("GIT_CONFIG_COUNT", "1")
@@ -66,7 +76,9 @@ fn git(root: &Path, key: Option<&str>, args: &[&str]) -> Result<String, String> 
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
         let last = err.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("git failed").trim().to_owned();
-        Err(if err.contains("Authentication failed") || err.contains("could not read Username") || err.contains("Permission denied") {
+        Err(if unreachable(&err) {
+            OFFLINE.to_owned()
+        } else if err.contains("Authentication failed") || err.contains("could not read Username") || err.contains("Permission denied") {
             format!("The remote refused to let this computer in. Set up git's sign-in for it (an SSH key, or `gh auth login` for GitHub), then sync again. ({last})")
         } else {
             last
@@ -74,9 +86,14 @@ fn git(root: &Path, key: Option<&str>, args: &[&str]) -> Result<String, String> 
     }
 }
 
-/// Point the history at `url` (empty: stop syncing).
+/// Point the library's history at `url` (empty: stop syncing).
 pub fn set_remote(root: &Path, url: &str) -> Result<(), String> {
-    let repo = history::open(root)?;
+    set_remote_at(&Hist::library(root), url)
+}
+
+/// Point a history at `url` (empty: stop syncing).
+pub fn set_remote_at(h: &Hist, url: &str) -> Result<(), String> {
+    let repo = history::open_at(h)?;
     let url = url.trim();
     if url.is_empty() {
         let _ = repo.remote_delete("origin");
@@ -120,16 +137,29 @@ fn copy_name(root: &Path, path: &str, taken: &BTreeSet<String>) -> String {
         .unwrap()
 }
 
-/// Sync now. `author` names this computer's person in a merge; `key` is the
-/// access key when the remote is a Simplesaurus Server.
+/// Sync the library now. `author` names this computer's person in a merge;
+/// `key` is the access key when the remote is a Simplesaurus Server.
 pub fn sync(root: &Path, author: &str, key: Option<&str>) -> Result<Outcome, String> {
-    let push = || git(root, key, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")]);
-    history::commit(root, author)?;
-    let repo = history::open(root)?;
+    sync_at(&Hist::library(root), author, key)
+}
+
+/// Sync a history now. Unreachable remote: committed here, "offline".
+pub fn sync_at(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, String> {
+    match sync_inner(h, author, key) {
+        Err(e) if e == OFFLINE => Ok(Outcome { result: OFFLINE.into(), ..Default::default() }),
+        r => r,
+    }
+}
+
+fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, String> {
+    let root = h.work.as_path();
+    let push = || git(h, key, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")]);
+    history::commit_at(h, author)?;
+    let repo = history::open_at(h)?;
     if repo.find_remote("origin").is_err() {
         return Err("No remote to sync with: add one in Settings → History.".into());
     }
-    git(root, key, &["fetch", "--quiet", "origin"])?;
+    git(h, key, &["fetch", "--quiet", "origin"])?;
     let local = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
     let remote = repo.find_reference(REMOTE_REF).ok().and_then(|r| r.peel_to_commit().ok());
     let (local, remote) = match (local, remote) {
@@ -321,6 +351,51 @@ mod tests {
         for d in [remote, a, b] {
             fs::remove_dir_all(d).unwrap();
         }
+    }
+
+    #[test]
+    fn an_organisation_folder_syncs_apart_from_the_library() {
+        let remote = dir("org-remote");
+        assert!(Command::new("git").args(["init", "--bare", "-q", "-b", "main"]).arg(&remote).status().unwrap().success());
+        let url = remote.to_string_lossy().into_owned();
+        let (a, b) = (dir("org-a"), dir("org-b"));
+        for lib in [&a, &b] {
+            history::set_org_folder(lib, Some("Acme")).unwrap();
+            set_remote_at(&Hist::org(lib).unwrap(), &url).unwrap();
+        }
+        fs::write(a.join("private.md"), "# Mine\n").unwrap();
+        fs::create_dir_all(a.join("Acme")).unwrap();
+        fs::write(a.join("Acme/plan.md"), "# Plan\n").unwrap();
+        // The library's history leaves the organisation's folder out…
+        history::commit(&a, "A").unwrap();
+        let lib = history::open_at(&Hist::library(&a)).unwrap();
+        let tree = lib.head().unwrap().peel_to_tree().unwrap();
+        assert!(tree.get_path(Path::new("private.md")).is_ok() && tree.get_path(Path::new("Acme/plan.md")).is_err());
+        // …which syncs on its own, and reaches the other member.
+        assert_eq!(sync_at(&Hist::org(&a).unwrap(), "A", None).unwrap().result, "pushed");
+        assert_eq!(sync_at(&Hist::org(&b).unwrap(), "B", None).unwrap().result, "pulled");
+        assert_eq!(fs::read_to_string(b.join("Acme/plan.md")).unwrap(), "# Plan\n");
+        assert!(!b.join("private.md").exists() && !remote.join("private.md").exists());
+        for d in [remote, a, b] {
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_unreachable_server_is_offline_not_a_fault() {
+        let a = dir("offline");
+        history::set_org_folder(&a, Some("Acme")).unwrap();
+        let org = Hist::org(&a).unwrap();
+        // Nothing listens on port 9 here.
+        set_remote_at(&org, "http://127.0.0.1:9/git/org.git").unwrap();
+        fs::create_dir_all(a.join("Acme")).unwrap();
+        fs::write(a.join("Acme/plan.md"), "# Written offline\n").unwrap();
+        let r = sync_at(&org, "A", Some("plk_x")).unwrap();
+        assert_eq!(r.result, "offline");
+        // Committed here all the same, ready for when the server is back.
+        let repo = history::open_at(&org).unwrap();
+        assert!(repo.head().unwrap().peel_to_tree().unwrap().get_path(Path::new("plan.md")).is_ok());
+        fs::remove_dir_all(a).unwrap();
     }
 
     /// A bare remote, and two empty libraries using it.

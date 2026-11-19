@@ -47,7 +47,24 @@ fn commit_history() -> Result<Option<String>, String> {
         return Ok(None);
     }
     let author = config["shareName"].as_str().unwrap_or("").to_owned();
-    history::commit(&library_dir()?, &author)
+    let root = library_dir()?;
+    // The organisation's folder has its own history (history.rs).
+    let org = match history::Hist::org(&root) {
+        Some(h) => history::commit_at(&h, &author)?,
+        None => None,
+    };
+    Ok(history::commit(&root, &author)?.or(org))
+}
+
+/// Sync the organisation's shared folder with the server, if this library
+/// has one. None: no organisation.
+fn run_org_sync() -> Option<Result<sync::Outcome, String>> {
+    let root = library_dir().ok()?;
+    let org = history::Hist::org(&root)?;
+    let (_, key) = server().ok()?;
+    let _one = lock(&HISTORY);
+    let author = read_config()["shareName"].as_str().unwrap_or("").to_owned();
+    Some(sync::sync_at(&org, &author, Some(&key)))
 }
 
 /// Sync the history with its remote.
@@ -85,7 +102,11 @@ fn history_commit() -> Result<Option<String>, String> {
 #[tauri::command(async)]
 fn history_versions(id: String) -> Result<Vec<history::Version>, String> {
     doc_path(&id)?;
-    history::versions(&library_dir()?, &id, 200)
+    let root = library_dir()?;
+    let (h, inner) = history::for_path(&root, &id);
+    // Paths in the library's terms, whichever history the document is in.
+    let prefix = id.strip_suffix(&inner).unwrap_or("").to_owned();
+    Ok(history::versions(&h, &inner, 200)?.into_iter().map(|v| history::Version { path: format!("{prefix}{}", v.path), ..v }).collect())
 }
 
 /// A document's text in one version (`path`: its path in that version).
@@ -94,7 +115,8 @@ fn history_read(version: String, path: String) -> Result<String, String> {
     if !valid_id(&path) {
         return Err("invalid document path".into());
     }
-    history::read(&library_dir()?, &version, &path)
+    let (h, inner) = history::for_path(&library_dir()?, &path);
+    history::read(&h, &version, &inner)
 }
 
 /// Merge two versions of a document from a common one (merge.rs): for a
@@ -133,11 +155,62 @@ async fn server_call(method: reqwest::Method, path: &str, body: Option<serde_jso
     Ok(r.json().await.unwrap_or(serde_json::Value::Null))
 }
 
-/// Check a server address and key (Settings): the member's name.
+/// Check a server address and key (Settings): who the key belongs to
+/// (name, organisation, role, org_admin, server_admin).
 #[tauri::command]
-async fn server_check(url: String, key: String) -> Result<String, String> {
-    let v = server_call(reqwest::Method::GET, "/api/me", None, url.trim().trim_end_matches('/'), key.trim()).await?;
-    Ok(v["name"].as_str().unwrap_or("").to_owned())
+async fn server_check(url: String, key: String) -> Result<serde_json::Value, String> {
+    server_call(reqwest::Method::GET, "/api/me", None, url.trim().trim_end_matches('/'), key.trim()).await
+}
+
+/// A folder name from an organisation's name: no path separators, no
+/// leading dots (hidden), at most 80 characters.
+fn folder_name(org: &str) -> String {
+    let n: String = org.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '-' } else { c }).take(80).collect();
+    let n = n.trim().trim_start_matches('.').trim().to_owned();
+    if n.is_empty() { "Shared".into() } else { n }
+}
+
+/// Join the server's organisation (Settings, once the key checks out): its
+/// shared folder appears in the library, synced with the server. A folder
+/// of private documents that happens to have the organisation's name is
+/// left alone: the shared one is then "<name> (shared)".
+#[tauri::command]
+async fn org_join() -> Result<serde_json::Value, String> {
+    let (url, key) = server()?;
+    let me = server_call(reqwest::Method::GET, "/api/me", None, &url, &key).await?;
+    let org = me["organisation"].as_str().filter(|o| !o.is_empty()).ok_or("This server has no organisation for that key.")?.to_owned();
+    let root = library_dir()?;
+    let _one = lock(&HISTORY);
+    let folder = match history::org_folder(&root) {
+        Some(f) => f,
+        None => {
+            let name = folder_name(&org);
+            let taken = root.join(&name).read_dir().is_ok_and(|mut d| d.next().is_some());
+            if taken { format!("{name} (shared)") } else { name }
+        }
+    };
+    history::set_org_folder(&root, Some(&folder))?;
+    let org_hist = history::Hist::org(&root).ok_or("no organisation folder")?;
+    sync::set_remote_at(&org_hist, &format!("{url}/git/org.git"))?;
+    Ok(serde_json::json!({ "organisation": org, "folder": folder, "role": me["role"], "org_admin": me["org_admin"], "server_admin": me["server_admin"] }))
+}
+
+/// Stop syncing the organisation's folder (the server was removed from
+/// Settings). Its documents stay in the library, as ordinary documents.
+#[tauri::command(async)]
+fn org_leave() -> Result<(), String> {
+    let root = library_dir()?;
+    let _one = lock(&HISTORY);
+    if let Some(org) = history::Hist::org(&root) {
+        sync::set_remote_at(&org, "")?;
+    }
+    history::set_org_folder(&root, None)
+}
+
+/// Sync the organisation's folder now.
+#[tauri::command]
+async fn org_sync() -> Result<sync::Outcome, String> {
+    tauri::async_runtime::spawn_blocking(|| run_org_sync().unwrap_or_else(|| Err("This library isn't in an organisation.".into()))).await.map_err(|e| e.to_string())?
 }
 
 /// Open a room on the sharing server for a document: its links.
@@ -182,9 +255,12 @@ pub fn run() {
             }
             // Version history: a commit once the library has been quiet, and
             // with a remote, a sync after it and every few minutes.
+            // The organisation's shared folder: after a commit, and every
+            // minute, so colleagues' changes arrive soon.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let mut since_sync = std::time::Instant::now();
+                let mut since_org = std::time::Instant::now();
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(5));
                     let committed = COMMITTER.due() && commit_history().ok().flatten().is_some();
@@ -193,6 +269,12 @@ pub fn run() {
                         since_sync = std::time::Instant::now();
                         let outcome = run_sync();
                         let _ = handle.emit("history-synced", outcome.map_err(|e| e.to_string()));
+                    }
+                    if committed || since_org.elapsed() >= std::time::Duration::from_secs(60) {
+                        since_org = std::time::Instant::now();
+                        if let Some(outcome) = run_org_sync() {
+                            let _ = handle.emit("org-synced", outcome.map_err(|e| e.to_string()));
+                        }
                     }
                 }
             });
@@ -249,6 +331,9 @@ pub fn run() {
             server_share_open,
             server_share_close,
             history_sync,
+            org_join,
+            org_leave,
+            org_sync,
             history_set_remote,
             history_versions,
             history_read,
