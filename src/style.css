@@ -186,6 +186,9 @@ input { font: inherit; color: inherit; }
 /* ------------------------------------------------------------------- home */
 
 .home { min-height: 100%; display: flex; flex-direction: column; }
+/* Behind an open document (home.ts parkHome): not drawn, but its layout
+   kept, so coming back to it is at once. */
+.home.parked { content-visibility: hidden; position: absolute; inset: 0; }
 
 .app-bar {
   position: sticky;
@@ -260,6 +263,8 @@ input { font: inherit; color: inherit; }
 .thumb {
   position: relative;
   overflow: hidden;
+  /* A picture of fixed size: laid out and drawn on its own. */
+  contain: content;
   background: var(--page);
   pointer-events: none;
 }
@@ -677,6 +682,7 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
    with rounded corners all round (square when maximised). */
 html, body { background: transparent; }
 #app {
+  position: relative;
   height: 100vh;
   overflow: auto;
   background: var(--app-bg);
@@ -1665,7 +1671,11 @@ html.guest .window-controls { display: none; }
 .confirm-dialog h2 { font-size: 17px; line-height: 1.35; }
 
 /* ------------------------------------------------- a source beside the doc */
-.editor-body { flex: 1; min-height: 0; display: flex; }
+.editor-body { flex: 1; min-height: 0; display: flex; position: relative; }
+/* A side panel's first frame (side-panel.ts): over the document, not beside it. */
+.editor-body > .arriving { position: absolute; top: 0; bottom: 0; z-index: 5; box-shadow: var(--shadow-page); }
+.editor-body > .attach-panel.arriving { left: 0; }
+.editor-body > .source-panel.arriving { right: 0; }
 .editor-body > .editor-center { flex: 1; min-width: 0; display: flex; position: relative; }
 .editor-center > .editor-root { flex: 1; min-width: 0; }
 .source-panel { position: relative; width: min(44%, 640px); min-width: 300px; display: flex; flex-direction: column; background: var(--surface); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }

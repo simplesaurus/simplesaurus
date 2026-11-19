@@ -4,7 +4,7 @@
 import { wordCounter } from "./word-count";
 import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON } from "./icons";
-import { renderHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
+import { renderHome, parkHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
 import { guestToken } from "./guest-shim";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -488,7 +488,8 @@ export function showOpening(title: string, template = false) {
   if (crepe || guestToken) return;
   // (Built for a template's id when it's a template: its own badge and buttons.)
   prepared = { id: "*", builtIn: false, screen: buildScreen(template ? "Templates/new" : "", { builtIn: false, guest: null, title }) };
-  app.replaceChildren(prepared.screen.page);
+  parkHome(app);
+  app.append(prepared.screen.page);
 }
 
 async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
@@ -507,7 +508,8 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   openWordCount = () => wordsBtn.click();
   presenceFor = showPresence;
   openExportNow = openExport;
-  app.replaceChildren(screen.page);
+  parkHome(app);
+  app.append(screen.page);
   // A guest's document arrives from the host (through the shared document).
   let markdown: string;
   try {

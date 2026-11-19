@@ -77,12 +77,24 @@ function keepCards(docs: DocSummary[]) {
   if (cards.size > docs.length * 4 + 50) cards.clear();
 }
 
-/** The home page as last drawn, shown at once on the way back to it while
- *  it's drawn again with the library as it is now. */
+/** The home page as last drawn. Leaving it for a document, it stays in the
+ *  page, hidden and inert (parkHome), so the browser keeps its layout:
+ *  coming back shows it at once (showLastHome), and it's made again only if
+ *  the library changed meanwhile (renderHome). */
 let lastHome: HTMLElement | null = null;
+let lastShown = "";
+export function parkHome(app: HTMLElement) {
+  for (const c of [...app.children]) if (c !== lastHome) c.remove();
+  if (lastHome?.parentElement !== app) return;
+  lastHome.classList.add("parked");
+  lastHome.inert = true;
+}
 export function showLastHome(app: HTMLElement): boolean {
   if (!lastHome) return false;
-  app.replaceChildren(lastHome);
+  for (const c of [...app.children]) if (c !== lastHome) c.remove();
+  if (lastHome.parentElement !== app) app.append(lastHome);
+  lastHome.classList.remove("parked");
+  lastHome.inert = false;
   return true;
 }
 
@@ -318,6 +330,10 @@ export async function renderHome(app: HTMLElement) {
   if (currentFolder() && currentFolder() !== NEW && !folders.includes(currentFolder())) setCurrentFolder("");
   homeFolders = folders;
   keepCards(docs);
+  // Nothing changed since it was drawn, and it's what's on screen: kept as it is.
+  const shown = JSON.stringify([docs, templates, folders, inTrash, currentFolder(), settings.sortBy, settings.sortBy === "opened" ? settings.opened : 0, search]);
+  if (shown === lastShown && lastHome?.parentElement === app && !lastHome.inert && app.children.length === 1) return;
+  lastShown = shown;
 
   const searchBox = h("input", { type: "search", placeholder: "Search", value: search });
   searchBox.setAttribute("aria-label", "Search documents");

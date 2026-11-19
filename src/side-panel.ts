@@ -50,6 +50,11 @@ export function openPanel(
     body.closest(".editor-page")?.classList.add("with-source");
   }
   if (opts.width) resizable(side, el, body, opts.width);
+  // Over the document for its first frame, then beside it: the document
+  // fitting the narrower space (in a long one, a moment's work) comes after
+  // the panel is on screen.
+  el.classList.add("arriving");
+  requestAnimationFrame(() => setTimeout(() => el.classList.remove("arriving")));
   changed();
   return true;
 }
