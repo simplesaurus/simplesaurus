@@ -110,6 +110,18 @@ Rules:
 - Work that holds the window up (opening a long document) starts after
   `await nextPaint()`, so the change that started it is drawn first.
 - Placeholders pulse gently, and not at all with reduced motion.
+- **Make it ahead where the pointer says what's next.** `whenPointerRests`
+  (ui.ts) runs a cheap "prepare" when the pointer rests on something for
+  80 ms or presses it: a document card makes that document's screen
+  (`prepare` in app.ts), a Settings button the Settings window. Only what
+  takes a few milliseconds to make: never the document itself, which would
+  hold the window up while the pointer passes.
+- **The frame, then the content.** A panel or dialog goes on screen as the
+  button is pressed, with placeholder lines; what it shows (versions, an
+  attachment, a section of Settings) is fetched or made after that frame is
+  drawn. Nothing that can wait goes before the first frame: not a call to
+  the backend, not taking the old screen down (going home shows the home
+  page as last drawn, then closes the editor).
 
 ## Words
 
