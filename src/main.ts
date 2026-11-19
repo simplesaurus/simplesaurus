@@ -112,6 +112,9 @@ let pending: string | null = null;
  *  outside changes can be told apart from the app's own saves. */
 let diskText: string | null = null;
 let timer: number | undefined;
+/** Set while an edit hasn't been turned into file text yet (that waits for
+ *  a pause in typing): does it now. */
+let catchUp: (() => void) | null = null;
 let saving: Promise<void> = Promise.resolve();
 let statusEl: HTMLElement | null = null;
 let titleEl: HTMLElement | null = null;
@@ -129,6 +132,7 @@ function titleOf(md: string): string {
 
 /** Write any pending change. Saves are chained so they never overlap. */
 function flush(): Promise<void> {
+  catchUp?.();
   clearTimeout(timer);
   if (pending === null || currentId === null) return saving;
   const content = pending;
@@ -548,7 +552,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     if (titleEl) titleEl.textContent = titleOf(md);
     setStatus("Saving…");
     clearTimeout(timer);
-    timer = window.setTimeout(flush, 600);
+    timer = window.setTimeout(flush, 100);
   };
   crepe.editor.use(
     $prose(
@@ -557,10 +561,20 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
           view: () => ({
             update: (view, prev) => {
               if (view.state.doc.eq(prev.doc)) return;
+              // Turning the document into file text takes a while in a long
+              // one: done in a pause, not between keystrokes.
               clearTimeout(changeTimer);
-              changeTimer = window.setTimeout(() => !view.isDestroyed && changed(ctx, view.state.doc), 150);
+              catchUp = () => {
+                clearTimeout(changeTimer);
+                catchUp = null;
+                if (!view.isDestroyed) changed(ctx, view.state.doc);
+              };
+              changeTimer = window.setTimeout(catchUp, 700);
             },
-            destroy: () => clearTimeout(changeTimer),
+            destroy: () => {
+              clearTimeout(changeTimer);
+              catchUp = null;
+            },
           }),
         }),
     ),
@@ -762,6 +776,7 @@ async function onLibraryChanged(ids: string[]) {
   const id = currentId;
   const text = await invoke<string>("read_doc", { id }).catch(() => null);
   if (text === null || text === diskText || id !== currentId) return;
+  catchUp?.();
   if (pending !== null || hosting) {
     // Typing not saved yet, or a shared document (reopening would start a
     // different one): merge the outside change into what's on screen as one
