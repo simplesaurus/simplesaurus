@@ -31,16 +31,29 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-export const iconButton = (icon: string, title: string, onClick: (e: MouseEvent) => void) => {
+/** Run `onClick` for each click on `b`. An action that takes a while (it
+ *  returns a promise) shows the button busy until it's done, and further
+ *  clicks meanwhile do nothing (STYLE.md: Buttons). */
+export function onPress(b: HTMLElement, onClick: (e: MouseEvent) => unknown) {
+  b.addEventListener("click", (e) => {
+    if (b.getAttribute("aria-busy") === "true") return;
+    const r = onClick(e);
+    if (!(r instanceof Promise)) return;
+    b.setAttribute("aria-busy", "true");
+    void r.catch(() => {}).finally(() => b.removeAttribute("aria-busy"));
+  });
+}
+
+export const iconButton = (icon: string, title: string, onClick: (e: MouseEvent) => unknown) => {
   const b = h("button", { class: "icon-button", title, html: icon });
   b.setAttribute("aria-label", title);
-  b.addEventListener("click", onClick);
+  onPress(b, onClick);
   return b;
 };
 
-export const toolButton = (icon: string, label: string, title: string, onClick: () => void) => {
+export const toolButton = (icon: string, label: string, title: string, onClick: () => unknown) => {
   const b = h("button", { class: "tool-button", title, html: `${icon}<span>${label}</span>` });
-  b.addEventListener("click", onClick);
+  onPress(b, onClick);
   return b;
 };
 

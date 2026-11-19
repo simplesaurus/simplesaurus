@@ -52,6 +52,13 @@ Rules:
   instead of being replaced.
 - **On / pressed:** `--accent-soft` fill with `--accent` text, plus
   `aria-pressed` or `aria-current`.
+- **Pressed:** every button shrinks a little while held down (global rule
+  in style.css), so a click always shows at once, even before its action
+  has done anything.
+- **Busy:** an action that takes a while shows on its button: make the
+  button with `iconButton`/`toolButton`, or wire it with `onPress`, and
+  return the action's promise. The button dims and ignores clicks until
+  it's done (`aria-busy`).
 - **Disabled:** `--faint` text, no hover, no fill change.
 - **Danger:** `primary danger` for a confirm-to-delete button, `danger-text`
   for a text button. Never a red outline.

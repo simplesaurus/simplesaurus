@@ -145,6 +145,7 @@ button {
   border-radius: 6px;
   padding: 6px 12px;
   cursor: pointer;
+  transition: transform 0.06s ease-out;
 }
 button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--accent);
@@ -349,6 +350,12 @@ input { font: inherit; color: inherit; }
 .cite-input.bad { border-color: var(--danger); }
 
 .editor-root { flex: 1; overflow-y: auto; background: var(--canvas); border-top: 1px solid var(--border); }
+
+/* Every button answers the moment it's pressed, and shows when it's busy
+   with what it started (STYLE.md: Buttons). */
+button:not(:disabled):active, [role="button"]:active, .doc-card:active { transform: scale(0.96); }
+button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { button:not(:disabled):active, .doc-card:active { transform: none; filter: brightness(0.92); } }
 
 /* Loading placeholders (STYLE.md: Loading): grey bars where content is coming. */
 .placeholder { display: flex; flex-direction: column; gap: 14px; }
