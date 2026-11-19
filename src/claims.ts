@@ -74,6 +74,9 @@ export const isOwnWork = (s: string) => OWN_WORK.test(s);
 /** The reason given for a sentence the local model flagged. */
 export const MODEL_REASON: ClaimReason = { kind: "model", why: "The local model judges this a factual claim that needs a source." };
 
+/** A sentence the local model gives this chance or more of needing a source is flagged. */
+export const MODEL_FLAG = 0.6;
+
 /** Sentences worth asking the local model about: long enough to be a
  *  claim, not questions, not the writer's own work. */
 export const askModel = (s: string) => s.length >= 30 && !s.trim().endsWith("?") && !OWN_WORK.test(s) && !/\[NEEDS INPUT/i.test(s);
@@ -170,8 +173,9 @@ export function uncitedClaims(text: string, cited: (from: number, to: number) =>
 /** For the command line: claims in a Markdown file's prose that may need a
  *  source. Headings, code, tables, quotes, the reference list and hidden
  *  comments are left out. Detection reads the text with code blanked out
- *  (same length), and the sentence is reported as written. */
-export function claimsInMarkdown(md: string): (Sentence & { reasons: ClaimReason[] })[] {
+ *  (same length), and the sentence is reported as written. `model(s)`, as
+ *  in uncitedClaims, is given the sentence as written. */
+export function claimsInMarkdown(md: string, model?: (sentence: string) => ClaimReason[]): (Sentence & { reasons: ClaimReason[] })[] {
   const dismissed = notClaims(md);
   const blank = (c: string) => c.replace(/[^\n]/g, " ");
   const body = md
@@ -193,7 +197,7 @@ export function claimsInMarkdown(md: string): (Sentence & { reasons: ClaimReason
       const orig = md.slice(a + marker, a + raw.length);
       const cited = (x: number, y: number) => /\[\^[^\]]+\]|\]\([^)]+\)|<https?:\/\/|https?:\/\/|\[\[fig:/.test(text.slice(x, Math.min(text.length, y + 12)));
       const said = (c: Sentence) => orig.slice(c.from, c.to).replace(/\s+/g, " ");
-      for (const c of uncitedClaims(text, cited, (c) => dismissed.has(claimKey(said(c))))) out.push({ ...c, text: said(c), from: a + marker + c.from, to: a + marker + c.to });
+      for (const c of uncitedClaims(text, cited, (c) => dismissed.has(claimKey(said(c))), model && ((c) => model(said(c))))) out.push({ ...c, text: said(c), from: a + marker + c.from, to: a + marker + c.to });
     }
   }
   return out;

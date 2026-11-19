@@ -71,3 +71,39 @@ describe("claims that may need a source", () => {
     expect(() => markNotClaim(r.md, "40% faster")).toThrow(/No flagged claim/);
   });
 });
+
+describe("the local model's claim check from the command line (simplesaurus claims)", () => {
+  const md = [
+    "# R",
+    "",
+    "Masking cuts breach costs by 40% on average.",
+    "",
+    "Passwords were first used on time-sharing computers at MIT.",
+    "",
+    "Postgres stores rows in pages on disk [^pg]. Indexes point at those pages.",
+    "",
+    "We chose Postgres because the team already knows it well.",
+    "",
+    "Short one.",
+    "",
+    "[^pg]: Postgres docs.",
+  ].join("\n");
+
+  it("asks about the uncited sentences the rules don't flag, as the app does", async () => {
+    const { sentencesForModel } = await import("../cli/core");
+    // Not the rule-flagged figure, the cited paragraph, the writer's own
+    // decision, or a fragment too short to be a claim.
+    expect(sentencesForModel(md)).toEqual(["Passwords were first used on time-sharing computers at MIT."]);
+  });
+
+  it("lists the sentences the model flags, and not-claim stops it asking", async () => {
+    const { markNotClaim, modelClaims, sentencesForModel } = await import("../cli/core");
+    const s = "Passwords were first used on time-sharing computers at MIT.";
+    expect(modelClaims(md, new Map([[s, 0.83]]))).toEqual([{ text: s, chance: 0.83 }]);
+    expect(modelClaims(md, new Map([[s, 0.4]]))).toEqual([]);
+    const r = markNotClaim(md, "time-sharing");
+    expect(r.sentence).toBe(s);
+    expect(sentencesForModel(r.md)).toEqual([]);
+    expect(modelClaims(r.md, new Map([[s, 0.83]]))).toEqual([]);
+  });
+});

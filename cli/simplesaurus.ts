@@ -17,10 +17,11 @@ import { hash as diagramHash } from "../src/diagrams/format";
 import { commitRef, codeEntry, codeRef, numbered, parseRef, permalink } from "./code-source";
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
 import { STYLES, type CitationStyle } from "../src/citestyle";
+import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta } from "../src/format/meta";
 import {
   TREE_SKIP, createSection, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
-  freeKey, freeName, keyForUrl, markNotClaim, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
+  freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
 
@@ -97,6 +98,14 @@ SOURCES AND CITATIONS (a source must be read in full before it can be cited)
                                          changed, with a link to the commit
   simplesaurus source list [--doc <doc>]    Sources fetched so far, or those added
                                          for or cited in one document
+  simplesaurus source check-ai <id> [--accurate] [--json]
+                                         How much of a source's text reads like
+                                         AI-generated writing, by a model on this
+                                         computer (up to a minute; --accurate: a
+                                         larger model, slower). Run it on a web
+                                         source before relying on it. A warning
+                                         sign, not proof. Exit 2 if the model
+                                         isn't downloaded (Settings → Local AI)
   simplesaurus cite <source-id> --into <doc> --after "text" --quote "…" --receipt R [--narrative]
       Cites the source right after "text" in the document. --quote: a passage
       copied word for word from the source that supports the claim. --receipt:
@@ -150,9 +159,16 @@ LONG DOCUMENTS
                                          assignment brief, a rubric…): their names,
                                          and with --read, their text (the brief
                                          first). Read the brief before writing.
+  simplesaurus claims <doc>                 A second opinion after check: a model on this
+                                         computer reads each uncited sentence the
+                                         rules didn't flag and lists those it
+                                         judges need a source. Exit 1 if any, 2 if
+                                         the model isn't downloaded (Settings →
+                                         Local AI)
   simplesaurus not-claim <doc> "text"       A flagged sentence (containing text) isn't a
-                                         claim that needs a source: check stops
-                                         listing it. Cite real claims instead.
+                                         claim that needs a source: check and
+                                         claims stop listing it. Cite real claims
+                                         instead.
 
 REVIEW (shown in the app as Google-Docs-style margin cards)
   simplesaurus note <doc> --on "exact text" --text "the note"
@@ -172,7 +188,7 @@ for (let i = 0; i < argv.length; i++) {
     const [k, v] = a.slice(2).split("=", 2);
     const next = argv[i + 1];
     if (v !== undefined) flags.set(k, v);
-    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create"].includes(k)) {
+    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate"].includes(k)) {
       flags.set(k, next);
       i++;
     } else flags.set(k, true);
@@ -848,7 +864,16 @@ async function main() {
         }
         return;
       }
-      fail("source add <url|doi|file> [--for <doc>] · source read <id> [<id> …] [--page N | --find TEXT] · source list [--doc <doc>]");
+      if (sub === "check-ai") {
+        const id = rest[1] ?? fail("source check-ai <id> [--accurate] (simplesaurus source list)");
+        const s = loadSource(id) ?? fail(`no source “${id}” (simplesaurus source list)`);
+        if (s.code) fail(`${s.id} is code, not writing: there's nothing to check for AI writing`);
+        process.stderr.write(`Checking ${s.id} for AI writing on this computer (up to a minute${has("accurate") ? ", longer with --accurate" : ""})…\n`);
+        // As the app: the kept text, without image markers.
+        const e = evaluateText(s.text.replace(/⟦[^⟧]*⟧/g, " "), has("accurate"));
+        return console.log(has("json") ? JSON.stringify(e, null, 2) : evaluationText(e));
+      }
+      fail("source add <url|doi|file> [--for <doc>] · source read <id> [<id> …] [--page N | --find TEXT] · source list [--doc <doc>] · source check-ai <id> [--accurate]");
     }
 
     case "cite": {
@@ -1047,6 +1072,18 @@ async function main() {
       process.exit(1);
     }
 
+    case "claims": {
+      const doc = resolveDoc(rest[0], true);
+      const md = fs.readFileSync(doc.file, "utf8");
+      const asked = sentencesForModel(md);
+      if (asked.length) process.stderr.write(`Asking the local model about ${asked.length} sentence${asked.length === 1 ? "" : "s"} the rules didn't flag…\n`);
+      const chances = claimChances(asked);
+      const found = modelClaims(md, new Map(asked.map((t, i) => [t, chances[i] ?? 0])));
+      if (!found.length) return console.log(`OK: the local model found no other claims without a source in ${doc.id}.`);
+      for (const c of found) console.log(`- unsourced claim (local model, ${Math.round(c.chance * 100)}%): “${c.text}” Cite a source for it. ${notClaimHint(c.text)}`);
+      process.exit(1);
+    }
+
     case "attachments": {
       const doc = resolveDoc(rest[0], true);
       const md = fs.readFileSync(doc.file, "utf8");
@@ -1126,4 +1163,11 @@ async function main() {
   }
 }
 
-main().catch((e) => fail(e instanceof Error ? e.message : String(e)));
+main().catch((e) => {
+  // No helper or no model: exit 2, so it isn't mistaken for "problems found".
+  if (e instanceof Unavailable) {
+    process.stderr.write(`simplesaurus: ${e.message}\n`);
+    process.exit(2);
+  }
+  fail(e instanceof Error ? e.message : String(e));
+});
