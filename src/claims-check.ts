@@ -7,7 +7,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { askModel, claimKey, MODEL_REASON, uncitedClaims, type ClaimReason } from "./claims";
+import { askModel, claimKey, MODEL_FLAG, MODEL_REASON, uncitedClaims, type ClaimReason } from "./claims";
 import { notClaimsBlock, parseNotClaims } from "./format/meta";
 import { findMeta, replaceMeta } from "./meta-blocks";
 import { errorText } from "./ui";
@@ -33,8 +33,6 @@ function saveScores() {
     /* not kept */
   }
 }
-/** Flagged above this. */
-const MODEL_FLAG = 0.6;
 /** Bumped when answers arrive, so the flags are worked out again. */
 let modelVersion = 0;
 

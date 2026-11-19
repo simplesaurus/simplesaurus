@@ -7,7 +7,7 @@
 
 import { render, type DiagramKind } from "../src/diagrams/render";
 import { figureProblems, renumberFigures } from "../src/figures";
-import { claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
+import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, stripMeta as stripSources } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
@@ -456,13 +456,38 @@ export function writeSection(md: string, name: string, content: string, mode: "r
 
 // ----------------------------------------------------------------- check
 
-/** Mark the sentence containing `text` as not a claim (see claims.ts). */
+/** Mark the sentence containing `text` as not a claim (see claims.ts):
+ *  one the rules flag, or one the local model may flag. */
 export function markNotClaim(md: string, text: string): { md: string; sentence: string } {
-  const found = claimsInMarkdown(md).find((c) => c.text.includes(text.trim()));
-  if (!found) throw new Error(`No flagged claim contains “${text}” (simplesaurus check lists them).`);
+  const found = claimsInMarkdown(md, (s) => (askModel(s) ? [MODEL_REASON] : [])).find((c) => c.text.includes(text.trim()));
+  if (!found) throw new Error(`No flagged claim contains “${text}” (simplesaurus check and simplesaurus claims list them).`);
   const keys = notClaims(md).add(claimKey(found.text));
   return { md: normalise(setMeta(md, "not-claims", notClaimsBlock(keys))), sentence: found.text };
 }
+
+/** For `simplesaurus claims`: the sentences to ask the local model about,
+ *  as the app's check chooses them: uncited prose the rules don't flag, not
+ *  marked "Not a claim", and worth asking (askModel). */
+export function sentencesForModel(md: string): string[] {
+  const dismissed = notClaims(md);
+  const out = new Set<string>();
+  claimsInMarkdown(md, (s) => {
+    if (askModel(s) && !dismissed.has(claimKey(s))) out.add(s);
+    return [];
+  });
+  return [...out];
+}
+
+/** The sentences the local model flagged, given its chances for each
+ *  (sentence → 0–1, from sentencesForModel), in document order. */
+export function modelClaims(md: string, chances: Map<string, number>): { text: string; chance: number }[] {
+  return claimsInMarkdown(md, (s) => ((chances.get(s) ?? 0) >= MODEL_FLAG ? [MODEL_REASON] : []))
+    .filter((c) => c.reasons.some((r) => r.kind === "model"))
+    .map((c) => ({ text: c.text, chance: chances.get(c.text) ?? 0 }));
+}
+
+/** The hint after a flagged sentence. */
+export const notClaimHint = (sentence: string) => `(Not a claim? simplesaurus not-claim <doc> "${sentence.slice(0, 40)}")`;
 
 export interface Problem { kind: string; detail: string }
 
@@ -530,7 +555,7 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
 
   // Claims that may need a source (claims.ts): rules, so some are wrong;
   // `simplesaurus not-claim` records a sentence that isn't one.
-  for (const c of claimsInMarkdown(md)) problems.push({ kind: "unsourced claim", detail: `“${c.text}” ${c.reasons.map((r) => r.why).join(" ")} (Not a claim? simplesaurus not-claim <doc> "${c.text.slice(0, 40)}")` });
+  for (const c of claimsInMarkdown(md)) problems.push({ kind: "unsourced claim", detail: `“${c.text}” ${c.reasons.map((r) => r.why).join(" ")} ${notClaimHint(c.text)}` });
   for (const d of diagramsIn(md)) {
     for (const w of diagramsOk(`${d.kind}\n${d.source}`)) problems.push({ kind: "diagram", detail: w });
     if (d.art === null) problems.push({ kind: "diagram", detail: `A ${d.kind} diagram's drawing is missing (its source is still in the file); redraw it with simplesaurus diagram --redraw.` });

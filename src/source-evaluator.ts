@@ -10,6 +10,9 @@ import { htmlToText } from "./extract";
 import { sourceIdentity } from "./citestyle";
 import { settings, update } from "./settings";
 import { closeAllOverlays, el } from "./ui";
+import { CAVEAT, VERDICT, scoreLine, type Evaluation } from "./evaluation-text";
+
+export type { Evaluation };
 
 /** Can a check run? The evaluator turns itself on when its model is here
  *  (pressing the button is asking for it); otherwise, why not. */
@@ -38,16 +41,6 @@ export function notReady(message: string): HTMLElement {
     box.append(b);
   }
   return box;
-}
-
-export interface Evaluation {
-  score: number;
-  verdict: "human" | "some" | "much";
-  words: number;
-  passages: { text: string; score: number }[];
-  model: string;
-  /** When it was checked (ms). */
-  at?: number;
 }
 
 const STORE = "simplesaurus:source-evaluations";
@@ -91,13 +84,6 @@ export async function evaluateSource(url: string): Promise<Evaluation> {
   return e;
 }
 
-const VERDICT = {
-  human: { head: "Reads like typical human writing", tone: "ok" },
-  some: { head: "Some of this reads like AI-generated text", tone: "warn" },
-  much: { head: "Much of this reads like AI-generated text", tone: "bad" },
-} as const;
-
-
 /** The check's button and its result, for the citation window and the
  *  source panel. `url()` is the source's address when pressed. */
 export function evaluatorBox(url: () => string): HTMLElement {
@@ -111,7 +97,7 @@ export function evaluatorBox(url: () => string): HTMLElement {
     const v = VERDICT[e.verdict];
     out.replaceChildren();
     const head = el("div", `eval-head ${v.tone}`, v.head);
-    const meta = el("div", "eval-meta", `Score ${e.score.toFixed(2)} (below 0 is typical of human writing) · ${e.words.toLocaleString()} words · ${e.model}${e.at ? ` · checked ${new Date(e.at).toLocaleDateString()}` : ""}`);
+    const meta = el("div", "eval-meta", `${scoreLine(e)}${e.at ? ` · checked ${new Date(e.at).toLocaleDateString()}` : ""}`);
     out.append(head, meta);
     if (e.verdict !== "human" && e.passages.length) {
       const d = el("details", "eval-passages");
@@ -123,7 +109,7 @@ export function evaluatorBox(url: () => string): HTMLElement {
       }
       out.append(d);
     }
-    out.append(el("p", "eval-caveat", "A warning sign to look closer, not proof. Detectors misjudge some human writing (especially by non-native English writers, and very formulaic text), and AI text that was edited can pass as human. Weigh it with who published the source and whether its claims check out."));
+    out.append(el("p", "eval-caveat", CAVEAT));
     run.textContent = "Check again";
   };
 
