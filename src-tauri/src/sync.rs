@@ -5,15 +5,18 @@
 //! A sync: commit what changed here; fetch the remote; then
 //! - the remote has nothing new: push;
 //! - only the remote has changes: bring them into the library;
-//! - both have: merge document by document (merge.rs). Edits to different
-//!   places combine; where both computers changed the same lines, this
-//!   computer's text stays and the other's is shown as suggestions. A
-//!   document deleted on one side but edited on the other is kept.
+//! - both have: merge file by file. In a document (merge.rs), edits to
+//!   different places combine; where both computers changed the same lines,
+//!   this computer's text stays and the other's is shown as suggestions.
+//!   Any other file both changed (an attachment) keeps this computer's
+//!   version, and the other's is saved beside it as a copy. A file deleted
+//!   on one side but edited on the other is kept.
 //!
 //! Fetching and pushing use the computer's own `git` command, so the
 //! sign-in people already have for their remote (SSH keys, `gh auth
 //! login`, a credential helper) just works. Everything else is done here.
 
+use crate::library::write_atomic;
 use crate::{history, merge};
 use git2::{ObjectType, Repository, Signature, Tree};
 use serde::Serialize;
@@ -29,22 +32,23 @@ const REMOTE_REF: &str = "refs/remotes/origin/main";
 pub struct Outcome {
     /// "pushed", "pulled", "merged", "up to date", "busy".
     pub result: String,
-    /// Documents changed in the library by the sync.
+    /// Files changed in the library by the sync.
     pub changed: Vec<String>,
     /// Documents where both sides changed the same lines (now suggestions).
     pub with_suggestions: Vec<String>,
 }
 
-/// Sign-in for the remote, when it is a Simplesaurus Server: its access key,
-/// sent as a header for this sync only (never written into the URL or the
-/// repository's settings).
-static AUTH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+/// Run git on the library's history. `key` is the access key when the
+/// remote is a Simplesaurus Server: sent as a header, passed in git's
+/// environment (not its command line, which other programs can see) and
+/// never written into the URL or the repository's settings.
+fn git(root: &Path, key: Option<&str>, args: &[&str]) -> Result<String, String> {
     let gd = root.join(history::DIR).join("history.git");
     let mut cmd = Command::new("git");
-    if let Some(key) = AUTH.lock().unwrap().clone() {
-        cmd.arg("-c").arg(format!("http.extraHeader=Authorization: Bearer {key}"));
+    if let Some(key) = key {
+        cmd.env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "http.extraHeader")
+            .env("GIT_CONFIG_VALUE_0", format!("Authorization: Bearer {key}"));
     }
     let out = cmd
         .arg("--git-dir")
@@ -61,7 +65,7 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
-        let last = err.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("git failed").trim().to_owned();
+        let last = err.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("git failed").trim().to_owned();
         Err(if err.contains("Authentication failed") || err.contains("could not read Username") || err.contains("Permission denied") {
             format!("The remote refused to let this computer in. Set up git's sign-in for it (an SSH key, or `gh auth login` for GitHub), then sync again. ({last})")
         } else {
@@ -85,15 +89,16 @@ pub fn set_remote(root: &Path, url: &str) -> Result<(), String> {
     }
 }
 
-fn blob_text(repo: &Repository, tree: &Tree, path: &str) -> Option<String> {
+/// A file's bytes in a version.
+fn blob(repo: &Repository, tree: &Tree, path: &str) -> Option<Vec<u8>> {
     let e = tree.get_path(Path::new(path)).ok()?;
     if e.kind() != Some(ObjectType::Blob) {
         return None;
     }
-    repo.find_blob(e.id()).ok().map(|b| String::from_utf8_lossy(b.content()).into_owned())
+    repo.find_blob(e.id()).ok().map(|b| b.content().to_vec())
 }
 
-fn files(repo: &Repository, tree: &Tree) -> BTreeSet<String> {
+fn files(tree: &Tree) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let _ = tree.walk(git2::TreeWalkMode::PreOrder, |dir, e| {
         if e.kind() == Some(ObjectType::Blob) {
@@ -101,43 +106,46 @@ fn files(repo: &Repository, tree: &Tree) -> BTreeSet<String> {
         }
         git2::TreeWalkResult::Ok
     });
-    let _ = repo;
     out
+}
+
+/// A free name beside `path` for the other computer's version of a file:
+/// "brief.pdf" → "brief (other computer).pdf", then "… 2", ….
+fn copy_name(root: &Path, path: &str, taken: &BTreeSet<String>) -> String {
+    let (dir, name) = path.rsplit_once('/').map(|(d, n)| (format!("{d}/"), n)).unwrap_or((String::new(), path));
+    let (stem, ext) = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map(|(s, e)| (s, format!(".{e}"))).unwrap_or((name, String::new()));
+    (1..)
+        .map(|n| format!("{dir}{stem} (other computer{}){ext}", if n == 1 { String::new() } else { format!(" {n}") }))
+        .find(|p| !taken.contains(p) && !root.join(p).exists())
+        .unwrap()
 }
 
 /// Sync now. `author` names this computer's person in a merge; `key` is the
 /// access key when the remote is a Simplesaurus Server.
-pub fn sync_with_key(root: &Path, author: &str, key: Option<&str>) -> Result<Outcome, String> {
-    *AUTH.lock().unwrap() = key.map(str::to_owned);
-    let r = sync(root, author);
-    *AUTH.lock().unwrap() = None;
-    r
-}
-
-/// Sync now. `author` names this computer's person in a merge.
-pub fn sync(root: &Path, author: &str) -> Result<Outcome, String> {
+pub fn sync(root: &Path, author: &str, key: Option<&str>) -> Result<Outcome, String> {
+    let push = || git(root, key, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")]);
     history::commit(root, author)?;
     let repo = history::open(root)?;
     if repo.find_remote("origin").is_err() {
         return Err("No remote to sync with: add one in Settings → History.".into());
     }
-    git(root, &["fetch", "--quiet", "origin"])?;
+    git(root, key, &["fetch", "--quiet", "origin"])?;
     let local = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
     let remote = repo.find_reference(REMOTE_REF).ok().and_then(|r| r.peel_to_commit().ok());
     let (local, remote) = match (local, remote) {
         (Some(l), Some(r)) => (l, r),
         // Nothing on the remote yet: send what we have.
         (Some(_), None) => {
-            git(root, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")])?;
+            push()?;
             return Ok(Outcome { result: "pushed".into(), ..Default::default() });
         }
         (None, None) => return Ok(Outcome { result: "up to date".into(), ..Default::default() }),
-        // No history here yet (a new computer): take the remote's, adding its
-        // documents beside any already in the folder.
+        // No history here yet (a new computer, an empty library): take the
+        // remote's, adding its files beside any already in the folder.
         (None, Some(r)) => {
             let theirs = r.tree().map_err(|e| e.to_string())?;
             let mut changed = Vec::new();
-            for path in files(&repo, &theirs) {
+            for path in files(&theirs) {
                 let file = root.join(&path);
                 if file.exists() {
                     continue;
@@ -145,7 +153,7 @@ pub fn sync(root: &Path, author: &str) -> Result<Outcome, String> {
                 if let Some(dir) = file.parent() {
                     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
-                fs::write(&file, blob_text(&repo, &theirs, &path).unwrap_or_default()).map_err(|e| e.to_string())?;
+                write_atomic(&file, blob(&repo, &theirs, &path).unwrap_or_default())?;
                 changed.push(path);
             }
             repo.reference(&format!("refs/heads/{BRANCH}"), r.id(), true, "sync: first").map_err(|e| e.to_string())?;
@@ -161,7 +169,7 @@ pub fn sync(root: &Path, author: &str) -> Result<Outcome, String> {
     }
     let base = repo.merge_base(local.id(), remote.id()).ok();
     if base == Some(remote.id()) {
-        git(root, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")])?;
+        push()?;
         return Ok(Outcome { result: "pushed".into(), ..Default::default() });
     }
     let ours = local.tree().map_err(|e| e.to_string())?;
@@ -172,56 +180,70 @@ pub fn sync(root: &Path, author: &str) -> Result<Outcome, String> {
     };
     let fast_forward = base == Some(local.id());
 
-    // What each file becomes.
-    let mut writes: Vec<(String, Option<String>)> = Vec::new();
+    // What each file becomes (None: deleted).
+    let mut writes: Vec<(String, Option<Vec<u8>>)> = Vec::new();
     let mut with_suggestions = Vec::new();
-    let all: BTreeSet<String> = files(&repo, &ours).union(&files(&repo, &theirs)).cloned().collect();
-    for path in all {
-        let o = blob_text(&repo, &ours, &path);
-        let t = blob_text(&repo, &theirs, &path);
-        let b = base_tree.as_ref().and_then(|bt| blob_text(&repo, bt, &path));
+    let all: BTreeSet<String> = files(&ours).union(&files(&theirs)).cloned().collect();
+    for path in &all {
+        let o = blob(&repo, &ours, path);
+        let t = blob(&repo, &theirs, path);
+        let b = base_tree.as_ref().and_then(|bt| blob(&repo, bt, path));
         let result = match (&b, &o, &t) {
-            _ if o == t => continue,
-            (_, _, _) if t == b => continue,     // only we changed it
-            (_, _, _) if o == b => t.clone(),    // only they changed it (or deleted it)
-            (_, Some(o), None) => Some(o.clone()), // deleted there, edited here: keep
-            (_, None, Some(t)) => Some(t.clone()), // deleted here, edited there: keep
+            _ if o == t || t == b => continue,    // the same, or only we changed it
+            _ if o == b => t,                     // only they changed it (or deleted it)
+            (_, Some(_), None) => continue,       // deleted there, edited here: keep
+            (_, None, Some(_)) => t,              // deleted here, edited there: keep
             (b, Some(o), Some(t)) => {
-                let m = merge::merge3(b.as_deref().unwrap_or(""), o, t);
-                if m.conflicts > 0 {
-                    with_suggestions.push(path.clone());
+                let text = |x: &[u8]| std::str::from_utf8(x).ok().map(str::to_owned);
+                let base_text = b.as_deref().map_or(Some(String::new()), text);
+                match (path.ends_with(".md"), base_text, text(o), text(t)) {
+                    (true, Some(b), Some(o), Some(t)) => {
+                        let m = merge::merge3(&b, &o, &t);
+                        if m.conflicts > 0 {
+                            with_suggestions.push(path.clone());
+                        }
+                        Some(m.text.into_bytes())
+                    }
+                    // Not a document: ours stays, theirs goes beside it.
+                    _ => {
+                        let taken: BTreeSet<String> = all.iter().chain(writes.iter().map(|(p, _)| p)).cloned().collect();
+                        writes.push((copy_name(root, path, &taken), Some(t.clone())));
+                        continue;
+                    }
                 }
-                Some(m.text)
             }
             (_, None, None) => continue,
         };
         if result != o {
-            writes.push((path, result));
+            writes.push((path.clone(), result));
         }
     }
 
-    // Edited while we were working it out? Then not now: next time.
-    for (path, _) in &writes {
-        let on_disk = fs::read_to_string(root.join(path)).ok();
-        if on_disk != blob_text(&repo, &ours, path) {
-            return Ok(Outcome { result: "busy".into(), ..Default::default() });
-        }
+    // Edited while we were working it out? Then not now: next time. Checked
+    // for every file first, and again for each one just before it's written.
+    let unchanged = |path: &str| fs::read(root.join(path)).ok() == blob(&repo, &ours, path);
+    let busy = || Ok(Outcome { result: "busy".into(), ..Default::default() });
+    if !writes.iter().all(|(path, _)| unchanged(path)) {
+        return busy();
     }
-    for (path, text) in &writes {
+    for (path, bytes) in &writes {
+        if !unchanged(path) {
+            return busy();
+        }
         let file = root.join(path);
-        match text {
-            Some(t) => {
+        match bytes {
+            Some(b) => {
                 if let Some(dir) = file.parent() {
                     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
-                fs::write(&file, t).map_err(|e| e.to_string())?;
+                write_atomic(&file, b)?;
             }
             None => {
                 let _ = fs::remove_file(&file);
             }
         }
     }
-    let changed: Vec<String> = writes.iter().map(|(p, _)| p.clone()).collect();
+    let changed: Vec<String> = writes.into_iter().map(|(p, _)| p).collect();
 
     // Record it: the remote's commit moved to, or a merge of both.
     let mut index = repo.index().map_err(|e| e.to_string())?;
@@ -244,7 +266,7 @@ pub fn sync(root: &Path, author: &str) -> Result<Outcome, String> {
         format!("Merged changes from another computer (overlapping edits shown as suggestions)\n\n{}\n", with_suggestions.join("\n"))
     };
     repo.commit(Some("HEAD"), &sig, &sig, &msg, &tree, &[&local, &remote]).map_err(|e| e.to_string())?;
-    git(root, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")])?;
+    push()?;
     Ok(Outcome { result: "merged".into(), changed, with_suggestions })
 }
 
@@ -270,10 +292,10 @@ mod tests {
         // Computer A starts the library and syncs it up.
         fs::write(a.join("notes.md"), "# Notes\n\nFirst.\n\nSecond.\n\nThird.\n").unwrap();
         set_remote(&a, &url).unwrap();
-        assert_eq!(sync(&a, "A").unwrap().result, "pushed");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
         // Computer B, a new computer, brings it down.
         set_remote(&b, &url).unwrap();
-        let first = sync(&b, "B").unwrap();
+        let first = sync(&b, "B", None).unwrap();
         assert_eq!(first.result, "pulled", "{first:?}");
         assert_eq!(fs::read_to_string(b.join("notes.md")).unwrap(), "# Notes\n\nFirst.\n\nSecond.\n\nThird.\n");
 
@@ -281,8 +303,8 @@ mod tests {
         fs::write(a.join("notes.md"), "# Notes\n\nFirst, from A.\n\nSecond, A's way.\n\nThird.\n").unwrap();
         fs::write(a.join("only-a.md"), "# Only on A\n").unwrap();
         fs::write(b.join("notes.md"), "# Notes\n\nFirst.\n\nSecond, B's way.\n\nThird, from B.\n").unwrap();
-        assert_eq!(sync(&a, "A").unwrap().result, "pushed");
-        let m = sync(&b, "B").unwrap();
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        let m = sync(&b, "B", None).unwrap();
         assert_eq!(m.result, "merged");
         assert_eq!(m.with_suggestions, ["notes.md"]);
         let merged = fs::read_to_string(b.join("notes.md")).unwrap();
@@ -292,10 +314,94 @@ mod tests {
         assert!(b.join("only-a.md").exists());
 
         // A gets the merge back.
-        let back = sync(&a, "A").unwrap();
+        let back = sync(&a, "A", None).unwrap();
         assert_eq!(back.result, "pulled");
         assert_eq!(fs::read_to_string(a.join("notes.md")).unwrap(), merged);
-        assert_eq!(sync(&a, "A").unwrap().result, "up to date");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "up to date");
+        for d in [remote, a, b] {
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// A bare remote, and two empty libraries using it.
+    fn computers(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let remote = dir(&format!("{tag}-remote"));
+        assert!(Command::new("git").args(["init", "--bare", "-q", "-b", "main"]).arg(&remote).status().unwrap().success());
+        let (a, b) = (dir(&format!("{tag}-a")), dir(&format!("{tag}-b")));
+        for d in [&a, &b] {
+            set_remote(d, &remote.to_string_lossy()).unwrap();
+        }
+        (remote, a, b)
+    }
+
+    /// Bytes that aren't UTF-8, as in an image or a PDF.
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0x80];
+
+    fn put(root: &Path, path: &str, bytes: &[u8]) {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, bytes).unwrap();
+    }
+
+    #[test]
+    fn attachments_sync_byte_for_byte() {
+        let (remote, a, b) = computers("binary");
+        put(&a, "essay.md", b"# Essay\n");
+        for name in ["photo", "edited-both", "deleted-there", "deleted-here"] {
+            put(&a, &format!(".attachments/{name}.png"), PNG);
+        }
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        assert_eq!(fs::read(b.join(".attachments/photo.png")).unwrap(), PNG, "a new file arrives intact");
+
+        // A changes one file alone; both change another; each deletes one
+        // the other edits.
+        let edited = |tag: u8| [PNG, &[tag]].concat();
+        put(&a, ".attachments/photo.png", &edited(1));
+        put(&a, ".attachments/edited-both.png", &edited(2));
+        put(&b, ".attachments/edited-both.png", &edited(3));
+        put(&a, ".attachments/deleted-here.png", &edited(4));
+        fs::remove_file(a.join(".attachments/deleted-there.png")).unwrap();
+        put(&b, ".attachments/deleted-there.png", &edited(5));
+        fs::remove_file(b.join(".attachments/deleted-here.png")).unwrap();
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        let m = sync(&b, "B", None).unwrap();
+        assert_eq!(m.result, "merged", "{m:?}");
+        assert!(m.with_suggestions.is_empty());
+        let read = |path: &str| fs::read(b.join(path)).unwrap();
+        assert_eq!(read(".attachments/photo.png"), edited(1), "changed on one side: taken");
+        assert_eq!(read(".attachments/edited-both.png"), edited(3), "changed on both: ours stays");
+        assert_eq!(read(".attachments/edited-both (other computer).png"), edited(2), "and theirs is kept beside it");
+        assert_eq!(read(".attachments/deleted-there.png"), edited(5), "edited here: kept");
+        assert_eq!(read(".attachments/deleted-here.png"), edited(4), "edited there: back");
+
+        // A gets the same files back.
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pulled");
+        for path in [".attachments/photo.png", ".attachments/edited-both.png", ".attachments/edited-both (other computer).png", ".attachments/deleted-there.png", ".attachments/deleted-here.png"] {
+            assert_eq!(fs::read(a.join(path)).unwrap(), read(path), "{path}");
+        }
+        for d in [remote, a, b] {
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_first_sync_into_a_library_that_already_has_files() {
+        let (remote, a, b) = computers("first");
+        put(&a, "notes.md", b"# Notes\n\nFrom A.\n");
+        put(&a, ".attachments/logo.png", PNG);
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        // B was used on its own before: a document and a different logo.
+        put(&b, "own.md", b"# Own\n");
+        put(&b, ".attachments/logo.png", &[PNG, b"B"].concat());
+        let m = sync(&b, "B", None).unwrap();
+        assert_eq!(m.result, "merged", "{m:?}");
+        assert_eq!(fs::read_to_string(b.join("notes.md")).unwrap(), "# Notes\n\nFrom A.\n");
+        assert_eq!(fs::read_to_string(b.join("own.md")).unwrap(), "# Own\n");
+        assert_eq!(fs::read(b.join(".attachments/logo.png")).unwrap(), [PNG, b"B"].concat());
+        assert_eq!(fs::read(b.join(".attachments/logo (other computer).png")).unwrap(), PNG);
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pulled");
+        assert!(a.join("own.md").exists() && a.join(".attachments/logo (other computer).png").exists());
         for d in [remote, a, b] {
             fs::remove_dir_all(d).unwrap();
         }
@@ -313,13 +419,13 @@ mod tests {
         fs::write(a.join("trip.md"), "# Trip\n\nFriday.\n").unwrap();
         set_remote(&a, &url).unwrap();
         // Without the key, the server refuses.
-        assert!(sync_with_key(&a, "A", Some("plk_wrong")).is_err());
-        assert_eq!(sync_with_key(&a, "A", Some(&key)).unwrap().result, "pushed");
+        assert!(sync(&a, "A", Some("plk_wrong")).is_err());
+        assert_eq!(sync(&a, "A", Some(&key)).unwrap().result, "pushed");
         set_remote(&b, &url).unwrap();
-        assert_eq!(sync_with_key(&b, "B", Some(&key)).unwrap().result, "pulled");
+        assert_eq!(sync(&b, "B", Some(&key)).unwrap().result, "pulled");
         fs::write(b.join("trip.md"), "# Trip\n\nFriday, early.\n").unwrap();
-        assert_eq!(sync_with_key(&b, "B", Some(&key)).unwrap().result, "pushed");
-        assert_eq!(sync_with_key(&a, "A", Some(&key)).unwrap().result, "pulled");
+        assert_eq!(sync(&b, "B", Some(&key)).unwrap().result, "pushed");
+        assert_eq!(sync(&a, "A", Some(&key)).unwrap().result, "pulled");
         assert_eq!(fs::read_to_string(a.join("trip.md")).unwrap(), "# Trip\n\nFriday, early.\n");
         for d in [a, b] {
             fs::remove_dir_all(d).unwrap();

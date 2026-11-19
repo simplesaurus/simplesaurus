@@ -61,7 +61,7 @@ fn run_sync() -> Result<sync::Outcome, String> {
     let remote = config["historyRemote"].as_str().unwrap_or("");
     let server = config["serverUrl"].as_str().unwrap_or("").trim().trim_end_matches('/');
     let key = config["serverKey"].as_str().filter(|_| !server.is_empty() && remote.starts_with(server));
-    sync::sync_with_key(&library_dir()?, config["shareName"].as_str().unwrap_or(""), key)
+    sync::sync(&library_dir()?, config["shareName"].as_str().unwrap_or(""), key)
 }
 
 #[tauri::command]
