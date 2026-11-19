@@ -1,0 +1,61 @@
+// The rest of a long document, after the editor has opened with its start
+// (format/opening.ts says how it's split). A piece at a time, each after a
+// frame has been drawn, so the window keeps answering; each goes in before
+// the end of the file that came with the start (footnote definitions,
+// hidden blocks), kept out of the undo history and out of Suggesting mode.
+//
+// The pieces must make the document opening the whole file would. Opening
+// a file runs no plugin's after-a-change work (appendTransaction), and
+// some would change what they see arrive: the table plugin, for one, pads
+// a table whose rows have different numbers of cells. So each piece goes
+// in as opening does, without it (putIn).
+
+import type { Ctx } from "@milkdown/kit/ctx";
+import { editorViewCtx } from "@milkdown/kit/core";
+import type { Node as PMNode } from "@milkdown/kit/prose/model";
+import type { EditorState, Transaction } from "@milkdown/kit/prose/state";
+import type { EditorView } from "@milkdown/kit/prose/view";
+import type { Opening } from "./format/opening";
+import { docFromFile } from "./review/plugin";
+import { markInternal } from "./meta-blocks";
+import { nextPaint } from "./ui";
+
+/** Where the next piece goes: before the last `tailNodes` top-level nodes. */
+export function beforeTail(doc: PMNode, tailNodes: number): number {
+  let pos = doc.content.size;
+  for (let i = 0; i < tailNodes; i++) pos -= doc.child(doc.childCount - 1 - i).nodeSize;
+  return pos;
+}
+
+/** One piece in, as a transaction on `doc` (in `ctx`'s editor). The piece
+ *  is read with the tail after it, as in the file: a citation is only a
+ *  citation where its footnote's definition is in the same text. The
+ *  tail's own nodes from that reading are left out (they're there already). */
+export function addPiece(ctx: Ctx, tr: Transaction, piece: string, tail: string, tailNodes: number): Transaction {
+  const read = docFromFile(ctx, tail ? `${piece}\n\n${tail}\n` : piece);
+  const content = read.content.cut(0, beforeTail(read, tailNodes));
+  return markInternal(tr.insert(beforeTail(tr.doc, tailNodes), content).setMeta("addToHistory", false));
+}
+
+/** Apply `tr` as opening a file would: without the plugins' after-a-change
+ *  work. (ProseMirror's applyInner: the step of applyTransaction before that
+ *  work; tests/opening.test.ts checks the result is as opening the file.) */
+export function putIn(view: EditorView, tr: Transaction) {
+  view.updateState((view.state as EditorState & { applyInner(tr: Transaction): EditorState }).applyInner(tr));
+}
+
+/** Put in the rest of `o`, a piece per frame. `run` reaches the editor
+ *  (Milkdown's action); `alive()` says it's still the open document. False
+ *  if it stopped (the document was closed meanwhile). */
+export async function fillIn(run: <T>(f: (ctx: Ctx) => T) => T, o: Opening, alive: () => boolean): Promise<boolean> {
+  const tailNodes = o.tail ? run((ctx) => docFromFile(ctx, o.tail).childCount) : 0;
+  for (const piece of o.rest) {
+    await nextPaint();
+    if (!alive()) return false;
+    run((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      putIn(view, addPiece(ctx, view.state.tr, piece, o.tail, tailNodes));
+    });
+  }
+  return true;
+}

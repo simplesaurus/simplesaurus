@@ -25,6 +25,8 @@ import { closeAttachments, isAttachmentsOpen, openAttachments, wasOpen } from ".
 import { closeCitations, docWatch, isCitationsOpen, onDocChange, openCitations } from "./citations-panel";
 import { diagrams } from "./diagrams/plugin";
 import { cleanMarkdown, metaToEnd } from "./format/meta";
+import { splitForOpening } from "./format/opening";
+import { fillIn } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings } from "./settings";
@@ -525,9 +527,11 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   if (!builtIn && !guest) void recordOpened(id);
   if (!guest) titleEl!.textContent = titleOf(markdown);
 
+  const opening = splitForOpening(markdown);
   crepe = new Crepe({
     root,
-    defaultValue: markdown,
+    // A long document opens with its start; the rest follows (below).
+    defaultValue: opening.head,
     // The fixed top bar replaces the floating selection toolbar, which
     // otherwise pops up over the top bar's own menus.
     // Image blocks are off: they rewrite an image's alt text to a size ratio
@@ -647,6 +651,14 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   await nextPaint();
   await crepe.create();
   loading.remove();
+  // The rest of a long document, a piece per frame (its start is on screen).
+  // Not editable until it's all in: what's typed meanwhile would be lost.
+  if (opening.rest.length) {
+    const me = crepe;
+    me.setReadonly(true);
+    if (!(await fillIn((f) => me.editor.action(f), opening, () => crepe === me))) return;
+    if (!readOnly) me.setReadonly(false);
+  }
   // The attachments panel as it was left for this document.
   attachCount();
   // (Stopped when the document closes: each holds this document's screen.)
