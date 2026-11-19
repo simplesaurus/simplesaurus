@@ -5,18 +5,40 @@
 
 // First: in a browser that opened a share link, it stands in for the backend.
 import { guestToken } from "./guest-shim";
+// The fonts, shipped with the app (STYLE.md: Type): the same on every
+// computer, and nothing to look for among the computer's own fonts, which
+// in WebKitGTK made the first frame of a launch take up to a second.
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/arimo/wght.css";
+import "@fontsource-variable/arimo/wght-italic.css";
+import "@fontsource-variable/source-serif-4/wght.css";
+import "@fontsource-variable/source-serif-4/wght-italic.css";
 // All the styles, in this order (ours override the editor's), from the start.
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 import "./style.css";
+import { invoke } from "@tauri-apps/api/core";
 import { loadSettings } from "./settings";
 import { renderHome, setNav } from "./home";
 import { installWindowFrame } from "./window";
 import { installFastPress, nextPaint, placeholder } from "./ui";
 
+/** A step of the launch, for the launch log (src-tauri launch_log.rs);
+ *  `last` writes the launch's line. */
+const launchStep = (name: string, last = false) => void invoke("launch_mark", { name, last }).catch(() => {});
+launchStep("page-code");
+
 const page = document.getElementById("app")!;
 installWindowFrame();
 installFastPress();
+
+/** The interface's and documents' fonts loaded (files in the app, so a
+ *  moment), for the first frame to be drawn with them; at most 300 ms. */
+const fontsReady = () =>
+  Promise.race([
+    Promise.all(['500 1em "Inter Variable"', '1em "Arimo Variable"'].map((f) => document.fonts.load(f))).catch(() => {}),
+    new Promise((done) => setTimeout(done, 300)),
+  ]);
 
 let loaded = false;
 let loading: Promise<typeof import("./app")> | null = null;
@@ -35,9 +57,11 @@ else {
     guide: () => (waiting(), app().then((a) => a.openGuide())),
     home: () => renderHome(page),
   });
-  void loadSettings()
+  void Promise.all([loadSettings(), fontsReady()])
+    .then(() => launchStep("settings-fonts"))
     .then(() => renderHome(page))
     .then(nextPaint)
+    .then(() => launchStep("home-drawn"))
     .then(app)
-    .then((a) => a.start());
+    .then((a) => (launchStep("editor-code", true), a.start()));
 }

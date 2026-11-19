@@ -13,6 +13,7 @@ mod merge;
 mod conflicts;
 mod code_cite;
 mod local_ai;
+mod launch_log;
 mod attachments;
 mod images;
 mod pdf;
@@ -301,11 +302,18 @@ fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: S
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    launch_log::start();
+    launch_log::mark("process");
     tauri::Builder::default()
         .manage(share::Share::default())
         .manage(local_ai::LocalAi::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .on_page_load(|_, p| {
+            if matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
+                launch_log::mark("page-loaded");
+            }
+        })
         .setup(|app| {
             if let Ok(root) = library_dir() {
                 watch::watch(app.handle().clone(), root);
@@ -339,9 +347,11 @@ pub fn run() {
                     }
                 }
             });
+            launch_log::mark("setup-done");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            launch_log::launch_mark,
             library::take_open_request,
             save_export,
             library::save_page_map,
