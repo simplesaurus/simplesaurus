@@ -24,7 +24,7 @@ export function openFigureDialog(view: EditorView, link = "", at = view.state.se
   const dialog = fromHtml(`
     <div class="dialog figure-dialog" role="dialog" aria-label="Add figure">
       <header class="dialog-head"><h2>Add figure</h2></header>
-      <p class="dialog-help">Paste the address of an image, or of the page it's on. The figure uses the Internet Archive's copy of the image, so it keeps working and can't change; images from pages that aren't public can't be used.</p>
+      <p class="dialog-help">Paste the address of an image, or of the page it's on. The figure uses the Internet Archive's copy of the image, so it keeps working and can't change. Images from pages that aren't public can't be used.</p>
       <div class="figure-body">
         <label class="field">Image or page address
           <span class="figure-link-row"><input class="figure-link" type="url" placeholder="https://…" spellcheck="false"><button class="ghost figure-find">Find images</button></span>

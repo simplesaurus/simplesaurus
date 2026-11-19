@@ -346,8 +346,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   modeBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     showMenu(modeBtn, [
-      { label: "Editing — change the document directly", run: () => { setSuggesting(editorView(), false); showMode(); } },
-      { label: "Suggesting — edits become suggestions", run: () => { setSuggesting(editorView(), true); showMode(); } },
+      { label: "Editing: change the document directly", run: () => { setSuggesting(editorView(), false); showMode(); } },
+      { label: "Suggesting: edits become suggestions", run: () => { setSuggesting(editorView(), true); showMode(); } },
     ]);
   });
   showMode();
@@ -809,7 +809,7 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
     const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours: fileText, theirs: shared, path: id });
     replaceText(m.text);
     if (m.conflicts) void showConflicts();
-    toast(m.conflicts ? "Your changes made offline were merged with everyone's; where they met someone else's, theirs are shown as suggestions." : "Your changes made offline were merged with everyone's.");
+    toast(m.conflicts ? "Your changes made offline were merged with everyone's; where they overlap someone else's, theirs are shown as suggestions." : "Your changes made offline were merged with everyone's.");
   }
 }
 
@@ -854,7 +854,7 @@ async function rejoinKept(id: string, fileText: string, left: string) {
     const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base: left, ours: fileText, theirs: shared, path: id });
     replaceText(m.text);
     if (m.conflicts) void showConflicts();
-    toast(m.conflicts ? "Back in the shared document. Your changes made while away were merged; where they met someone else's, theirs are shown as suggestions." : "Back in the shared document. Your changes made while away were merged with everyone's.");
+    toast(m.conflicts ? "Back in the shared document. Your changes made while away were merged; where they overlap someone else's, theirs are shown as suggestions." : "Back in the shared document. Your changes made while away were merged with everyone's.");
   } else if (shared !== fileText) toast("Back in the shared document, with everyone's changes while you were away.");
 }
 

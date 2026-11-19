@@ -237,7 +237,7 @@ const decorations = $prose(
               Decoration.node(pos, pos + node.nodeSize, {
                 "data-n": n ? String(n) : "–",
                 class: `bib${n ? "" : " unused"}${first ? " bib-first" : ""}${label === openSource ? " bib-open" : ""}`,
-                title: n ? `[^${label}] — click the number to jump to where it's cited` : `[^${label}] is not cited anywhere`,
+                title: n ? `[^${label}]: click the number to jump to where it's cited` : `[^${label}] is not cited anywhere`,
               }),
             );
             first = false;

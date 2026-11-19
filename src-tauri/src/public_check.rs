@@ -203,7 +203,7 @@ pub async fn check(raw: &str) -> PublicCheck {
             return problem;
         }
         if let Some(app) = workspace(&url) {
-            return blocked(format!("This is a {app} link: company workspace pages are private, and even the address gives things away."));
+            return blocked(format!("This is a {app} link: company workspace pages are private, and the address itself can show what they are about."));
         }
         if is_sign_in(&url) {
             return blocked("The link leads to a sign-in page, so the page isn't public.");

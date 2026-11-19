@@ -79,7 +79,7 @@ export async function checkPublic(raw: string): Promise<PublicCheck> {
     const problem = checkAddress(url);
     if (problem) return problem;
     const app = workspace(url);
-    if (app) return blocked(`This is a ${app} link: company workspace pages are private, and even the address gives things away.`);
+    if (app) return blocked(`This is a ${app} link: company workspace pages are private, and the address itself can show what they are about.`);
     if (isSignIn(url)) return blocked("The link leads to a sign-in page, so the page isn't public.");
     const host = url.hostname.replace(/^\[|\]$/g, "");
     if (!net.isIP(host)) {

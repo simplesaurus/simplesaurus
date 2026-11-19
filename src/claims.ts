@@ -38,7 +38,7 @@ const RULES: { kind: ClaimReason["kind"]; re: { test(s: string): boolean }; why:
   {
     kind: "research",
     re: /\b(?:has|have) been (?:shown|proven|found|demonstrated|reported) to\b|\b(?:is|are) (?:linked|associated|correlated) with\b|\bis (?:proven|known) to\b|\bclinically\b|\bstatistically significant\b/i,
-    why: "Research language: it rests on a study, so cite it.",
+    why: "Research language: it depends on a study, so cite it.",
   },
   {
     kind: "number",

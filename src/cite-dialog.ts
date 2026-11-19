@@ -109,7 +109,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
     const dup = u ? entryFor(view.state.doc, /^10\./.test(u) ? `https://doi.org/${u}` : u) : null;
     duplicate = dup && dup !== opts.label ? dup : null;
     dupNote.hidden = !duplicate;
-    if (duplicate) dupNote.textContent = editing ? `Another entry, [^${duplicate}], has this address: the same source would be listed twice.` : `This source is already in the references as [^${duplicate}]. Insert cites that entry again rather than listing it twice.`;
+    if (duplicate) dupNote.textContent = editing ? `Another entry, [^${duplicate}], has this address: the same source would be listed twice.` : `This source is already in the references as [^${duplicate}]. Insert cites that entry again.`;
     const info = sourceInfo(entryText(nodes));
     const style = settings.citationStyle;
     const name = STYLES.find((s) => s.id === style)?.name ?? style;

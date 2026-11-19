@@ -148,7 +148,7 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
   const liveTab = el("button", undefined, "Live");
   liveTab.title = "The site itself: scripts run, and you can sign in";
   const pageTab = el("button", undefined, "Copy");
-  pageTab.title = "A copy of the page, with nothing on it running";
+  pageTab.title = "A copy of the page, with scripts off";
   const textTab = el("button", undefined, "Text");
   tabs.append(liveTab, pageTab, textTab);
   const which = el("div", "segmented source-which");
@@ -316,7 +316,7 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
     if (!page || panel !== p) return;
     // A sign-in page instead of the source: the panel can't sign in.
     if (/\/(users\/)?(sign_?in|login|signin|sso|auth)(\b|\/|\?|$)/i.test(new URL(page.url).pathname + "/") || /<title>[^<]*(sign in|log in|login)[^<]*<\/title>/i.test(page.html.slice(0, 4000))) {
-      return message("This page needs you to sign in, which this panel can't do (it shows a copy of the page, with nothing on it running). Open it in a Simplesaurus window: sign in there once, and it's remembered.", [
+      return message("This page needs you to sign in, and this panel runs no scripts. Open it in a Simplesaurus window: sign in there once, and it's remembered.", [
         ["Open in a Simplesaurus window", () => void openWindow(currentUrl)],
         ["Open in your browser", () => void openExternal(currentUrl)],
       ]);

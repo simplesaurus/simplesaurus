@@ -205,7 +205,7 @@ export function openCitations(view: EditorView, newCitation: () => void) {
         const actions = el("div", "citation-actions");
         if (view.editable) {
           const b = el("button", undefined, "Refer");
-          b.title = `Write “Figure ${f.number}” at the cursor (it stays in step if figures move)`;
+          b.title = `Write “Figure ${f.number}” at the cursor (it updates if figures move)`;
           b.addEventListener("mousedown", (e) => e.preventDefault());
           b.addEventListener("click", () => atCursor(() => referToFigure(view, f.id, f.number)));
           actions.append(b);

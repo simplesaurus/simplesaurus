@@ -160,7 +160,7 @@ export const handCitations = $prose(
             const link = document.createElement("button");
             link.className = "primary";
             link.textContent = h.labels.length > 1 ? "Link to this one" : "Link it";
-            link.title = "Make it a real citation of this source: it follows the citation style and stays in step with the references";
+            link.title = "Make it a real citation of this source: it follows the citation style and updates with the references";
             link.addEventListener("mousedown", (e) => e.preventDefault());
             link.addEventListener("click", () => {
               hide();

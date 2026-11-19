@@ -22,10 +22,10 @@ Simplesaurus is a Markdown editor with a word-processor interface. There is no s
 └─────────────────────────────────────────┘
 ```
 
-Three rules shape everything else:
+Three rules apply throughout:
 
 1. **A document is one `.md` file.** There is no database and no sidecar file. Everything Simplesaurus knows about a document is in the file.
-2. **Files read correctly anywhere.** Simplesaurus's own data is kept in HTML comments, which Markdown viewers don't display. A document opened in GitHub, VS Code or Obsidian looks like the document, not like Simplesaurus's internals.
+2. **Files read correctly anywhere.** Simplesaurus's own data is kept in HTML comments, which Markdown viewers don't display. A document opened in GitHub, VS Code or Obsidian shows only the document.
 3. **The folder is the source of truth.** The app watches the library folder and reflects any change made by another program, including the `simplesaurus` command.
 
 ## 2. The library
@@ -82,7 +82,7 @@ Simplesaurus ships with 23 templates in three groups:
 
 - **Start a new document** shows Blank document, four templates (those you used most recently, then your own, then Essay, Lecture notes, Meeting notes, Memo, Project plan and Design proposal) and **All templates**. All templates opens a gallery grouped into Your templates, Study, Work and Engineering, with a search box. Each card shows a thumbnail of the first 1,500 characters and what the template is for; **Edit** opens the template itself.
 - **Documents** lists every document. The menu beside the heading orders them by **Last edited** (file modification time), **Last opened** (recorded by Simplesaurus when you open a document; documents never opened go last) or **Created** (the file's creation time, or its modification time where the filesystem doesn't record creation). The date on each card matches the ordering. This documentation's card is always last.
-- **Folders** appear as tabs along the top of the document list, like the tabs on folders in a filing cabinet. The first row is **All files**, **New** and the library's top-level folders. **New** holds the documents not in any folder yet (on disk, those at the top of the library): new documents start there unless a folder is chosen, so it is the pile still to sort. Choosing a folder adds a row for the folders inside it, starting with **All of** that folder: every document in it and in the folders inside it. Each tab shows how many documents it holds. **+** at the end of the last row makes a folder there. New documents (blank or from a template) are made in the chosen folder, and the choice is remembered. A card shows its folder when it isn't the one being looked at. To move a document, drag its card onto a folder's tab (onto **New** to take it out of every folder, onto **All of 2026** to put it in 2026 itself), or use **Move to…** in its menu (from **⋮**, or by right-clicking the card), which lists New and every folder. While dragging, hold the card near the top or bottom of the window to scroll, and hold it over a folder's tab for about a second to open that folder and drop into one inside it. Right-click a folder's tab, or use **⋯** on the chosen one, to **Rename** or **Delete** it; deleting asks first and moves the folder and everything in it to the trash. Folders are ordinary folders in the library: hidden ones (starting with `.`) and `Templates` aren't shown, and folders go up to eight deep.
+- **Folders** appear as tabs along the top of the document list. The first row is **All files**, **New** and the library's top-level folders. **New** holds the documents not in any folder yet (on disk, those at the top of the library): new documents start there unless a folder is chosen. Choosing a folder adds a row for the folders inside it, starting with **All of** that folder: every document in it and in the folders inside it. Each tab shows how many documents it holds. **+** at the end of the last row makes a folder there. New documents (blank or from a template) are made in the chosen folder, and the choice is remembered. A card shows its folder when it isn't the one being looked at. To move a document, drag its card onto a folder's tab (onto **New** to take it out of every folder, onto **All of 2026** to put it in 2026 itself), or use **Move to…** in its menu (from **⋮**, or by right-clicking the card), which lists New and every folder. While dragging, hold the card near the top or bottom of the window to scroll, and hold it over a folder's tab for about a second to open that folder and drop into one inside it. Right-click a folder's tab, or use **⋯** on the chosen one, to **Rename** or **Delete** it; deleting asks first and moves the folder and everything in it to the trash. Folders are ordinary folders in the library: hidden ones (starting with `.`) and `Templates` aren't shown, and folders go up to eight deep.
 - **Trash.** Deleted documents, templates and folders go to the trash, opened from the bin at the bottom left of the home page (with a count). It is kept apart from the folders. Each item says where it came from and when it was deleted. **Restore** puts it back in its folder, making the folder again if it has gone; it gets a new name if something has taken its place. **Delete for good** and **Empty trash** delete permanently, after asking. On disk the trash is the library's `.trash` folder; `.trash/.index.json` records where each item came from, and `simplesaurus delete` writes it too.
 - **Search** matches titles and an excerpt of each document's text, case-insensitively.
 - The list refreshes 250 ms after the library folder changes.
@@ -134,7 +134,7 @@ Simplesaurus ships with 23 templates in three groups:
 - **Moving blocks:** drag the handle (⠿) to the left of a block.
 - **Leaving formatting at the end of a paragraph:** press **→**. A grey underscore after the cursor shows that the next characters will be unformatted. This works for bold, italic, strikethrough, inline code and suggested insertions.
 - **Clicking below the last block** puts the cursor at the end of the document.
-- **Selecting text** marks it like a yellow highlighter pen, one stroke per line. This is only how the selection looks; nothing is added to the document.
+- **Selecting text** marks it like a yellow highlighter pen, one stroke per line. Nothing is added to the document.
 - **Highlights from other editors** (`<mark>…</mark>`) are shown highlighted and kept unchanged. Simplesaurus has no tool for adding them.
 - **Code blocks** are plain text with syntax colouring; formatting doesn't apply inside them.
 
@@ -220,7 +220,7 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
   - **Figures:** **Refer** writes "Figure N" at the cursor; click a figure to scroll to it.
   - **+ New** adds a citation at the cursor, and the box at the top filters the list.
 - **No duplicates.** A source is listed once in the references, however often it's cited. Citing an address that's already there cites the existing entry: from the citation window (**Cite [^key] again**), by pasting it after `[^`, or for a figure's credit. Addresses count as the same source when they differ only in `http`/`https`, `www.`, a trailing slash, tracking parameters (`utm_…`) or `doi.org`; different lines of the same code file are different sources. `simplesaurus check` reports a source already listed twice.
-- **Citations typed by hand.** Text like "(Smith, 2024)", "(Smith & Lee 2024, p. 3)", "Smith et al. (2024)" or, in numbered styles, "[3]", gets a wavy underline when its author and year match a source in the references. Click it and choose **Link it**: the text becomes a real citation of that source, which then follows the citation style, renumbers with the others and keeps the reference list in step. If two sources by the same author share a year, pick the one meant. **Leave as text** hides the underline for this session.
+- **Citations typed by hand.** Text like "(Smith, 2024)", "(Smith & Lee 2024, p. 3)", "Smith et al. (2024)" or, in numbered styles, "[3]", gets a wavy underline when its author and year match a source in the references. Click it and choose **Link it**: the text becomes a real citation of that source, which then follows the citation style, renumbers with the others and updates the reference list. If two sources by the same author share a year, pick the one meant. **Leave as text** hides the underline for this session.
 - **Editing a citation:** **Edit** on a citation's card (hover over it), or the pencil at the end of its reference, opens the same window on its details. Changing the **key** renames it everywhere it's cited. An entry not written by Simplesaurus opens as text (**Edit as fields** switches).
 - **Lookup:** a web address or DOI is first sent to Wikipedia's Citoid service, which returns author, date, title and publisher. If Citoid fails, is turned off, or the link isn't public (section 9), Simplesaurus fetches the page and reads its metadata itself: `citation_*` tags (used by journals and scholarly sites), Dublin Core tags, Open Graph tags and the page title.
 - **In-text form:** citations show in the editor in the style chosen in **Settings → Citations**. The file stores only `[^key]`; a narrative citation adds `<!--cite: narrative-->` after it.
@@ -242,8 +242,8 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
 
 **Open beside** on a citation's card, or the panel icon at the end of a reference (shown on hover), opens the source in a panel to the right of the document. Drag the panel's left edge to resize it; the width is remembered. While it's open, every citation of that source in the text, and its reference, are highlighted.
 
-- **Live** (the default) is the site itself, in a browser view laid over the panel: scripts run, links work, and you can sign in (GitLab, Jira, …); sign-ins are remembered. It steps aside while a menu or dialog is open. Sites that refuse to be shown inside other pages still show, since it isn't a frame.
-- **Copy** is a copy of the page loaded by this computer and shown with nothing on it running. Following a link loads it in the panel (**←** goes back); Ctrl+click opens it in your browser. Sites you've signed in to in Live or a Simplesaurus window come with your sign-in.
+- **Live** (the default) is the site itself, in a browser view laid over the panel: scripts run, links work, and you can sign in (GitLab, Jira, …); sign-ins are remembered. It is hidden while a menu or dialog is open. Sites that refuse to be shown inside other pages still show, since it isn't a frame.
+- **Copy** is a copy of the page loaded by this computer and shown with nothing on it running. Following a link loads it in the panel (**←** goes back); Ctrl+click opens it in your browser. Sites you've signed in to in Live or a Simplesaurus window use your sign-in.
 - **Text** shows the readable text: the text saved by `simplesaurus source add` when there is one (what an agent read and quoted), otherwise the page's main text.
 - **Current / Archived** appears when the source has an archived copy: the archived copy is the page as it was when cited.
 - **Private sources** (added with `--private`, such as Jira issues) open on their saved text; **Live** shows the site itself if you choose it.
@@ -266,7 +266,7 @@ Click an underlined sentence for why it was flagged, then:
 - **Cite…** opens the citation window with the cursor at the end of the sentence. Once cited, the underline goes.
 - **Not a claim** stops flagging that sentence. This is remembered in the file (a hidden `<!-- simplesaurus:not-claims … -->` block at the end, left out of exports). Changing the sentence brings it back.
 
-The bar at the bottom counts what's left; **Next** steps through them and **Done** ends the check. It runs on this computer. These are rules: they catch the obvious cases and miss claims that read like ordinary sentences. `simplesaurus check` lists the same sentences, and `simplesaurus not-claim` marks one.
+The bar at the bottom counts what's left; **Next** steps through them and **Done** ends the check. It runs on this computer. It uses fixed rules, so it misses claims that read like ordinary sentences. `simplesaurus check` lists the same sentences, and `simplesaurus not-claim` marks one.
 
 ## 6. Figures
 
@@ -281,7 +281,7 @@ A figure is an image from a source, with a numbered caption and a credit line, a
 ```
 
 - **Adding:** right-click → **Add figure…**, the **Figure** button in the formatting bar, or **/** then *Figure from a source*. Paste the address of an image or of the page it's on (then pick an image). Right-clicking a link offers **Make figure from this link…**.
-- **The image is the Internet Archive's copy**, fixed to the moment it was captured: it can't change under its caption or disappear. The image goes through the public-link check (section 9.2) and a confirmation, and is archived if the archive doesn't have it yet. Simplesaurus never stores images locally, so images from non-public pages can't be figures.
+- **The image is the Internet Archive's copy** as captured, so it can't change or disappear. The image goes through the public-link check (section 9.2) and a confirmation, and is archived if the archive doesn't have it yet. Simplesaurus never stores images locally, so images from non-public pages can't be figures.
 - **The credit line** reads "From *Title*, Author (Year)", or "Adapted from…" when *Adapted* is ticked (cropped, redrawn, or only part of the data). The author and year are a narrative citation, so they follow the citation style, and the source is in the reference list. A credit line is not permission: publishing someone else's figure may need the copyright holder's permission.
 - **Numbers are automatic.** Figures are numbered in order; adding, removing or moving one renumbers every caption and every reference.
 - **Referring to a figure:** type **[^** and pick it from the list (figures are listed with sources). The text reads "Figure 2", stored as `Figure 2<!--fig: id-->`; a reference to a removed figure reads "Figure ?".
@@ -424,7 +424,7 @@ The layout button in the top bar sets the layout for that document. It is stored
 
 **Page breaks** are calculated from the rendered height of each block. A heading is kept with the block after it, so a heading is never the last thing on a page. Blocks taller than a page are not split. Text size (**Settings → Appearance**: Small, Default, Large, Larger) affects every document and therefore where pages break.
 
-- **Narrow windows.** When the window is too narrow for the page (or, in book layout, for two pages side by side), the pages are scaled down to fit rather than running off the side. They are scaled as drawn, not laid out again, so page breaks are where they would be at full size.
+- **Narrow windows.** When the window is too narrow for the page (or, in book layout, for two pages side by side), the pages are scaled down to fit. Page breaks stay where they would be at full size.
 - **Wide diagrams** are made smaller to fit the width of the text, in every layout. On pages, wide code is too (it can't be split sideways); otherwise code scrolls sideways.
 
 ## 11. Exporting
@@ -465,13 +465,13 @@ The clean formats always leave out notes, figure and diagram metadata, archived-
 - **Working together.** Everyone's changes appear as they type, with each person's cursor and name. Their initials show in the top bar. Your copy is the real one: Simplesaurus saves the file as usual, including other people's edits. Guests' undo only undoes their own changes.
 - **People** in the Share dialog lists who is in; **Remove** sends someone out.
 - **Stopping.** **Stop sharing**, closing the document or quitting Simplesaurus ends the session. While anyone is in, Simplesaurus asks first (“Sam is still in this document”) and **Keep sharing** is the default. Guests are told, and their copy stops changing. The links stop working: opening one shows a page saying the document isn't shared any more (on this network, for 30 minutes after the last share stops; Simplesaurus then stops its sharing server). Sharing again gives new links, on the same port when it's free.
-- **Changes from outside** (the `simplesaurus` command, another editor) while sharing are applied as one change that everyone sees, rather than reopening the document.
+- **Changes from outside** (the `simplesaurus` command, another editor) while sharing are applied as one change that everyone sees.
 - **What guests can use:** editing, notes, suggestions, citations (looked up through your computer), diagrams, spelling (their own dictionary, kept in their browser) and Export. Not the library, settings, archiving or saving files.
 - **Across networks.** For people on other networks, use your organisation's shared folder on a Simplesaurus Server instead (section 11c): its documents are in everyone's Simplesaurus, and edited together live.
 - **On a phone.** The link works in a phone's browser. On a screen under 760 px wide the text flows to the screen's width whatever the document's page layout (the layout itself is unchanged), the top bar and the formatting bar each fit on one row that scrolls sideways, and the source panel fills the screen. Tap a citation or an underlined word to open its card; tap elsewhere to close it.
 - **Security.**
-  - **Links** are long random addresses that work only while you share; codes keep out people who merely see a link; view-only is enforced by the sharing server, not just the browser.
-  - **Your computer.** Guests can't read your files or use Simplesaurus's functions. The few lookups they can ask your computer to do (citation details and images from a web page) work only for people you let in, and only reach public web addresses: never your computer, your network, or anything that resolves to a private address, even by redirect. At most 50 people can be in a document.
+  - **Links** are long random addresses that work only while you share; codes keep out people who only see a link; view-only is enforced by the sharing server, not just the browser.
+  - **Your computer.** Guests can't read your files or use Simplesaurus's functions. The few lookups they can ask your computer to do (citation details and images from a web page) work only for people you let in, and only fetch public web addresses: never your computer, your network, or anything that resolves to a private address, even by redirect. At most 50 people can be in a document.
   - **On this network, the connection isn't encrypted** (plain HTTP): anyone on the same network can read what passes, and could alter it. Share on networks you trust. On a café or conference network, work through your organisation's server over HTTPS instead (section 11c).
 
 ## 11b. Version history and syncing
@@ -481,9 +481,9 @@ The clean formats always leave out notes, figure and diagram metadata, archived-
 Simplesaurus keeps a history of the library as you work: a version a minute after you stop typing (and at least every ten minutes while you keep going), when you close a document, and before Simplesaurus quits.
 
 - **Version history…** in a document's ⋮ menu lists its versions, newest first, with when each was saved, what changed ("Edited Caching notes", "Moved January report to 2026") and who: your name from the Share dialog, and "with an agent" when the `simplesaurus` command made the change. A document is followed through renames and moves.
-- **Choosing a version** shows what has changed since it: green for what was added since, red for what is gone. Long unchanged stretches fold away.
+- **Choosing a version** shows what has changed since it: green for what was added since, red for what is gone. Long unchanged stretches are collapsed.
 - **Restore this version** puts it back. The text it replaces is saved as a version first, so nothing is lost. (Stop sharing first, if the document is shared.)
-- **Where it lives.** A git repository in the library's hidden `.simplesaurus/history.git` folder, with the library as its working folder. It is not a `.git` folder, so it never clashes with a library that is inside a git repository of your own. The trash and hidden files aren't part of it. No git installation is needed.
+- **Where it's kept.** A git repository in the library's hidden `.simplesaurus/history.git` folder, with the library as its working folder. It is not a `.git` folder, so it never clashes with a library that is inside a git repository of your own. The trash and hidden files aren't part of it. No git installation is needed.
 - **Settings → History & sync → Keep version history** turns it off.
 
 ### Syncing with a remote
@@ -491,7 +491,7 @@ Simplesaurus keeps a history of the library as you work: a version a minute afte
 **Settings → History & sync → Sync with** takes the address of a git remote: a private GitHub or GitLab repository, a git server of your own, or a folder (on a USB drive or a network share). With one set, Simplesaurus syncs a minute after changes and every five minutes; **Sync now** syncs straight away.
 
 - **Several computers.** Give each the same remote. A computer with no history yet takes the library from the remote; documents already in its folder are kept beside it.
-- **Working offline.** Edit on any computer without a connection; the next sync brings everything together, document by document.
+- **Working offline.** Edit on any computer without a connection; the next sync merges the changes, document by document.
   - **Changes to different parts of a document combine.**
   - **The same lines changed on two computers:** this computer's text stays, and the other computer's change appears as a suggested edit (red and green), so nothing is lost. A bar above the document says so; **Resolve…** opens the conflict editor (section 11c, **Clashes**).
   - **A document deleted on one computer but edited on the other is kept.**
@@ -502,7 +502,7 @@ Simplesaurus keeps a history of the library as you work: a version a minute afte
 
 ## 11c. Working with your organisation
 
-A **Simplesaurus Server** holds organisations. Each has one **shared folder**, which every member has in their own library and Simplesaurus keeps in step: write in it, and everyone in the organisation has it. Documents outside it stay yours.
+A **Simplesaurus Server** holds organisations. Each has one **shared folder**, which every member has in their own library and Simplesaurus keeps in sync. Everyone in the organisation gets what you write in it. Documents outside it stay yours.
 
 - **Connecting.** Your organisation's admin gives you the server's address and your access key. Enter both in **Settings → Organisation** and press **Connect**. The shared folder appears on the home page as a tab with the organisation's name and a people icon. **Disconnect** stops syncing; the documents stay with you, as your own.
 - **Roles.** Each member **can edit**, **can suggest** (their changes are suggestions, and they can't switch to editing) or **can view** (read only), as the admin sets. Settings shows yours; in a document, a badge beside its name says when you suggest or view.
@@ -510,7 +510,7 @@ A **Simplesaurus Server** holds organisations. Each has one **shared folder**, w
 - **Editing together.** Open a document in the shared folder while others have it open, and you edit it together: everyone's changes appear as they type, with names beside cursors and initials in the top bar. Each person's Simplesaurus saves its own copy.
 - **Offline.** Everything works without the server: you edit your copy, and it syncs when the server is back (**Settings → Organisation** says "Offline"). Opening a document that others are editing live, after editing it offline, merges your changes in.
 - **Moving documents in and out.** Dragging a document onto the shared folder's tab shares it with everyone; moving one out, or to the trash, removes it from everyone's folder. Simplesaurus asks first. A document removed stays in the folder's history.
-- **Clashes.** When two people changed the same lines while apart (offline, or between syncs), nothing is lost: your text stays, the other person's shows as suggestions, and a bar above the document says “Sam's changes met yours in 2 places”. **Resolve…** opens the conflict editor: for each place, the text before either change, yours and theirs side by side, with **Keep mine**, **Keep Sam's**, **Keep both** and **Edit…** to write what it should say. Each choice goes into the document at once. A place already sorted out by hand is left as it is.
+- **Clashes.** When two people changed the same lines while apart (offline, or between syncs), nothing is lost: your text stays, the other person's shows as suggestions, and a bar above the document says “Sam's changes overlap yours in 2 places”. **Resolve…** opens the conflict editor: for each place, the text before either change, yours and theirs side by side, with **Keep mine**, **Keep Sam's**, **Keep both** and **Edit…** to write what it should say. Each choice goes into the document at once. A place already sorted out by hand is left as it is.
 - **History.** The shared folder has its own version history, apart from your library's (in `.simplesaurus/org.git`); **Version history…** works the same.
 - **Administering.** An admin sees **Administer…** in **Settings → Organisation**: the server's health and storage, its organisations (server admins only, who can add them), members (add one, and give them the access key shown once; change roles and admins; make a new key; remove), and the documents open live, which can be closed. Admins see names, sizes and dates, never what documents say or their titles.
 - **Running a server.** One small program, for any number of organisations. See `server/README.md` in Simplesaurus's source.

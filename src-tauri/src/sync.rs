@@ -79,7 +79,7 @@ fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
         Err(if unreachable(&err) {
             OFFLINE.to_owned()
         } else if err.contains("Authentication failed") || err.contains("could not read Username") || err.contains("Permission denied") {
-            format!("The remote refused to let this computer in. Set up git's sign-in for it (an SSH key, or `gh auth login` for GitHub), then sync again. ({last})")
+            format!("The remote didn't accept this computer's sign-in. Set up git's sign-in for it (an SSH key, or `gh auth login` for GitHub), then sync again. ({last})")
         } else {
             last
         })

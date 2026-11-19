@@ -65,7 +65,7 @@ export function conflictBar(rec: ConflictRecord, resolve: () => void): HTMLEleme
   bar.setAttribute("role", "status");
   const go = el("button", "secondary", "Resolve…");
   onPress(go, resolve);
-  bar.append(el("span", undefined, `${who(rec)}'s changes met yours in ${places(rec.clashes.length)}. Theirs are shown as suggestions until you choose.`), go);
+  bar.append(el("span", undefined, `${who(rec)}'s changes overlap yours in ${places(rec.clashes.length)}. Theirs show as suggestions until you choose.`), go);
   return bar;
 }
 
