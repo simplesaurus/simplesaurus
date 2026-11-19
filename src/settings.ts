@@ -137,6 +137,12 @@ function applySettings() {
   const root = document.documentElement;
   if (settings.theme === "system") delete root.dataset.theme;
   else root.dataset.theme = settings.theme;
+  // For the next launch's first frame (index.html), before settings are read.
+  try {
+    localStorage.setItem("simplesaurus-theme", settings.theme);
+  } catch {
+    /* the first frame follows the system's theme */
+  }
   root.dataset.docFont = settings.docFont;
   document.documentElement.style.setProperty("--font-scale", String(settings.fontScale));
   // Open documents redraw their citations.

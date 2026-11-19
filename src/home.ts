@@ -463,4 +463,27 @@ export async function renderHome(app: HTMLElement) {
       bin,
     );
   app.replaceChildren(lastHome);
+  keepForLaunch(lastHome);
+}
+
+/** The home page as it settled, kept for the next launch's first frame:
+ *  index.html shows it (inert) before the app's code runs, and the home
+ *  page made then takes its place without anything moving. Only the first
+ *  screenful of cards. In this window's own storage, on this computer. */
+const LAUNCH_FRAME = "simplesaurus-launch-frame";
+let keepTimer = 0;
+function keepForLaunch(home: HTMLElement) {
+  clearTimeout(keepTimer);
+  // Once its card pictures are drawn (thumb.ts draws them in idle moments).
+  keepTimer = window.setTimeout(() => {
+    if (!home.isConnected || home.inert) return;
+    const copy = home.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(".doc-grid > :nth-child(n+13)").forEach((c) => c.remove());
+    copy.classList.add("launch-frame");
+    try {
+      localStorage.setItem(LAUNCH_FRAME, copy.outerHTML);
+    } catch {
+      /* the next launch shows the plain frame */
+    }
+  }, 3000);
 }

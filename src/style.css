@@ -366,6 +366,10 @@ button:not(:disabled):active, [role="button"]:active, .doc-card:active { transfo
 button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) { button:not(:disabled):active, .doc-card:active { transform: none; filter: brightness(0.92); } }
 
+/* The home page's frame in index.html, drawn before the app's code runs;
+   a guest's share link has no home page. */
+.guest-link .launch-frame { display: none; }
+
 /* Loading placeholders (STYLE.md: Loading): grey bars where content is coming. */
 .placeholder { display: flex; flex-direction: column; gap: 14px; }
 .placeholder-bar { display: block; height: 12px; border-radius: 6px; background: var(--surface-2); animation: placeholder-pulse 1.4s ease-in-out infinite; }

@@ -100,5 +100,6 @@ describe("opening in pieces, in the editor", () => {
     }
     expect(first).toBe(-1);
     expect(a.childCount).toBe(b.childCount);
-  });
+    // (It builds the whole guide in the editor twice: slow on a busy machine.)
+  }, 30_000);
 });

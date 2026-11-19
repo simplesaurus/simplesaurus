@@ -4,9 +4,61 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Simplesaurus</title>
+    <script>
+      // Before anything is drawn: the theme last used (settings.ts keeps it
+      // here), so the first frame below is in the right colours; and a
+      // guest's share link (/s/…) has no home page, so no frame of one.
+      // The first frame's time goes in the launch log (launch_log.rs).
+      try {
+        const theme = localStorage.getItem("simplesaurus-theme");
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      } catch {}
+      if (location.pathname.startsWith("/s/")) document.documentElement.classList.add("guest-link");
+      requestAnimationFrame(() => Promise.resolve(window.__TAURI_INTERNALS__?.invoke("launch_mark", { name: "first-frame", last: false })).catch(() => {}));
+    </script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!-- The home page's frame, drawn as soon as the stylesheet is in,
+           before the app's code runs; main.ts replaces it with the home
+           page itself (STYLE.md: Loading). This plain one is for the first
+           launch: after that, the script below shows the home page as it
+           last was. -->
+      <div class="home launch-frame" inert>
+        <header class="app-bar"><div class="brand"><span>Simplesaurus</span></div></header>
+        <section class="start-band">
+          <div class="band-inner">
+            <div class="template-strip">
+              <div class="template-card"><div class="template-open"><div class="thumb thumb-blank"></div></div></div>
+              <div class="template-card"><div class="template-open"><div class="thumb thumb-blank"></div></div></div>
+              <div class="template-card"><div class="template-open"><div class="thumb thumb-blank"></div></div></div>
+              <div class="template-card"><div class="template-open"><div class="thumb thumb-blank"></div></div></div>
+              <div class="template-card"><div class="template-open"><div class="thumb thumb-blank"></div></div></div>
+            </div>
+          </div>
+        </section>
+        <section class="recent">
+          <div class="doc-grid">
+            <article class="doc-card"><div class="thumb"></div><div class="doc-meta placeholder"><span class="placeholder-bar" style="width: 70%"></span></div></article>
+            <article class="doc-card"><div class="thumb"></div><div class="doc-meta placeholder"><span class="placeholder-bar" style="width: 55%"></span></div></article>
+            <article class="doc-card"><div class="thumb"></div><div class="doc-meta placeholder"><span class="placeholder-bar" style="width: 64%"></span></div></article>
+            <article class="doc-card"><div class="thumb"></div><div class="doc-meta placeholder"><span class="placeholder-bar" style="width: 48%"></span></div></article>
+          </div>
+        </section>
+      </div>
+    </div>
+    <script>
+      // The home page as it last settled (home.ts keepForLaunch), if there
+      // is one: the next best thing to the home page itself.
+      try {
+        const frame = localStorage.getItem("simplesaurus-launch-frame");
+        if (frame && !location.pathname.startsWith("/s/")) {
+          const app = document.getElementById("app");
+          app.innerHTML = frame;
+          app.firstElementChild?.setAttribute("inert", "");
+        }
+      } catch {}
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
