@@ -5,6 +5,7 @@
 
 import { openFigureDialog } from "./figure-dialog";
 import { spellingMenu } from "./grammar";
+import { describeImage, imageAt } from "./local-images";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
@@ -113,7 +114,9 @@ export const contextMenu = $prose(
           contextmenu(view, e) {
             const target = e.target as HTMLElement;
             // Tables have their own menu; widgets (diagram bars, archive list) none.
-            if (target.closest("td, th, [contenteditable=false]")) return false;
+            // (An image is shown uneditable, but it has a menu.)
+            const img = target instanceof HTMLImageElement ? target : null;
+            if (!img && target.closest("td, th, [contenteditable=false]")) return false;
             e.preventDefault();
             // Right-clicking outside the selection moves the cursor there.
             const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
@@ -122,6 +125,8 @@ export const contextMenu = $prose(
               view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at.pos))));
             }
             const hasSelection = !view.state.selection.empty;
+            // The image right-clicked, if any: where it is in the document.
+            const imagePos = img ? [view.posAtDOM(img, 0)].flatMap((p) => [p, p - 1]).find((p) => p >= 0 && imageAt(view, p)) ?? null : null;
             const exec = (cmd: string) => () => {
               view.focus();
               document.execCommand(cmd);
@@ -140,6 +145,8 @@ export const contextMenu = $prose(
                 ? [{ label: "Make figure from this link…", run: () => openFigureDialog(view, (target.closest("a") as HTMLAnchorElement).href, at?.pos ?? from) }]
                 : []),
               { label: "Add figure…", run: () => openFigureDialog(view, "", at?.pos ?? from) },
+              // On an image: its description (alt text).
+              ...(imagePos !== null ? ["sep" as const, { label: "Describe image…", run: () => describeImage(view, imagePos) }] : []),
             ]);
             return true;
           },

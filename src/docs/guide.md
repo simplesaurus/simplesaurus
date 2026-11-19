@@ -164,7 +164,7 @@ Right-click a cell to insert rows and columns, delete them, align a column, or d
 
 ### 4.3 Links
 
-- **Images** are ordinary Markdown images. Their alt text is kept unchanged. New images are added as figures (section 8).
+- **Images** are ordinary Markdown images. Their alt text is kept unchanged. Add images from this computer as in section 4.6, and images from a source as figures (section 8).
 - **Pasting a web address** makes a link.
 - **A plain-text web address** gets a dashed underline. Resting on it offers:
   - **Make link**.
@@ -186,6 +186,16 @@ The count under the title ("1,234 words") updates as you type. With text selecte
 - **Reference list**: the entries at the end.
 
 By default the count includes your text and in-text citations and leaves out the reference list, as most assignments do. Switch either on or off in the breakdown. The choice applies to every document.
+
+### 4.6 Images from this computer
+
+- **Adding.** Paste an image (a screenshot, say), drop an image file on the document, or choose **Image from this computer** in the formatting bar or the **/** menu.
+- **Where it's kept.** The image is copied into an `images` folder in the document's folder. The document links to it with a relative path, such as `![Survey results](images/survey-results-3fa9c1e2.png)`, so other Markdown apps show it too.
+- **The file name** is the image's name and a code from its content. The same image added twice is kept once.
+- **Types and size:** PNG, JPG, GIF, WebP, SVG, AVIF and BMP, up to 25 MB.
+- **Description.** An image is described by its file name, or "Pasted image". Right-click it and choose **Describe image…** to say what it shows. Screen readers, exports and agents read the description.
+- **Syncing.** The images sync and are kept in version history with the documents. In your organisation's shared folder (section 17), they reach everyone. An image whose file hasn't arrived yet shows its description in a dashed box.
+- An `images` folder with no documents in it isn't listed as a folder on the home page.
 
 ## 5. Find and replace
 

@@ -272,7 +272,8 @@ fn collect_folders(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>
     names.sort_by_key(|n| n.to_lowercase());
     for name in names {
         let folder = format!("{prefix}{name}");
-        if name.starts_with('.') || !valid_folder(&folder) || depth >= 8 {
+        // (An `images` folder with no documents holds a folder's images: not a folder to show.)
+        if name.starts_with('.') || !valid_folder(&folder) || depth >= 8 || crate::images::only_images(&dir.join(&name)) {
             continue;
         }
         out.push(folder.clone());

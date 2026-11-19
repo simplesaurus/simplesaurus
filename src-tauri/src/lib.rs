@@ -14,6 +14,7 @@ mod conflicts;
 mod code_cite;
 mod local_ai;
 mod attachments;
+mod images;
 mod pdf;
 mod sync;
 mod source_view;
@@ -375,6 +376,9 @@ pub fn run() {
             code_cite::code_file,
             attachments::attach_file,
             attachments::read_attachment,
+            images::image_save,
+            images::image_import,
+            images::image_read,
             attachments::save_attachment_text,
             attachments::open_attachment,
             local_ai::ai_models,

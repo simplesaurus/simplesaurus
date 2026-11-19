@@ -3,7 +3,8 @@
 
 import { wordCounter } from "./word-count";
 import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
-import { ICON, FIGURE_ICON } from "./icons";
+import { ICON, FIGURE_ICON, IMAGE_ICON } from "./icons";
+import { localImages, imageUploads, setImageDocument, insertImageFromComputer } from "./local-images";
 import { renderHome, parkHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
 import { guestToken } from "./guest-shim";
 import { invoke } from "@tauri-apps/api/core";
@@ -187,6 +188,7 @@ function roleFor(id: string, guest: GuestSession | null): "host" | "edit" | "sug
 
 async function closeEditor() {
   await flush();
+  setImageDocument(null);
   for (const stop of whileOpen.splice(0)) stop();
   if (orgLive) {
     const live = orgLive;
@@ -562,6 +564,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   diskText = builtIn || guest ? null : markdown;
   // No id: nothing is saved (flush needs one). Guests never save: the host does.
   currentId = builtIn || guest ? null : id;
+  setImageDocument(currentId);
   if (!builtIn && !guest) void recordOpened(id);
   if (!guest) titleEl!.textContent = titleOf(markdown);
 
@@ -584,18 +587,33 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
             active: () => false,
             onRun: (ctx) => openFigureDialog(ctx.get(editorViewCtx)),
           });
+          builder.getGroup("insert").addItem("local-image", {
+            icon: IMAGE_ICON,
+            active: () => false,
+            onRun: (ctx) => void insertImageFromComputer(ctx.get(editorViewCtx)),
+          });
         },
       },
       [Crepe.Feature.Placeholder]: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
       [Crepe.Feature.BlockEdit]: {
         buildMenu: (builder) => {
-          builder.addGroup("figures", "Figures").addItem("figure", {
+          const figures = builder.addGroup("figures", "Figures");
+          figures.addItem("figure", {
             label: "Figure from a source",
             icon: FIGURE_ICON,
             onRun: (ctx) => {
               const view = ctx.get(editorViewCtx);
               clearSlashText(view);
               openFigureDialog(view);
+            },
+          });
+          figures.addItem("local-image", {
+            label: "Image from this computer",
+            icon: IMAGE_ICON,
+            onRun: (ctx) => {
+              const view = ctx.get(editorViewCtx);
+              clearSlashText(view);
+              void insertImageFromComputer(view);
             },
           });
           const group = builder.addGroup("diagrams", "Diagrams");
@@ -617,7 +635,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   // Bullets stay "-", as written by the command and most editors (Milkdown
   // would otherwise rewrite every list to "*" on save).
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
-  crepe.editor.use(collab).use(emoji).use(references).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(figurePlugin)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(figurePlugin)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)

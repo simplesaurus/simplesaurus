@@ -4,6 +4,8 @@ const svg = (d: string, size = 20) =>
   `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
 // Every part sets fill="none": the formatting bar fills its icons.
+/** A picture: an image from this computer. */
+export const IMAGE_ICON = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none"/><circle cx="9" cy="9.5" r="1.6" fill="none"/><path d="M5 17.5l4.5-4.5 3 3 2.5-2.5 4 4" fill="none"/></svg>`;
 export const FIGURE_ICON = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="3.5" width="16" height="12" rx="1.5" fill="none"/><path d="M6.5 13l3.5-4 2.5 3 2-2 3 3" fill="none"/><path d="M6 19h12M8 21.5h8" fill="none"/></svg>`;
 
 export const ICON = {

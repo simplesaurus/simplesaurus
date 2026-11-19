@@ -2103,3 +2103,9 @@ body.has-overlay .trash-bin { display: none; }
 .conflict-actions { justify-content: flex-start; margin-top: 10px; }
 .conflict-edit { width: 100%; box-sizing: border-box; margin-top: 10px; font: inherit; font-size: 13.5px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--page); color: var(--text); }
 @media (max-width: 700px) { .conflict-sides { grid-template-columns: 1fr; } }
+
+/* ------------------------------------------- images from this computer */
+
+.milkdown .ProseMirror img { max-width: 100%; height: auto; }
+/* A local image whose file isn't here (not synced yet, or moved): its description shows. */
+.milkdown .ProseMirror img.image-missing { min-width: 120px; min-height: 48px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: 6px; color: var(--muted); font-size: 13px; }
