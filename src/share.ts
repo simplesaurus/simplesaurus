@@ -8,7 +8,7 @@ import { prosemirrorToYDoc } from "y-prosemirror";
 import * as Y from "yjs";
 import { ShareConnection, colourFor, type Control, type Person, type Role } from "./collab";
 import { settings, update } from "./settings";
-import { el, confirm, openOverlay, closeAllOverlays } from "./ui";
+import { el, confirm, openOverlay, closeAllOverlays, toast, errorText } from "./ui";
 
 type Links = { address?: string; port?: number; host: string; view: string; suggest: string; edit: string; host_socket?: string; kept?: boolean };
 
@@ -168,7 +168,9 @@ export class HostShare {
 
   async stop() {
     this.conn.close();
-    await invoke(this.server ? "server_share_close" : "share_stop", { id: this.id }).catch(() => {});
+    // Guests are already cut off (the connection is closed); a room left
+    // open on the server would only waste its memory, but say so.
+    await invoke(this.server ? "server_share_close" : "share_stop", { id: this.id }).catch((e) => toast(`Sharing stopped here, but the sharing server didn't confirm it: ${errorText(e)}`));
   }
 
   private control(c: Control) {

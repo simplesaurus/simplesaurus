@@ -1,5 +1,7 @@
 // First: in a browser that opened a share link, it stands in for the backend.
-import { toast, showMenu, confirm, closeAllOverlays } from "./ui";
+import { h, iconButton, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
+import { ICON, FIGURE_ICON } from "./icons";
+import { renderHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
 import { guestToken } from "./guest-shim";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -25,10 +27,9 @@ import { diagrams } from "./diagrams/plugin";
 import { cleanMarkdown, metaToEnd } from "./format/meta";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
-import { syncSummary, addToDictionary, loadSettings, openSettings, recordOpened, setSortBy, settings } from "./settings";
+import { syncSummary, addToDictionary, loadSettings, openSettings, recordOpened, settings } from "./settings";
 import { grammar } from "./grammar";
 import guide from "./docs/guide.md?raw";
-import { thumbnail } from "./thumb";
 import { reviewSchema, stripReview } from "./review/model";
 import { docFromFile, reviewPlugin, fileMarkdown, isSuggesting, setSuggesting, addNote, resolveAll, resolvedDoc } from "./review/plugin";
 import { reviewMargin } from "./review/margin";
@@ -46,16 +47,10 @@ import type { CitationStyle } from "./citestyle";
 import { openExportDialog } from "./export";
 import { closeSourcePanel } from "./source-panel";
 import { openHistoryPanel, closeHistoryPanel } from "./history-panel";
-import { makeDraggable } from "./card-drag";
-import { showTrash, BIN_ICON, type TrashItem } from "./trash-view";
-import { folderTabs, currentFolder, setCurrentFolder, inFolder, NEW, renameInPlace, name as folderName } from "./folder-tabs";
-import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
 
-// Every part sets fill="none": the formatting bar fills its icons.
-const FIGURE_ICON = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="3.5" width="16" height="12" rx="1.5" fill="none"/><path d="M6.5 13l3.5-4 2.5 3 2-2 3 3" fill="none"/><path d="M6 19h12M8 21.5h8" fill="none"/></svg>`;
 import { markExit } from "./mark-exit";
-import { pagination, pageBreaks, withPageBreaks, isPaged, LAYOUTS, layoutOf, setLayout, onPagesMeasured, type PageBreak } from "./pagination";
-import { hash as textHash } from "./diagrams/format";
+import { pagination, pageBreaks, withPageBreaks, isPaged, LAYOUTS, layoutOf, setLayout, onPagesMeasured } from "./pagination";
+import { pageMap } from "./page-map";
 import { openExternal } from "./cite-preview";
 import { windowControls, installWindowFrame } from "./window";
 import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
@@ -66,301 +61,29 @@ import type { Ctx } from "@milkdown/kit/ctx";
 import type { ShareConnection } from "./collab";
 import { HostShare, avatars, presentPeople, openShareDialog, joinScreen, confirmEndSharing, keptBaseline, setKept, viaServer, type GuestSession } from "./share";
 
-interface DocSummary {
-  id: string;
-  title: string;
-  preview: string;
-  head: string;
-  modified: number;
-  created: number;
-}
 
 const app = document.getElementById("app")!;
 
-// -------------------------------------------------------------------- icons
-
-const svg = (d: string, size = 20) =>
-  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-const ICON = {
-  citations: svg('<path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.6" stroke-linecap="round"/>'),
-  attach: svg('<path d="M20.5 11.5l-8.2 8.2a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/>'),
-  logo: `<svg viewBox="0 0 24 24" width="26" height="26"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="var(--accent)"/><path d="M5.5 7.2c2.3-1 4.4-.9 6.5.6 2.1-1.5 4.2-1.6 6.5-.6v10c-2.3-1-4.4-.9-6.5.6-2.1-1.5-4.2-1.6-6.5-.6z" fill="#fff"/><path d="M12 7.8v10" stroke="var(--accent)" stroke-width="1.3"/></svg>`,
-  search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
-  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
-  export: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 8.5 12 4l4.5 4.5" fill="none"/><path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14" fill="none"/></svg>`,
-  more: `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5.5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="18.5" r="1.6"/></svg>`,
-  back: svg('<path d="M15 5l-7 7 7 7"/>'),
-  doc: svg('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5A.5.5 0 0 1 6.5 20V4a.5.5 0 0 1 .5-.5z"/><path d="M13.5 3.5V8h4.5"/>', 16),
-  cite: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
-  diagram: svg('<rect x="3" y="3" width="8" height="5" rx="1"/><rect x="13" y="16" width="8" height="5" rx="1"/><path d="M7 8v5h10v3"/>'),
-  copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
-  layout: svg('<rect x="3.5" y="4" width="7.5" height="16" rx="1"/><rect x="13" y="4" width="7.5" height="16" rx="1"/>'),
-  help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>'),
-  grid: svg('<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/>', 28),
-  comment: svg('<path d="M4.5 5h15v10.5H10l-4.5 4v-4h-1z"/><path d="M12 8v5M9.5 10.5h5"/>'),
-  share: svg('<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><path d="M17.5 8.5v6M14.5 11.5h6"/>'),
-  pencil: svg('<path d="M4 20l1-4L16 5l3 3L8 19z"/>', 18),
-  suggest: svg('<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 20h6"/>', 18),
-  plus: `<svg viewBox="0 0 48 48" width="56" height="56"><path d="M24 10v28M10 24h28" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round"/></svg>`,
-};
-
-// ------------------------------------------------------------------ helpers
-
-type Props<K extends keyof HTMLElementTagNameMap> = Omit<Partial<HTMLElementTagNameMap[K]>, "dataset"> & {
-  class?: string;
-  html?: string;
-  dataset?: Record<string, string>;
-};
-
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Props<K> = {} as Props<K>,
-  ...children: (Node | string | null | false)[]
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  const { class: cls, html, dataset, ...rest } = props;
-  if (cls) el.className = cls;
-  if (html) el.innerHTML = html;
-  if (dataset) Object.assign(el.dataset, dataset);
-  Object.assign(el, rest);
-  for (const c of children) if (c) el.append(c);
-  return el;
+// Opening a document and going home happen one at a time: a second request
+// (a click while an agent's change reopens the document, say) waits for the
+// first, so there is never more than one editor.
+let navigating: Promise<unknown> = Promise.resolve();
+function queued<A extends unknown[]>(run: (...a: A) => Promise<void>) {
+  return (...a: A): Promise<void> => {
+    const next = navigating.then(() => run(...a));
+    navigating = next.catch(() => {});
+    return next;
+  };
 }
+const showHome = queued(showHomeNow);
+const openEditor = queued(openEditorNow);
+setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide() });
 
-const iconButton = (icon: string, title: string, onClick: (e: MouseEvent) => void) => {
-  const b = h("button", { class: "icon-button", title, html: icon });
-  b.setAttribute("aria-label", title);
-  b.addEventListener("click", onClick);
-  return b;
-};
-
-const toolButton = (icon: string, label: string, title: string, onClick: () => void) => {
-  const b = h("button", { class: "tool-button", title, html: `${icon}<span>${label}</span>` });
-  b.addEventListener("click", onClick);
-  return b;
-};
-
-/** Today as YYYY-MM-DD in the local time zone (not UTC). */
-function localDate(d = new Date()): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-/** The date that matches the current ordering. */
-function cardDate(d: DocSummary): string {
-  if (settings.sortBy === "created") return `Created ${edited(d.created)}`;
-  if (settings.sortBy === "opened") return settings.opened[d.id] ? `Opened ${edited(settings.opened[d.id])}` : "Not opened yet";
-  return `Edited ${edited(d.modified)}`;
-}
-
-function edited(ms: number): string {
-  const d = new Date(ms);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const sameYear = d.getFullYear() === now.getFullYear();
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
-}
-
-const guideButton = () => {
-  const b = h("button", { class: "tool-button", title: "Simplesaurus documentation (F1)", html: `${ICON.help}<span>Docs</span>` });
-  b.addEventListener("click", () => void openGuide());
-  return b;
-};
-
-const settingsButton = () => iconButton(ICON.gear, "Settings", () => openSettings(() => void showHome()));
-
-// --------------------------------------------------------------------- home
-
-let search = "";
-
-async function newDocument(template: string | null, asTemplate = false) {
-  if (template && !asTemplate) noteTemplateUse(template);
-  // A new document goes in the folder chosen on the home page.
-  const id = await invoke<string>("create_doc", { template, asTemplate, today: localDate(), folder: asTemplate || currentFolder() === NEW ? null : currentFolder() || null });
-  await openEditor(id);
-}
-
-async function trash(id: string, what: string) {
-  await invoke("delete_doc", { id });
-  toast(`${what} moved to the trash`);
-  void showHome();
-}
-
-/** The last card in the strip: every template, grouped. */
-function galleryCard(templates: DocSummary[]): HTMLElement {
-  const card = h("div", { class: "template-card" });
-  const open = h("button", { class: "template-open", title: "Every template, by kind: study, work, engineering and your own" }, h("div", { class: "thumb thumb-blank thumb-gallery", html: ICON.grid }));
-  open.addEventListener("click", () => openTemplateGallery(templates, (id) => void newDocument(id), (id) => void openEditor(id)));
-  const name = h("div", { class: "template-name clickable" }, h("span", { textContent: `All templates (${templates.length})` }));
-  name.addEventListener("click", () => open.click());
-  card.append(open, name);
-  return card;
-}
-
-function templateCard(t: DocSummary | null): HTMLElement {
-  const card = h("div", { class: "template-card" });
-  const open = h(
-    "button",
-    { class: "template-open", title: t ? `New document from “${t.title}”` : "New blank document" },
-    t ? thumbnail(t.head, "thumb-template") : h("div", { class: "thumb thumb-blank", html: ICON.plus }),
-  );
-  open.addEventListener("click", () => newDocument(t?.id ?? null));
-  const label = t ? templateInfo(t).name : "Blank document";
-  open.title = t ? `New document from “${label}”: ${templateInfo(t).useFor}` : "New blank document";
-  const name = h("div", { class: "template-name" }, h("span", { textContent: label }));
-  if (t) {
-    const more = iconButton(ICON.more, "Template options", (e) => {
-      e.stopPropagation();
-      showMenu(more, [
-        { label: "Use template", run: () => newDocument(t.id) },
-        { label: "Edit template", run: () => openEditor(t.id) },
-        "sep",
-        { label: "Remove template", danger: true, run: () => trash(t.id, "Template") },
-      ]);
-    });
-    more.classList.add("small");
-    name.append(more);
-  }
-  card.append(open, name);
-  return card;
-}
-
-const SORTS = { edited: "Last edited", opened: "Last opened", created: "Created" } as const;
-
-/** "Last edited ▾": how the documents are ordered. */
-function sortMenu(): HTMLElement {
-  const b = h("button", { class: "sort-button", title: "Order documents by" });
-  b.innerHTML = `${SORTS[settings.sortBy]} <svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    showMenu(
-      b,
-      (Object.keys(SORTS) as (keyof typeof SORTS)[]).map((k) => ({
-        label: `${k === settings.sortBy ? "✓ " : "\u2003"}${SORTS[k]}`,
-        run: async () => {
-          await setSortBy(k);
-          void showHome();
-        },
-      })),
-    );
-  });
-  return b;
-}
-
-function guideCard(): HTMLElement {
-  const card = h("article", { class: "doc-card guide-card", tabIndex: 0, title: "Simplesaurus documentation (read only)" });
-  card.append(
-    thumbnail(guide.slice(0, 1500)),
-    h(
-      "div",
-      { class: "doc-meta" },
-      h("div", { class: "doc-title", textContent: "Simplesaurus documentation" }),
-      h("div", { class: "doc-sub" }, h("span", { class: "doc-icon", html: ICON.help }), h("span", { textContent: "Documentation · read only" })),
-    ),
-  );
-  card.addEventListener("click", () => void openGuide());
-  card.addEventListener("keydown", (e) => e.key === "Enter" && void openGuide());
-  return card;
-}
-
-/** The library's folders, as last listed by the home page. */
-let homeFolders: string[] = [];
-
-async function renameFolder(folder: string, anchor: HTMLElement) {
-  const to = await renameInPlace(anchor, folderName(folder));
-  if (!to) return;
-  try {
-    const path = await invoke<string>("rename_folder", { path: folder, name: to });
-    // The chosen folder (or one inside it) follows the rename.
-    const cur = currentFolder();
-    if (cur === folder || cur.startsWith(`${folder}/`)) setCurrentFolder(path + cur.slice(folder.length));
-  } catch (e) {
-    toast(String(e));
-  }
-  void showHome();
-}
-
-async function deleteFolder(folder: string, count: number) {
-  const what = count ? `${folderName(folder)} and the ${count === 1 ? "document" : `${count} documents`} in it` : folderName(folder);
-  const ok = await confirm({ title: `Delete ${folderName(folder)}?`, body: [`${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder" });
-  if (!ok) return;
-  try {
-    await invoke("delete_folder", { path: folder });
-    if (currentFolder() === folder || currentFolder().startsWith(`${folder}/`)) setCurrentFolder(folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "");
-    toast(`${folderName(folder)} moved to the trash`);
-  } catch (e) {
-    toast(String(e));
-  }
-  void showHome();
-}
-
-/** Move a document to another folder, then show the list again. */
-async function moveTo(id: string, folder: string) {
-  try {
-    await invoke("move_doc", { id, folder });
-    toast(folder ? `Moved to ${folder}` : "Moved out of its folder");
-  } catch (e) {
-    toast(String(e));
-  }
-  void showHome();
-}
-
-function docCard(d: DocSummary, viewing = ""): HTMLElement {
-  const card = h("article", { class: "doc-card", tabIndex: 0 });
-  // Drag a card onto a folder tab to move it there.
-  makeDraggable(card, d.id, () => document.getElementById("app"));
-  const here = d.id.includes("/") ? d.id.slice(0, d.id.lastIndexOf("/")) : "";
-  // The card's menu: from its ⋮ button, or a right-click on the card.
-  const menu = (at: HTMLElement | { x: number; y: number }) =>
-    showMenu(at, [
-      { label: "Open", run: () => openEditor(d.id) },
-      {
-        label: "Move to…",
-        // Where it can go: New (no folder), then every folder; not where it is.
-        run: () =>
-          showMenu(at, [
-            { label: "New (no folder)", disabled: here === "", run: () => void moveTo(d.id, "") },
-            ...(homeFolders.length ? (["sep"] as const) : []),
-            ...homeFolders.map((f) => ({ label: `${"\u2003".repeat(f.split("/").length - 1)}${f.split("/").pop()}`, disabled: f === here, run: () => void moveTo(d.id, f) })),
-          ]),
-      },
-      "sep",
-      { label: "Save as template", run: async () => {
-        await invoke("create_doc", { template: d.id, asTemplate: true, today: localDate() });
-        toast("Saved as a template");
-        void showHome();
-      } },
-      "sep",
-      { label: "Move to trash", danger: true, run: () => trash(d.id, "Document") },
-    ]);
-  const more = iconButton(ICON.more, "More actions", (e) => {
-    e.stopPropagation();
-    menu(more);
-  });
-  more.classList.add("small");
-  card.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    menu({ x: e.clientX, y: e.clientY });
-  });
-  card.append(
-    thumbnail(d.head),
-    h(
-      "div",
-      { class: "doc-meta" },
-      h("div", { class: "doc-title", textContent: d.title, title: d.title }),
-      h(
-        "div",
-        { class: "doc-sub" },
-        h("span", { class: "doc-icon", html: ICON.doc }),
-        // Which folder it is in, when that isn't the one being looked at.
-        here && here !== viewing ? h("span", { class: "doc-folder", textContent: (viewing && viewing !== NEW ? here.slice(viewing.length + 1) : here).split("/").join(" › "), title: here }) : null,
-        h("span", { textContent: cardDate(d) }),
-        more,
-      ),
-    ),
-  );
-  card.addEventListener("click", () => openEditor(d.id));
-  card.addEventListener("keydown", (e) => e.key === "Enter" && e.target === card && openEditor(d.id));
-  return card;
+/** Leave the open document (asking first if people are in it) for the home page. */
+async function showHomeNow() {
+  if (!(await mayEndSharing("go back to your documents"))) return;
+  await closeEditor();
+  await renderHome(app);
 }
 
 /** Before anything that ends sharing: ask, if people are in the document. */
@@ -368,127 +91,6 @@ async function mayEndSharing(action: string, stopping = false): Promise<boolean>
   // A kept document stays open for the others when this app leaves.
   if (!hosting || !hosting.people.length || (hosting.kept && !stopping)) return true;
   return confirmEndSharing(hosting.people, action);
-}
-
-async function showHome() {
-  if (!(await mayEndSharing("go back to your documents"))) return;
-  await closeEditor();
-  const [docs, templates, folders] = await Promise.all([
-    invoke<DocSummary[]>("list_docs", { templates: false }),
-    invoke<DocSummary[]>("list_docs", { templates: true }),
-    invoke<string[]>("list_folders").catch(() => [] as string[]),
-  ]);
-  const inTrash = (await invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[])).length;
-  // The chosen folder, unless it has gone (renamed or removed outside).
-  if (currentFolder() && currentFolder() !== NEW && !folders.includes(currentFolder())) setCurrentFolder("");
-  homeFolders = folders;
-
-  const searchBox = h("input", { type: "search", placeholder: "Search", value: search });
-  searchBox.setAttribute("aria-label", "Search documents");
-  const searchWrap = h("label", { class: "search", html: ICON.search }, searchBox);
-
-  const grid = h("div", { class: "doc-grid" });
-  const renderGrid = () => {
-    const q = search.trim().toLowerCase();
-    const when = (d: DocSummary) =>
-      settings.sortBy === "created" ? d.created : settings.sortBy === "opened" ? (settings.opened[d.id] ?? 0) : d.modified;
-    const folder = currentFolder();
-    const shown = docs
-      .filter((d) => inFolder(d.id, folder))
-      .filter((d) => !q || d.title.toLowerCase().includes(q) || d.preview.toLowerCase().includes(q))
-      .sort((a, b) => when(b) - when(a) || b.modified - a.modified);
-    // The built-in documentation, always last (it isn't a file in the folder).
-    const guideShown = !folder && (!q || guide.toLowerCase().includes(q));
-    grid.replaceChildren(...shown.map((d) => docCard(d, folder)), ...(guideShown ? [guideCard()] : []));
-    if (!shown.length) {
-      const empty = q ? `No documents match “${search}”.` : folder === NEW ? "Nothing unsorted: every document is in a folder. New documents start here." : folder ? "No documents in this folder yet. Start one above: it will be made here." : docs.length ? "" : "No documents of your own yet. Start one above.";
-      if (empty) grid.append(h("div", { class: "empty", textContent: empty }));
-    }
-    heading.textContent = search ? "Search results" : folder === NEW ? "New" : folder ? folder.split("/").join(" › ") : "Documents";
-    drawTabs();
-  };
-  const drawTabs = () => {
-    const folder = currentFolder();
-    tabsSlot.replaceChildren(
-      folderTabs({
-        folders,
-        current: folder,
-        counts: (f) => docs.filter((d) => inFolder(d.id, f)).length,
-        choose: (f) => {
-          setCurrentFolder(f);
-          renderGrid();
-        },
-        drop: (id, f) => {
-          const to = f === NEW ? "" : f;
-          const from = id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : "";
-          if (from !== to) void moveTo(id, to);
-        },
-        peek: (f) => {
-          setCurrentFolder(f);
-          drawTabs();
-        },
-        menu: (f, anchor) =>
-          showMenu(anchor, [
-            { label: "Rename folder", run: () => void renameFolder(f, anchor) },
-            "sep",
-            { label: "Delete folder…", danger: true, run: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length) },
-          ]),
-        create: async (parent, name) => {
-          try {
-            const made = await invoke<string>("create_folder", { path: parent ? `${parent}/${name}` : name });
-            setCurrentFolder(made);
-          } catch (e) {
-            toast(String(e));
-          }
-          void showHome();
-        },
-      }),
-    );
-  };
-  const heading = h("h2", { textContent: "Documents" });
-  const recent = h("section", { class: "recent" });
-  // The trash: out of the way at the bottom, not one of the folders.
-  const bin = h("button", { class: "trash-bin", title: inTrash ? `Trash: ${inTrash} item${inTrash === 1 ? "" : "s"}` : "Trash (empty)", html: `${BIN_ICON}<span>Trash</span>${inTrash ? `<span class="trash-count">${inTrash}</span>` : ""}` });
-  bin.addEventListener("click", () => {
-    bin.hidden = true;
-    void showTrash(recent, () => void showHome(), toast).then(() => recent.scrollIntoView({ behavior: "smooth", block: "start" }));
-  });
-  const tabsSlot = h("div", { class: "folder-tabs-slot" });
-  searchBox.addEventListener("input", () => {
-    search = searchBox.value;
-    renderGrid();
-  });
-  renderGrid();
-  recent.append(h("div", { class: "recent-head" }, heading, sortMenu()), tabsSlot, grid);
-
-  const newTemplate = h("button", { class: "text-button", textContent: "New template" });
-  newTemplate.addEventListener("click", () => newDocument(null, true));
-
-  app.replaceChildren(
-    h(
-      "div",
-      { class: "home" },
-      h(
-        "header",
-        { class: "app-bar", dataset: { tauriDragRegion: "" } },
-        h("div", { class: "brand", html: `${ICON.logo}<span>Simplesaurus</span>`, dataset: { tauriDragRegion: "" } }),
-        searchWrap,
-        h("div", { class: "app-bar-end", dataset: { tauriDragRegion: "" } }, guideButton(), settingsButton(), windowControls()),
-      ),
-      h(
-        "section",
-        { class: "start-band" },
-        h(
-          "div",
-          { class: "band-inner" },
-          h("div", { class: "band-head" }, h("h2", { textContent: "Start a new document" }), newTemplate),
-          h("div", { class: "template-strip" }, templateCard(null), ...stripTemplates(templates).map(templateCard), galleryCard(templates)),
-        ),
-      ),
-      recent,
-      bin,
-    ),
-  );
 }
 
 // ------------------------------------------------------------------- editor
@@ -597,70 +199,11 @@ onPagesMeasured((breaks, view) => {
   }, 400);
 });
 
-/** A block in a few words: a table by its header row. */
-function describeBlock(n: import("@milkdown/kit/prose/model").Node | null | undefined): string {
-  if (!n) return "";
-  if (n.type.name === "table" && n.firstChild) {
-    const cells: string[] = [];
-    n.firstChild.forEach((c) => cells.push(c.textContent.trim()));
-    return cells.join(" | ");
-  }
-  return n.textContent.replace(/\s+/g, " ").trim();
-}
-
-/** What the page map says about each break, in terms an agent can act on. */
-function pageMap(doc: import("@milkdown/kit/prose/model").Node, breaks: PageBreak[], md: string) {
-  const headings: { pos: number; text: string }[] = [];
-  doc.forEach((n, p) => {
-    if (n.type.name === "heading") headings.push({ pos: p, text: n.textContent });
-  });
-  return {
-    version: 1,
-    hash: textHash(md),
-    layout: layoutOf(doc).layout,
-    pages: breaks.length + 1,
-    measured: new Date().toISOString(),
-    breaks: breaks.map((b) => {
-      const $p = doc.resolve(Math.min(b.pos, doc.content.size));
-      const node = doc.nodeAt(b.pos);
-      const top = $p.depth > 0 ? $p.node(1) : node;
-      let kind = node?.type.name ?? "block";
-      let text = node?.textContent ?? "";
-      let part: number | undefined;
-      if (b.line !== undefined) {
-        kind = "code-line";
-        part = b.line + 1;
-        text = text.split("\n")[b.line] ?? "";
-      } else if ($p.depth > 0 && $p.parent.type.name === "table") {
-        kind = "table-row";
-        part = $p.index() + 1;
-        // Cells apart, as in the file's table row.
-        const cells: string[] = [];
-        node?.forEach((c) => cells.push(c.textContent.trim()));
-        text = cells.join(" | ");
-      } else if ($p.depth > 0) {
-        kind = "list-item";
-        part = $p.index() + 1;
-      }
-      return {
-        page: b.page + 1,
-        kind,
-        ...(part !== undefined ? { part } : {}),
-        text: text.replace(/\s+/g, " ").trim().slice(0, 100),
-        // The block it's in (for a row, item or line), and the section.
-        within: part !== undefined ? describeBlock(top).slice(0, 60) : undefined,
-        section: headings.filter((h) => h.pos < b.pos).pop()?.text ?? "",
-        emptyAtEndOfPreviousPage: Math.round(b.fill),
-      };
-    }),
-  };
-}
-
 async function openGuide() {
   await openEditor("", { markdown: guide });
 }
 
-async function openEditor(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
+async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
   if (!(await mayEndSharing("open another document"))) return;
   await closeEditor();
   guest = joined ?? null;
@@ -799,8 +342,12 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
         if (hosting) return toast("Stop sharing before restoring an earlier version");
         await flush();
         // The text as it is now is saved as a version first, so restoring
-        // never loses anything.
-        await invoke("history_commit").catch(() => null);
+        // never loses anything: if that fails, nothing is restored.
+        try {
+          await invoke("history_commit");
+        } catch (e) {
+          return toast(`Not restored: the current text couldn't be saved to the history first (${errorText(e)})`);
+        }
         const id = await invoke<string>("save_doc", { id: currentId, content: text });
         diskText = text;
         await openEditor(id);
@@ -815,37 +362,28 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
     return { label: on ? "Stop checking claims" : "Check claims without a source", run: () => setChecking(editorView(), !on) };
   };
 
+  // The ⋮ menu: what each person can do. Viewers, suggesting guests and the
+  // read-only guide only take a copy; editing guests also review; the owner
+  // also has the file's own actions.
   const more = iconButton(ICON.more, "More", (e) => {
     e.stopPropagation();
-    if (guest && role === "edit")
-      return showMenu(more, [
-        { label: "Export…", run: openExport },
-        { label: "Copy as Markdown", run: copyMarkdown },
-        "sep",
-        checkClaimsItem(),
-        { label: "Accept all suggestions", run: () => resolveAll(editorView(), true) },
-        { label: "Reject all suggestions", run: () => resolveAll(editorView(), false) },
-      ]);
-    if (readOnly || guest) return showMenu(more, [{ label: "Export…", run: openExport }, { label: "Copy as Markdown", run: copyMarkdown }]);
-    showMenu(more, [
+    const edits = !readOnly && role !== "suggest";
+    const owns = edits && !guest;
+    const items: (MenuItem | false)[] = [
       { label: "Export…", run: openExport },
       { label: "Copy as Markdown", run: copyMarkdown },
-      { label: "Version history…", run: () => void showHistory() },
-      "sep",
-      checkClaimsItem(),
-      "sep",
-      { label: "Accept all suggestions", run: () => resolveAll(editorView(), true) },
-      { label: "Reject all suggestions", run: () => resolveAll(editorView(), false) },
-      "sep",
-      ...(isTemplate
-        ? []
-        : [{ label: "Save as template", run: async () => {
-            await flush();
-            await invoke("create_doc", { template: currentId, asTemplate: true, today: localDate() });
-            toast("Saved as a template");
-          } }]),
-      "sep" as const,
-      { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
+      owns && { label: "Version history…", run: () => void showHistory() },
+      edits && "sep",
+      edits && checkClaimsItem(),
+      edits && { label: "Accept all suggestions", run: () => resolveAll(editorView(), true) },
+      edits && { label: "Reject all suggestions", run: () => resolveAll(editorView(), false) },
+      owns && "sep",
+      owns && !isTemplate && { label: "Save as template", run: () => void attempt("Couldn't save it as a template", async () => {
+        await flush();
+        await invoke("create_doc", { template: currentId, asTemplate: true, today: localDate() });
+        toast("Saved as a template");
+      }) },
+      owns && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
         if (!(await mayEndSharing("move this document to the trash"))) return;
         await flush();
         const target = currentId!;
@@ -853,7 +391,8 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
         await closeEditor();
         await trash(target, isTemplate ? "Template" : "Document");
       } },
-    ]);
+    ];
+    showMenu(more, items.filter((i): i is MenuItem => !!i));
   });
 
   // Corner buttons: attachments (the brief, a rubric…) on the left, the
@@ -1189,6 +728,9 @@ window.addEventListener("simplesaurus:settings", () => {
 });
 
 installWindowFrame();
+
+// A failure nothing else caught is said, not lost.
+window.addEventListener("unhandledrejection", (e) => toast(`Something went wrong: ${errorText(e.reason)}`));
 // ------------------------------------------- changes from outside the app
 
 // Agents (the `simplesaurus` command), text editors and sync tools write to the
@@ -1207,20 +749,18 @@ async function onLibraryChanged(ids: string[]) {
   const id = currentId;
   const text = await invoke<string>("read_doc", { id }).catch(() => null);
   if (text === null || text === diskText || id !== currentId) return;
-  if (pending !== null) {
-    toast("This document changed on disk. Your unsaved edits are kept.");
-    return;
-  }
-  if (hosting) {
-    // Shared: apply the new text as one change, so everyone gets it
-    // (reopening would start a different shared document).
+  if (pending !== null || hosting) {
+    // Typing not saved yet, or a shared document (reopening would start a
+    // different one): merge the outside change into what's on screen as one
+    // change, which is then saved (and sent to everyone). Where both changed
+    // the same words, the outside change shows as a suggestion.
+    const base = diskText ?? text;
     diskText = text;
-    crepe.editor.action((ctx) => {
-      const view = ctx.get(editorViewCtx);
-      const doc = docFromFile(ctx, text);
-      view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content));
-    });
-    toast("Updated with changes made outside Simplesaurus");
+    const ours = currentText();
+    const m = ours === base ? { text, conflicts: 0 } : await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: text });
+    if (id !== currentId || !crepe) return;
+    replaceText(m.text);
+    toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
     return;
   }
   const scroller = document.querySelector(".editor-root");

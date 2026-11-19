@@ -1,0 +1,375 @@
+// The home page: start a document (blank or from a template), folders, and
+// every document, with search and the trash.
+
+import { invoke } from "@tauri-apps/api/core";
+import { h, iconButton, toast, showMenu, confirm } from "./ui";
+import { ICON } from "./icons";
+import { openSettings, setSortBy, settings } from "./settings";
+import guide from "./docs/guide.md?raw";
+import { thumbnail } from "./thumb";
+import { makeDraggable } from "./card-drag";
+import { showTrash, BIN_ICON, type TrashItem } from "./trash-view";
+import { folderTabs, currentFolder, setCurrentFolder, inFolder, NEW, renameInPlace, name as folderName } from "./folder-tabs";
+import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
+import { windowControls } from "./window";
+
+export interface DocSummary {
+  id: string;
+  title: string;
+  preview: string;
+  head: string;
+  modified: number;
+  created: number;
+}
+
+/** Where the home page can go (main.ts). */
+interface Nav {
+  open: (id: string) => Promise<void>;
+  home: () => Promise<void>;
+  guide: () => Promise<void>;
+}
+let nav: Nav;
+export const setNav = (n: Nav) => void (nav = n);
+
+/** Today as YYYY-MM-DD in the local time zone (not UTC). */
+export function localDate(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** The date that matches the current ordering. */
+function cardDate(d: DocSummary): string {
+  if (settings.sortBy === "created") return `Created ${edited(d.created)}`;
+  if (settings.sortBy === "opened") return settings.opened[d.id] ? `Opened ${edited(settings.opened[d.id])}` : "Not opened yet";
+  return `Edited ${edited(d.modified)}`;
+}
+
+function edited(ms: number): string {
+  const d = new Date(ms);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+}
+
+const guideButton = () => {
+  const b = h("button", { class: "tool-button", title: "Simplesaurus documentation (F1)", html: `${ICON.help}<span>Docs</span>` });
+  b.addEventListener("click", () => void nav.guide());
+  return b;
+};
+
+export const settingsButton = () => iconButton(ICON.gear, "Settings", () => openSettings(() => void nav.home()));
+
+// --------------------------------------------------------------------- home
+
+let search = "";
+
+export async function newDocument(template: string | null, asTemplate = false) {
+  if (template && !asTemplate) noteTemplateUse(template);
+  // A new document goes in the folder chosen on the home page.
+  const id = await invoke<string>("create_doc", { template, asTemplate, today: localDate(), folder: asTemplate || currentFolder() === NEW ? null : currentFolder() || null });
+  await nav.open(id);
+}
+
+export async function trash(id: string, what: string) {
+  await invoke("delete_doc", { id });
+  toast(`${what} moved to the trash`);
+  void nav.home();
+}
+
+/** The last card in the strip: every template, grouped. */
+function galleryCard(templates: DocSummary[]): HTMLElement {
+  const card = h("div", { class: "template-card" });
+  const open = h("button", { class: "template-open", title: "Every template, by kind: study, work, engineering and your own" }, h("div", { class: "thumb thumb-blank thumb-gallery", html: ICON.grid }));
+  open.addEventListener("click", () => openTemplateGallery(templates, (id) => void newDocument(id), (id) => void nav.open(id)));
+  const name = h("div", { class: "template-name clickable" }, h("span", { textContent: `All templates (${templates.length})` }));
+  name.addEventListener("click", () => open.click());
+  card.append(open, name);
+  return card;
+}
+
+function templateCard(t: DocSummary | null): HTMLElement {
+  const card = h("div", { class: "template-card" });
+  const open = h(
+    "button",
+    { class: "template-open", title: t ? `New document from “${t.title}”` : "New blank document" },
+    t ? thumbnail(t.head, "thumb-template") : h("div", { class: "thumb thumb-blank", html: ICON.plus }),
+  );
+  open.addEventListener("click", () => newDocument(t?.id ?? null));
+  const label = t ? templateInfo(t).name : "Blank document";
+  open.title = t ? `New document from “${label}”: ${templateInfo(t).useFor}` : "New blank document";
+  const name = h("div", { class: "template-name" }, h("span", { textContent: label }));
+  if (t) {
+    const more = iconButton(ICON.more, "Template options", (e) => {
+      e.stopPropagation();
+      showMenu(more, [
+        { label: "Use template", run: () => newDocument(t.id) },
+        { label: "Edit template", run: () => nav.open(t.id) },
+        "sep",
+        { label: "Remove template", danger: true, run: () => trash(t.id, "Template") },
+      ]);
+    });
+    more.classList.add("small");
+    name.append(more);
+  }
+  card.append(open, name);
+  return card;
+}
+
+const SORTS = { edited: "Last edited", opened: "Last opened", created: "Created" } as const;
+
+/** "Last edited ▾": how the documents are ordered. */
+function sortMenu(): HTMLElement {
+  const b = h("button", { class: "sort-button", title: "Order documents by" });
+  b.innerHTML = `${SORTS[settings.sortBy]} <svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    showMenu(
+      b,
+      (Object.keys(SORTS) as (keyof typeof SORTS)[]).map((k) => ({
+        label: `${k === settings.sortBy ? "✓ " : "\u2003"}${SORTS[k]}`,
+        run: async () => {
+          await setSortBy(k);
+          void nav.home();
+        },
+      })),
+    );
+  });
+  return b;
+}
+
+function guideCard(): HTMLElement {
+  const card = h("article", { class: "doc-card guide-card", tabIndex: 0, title: "Simplesaurus documentation (read only)" });
+  card.append(
+    thumbnail(guide.slice(0, 1500)),
+    h(
+      "div",
+      { class: "doc-meta" },
+      h("div", { class: "doc-title", textContent: "Simplesaurus documentation" }),
+      h("div", { class: "doc-sub" }, h("span", { class: "doc-icon", html: ICON.help }), h("span", { textContent: "Documentation · read only" })),
+    ),
+  );
+  card.addEventListener("click", () => void nav.guide());
+  card.addEventListener("keydown", (e) => e.key === "Enter" && void nav.guide());
+  return card;
+}
+
+/** The library's folders, as last listed by the home page. */
+let homeFolders: string[] = [];
+
+async function renameFolder(folder: string, anchor: HTMLElement) {
+  const to = await renameInPlace(anchor, folderName(folder));
+  if (!to) return;
+  try {
+    const path = await invoke<string>("rename_folder", { path: folder, name: to });
+    // The chosen folder (or one inside it) follows the rename.
+    const cur = currentFolder();
+    if (cur === folder || cur.startsWith(`${folder}/`)) setCurrentFolder(path + cur.slice(folder.length));
+  } catch (e) {
+    toast(String(e));
+  }
+  void nav.home();
+}
+
+async function deleteFolder(folder: string, count: number) {
+  const what = count ? `${folderName(folder)} and the ${count === 1 ? "document" : `${count} documents`} in it` : folderName(folder);
+  const ok = await confirm({ title: `Delete ${folderName(folder)}?`, body: [`${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder" });
+  if (!ok) return;
+  try {
+    await invoke("delete_folder", { path: folder });
+    if (currentFolder() === folder || currentFolder().startsWith(`${folder}/`)) setCurrentFolder(folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "");
+    toast(`${folderName(folder)} moved to the trash`);
+  } catch (e) {
+    toast(String(e));
+  }
+  void nav.home();
+}
+
+/** Move a document to another folder, then show the list again. */
+async function moveTo(id: string, folder: string) {
+  try {
+    await invoke("move_doc", { id, folder });
+    toast(folder ? `Moved to ${folder}` : "Moved out of its folder");
+  } catch (e) {
+    toast(String(e));
+  }
+  void nav.home();
+}
+
+function docCard(d: DocSummary, viewing = ""): HTMLElement {
+  const card = h("article", { class: "doc-card", tabIndex: 0 });
+  // Drag a card onto a folder tab to move it there.
+  makeDraggable(card, d.id, () => document.getElementById("app"));
+  const here = d.id.includes("/") ? d.id.slice(0, d.id.lastIndexOf("/")) : "";
+  // The card's menu: from its ⋮ button, or a right-click on the card.
+  const menu = (at: HTMLElement | { x: number; y: number }) =>
+    showMenu(at, [
+      { label: "Open", run: () => nav.open(d.id) },
+      {
+        label: "Move to…",
+        // Where it can go: New (no folder), then every folder; not where it is.
+        run: () =>
+          showMenu(at, [
+            { label: "New (no folder)", disabled: here === "", run: () => void moveTo(d.id, "") },
+            ...(homeFolders.length ? (["sep"] as const) : []),
+            ...homeFolders.map((f) => ({ label: `${"\u2003".repeat(f.split("/").length - 1)}${f.split("/").pop()}`, disabled: f === here, run: () => void moveTo(d.id, f) })),
+          ]),
+      },
+      "sep",
+      { label: "Save as template", run: async () => {
+        await invoke("create_doc", { template: d.id, asTemplate: true, today: localDate() });
+        toast("Saved as a template");
+        void nav.home();
+      } },
+      "sep",
+      { label: "Move to trash", danger: true, run: () => trash(d.id, "Document") },
+    ]);
+  const more = iconButton(ICON.more, "More actions", (e) => {
+    e.stopPropagation();
+    menu(more);
+  });
+  more.classList.add("small");
+  card.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    menu({ x: e.clientX, y: e.clientY });
+  });
+  card.append(
+    thumbnail(d.head),
+    h(
+      "div",
+      { class: "doc-meta" },
+      h("div", { class: "doc-title", textContent: d.title, title: d.title }),
+      h(
+        "div",
+        { class: "doc-sub" },
+        h("span", { class: "doc-icon", html: ICON.doc }),
+        // Which folder it is in, when that isn't the one being looked at.
+        here && here !== viewing ? h("span", { class: "doc-folder", textContent: (viewing && viewing !== NEW ? here.slice(viewing.length + 1) : here).split("/").join(" › "), title: here }) : null,
+        h("span", { textContent: cardDate(d) }),
+        more,
+      ),
+    ),
+  );
+  card.addEventListener("click", () => nav.open(d.id));
+  card.addEventListener("keydown", (e) => e.key === "Enter" && e.target === card && nav.open(d.id));
+  return card;
+}
+
+/** Draw the home page: new documents, templates, folders, documents. */
+export async function renderHome(app: HTMLElement) {
+  const [docs, templates, folders] = await Promise.all([
+    invoke<DocSummary[]>("list_docs", { templates: false }),
+    invoke<DocSummary[]>("list_docs", { templates: true }),
+    invoke<string[]>("list_folders").catch(() => [] as string[]),
+  ]);
+  const inTrash = (await invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[])).length;
+  // The chosen folder, unless it has gone (renamed or removed outside).
+  if (currentFolder() && currentFolder() !== NEW && !folders.includes(currentFolder())) setCurrentFolder("");
+  homeFolders = folders;
+
+  const searchBox = h("input", { type: "search", placeholder: "Search", value: search });
+  searchBox.setAttribute("aria-label", "Search documents");
+  const searchWrap = h("label", { class: "search", html: ICON.search }, searchBox);
+
+  const grid = h("div", { class: "doc-grid" });
+  const renderGrid = () => {
+    const q = search.trim().toLowerCase();
+    const when = (d: DocSummary) =>
+      settings.sortBy === "created" ? d.created : settings.sortBy === "opened" ? (settings.opened[d.id] ?? 0) : d.modified;
+    const folder = currentFolder();
+    const shown = docs
+      .filter((d) => inFolder(d.id, folder))
+      .filter((d) => !q || d.title.toLowerCase().includes(q) || d.preview.toLowerCase().includes(q))
+      .sort((a, b) => when(b) - when(a) || b.modified - a.modified);
+    // The built-in documentation, always last (it isn't a file in the folder).
+    const guideShown = !folder && (!q || guide.toLowerCase().includes(q));
+    grid.replaceChildren(...shown.map((d) => docCard(d, folder)), ...(guideShown ? [guideCard()] : []));
+    if (!shown.length) {
+      const empty = q ? `No documents match “${search}”.` : folder === NEW ? "Nothing unsorted: every document is in a folder. New documents start here." : folder ? "No documents in this folder yet. Start one above: it will be made here." : docs.length ? "" : "No documents of your own yet. Start one above.";
+      if (empty) grid.append(h("div", { class: "empty", textContent: empty }));
+    }
+    heading.textContent = search ? "Search results" : folder === NEW ? "New" : folder ? folder.split("/").join(" › ") : "Documents";
+    drawTabs();
+  };
+  const drawTabs = () => {
+    const folder = currentFolder();
+    tabsSlot.replaceChildren(
+      folderTabs({
+        folders,
+        current: folder,
+        counts: (f) => docs.filter((d) => inFolder(d.id, f)).length,
+        choose: (f) => {
+          setCurrentFolder(f);
+          renderGrid();
+        },
+        drop: (id, f) => {
+          const to = f === NEW ? "" : f;
+          const from = id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : "";
+          if (from !== to) void moveTo(id, to);
+        },
+        peek: (f) => {
+          setCurrentFolder(f);
+          drawTabs();
+        },
+        menu: (f, anchor) =>
+          showMenu(anchor, [
+            { label: "Rename folder", run: () => void renameFolder(f, anchor) },
+            "sep",
+            { label: "Delete folder…", danger: true, run: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length) },
+          ]),
+        create: async (parent, name) => {
+          try {
+            const made = await invoke<string>("create_folder", { path: parent ? `${parent}/${name}` : name });
+            setCurrentFolder(made);
+          } catch (e) {
+            toast(String(e));
+          }
+          void nav.home();
+        },
+      }),
+    );
+  };
+  const heading = h("h2", { textContent: "Documents" });
+  const recent = h("section", { class: "recent" });
+  // The trash: out of the way at the bottom, not one of the folders.
+  const bin = h("button", { class: "trash-bin", title: inTrash ? `Trash: ${inTrash} item${inTrash === 1 ? "" : "s"}` : "Trash (empty)", html: `${BIN_ICON}<span>Trash</span>${inTrash ? `<span class="trash-count">${inTrash}</span>` : ""}` });
+  bin.addEventListener("click", () => {
+    bin.hidden = true;
+    void showTrash(recent, () => void nav.home()).then(() => recent.scrollIntoView({ behavior: "smooth", block: "start" }));
+  });
+  const tabsSlot = h("div", { class: "folder-tabs-slot" });
+  searchBox.addEventListener("input", () => {
+    search = searchBox.value;
+    renderGrid();
+  });
+  renderGrid();
+  recent.append(h("div", { class: "recent-head" }, heading, sortMenu()), tabsSlot, grid);
+
+  const newTemplate = h("button", { class: "text-button", textContent: "New template" });
+  newTemplate.addEventListener("click", () => newDocument(null, true));
+
+  app.replaceChildren(
+    h(
+      "div",
+      { class: "home" },
+      h(
+        "header",
+        { class: "app-bar", dataset: { tauriDragRegion: "" } },
+        h("div", { class: "brand", html: `${ICON.logo}<span>Simplesaurus</span>`, dataset: { tauriDragRegion: "" } }),
+        searchWrap,
+        h("div", { class: "app-bar-end", dataset: { tauriDragRegion: "" } }, guideButton(), settingsButton(), windowControls()),
+      ),
+      h(
+        "section",
+        { class: "start-band" },
+        h(
+          "div",
+          { class: "band-inner" },
+          h("div", { class: "band-head" }, h("h2", { textContent: "Start a new document" }), newTemplate),
+          h("div", { class: "template-strip" }, templateCard(null), ...stripTemplates(templates).map(templateCard), galleryCard(templates)),
+        ),
+      ),
+      recent,
+      bin,
+    ),
+  );
+}

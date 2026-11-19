@@ -4,7 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { thumbnail } from "./thumb";
-import { el, confirm } from "./ui";
+import { el, confirm, toast, errorText } from "./ui";
 
 export interface TrashItem {
   name: string;
@@ -34,7 +34,7 @@ const whereFrom = (i: TrashItem) => {
 };
 
 /** Draw the trash into `box`; `back` returns to the documents, `toast` says what happened. */
-export async function showTrash(box: HTMLElement, back: () => void, toast: (t: string) => void) {
+export async function showTrash(box: HTMLElement, back: () => void) {
   const items = await invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[]);
   const head = el("div", "recent-head trash-head");
   const backBtn = el("button", "text-button", "← Documents");
@@ -45,9 +45,13 @@ export async function showTrash(box: HTMLElement, back: () => void, toast: (t: s
   empty.addEventListener("click", async () => {
     const ok = await confirm({ title: "Empty the trash?", body: [`The ${items.length === 1 ? "item" : `${items.length} items`} in the trash will be deleted for good. This can't be undone.`], ok: "Delete for good" });
     if (!ok) return;
-    await invoke("empty_trash").catch((e) => toast(String(e)));
-    toast("Trash emptied");
-    void showTrash(box, back, toast);
+    try {
+      await invoke("empty_trash");
+      toast("Trash emptied");
+    } catch (e) {
+      toast(`Couldn't empty the trash: ${errorText(e)}`);
+    }
+    void showTrash(box, back);
   });
   head.append(backBtn, title, el("span", "spacer"), empty);
   const note = el("p", "trash-note", items.length ? "Deleted documents and folders wait here. Restore puts one back where it was." : "The trash is empty.");
@@ -68,16 +72,16 @@ export async function showTrash(box: HTMLElement, back: () => void, toast: (t: s
         const to = await invoke<string>("restore_trash", { name: i.name });
         toast(`${i.title} restored${to.includes("/") ? ` to ${to.slice(0, to.lastIndexOf("/")).split("/").join(" › ")}` : ""}`);
       } catch (e) {
-        toast(String(e));
+        toast(`Couldn't restore it: ${errorText(e)}`);
       }
-      void showTrash(box, back, toast);
+      void showTrash(box, back);
     });
     const purge = el("button", "text-button danger-text", "Delete for good");
     purge.addEventListener("click", async () => {
       const ok = await confirm({ title: `Delete ${i.title} for good?`, body: [i.folder && i.documents ? `The folder and the ${i.documents === 1 ? "document" : `${i.documents} documents`} in it will be gone. This can't be undone.` : "It will be gone. This can't be undone."], ok: "Delete for good" });
       if (!ok) return;
-      await invoke("purge_trash", { name: i.name }).catch((e) => toast(String(e)));
-      void showTrash(box, back, toast);
+      await invoke("purge_trash", { name: i.name }).catch((e) => toast(`Couldn't delete it: ${errorText(e)}`));
+      void showTrash(box, back);
     });
     actions.append(restore, purge);
     meta.append(actions);

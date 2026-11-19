@@ -9,6 +9,41 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, 
   return e;
 }
 
+/** An element with properties and children: h("button", { class: "x", title: "…" }, child). */
+export type Props<K extends keyof HTMLElementTagNameMap> = Omit<Partial<HTMLElementTagNameMap[K]>, "dataset"> & {
+  class?: string;
+  html?: string;
+  dataset?: Record<string, string>;
+};
+
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Props<K> = {} as Props<K>,
+  ...children: (Node | string | null | false)[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  const { class: cls, html, dataset, ...rest } = props;
+  if (cls) el.className = cls;
+  if (html) el.innerHTML = html;
+  if (dataset) Object.assign(el.dataset, dataset);
+  Object.assign(el, rest);
+  for (const c of children) if (c) el.append(c);
+  return el;
+}
+
+export const iconButton = (icon: string, title: string, onClick: (e: MouseEvent) => void) => {
+  const b = h("button", { class: "icon-button", title, html: icon });
+  b.setAttribute("aria-label", title);
+  b.addEventListener("click", onClick);
+  return b;
+};
+
+export const toolButton = (icon: string, label: string, title: string, onClick: () => void) => {
+  const b = h("button", { class: "tool-button", title, html: `${icon}<span>${label}</span>` });
+  b.addEventListener("click", onClick);
+  return b;
+};
+
 /** One element from a static template (only for markup written here, never
  *  for text from documents or the web). */
 export function fromHtml(html: string): HTMLElement {
