@@ -100,7 +100,7 @@ pub fn list(root: &Path) -> Vec<Item> {
             Some(Item { name, original: entry.original, folder, deleted: entry.deleted, title, head: text.chars().take(1500).collect(), documents: if folder { count_docs(&path) } else { 0 } })
         })
         .collect();
-    items.sort_by(|a, b| b.deleted.cmp(&a.deleted));
+    items.sort_by_key(|i| std::cmp::Reverse(i.deleted));
     items
 }
 

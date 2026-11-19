@@ -508,7 +508,7 @@ pub fn list_docs(templates: bool) -> Result<Vec<DocSummary>, String> {
     } else {
         collect_docs(&root, "", 0, &mut docs);
     }
-    docs.sort_by(|a, b| b.modified.cmp(&a.modified));
+    docs.sort_by_key(|d| std::cmp::Reverse(d.modified));
     Ok(docs)
 }
 
