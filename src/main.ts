@@ -165,7 +165,7 @@ async function closeEditor() {
       /* not connected */
     }
     if (h.kept && currentId) {
-      setKept(currentId, currentText());
+      await setKept(currentId, currentText());
       h.leave();
     } else await h.stop();
   }
@@ -590,7 +590,10 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   }
   // A document kept open on a server while this app was away: back in,
   // with everyone's changes since.
-  if (!guest && !builtIn && currentId && viaServer() && keptBaseline(currentId) !== undefined) await rejoinKept(currentId, markdown);
+  if (!guest && !builtIn && currentId && viaServer()) {
+    const left = await keptBaseline(currentId);
+    if (left !== null) await rejoinKept(currentId, markdown, left);
+  }
   last = currentText();
   // Back from a kept document with others' changes: the file gets them now.
   if (hosting && currentId && last !== markdown) {
@@ -632,8 +635,7 @@ function replaceText(text: string) {
 /** Rejoin a kept document: the server's copy (everyone's changes) becomes
  *  the document; changes made to the file while away are merged in, and
  *  where they clash with someone's, theirs show as suggestions. */
-async function rejoinKept(id: string, fileText: string) {
-  const left = keptBaseline(id)!;
+async function rejoinKept(id: string, fileText: string, left: string) {
   let h: HostShare;
   try {
     h = await HostShare.rejoin(id, titleEl?.textContent || "Document", editorView().state.doc);

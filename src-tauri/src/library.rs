@@ -474,6 +474,41 @@ pub fn save_page_map(id: String, json: String) -> Result<(), String> {
     write_atomic(&dir.join(format!("{}.json", id.replace('/', "__"))), json)
 }
 
+/// Kept documents (shared through a server and kept open while their owner
+/// is away): the text as the owner left it, so changes made to the file
+/// meanwhile can be merged with everyone else's on return. One file per
+/// document in the library's hidden .simplesaurus-kept folder, on this
+/// computer only (the history leaves dot-folders out).
+fn kept_file(id: &str) -> Result<PathBuf, String> {
+    doc_path(id)?; // a valid document id
+    Ok(library_dir()?.join(".simplesaurus-kept").join(format!("{}.md", id.replace('/', "__"))))
+}
+
+#[tauri::command]
+pub fn kept_baseline(id: String) -> Result<Option<String>, String> {
+    match fs::read_to_string(kept_file(&id)?) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Remember the text a kept document was left with (None: it isn't kept any more).
+#[tauri::command]
+pub fn set_kept(id: String, text: Option<String>) -> Result<(), String> {
+    let file = kept_file(&id)?;
+    match text {
+        Some(text) => {
+            fs::create_dir_all(file.parent().unwrap_or(&file)).map_err(|e| e.to_string())?;
+            write_atomic(&file, text)
+        }
+        None => match fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        },
+    }
+}
+
 #[tauri::command]
 pub fn library_path() -> Result<String, String> {
     Ok(library_dir()?.display().to_string())

@@ -13,27 +13,24 @@ import { el, confirm, openOverlay, closeAllOverlays, toast, errorText } from "./
 type Links = { address?: string; port?: number; host: string; view: string; suggest: string; edit: string; host_socket?: string; kept?: boolean };
 
 // Kept documents (shared through a server, kept open while their owner is
-// away): the text as the owner left it, so changes made to the file while
-// away can be merged with everyone else's on return. In this app's storage.
-const KEPT_KEY = "simplesaurus-kept";
-function keptAll(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(KEPT_KEY) ?? "{}");
-  } catch {
-    return {};
-  }
-}
+// away): the text as the owner left it is kept in the library (lib.rs
+// kept_baseline), so changes made to the file while away can be merged with
+// everyone else's on return.
+
 /** The text a kept document had when its owner last left it. */
-export const keptBaseline = (id: string): string | undefined => keptAll()[id];
-export function setKept(id: string, text: string | null) {
-  const all = keptAll();
-  if (text === null) delete all[id];
-  else all[id] = text;
-  try {
-    localStorage.setItem(KEPT_KEY, JSON.stringify(all));
-  } catch {
-    /* no storage */
+export const keptBaseline = (id: string) => invoke<string | null>("kept_baseline", { id });
+export const setKept = (id: string, text: string | null) =>
+  invoke("set_kept", { id, text }).catch((e) => toast(`Couldn't remember this shared document's state: ${errorText(e)}`));
+
+// Earlier versions kept these in the window's storage: move them over once.
+try {
+  const old = localStorage.getItem("simplesaurus-kept");
+  if (old && "__TAURI_INTERNALS__" in window && !document.documentElement.classList.contains("guest")) {
+    for (const [id, text] of Object.entries(JSON.parse(old) as Record<string, string>)) void setKept(id, text);
+    localStorage.removeItem("simplesaurus-kept");
   }
+} catch {
+  /* nothing to move */
 }
 
 /** Sharing through a sharing server (Settings), rather than this network. */

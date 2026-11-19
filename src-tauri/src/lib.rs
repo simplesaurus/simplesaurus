@@ -202,6 +202,8 @@ pub fn run() {
             library::take_open_request,
             save_export,
             library::save_page_map,
+            library::kept_baseline,
+            library::set_kept,
             claude::connect_claude,
             share::share_start,
             source_view::fetch_page,
