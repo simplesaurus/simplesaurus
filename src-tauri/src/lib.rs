@@ -24,13 +24,24 @@ mod watch;
 use config::read_config;
 use library::{doc_path, library_dir, valid_id};
 use std::fs;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::Emitter;
+
+/// Lock a mutex, carrying on if a thread panicked while holding it (what it
+/// guards is never left half changed).
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One at a time: commits and syncs of the library's history.
+static HISTORY: Mutex<()> = Mutex::new(());
 
 /// Notes changes for version history (see history.rs).
 pub(crate) static COMMITTER: std::sync::LazyLock<history::Committer> = std::sync::LazyLock::new(history::Committer::new);
 
 /// Commit the library's changes now, if version history is on.
 fn commit_history() -> Result<Option<String>, String> {
+    let _one = lock(&HISTORY);
     let config = read_config();
     if config["history"].as_bool() == Some(false) {
         return Ok(None);
@@ -39,11 +50,9 @@ fn commit_history() -> Result<Option<String>, String> {
     history::commit(&library_dir()?, &author)
 }
 
-static SYNCING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Sync the history with its remote (one sync at a time).
+/// Sync the history with its remote.
 fn run_sync() -> Result<sync::Outcome, String> {
-    let _one = SYNCING.lock().map_err(|e| e.to_string())?;
+    let _one = lock(&HISTORY);
     let config = read_config();
     if config["history"].as_bool() == Some(false) {
         return Err("Version history is off, so there is nothing to sync.".into());
@@ -61,26 +70,26 @@ async fn history_sync() -> Result<sync::Outcome, String> {
 }
 
 /// Point the history at a remote ("" to stop syncing).
-#[tauri::command]
+#[tauri::command(async)]
 fn history_set_remote(url: String) -> Result<(), String> {
     sync::set_remote(&library_dir()?, &url)
 }
 
 /// Commit now: when a document is closed, and before the app quits.
-#[tauri::command]
+#[tauri::command(async)]
 fn history_commit() -> Result<Option<String>, String> {
     commit_history()
 }
 
 /// A document's versions, newest first (following renames and moves).
-#[tauri::command]
+#[tauri::command(async)]
 fn history_versions(id: String) -> Result<Vec<history::Version>, String> {
     doc_path(&id)?;
     history::versions(&library_dir()?, &id, 200)
 }
 
 /// A document's text in one version (`path`: its path in that version).
-#[tauri::command]
+#[tauri::command(async)]
 fn history_read(version: String, path: String) -> Result<String, String> {
     if !valid_id(&path) {
         return Err("invalid document path".into());

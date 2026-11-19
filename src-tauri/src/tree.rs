@@ -91,7 +91,7 @@ fn emit(dir: &Dir, depth: usize, out: &mut Vec<String>, budget: &mut usize) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn folder_tree(path: String, max_depth: usize, include_hidden: bool) -> Result<String, String> {
     describe(Path::new(&path), max_depth.clamp(1, 10), include_hidden)
 }

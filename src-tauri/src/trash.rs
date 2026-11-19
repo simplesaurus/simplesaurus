@@ -47,7 +47,7 @@ fn read_index(root: &Path) -> BTreeMap<String, Entry> {
 }
 
 fn write_index(root: &Path, index: &BTreeMap<String, Entry>) -> Result<(), String> {
-    fs::write(index_path(root), serde_json::to_string_pretty(index).unwrap()).map_err(|e| e.to_string())
+    crate::library::write_atomic(&index_path(root), serde_json::to_string_pretty(index).unwrap())
 }
 
 fn now() -> SystemTime {

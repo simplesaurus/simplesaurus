@@ -47,7 +47,7 @@ pub fn web_address(remote: &str) -> Option<String> {
     (!host.is_empty() && !path.is_empty()).then(|| format!("https://{host}/{path}"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn code_file(path: String) -> Result<CodeFile, String> {
     let file = Path::new(&path);
     let bytes = std::fs::read(file).map_err(|e| format!("Couldn't read {path}: {e}"))?;
@@ -67,19 +67,7 @@ pub fn code_file(path: String) -> Result<CodeFile, String> {
     out.path = rel.to_string_lossy().replace('\\', "/");
     if let Ok(head) = repo.head().and_then(|h| h.peel_to_commit()) {
         out.commit = head.id().to_string();
-        let secs = head.time().seconds();
-        let days = secs.div_euclid(86_400);
-        // Days since 1970 → a date (Howard Hinnant's civil-from-days).
-        let z = days + 719_468;
-        let era = z.div_euclid(146_097);
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let d = doy - (153 * mp + 2) / 5 + 1;
-        let m = if mp < 10 { mp + 3 } else { mp - 9 };
-        let y = yoe + era * 400 + i64::from(m <= 2);
-        out.date = format!("{y:04}-{m:02}-{d:02}");
+        out.date = crate::library::date_of(head.time().seconds());
         // Pushed? The current branch's upstream has this commit.
         let upstream = (|| {
             let head_ref = repo.head().ok()?;

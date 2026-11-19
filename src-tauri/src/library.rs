@@ -5,12 +5,13 @@
 //! there. Templates live in `Templates/`, with ids `Templates/<slug>.md`.
 //! Deleted files are moved to `.trash/` rather than removed.
 
-use crate::config::{read_config, write_config};
+use crate::config::{read_config, update_config};
 use crate::{trash, watch};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::io::Write;
+use std::sync::{PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize)]
@@ -24,6 +25,8 @@ pub struct DocSummary {
     /// When the file was created (its modified time where the filesystem
     /// doesn't record creation).
     created: u64,
+    #[serde(skip)]
+    text: String,
 }
 
 const TEMPLATES: &str = "Templates";
@@ -96,15 +99,32 @@ fn update_templates(templates: &Path) -> Result<(), String> {
         }
         let path = templates.join(name);
         if !path.exists() || OLD_TEMPLATES.iter().any(|(n, old, _)| n == name && fs::read_to_string(&path).is_ok_and(|t| t == *old)) {
-            fs::write(&path, body).map_err(|e| e.to_string())?;
+            write_atomic(&path, body)?;
         }
         offered.push((*name).to_owned());
     }
     let text = offered.join("\n") + "\n";
     if fs::read_to_string(&record).ok().as_deref() != Some(text.as_str()) {
-        fs::write(&record, text).map_err(|e| e.to_string())?;
+        write_atomic(&record, text)?;
     }
     Ok(())
+}
+
+/// Write a file whole: to a hidden file beside it, then renamed over it, so
+/// a crash or a full disk never leaves it half written.
+pub(crate) fn write_atomic(path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), String> {
+    let name = path.file_name().ok_or("not a file")?.to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.saving"));
+    let write = || -> std::io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes.as_ref())?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)
+    };
+    write().map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Couldn't save {}: {e}", path.display())
+    })
 }
 
 /// The user's chosen library folder, once loaded from the config file.
@@ -117,25 +137,24 @@ fn default_library() -> Result<PathBuf, String> {
     Ok(base.join("Simplesaurus"))
 }
 
-fn configured_library() -> Result<PathBuf, String> {
-    if let Some(dir) = LIBRARY.read().map_err(|e| e.to_string())?.clone() {
+pub(crate) fn library_dir() -> Result<PathBuf, String> {
+    if let Some(dir) = LIBRARY.read().unwrap_or_else(PoisonError::into_inner).clone() {
         return Ok(dir);
     }
     let from_config = read_config()["library"].as_str().map(PathBuf::from).filter(|p| p.is_absolute());
-    let dir = match from_config {
+    open_library(match from_config {
         Some(d) => d,
         None => default_library()?,
-    };
-    *LIBRARY.write().map_err(|e| e.to_string())? = Some(dir.clone());
-    Ok(dir)
+    })
 }
 
-pub(crate) fn library_dir() -> Result<PathBuf, String> {
-    let dir = configured_library()?;
+/// Make `dir` the library: made if need be, and its built-in templates
+/// brought up to date (new ones added, unedited old ones upgraded; edits
+/// and removals stick). Once at startup and when the library moves.
+fn open_library(dir: PathBuf) -> Result<PathBuf, String> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // Built-in templates: new ones added, unedited old ones upgraded;
-    // edits and removals stick.
     update_templates(&dir.join(TEMPLATES))?;
+    *LIBRARY.write().unwrap_or_else(PoisonError::into_inner) = Some(dir.clone());
     Ok(dir)
 }
 
@@ -205,6 +224,7 @@ fn collect_docs(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DocSummary
             head: text.chars().take(1500).collect(),
             modified: modified_ms(&path),
             created: created_ms(&path),
+            text,
         });
     }
 }
@@ -212,17 +232,15 @@ fn collect_docs(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DocSummary
 /// The words of the whole library with how often each is used, most used
 /// first: what word completion suggests from. Words of five letters or more
 /// (shorter ones aren't worth completing), outside hidden comments and links.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn library_words() -> Result<Vec<(String, u32)>, String> {
     let mut docs = Vec::new();
     collect_docs(&library_dir()?, "", 0, &mut docs);
-    let dir = library_dir()?;
     let comments = regex::Regex::new(r"(?s)<!--.*?-->|\]\([^)]*\)|<https?://[^>]*>|https?://\S+|`[^`\n]*`").unwrap();
     let word = regex::Regex::new(r"\p{L}[\p{L}\p{M}'’-]*\p{L}").unwrap();
     let mut counts: std::collections::HashMap<String, u32> = Default::default();
     for d in docs {
-        let text = fs::read_to_string(dir.join(&d.id)).unwrap_or_default();
-        let text = comments.replace_all(&text, " ");
+        let text = comments.replace_all(&d.text, " ");
         for w in word.find_iter(&text) {
             let w = w.as_str();
             if w.chars().count() >= 5 && w.chars().count() <= 40 {
@@ -252,7 +270,7 @@ fn collect_folders(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_folders() -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     collect_folders(&library_dir()?, "", 0, &mut out);
@@ -290,7 +308,7 @@ pub fn rename_folder(path: String, name: String) -> Result<String, String> {
 
 /// Delete a folder: it moves, with everything in it, to the library's
 /// .trash folder (never erased), like a deleted document.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_folder(path: String) -> Result<(), String> {
     let path = path.trim_matches('/').to_owned();
     if path.is_empty() || !valid_folder(&path) {
@@ -318,10 +336,13 @@ pub fn move_doc(id: String, folder: String) -> Result<String, String> {
 }
 
 fn today() -> String {
-    // Days since epoch -> civil date (Howard Hinnant's algorithm), to avoid a
-    // date crate for one string.
-    let days = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0) as i64;
-    let z = days + 719468;
+    date_of(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0))
+}
+
+/// Seconds since 1970 (UTC) as a date, "2026-11-19": Howard Hinnant's
+/// civil-from-days, to avoid a date crate for one string.
+pub(crate) fn date_of(secs: i64) -> String {
+    let z = secs.div_euclid(86400) + 719468;
     let era = z.div_euclid(146097);
     let doe = z - era * 146097;
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
@@ -450,7 +471,7 @@ pub fn save_page_map(id: String, json: String) -> Result<(), String> {
     doc_path(&id)?; // a valid document id
     let dir = library_dir()?.join(".simplesaurus-pages");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::write(dir.join(format!("{}.json", id.replace('/', "__"))), json).map_err(|e| e.to_string())
+    write_atomic(&dir.join(format!("{}.json", id.replace('/', "__"))), json)
 }
 
 #[tauri::command]
@@ -465,11 +486,8 @@ pub fn set_library_path(app: tauri::AppHandle, path: String) -> Result<String, S
     if !dir.is_absolute() {
         return Err("choose an absolute folder path".into());
     }
-    let mut v = read_config();
-    v["library"] = serde_json::json!(dir);
-    write_config(&v)?;
-    *LIBRARY.write().map_err(|e| e.to_string())? = Some(dir);
-    watch::watch(app, library_dir()?);
+    update_config(|v| v["library"] = serde_json::json!(dir))?;
+    watch::watch(app, open_library(dir)?);
     library_path()
 }
 
@@ -480,32 +498,15 @@ pub fn take_open_request() -> Option<String> {
     watch::take_open_request(&library_dir().ok()?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_docs(templates: bool) -> Result<Vec<DocSummary>, String> {
     let root = library_dir()?;
-    if !templates {
-        let mut docs = Vec::new();
-        collect_docs(&root, "", 0, &mut docs);
-        docs.sort_by(|a, b| b.modified.cmp(&a.modified));
-        return Ok(docs);
-    }
-    let (dir, prefix) = (root.join(TEMPLATES), "Templates/");
     let mut docs = Vec::new();
-    for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
-        if !path.is_file() || !name.ends_with(".md") || name.starts_with('.') {
-            continue;
-        }
-        let text = fs::read_to_string(&path).unwrap_or_default();
-        docs.push(DocSummary {
-            id: format!("{prefix}{name}"),
-            title: title_of(&text).unwrap_or_else(|| name.trim_end_matches(".md").to_owned()),
-            preview: preview_of(&text),
-            head: text.chars().take(1500).collect(),
-            modified: modified_ms(&path),
-            created: created_ms(&path),
-        });
+    // Templates/ has no folders of its own: collect_docs won't go deeper.
+    if templates {
+        collect_docs(&root.join(TEMPLATES), "Templates/", 0, &mut docs);
+    } else {
+        collect_docs(&root, "", 0, &mut docs);
     }
     docs.sort_by(|a, b| b.modified.cmp(&a.modified));
     Ok(docs)
@@ -555,7 +556,7 @@ pub fn create_doc(template: Option<String>, as_template: bool, today: Option<Str
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let slug = title_of(&body).map(|t| slugify(&t)).unwrap_or_else(|| "untitled".into());
     let name = free_name(&dir, &slug, None);
-    fs::write(dir.join(&name), body).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join(&name), body)?;
     Ok(format!("{prefix}{name}"))
 }
 
@@ -570,7 +571,7 @@ pub fn save_doc(id: String, content: String) -> Result<String, String> {
     let new_name = free_name(&dir, &slug, Some(&current));
     let new = dir.join(&new_name);
     let new_id = format!("{}{new_name}", folder_of(&id));
-    fs::write(&old, content).map_err(|e| e.to_string())?;
+    write_atomic(&old, content)?;
     if new != old {
         fs::rename(&old, &new).map_err(|e| e.to_string())?;
     }
@@ -583,7 +584,7 @@ pub fn delete_doc(id: String) -> Result<(), String> {
     trash::put(&library_dir()?, &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_trash() -> Result<Vec<trash::Item>, String> {
     Ok(trash::list(&library_dir()?))
 }
@@ -599,7 +600,7 @@ pub fn purge_trash(name: String) -> Result<(), String> {
     trash::purge(&library_dir()?, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn empty_trash() -> Result<(), String> {
     trash::empty(&library_dir()?)
 }
@@ -746,5 +747,25 @@ mod tests {
         assert!(valid_id("Other/x.md"), "documents can be in folders");
         assert!(valid_id("spike.md"));
         assert!(valid_id("Templates/spike.md"));
+    }
+
+    #[test]
+    fn atomic_writes_replace_the_file_and_leave_nothing_behind() {
+        let d = std::env::temp_dir().join(format!("simplesaurus-atomic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        write_atomic(&d.join("a.md"), "one").unwrap();
+        write_atomic(&d.join("a.md"), b"two").unwrap();
+        assert_eq!(fs::read_to_string(d.join("a.md")).unwrap(), "two");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+        assert!(write_atomic(&d.join("missing/a.md"), "x").is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn dates_from_seconds() {
+        assert_eq!(date_of(0), "1970-01-01");
+        assert_eq!(date_of(951_782_400), "2000-02-29");
+        assert_eq!(date_of(1_795_046_400), "2026-11-19");
     }
 }
