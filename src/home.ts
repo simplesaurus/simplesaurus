@@ -22,7 +22,7 @@ export interface DocSummary {
   created: number;
 }
 
-/** Where the home page can go (main.ts). */
+/** Where the home page can go (main.ts until app.ts is in, then app.ts). */
 interface Nav {
   open: (id: string) => Promise<void>;
   home: () => Promise<void>;

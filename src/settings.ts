@@ -266,7 +266,7 @@ function row(title: string, detail: string | null, control: HTMLElement): HTMLEl
   return el;
 }
 
-/** What to do once the library folder has moved (main.ts: show the home page). */
+/** What to do once the library folder has moved (app.ts: show the home page). */
 let libraryMoved = () => {};
 export const onLibraryMoved = (f: () => void) => void (libraryMoved = f);
 

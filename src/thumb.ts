@@ -1,10 +1,61 @@
 // Page thumbnails for the home screen: the start of a document rendered as
 // a miniature sheet of paper.
+//
+// The sheet appears at once and its text is drawn a moment later, a few at
+// a time in idle moments (top of the page first), so a long list of
+// documents never holds the window up. What's drawn is remembered, so
+// coming back to the home page draws nothing again.
 
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { stripMeta } from "./format/meta";
-import { stripReview } from "./review/model";
+import { stripReview } from "./review/format";
+
+/** More than a miniature page shows. */
+const SHOWN = 1500;
+
+/** Drawn thumbnails: text → HTML, the most recent last. */
+const drawn = new Map<string, string>();
+const KEEP = 300;
+
+function html(text: string): string {
+  let out = drawn.get(text);
+  if (out === undefined) {
+    // micromark escapes raw HTML by default, so this is safe to inject.
+    // Hidden comments (writing guidance, template details) are not shown.
+    out = micromark(stripReview(stripMeta(text)).replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/\{\{date\}\}/g, "—"), {
+      extensions: [gfm()],
+      htmlExtensions: [gfmHtml()],
+    });
+    if (drawn.size >= KEEP) drawn.delete(drawn.keys().next().value!);
+  } else drawn.delete(text);
+  drawn.set(text, out);
+  return out;
+}
+
+// Thumbnails waiting to be drawn, in the order they were made.
+const queue: { inner: HTMLElement; text: string; tries: number }[] = [];
+let scheduled = false;
+const idle = (f: (deadline: { timeRemaining(): number }) => void) =>
+  "requestIdleCallback" in window ? requestIdleCallback(f, { timeout: 300 }) : setTimeout(() => f({ timeRemaining: () => 8 }), 16);
+
+function drawSome(deadline: { timeRemaining(): number }) {
+  scheduled = false;
+  const notYet: typeof queue = [];
+  while (queue.length && deadline.timeRemaining() > 2) {
+    const t = queue.shift()!;
+    if (t.inner.isConnected) t.inner.innerHTML = html(t.text);
+    // Not on the page yet: try again shortly; still not: it's gone.
+    else if (++t.tries < 5) notYet.push(t);
+  }
+  queue.push(...notYet);
+  if (queue.length) schedule();
+}
+function schedule() {
+  if (scheduled) return;
+  scheduled = true;
+  idle(drawSome);
+}
 
 export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
   const page = document.createElement("div");
@@ -12,12 +63,15 @@ export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
   page.setAttribute("aria-hidden", "true");
   const inner = document.createElement("div");
   inner.className = "thumb-inner";
-  // micromark escapes raw HTML by default, so this is safe to inject.
-  // Hidden comments (writing guidance, template details) are not shown.
-  inner.innerHTML = micromark(stripReview(stripMeta(markdown)).replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/\{\{date\}\}/g, "—"), {
-    extensions: [gfm()],
-    htmlExtensions: [gfmHtml()],
-  });
+  // Up to a line's end, so a line isn't cut in two.
+  const end = markdown.indexOf("\n", SHOWN);
+  const text = end < 0 ? markdown : markdown.slice(0, end);
+  const known = drawn.get(text);
+  if (known !== undefined) inner.innerHTML = known;
+  else {
+    queue.push({ inner, text, tries: 0 });
+    schedule();
+  }
   page.append(inner);
   return page;
 }

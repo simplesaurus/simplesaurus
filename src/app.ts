@@ -1,0 +1,851 @@
+// The app beyond the home page: the editor and everything around it. It's
+// loaded by main.ts once the home page is drawn (see there).
+
+import { wordCounter } from "./word-count";
+import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
+import { ICON, FIGURE_ICON } from "./icons";
+import { renderHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
+import { guestToken } from "./guest-shim";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
+import { Crepe } from "@milkdown/crepe";
+import { editorViewCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
+import type { EditorView } from "@milkdown/kit/prose/view";
+import { emoji } from "./emoji";
+import { references, citeUrlAtCursor, isUrl, withInTextCitations } from "./references";
+import { openCiteDialog } from "./cite-dialog";
+import { wordCompletion } from "./word-completion";
+import { claimsCheck, isChecking, setChecking } from "./claims-check";
+import { findReplace, openFind } from "./find-replace";
+import { handCitations } from "./hand-citations";
+import { attachmentsMeta, onAttachmentsChange, readAttachments } from "./attachments";
+import { metaHide } from "./meta-blocks";
+import { closeAttachments, isAttachmentsOpen, openAttachments, wasOpen } from "./attachments-panel";
+import { closeCitations, docWatch, isCitationsOpen, onDocChange, openCitations } from "./citations-panel";
+import { diagrams } from "./diagrams/plugin";
+import { cleanMarkdown, metaToEnd } from "./format/meta";
+import { openDiagramEditor } from "./diagrams/dialog";
+import { KINDS } from "./diagrams/render";
+import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings } from "./settings";
+import { grammar } from "./grammar";
+import guide from "./docs/guide.md?raw";
+import { reviewSchema, stripReview } from "./review/model";
+import { docFromFile, reviewPlugin, fileMarkdown, isSuggesting, setSuggesting, addNote, resolveAll, resolvedDoc } from "./review/plugin";
+import { reviewMargin } from "./review/margin";
+import { linkPopup } from "./link-popup";
+import { bareLinks } from "./bare-links";
+import { archivePlugin } from "./archive-store";
+import { pageClick } from "./page-click";
+import { tableTools } from "./table-tools";
+import { contextMenu } from "./context-menu";
+import { highlightMark } from "./highlight";
+import { selectionInk } from "./selection-ink";
+import { figurePlugin } from "./figure-plugin";
+import { openFigureDialog } from "./figure-dialog";
+import type { CitationStyle } from "./citestyle";
+import { openExportDialog } from "./export";
+import { openHistoryPanel } from "./history-panel";
+import { closeAllPanels, onPanelsChange } from "./side-panel";
+
+import { markExit } from "./mark-exit";
+import { pagination, pageBreaks, withPageBreaks, isPaged, LAYOUTS, layoutOf, setLayout, onPagesMeasured } from "./pagination";
+import { pageMap } from "./page-map";
+import { openExternal } from "./cite-preview";
+import { windowControls } from "./window";
+import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
+import { $prose } from "@milkdown/kit/utils";
+import { Plugin } from "@milkdown/kit/prose/state";
+import type { Node as ProseNode } from "@milkdown/kit/prose/model";
+import type { Ctx } from "@milkdown/kit/ctx";
+import type { ShareConnection } from "./collab";
+import { HostShare, avatars, presentPeople, openShareDialog, joinScreen, confirmEndSharing, keptBaseline, setKept, viaServer, type GuestSession } from "./share";
+
+
+const app = document.getElementById("app")!;
+
+// Opening a document and going home happen one at a time: a second request
+// (a click while an agent's change reopens the document, say) waits for the
+// first, so there is never more than one editor.
+let navigating: Promise<unknown> = Promise.resolve();
+function queued<A extends unknown[]>(run: (...a: A) => Promise<void>) {
+  return (...a: A): Promise<void> => {
+    const next = navigating.then(() => run(...a));
+    navigating = next.catch(() => {});
+    return next;
+  };
+}
+const showHome = queued(showHomeNow);
+export const openEditor = queued(openEditorNow);
+setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide() });
+onLibraryMoved(() => void showHome());
+/** The open document's Export window (Ctrl+Shift+E). */
+let openExportNow: (() => void) | null = null;
+/** The open document's word count breakdown (Ctrl+Shift+C). */
+let openWordCount: (() => void) | null = null;
+
+/** Leave the open document (asking first if people are in it) for the home page. */
+async function showHomeNow() {
+  if (!(await mayEndSharing("go back to your documents"))) return;
+  await closeEditor();
+  await renderHome(app);
+}
+
+/** Before anything that ends sharing: ask, if people are in the document. */
+async function mayEndSharing(action: string, stopping = false): Promise<boolean> {
+  // A kept document stays open for the others when this app leaves.
+  if (!hosting || !hosting.people.length || (hosting.kept && !stopping)) return true;
+  return confirmEndSharing(hosting.people, action);
+}
+
+// ------------------------------------------------------------------- editor
+
+let crepe: Crepe | null = null;
+/** This document, shared on the network (host side). */
+let hosting: HostShare | null = null;
+/** In a browser that joined a shared document. */
+let guest: GuestSession | null = null;
+let currentId: string | null = null;
+let pending: string | null = null;
+/** The open document's text as it is on disk (as loaded or last saved), so
+ *  outside changes can be told apart from the app's own saves. */
+let diskText: string | null = null;
+let timer: number | undefined;
+/** Set while an edit hasn't been turned into file text yet (that waits for
+ *  a pause in typing): does it now. */
+let catchUp: (() => void) | null = null;
+let saving: Promise<void> = Promise.resolve();
+let statusEl: HTMLElement | null = null;
+let titleEl: HTMLElement | null = null;
+
+function setStatus(text: string) {
+  if (statusEl) statusEl.textContent = text;
+}
+
+function titleOf(md: string): string {
+  md = stripReview(md);
+  const h1 = /^#\s+(.+)$/m.exec(md)?.[1];
+  const first = md.split("\n").map((l) => l.replace(/^#+\s*/, "").trim()).find(Boolean);
+  return (h1 ?? first ?? "").trim() || "Untitled document";
+}
+
+/** Write any pending change. Saves are chained so they never overlap. */
+function flush(): Promise<void> {
+  catchUp?.();
+  clearTimeout(timer);
+  if (pending === null || currentId === null) return saving;
+  const content = pending;
+  pending = null;
+  saving = saving.then(async () => {
+    try {
+      diskText = content; // set first: the folder watcher may report the save before it returns
+      const before = currentId!;
+      currentId = await invoke<string>("save_doc", { id: currentId, content });
+      if (currentId !== before) void recordOpened(currentId, before);
+      setStatus("Saved");
+    } catch (e) {
+      setStatus(`Not saved: ${e}`);
+      pending ??= content;
+    }
+  });
+  return saving;
+}
+
+async function closeEditor() {
+  await flush();
+  // A closed document's last state goes into the history.
+  if (currentId) void invoke("history_commit").catch(() => null);
+  // Closing a shared document ends the sharing; guests are told. A kept
+  // one stays open on the server: remember the text as left, to merge
+  // changes made to the file meanwhile on return.
+  if (hosting) {
+    const h = hosting;
+    hosting = null;
+    // Live editing off first: its cursors mustn't outlive the editor.
+    try {
+      crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
+    } catch {
+      /* not connected */
+    }
+    if (h.kept && currentId) {
+      await setKept(currentId, currentText());
+      h.leave();
+    } else await h.stop();
+  }
+  if (crepe) await crepe.destroy();
+  crepe = null;
+  currentId = null;
+  statusEl = null;
+  titleEl = null;
+  document.querySelectorAll(".suggest-popup").forEach((p) => p.remove());
+  closeAllOverlays();
+  closeAllPanels();
+}
+
+function editorView() {
+  return crepe!.editor.action((ctx) => ctx.get(editorViewCtx));
+}
+
+/** The built-in documentation: shown like a document, but read-only and never saved. */
+let readOnly = false;
+
+// The page map: after each layout, where the open document's pages start,
+// saved for the simplesaurus command (simplesaurus pages <doc>), so agents can see
+// page breaks. It carries a hash of the text it was made from.
+let pageMapTimer = 0;
+onPagesMeasured((breaks, view) => {
+  if (readOnly || !currentId || !crepe) return;
+  const id = currentId;
+  clearTimeout(pageMapTimer);
+  pageMapTimer = window.setTimeout(() => {
+    if (!crepe || currentId !== id || view.isDestroyed) return;
+    // The text the file has (or is about to have): what the command checks against.
+    const md = pending ?? diskText ?? currentText();
+    const map = pageMap(view.state.doc, breaks, md);
+    void invoke("save_page_map", { id, json: JSON.stringify(map, null, 1) }).catch(() => {});
+  }, 400);
+});
+
+export async function openGuide() {
+  await openEditor("", { markdown: guide });
+}
+
+async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
+  if (!(await mayEndSharing("open another document"))) return;
+  await closeEditor();
+  guest = joined ?? null;
+  const role = guest?.role ?? "host";
+  readOnly = !!builtIn || role === "view";
+  // A guest's document arrives from the host (through the shared document).
+  const markdown = builtIn ? builtIn.markdown : guest ? "" : await invoke<string>("read_doc", { id });
+  diskText = builtIn || guest ? null : markdown;
+  // No id: nothing is saved (flush needs one). Guests never save: the host does.
+  currentId = builtIn || guest ? null : id;
+  if (!builtIn && !guest) void recordOpened(id);
+  const isTemplate = id.startsWith("Templates/");
+
+  const back = iconButton(ICON.back, "Back to documents", () => void showHome());
+  const home = h("button", { class: "doc-home", title: "Back to documents", html: ICON.logo });
+  home.addEventListener("click", () => void showHome());
+  titleEl = h("div", { class: "doc-name", textContent: guest ? guest.title : titleOf(markdown) });
+  statusEl = h("span", { class: "status", textContent: builtIn ? "Read only" : isTemplate ? "Editing a template" : "" });
+  const wordsBtn = h("button", { class: "word-count", title: "Word count: what it includes (Ctrl+Shift+C)" });
+  openWordCount = () => wordsBtn.click();
+
+  // Who else is in the document (shared documents).
+  const presence = h("div", { class: "presence" });
+  const showPresence = (conn: ShareConnection) => {
+    const draw = () => presence.replaceChildren(avatars(presentPeople(conn)));
+    conn.awareness.on("change", draw);
+    draw();
+  };
+  presenceFor = showPresence;
+  const bindCollab = (conn: ShareConnection) =>
+    crepe!.editor.action((ctx) => ctx.get(collabServiceCtx).bindDoc(conn.doc).setAwareness(conn.awareness).connect());
+
+  // Share on the local network (host): links, join requests, who's in.
+  const shareBtn = toolButton(ICON.share, "Share", "Share on your network: others edit, suggest or view in their browser", () =>
+    openShareDialog({
+      title: titleEl?.textContent || "Document",
+      current: hosting,
+      start: async (keep) => {
+        await flush();
+        hosting = await HostShare.start(currentId!, titleEl?.textContent || "Document", editorView().state.doc, keep);
+        if (hosting.kept) setKept(currentId!, currentText());
+        bindCollab(hosting.conn);
+        showPresence(hosting.conn);
+        shareBtn.classList.add("on");
+        return hosting;
+      },
+      stop: async () => {
+        if (!(await mayEndSharing("stop sharing", true))) return false;
+        const h = hosting;
+        hosting = null;
+        if (!h) return;
+        if (currentId) setKept(currentId, null);
+        crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
+        await h.stop();
+        presence.replaceChildren();
+        shareBtn.classList.remove("on");
+      },
+    }),
+  );
+  shareBtn.classList.add("share-button");
+
+  const citeInput = h("input", { class: "cite-input", type: "url", placeholder: "Paste a URL or DOI and press Enter", hidden: true });
+  const citeBtn = toolButton(ICON.cite, "Cite", "Add a citation: from a link, a DOI, code on this computer, or by hand", () => openCiteDialog(editorView()));
+  citeInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      citeInput.hidden = true;
+      editorView().focus();
+    }
+    if (e.key !== "Enter") return;
+    const url = citeInput.value.trim();
+    if (!isUrl(url)) {
+      citeInput.classList.add("bad");
+      return;
+    }
+    citeInput.classList.remove("bad");
+    citeInput.value = "";
+    citeInput.hidden = true;
+    const view = editorView();
+    view.focus();
+    citeUrlAtCursor(view, url);
+  });
+
+  const diagramBtn = toolButton(ICON.diagram, "Diagram", "Insert a box-drawing diagram", () => openDiagramEditor(editorView(), null));
+  const commentBtn = iconButton(ICON.comment, "Add a note (Ctrl+Alt+M)", () => noteAtCursor());
+
+  // Editing / Suggesting, as in Google Docs.
+  const modeBtn = h("button", { class: "mode-button" });
+  const showMode = () => {
+    const on = crepe ? isSuggesting(editorView().state) : false;
+    modeBtn.classList.toggle("suggesting", on);
+    modeBtn.innerHTML = `${on ? ICON.suggest : ICON.pencil}<span>${on ? "Suggesting" : "Editing"}</span><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+  };
+  modeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    showMenu(modeBtn, [
+      { label: "Editing — change the document directly", run: () => { setSuggesting(editorView(), false); showMode(); } },
+      { label: "Suggesting — edits become suggestions", run: () => { setSuggesting(editorView(), true); showMode(); } },
+    ]);
+  });
+  showMode();
+
+  // Page layout, stored in the document.
+  const layoutBtn = iconButton(ICON.layout, "Page layout", (e) => {
+    e.stopPropagation();
+    const now = layoutOf(editorView().state.doc).layout;
+    showMenu(layoutBtn, LAYOUTS.map((l) => ({ label: `${l.id === now ? "✓ " : "\u2003"}${l.name} — ${l.hint}`, run: () => setLayout(editorView(), l.id) })));
+  });
+
+  const copyMarkdown = async () => {
+    // Diagram sources are Simplesaurus's own metadata; other tools only need the art.
+    // Exports leave out Simplesaurus's own metadata: diagram sources, suggestions
+    // and notes. Pending suggestions are not applied.
+    await navigator.clipboard.writeText(exportMarkdown({ style: settings.citationStyle, pageBreaks: true, suggestions: "original" }));
+    toast("Markdown copied");
+  };
+  // The Export window: options, a preview, then copy, save or print.
+  const openExport = () =>
+    openExportDialog(
+      {
+        title: titleEl?.textContent || "Document",
+        paged: isPaged(),
+        layout: layoutOf(editorView().state.doc).layout,
+        markdown: exportMarkdown,
+        file: currentText,
+      },
+      { style: settings.citationStyle },
+    );
+  const exportBtn = toolButton(ICON.export, "Export", "Export as Markdown, HTML or PDF (Ctrl+Shift+E)", openExport);
+  openExportNow = openExport;
+
+  // Version history: earlier versions of this document, and Restore.
+  const showHistory = async () => {
+    await flush();
+    if (!currentId) return;
+    void openHistoryPanel(
+      currentId,
+      currentText,
+      async (text, label) => {
+        if (hosting) return toast("Stop sharing before restoring an earlier version");
+        await flush();
+        // The text as it is now is saved as a version first, so restoring
+        // never loses anything: if that fails, nothing is restored.
+        try {
+          await invoke("history_commit");
+        } catch (e) {
+          return toast(`Not restored: the current text couldn't be saved to the history first (${errorText(e)})`);
+        }
+        const id = await invoke<string>("save_doc", { id: currentId, content: text });
+        diskText = text;
+        await openEditor(id);
+        toast(`Restored the version from ${label}. The text it replaced is in the history too.`);
+      },
+    );
+  };
+
+  // Claims without a source (claims-check.ts): on until Done.
+  const checkClaimsItem = () => {
+    const on = isChecking(editorView().state);
+    return { label: on ? "Stop checking claims" : "Check claims without a source", run: () => setChecking(editorView(), !on) };
+  };
+
+  // The ⋮ menu: what each person can do. Viewers, suggesting guests and the
+  // read-only guide only take a copy; editing guests also review; the owner
+  // also has the file's own actions.
+  const more = iconButton(ICON.more, "More", (e) => {
+    e.stopPropagation();
+    const edits = !readOnly && role !== "suggest";
+    const owns = edits && !guest;
+    const items: (MenuItem | false)[] = [
+      { label: "Export…", run: openExport },
+      { label: "Copy as Markdown", run: copyMarkdown },
+      owns && { label: "Version history…", run: () => void showHistory() },
+      edits && "sep",
+      edits && checkClaimsItem(),
+      edits && { label: "Accept all suggestions", run: () => resolveAll(editorView(), true) },
+      edits && { label: "Reject all suggestions", run: () => resolveAll(editorView(), false) },
+      owns && "sep",
+      owns && !isTemplate && { label: "Save as template", run: () => void attempt("Couldn't save it as a template", async () => {
+        await flush();
+        await invoke("create_doc", { template: currentId, asTemplate: true, today: localDate() });
+        toast("Saved as a template");
+      }) },
+      owns && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
+        if (!(await mayEndSharing("move this document to the trash"))) return;
+        await flush();
+        const target = currentId!;
+        pending = null;
+        await closeEditor();
+        await trash(target, isTemplate ? "Template" : "Document");
+      } },
+    ];
+    showMenu(more, items.filter((i): i is MenuItem => !!i));
+  });
+
+  // Corner buttons: attachments (the brief, a rubric…) on the left, the
+  // citations list on the right; each opens its panel on that side.
+  const attachBtn = iconButton(ICON.attach, "Attachments: the assignment brief, the rubric, readings", () => {
+    if (isAttachmentsOpen()) closeAttachments(currentId ?? undefined);
+    else if (currentId) void openAttachments(editorView(), currentId);
+    attachBtn.classList.toggle("on", isAttachmentsOpen());
+  });
+  attachBtn.classList.add("corner-button", "corner-left", "attach-button");
+  const citesBtn = iconButton(ICON.citations, "Citations: every source and figure", () => {
+    if (isCitationsOpen()) closeCitations();
+    else openCitations(editorView(), () => openCiteDialog(editorView()));
+    citesBtn.classList.toggle("on", isCitationsOpen());
+  });
+  citesBtn.classList.add("corner-button", "corner-right");
+  const attachCount = () => {
+    const n = crepe ? readAttachments(editorView().state.doc).length : 0;
+    attachBtn.dataset.count = n ? String(n) : "";
+    // Closed from inside the panel: the button follows.
+    attachBtn.classList.toggle("on", isAttachmentsOpen());
+    citesBtn.classList.toggle("on", isCitationsOpen());
+  };
+
+  const root = h("div", { class: "editor-root" });
+  // The text's place on the page until the editor has drawn it.
+  const loading = placeholder("doc-placeholder", [55, 100, 96, 98, 64, 0, 100, 97, 92, 99, 45]);
+  root.append(loading);
+  app.replaceChildren(
+    h(
+      "div",
+      { class: "editor-page" },
+      h(
+        "header",
+        { class: "doc-bar", dataset: { tauriDragRegion: "" } },
+        ...(guest ? [h("span", { class: "doc-home guest-logo", html: ICON.logo })] : [back, home]),
+        h(
+          "div",
+          { class: "doc-heading", dataset: { tauriDragRegion: "" } },
+          titleEl,
+          h(
+            "div",
+            { class: "doc-heading-sub" },
+            isTemplate ? h("span", { class: "badge", textContent: "Template" }) : null,
+            guest ? h("span", { class: "role-badge", textContent: { edit: "Can edit", suggest: "Suggesting", view: "Viewing" }[guest.role] }) : null,
+            statusEl,
+            wordsBtn,
+          ),
+        ),
+        h("span", { class: "spacer", dataset: { tauriDragRegion: "" } }),
+        presence,
+        // The guide is read-only: no editing tools. Suggesting guests can't
+        // switch to editing; page layout is the host's (or an editor's).
+        ...(readOnly ? [] : [citeInput, citeBtn, diagramBtn, commentBtn, h("span", { class: "bar-divider" }), ...(role === "suggest" ? [] : [modeBtn, layoutBtn])]),
+        ...(builtIn || guest || isTemplate ? [] : [shareBtn]),
+        exportBtn,
+        more,
+        ...(guest ? [] : [settingsButton(), windowControls()]),
+      ),
+      // The document, with attachments on its left and a source or the
+      // citations list on its right; corner buttons open them.
+      h("div", { class: "editor-body" }, h("div", { class: "editor-center" }, root, ...(builtIn ? [] : [attachBtn, citesBtn]))),
+    ),
+  );
+
+  crepe = new Crepe({
+    root,
+    defaultValue: markdown,
+    // The fixed top bar replaces the floating selection toolbar, which
+    // otherwise pops up over the top bar's own menus.
+    // Image blocks are off: they rewrite an image's alt text to a size ratio
+    // on save ("![1.00](…)"), and upload local files. Images stay ordinary
+    // Markdown images; new ones come in as figures (archived copies).
+    features: { [Crepe.Feature.AI]: false, [Crepe.Feature.TopBar]: true, [Crepe.Feature.Toolbar]: false, [Crepe.Feature.ImageBlock]: false },
+    featureConfigs: {
+      [Crepe.Feature.TopBar]: {
+        buildTopBar: (builder) => {
+          builder.getGroup("insert").addItem("figure", {
+            icon: FIGURE_ICON,
+            active: () => false,
+            onRun: (ctx) => openFigureDialog(ctx.get(editorViewCtx)),
+          });
+        },
+      },
+      [Crepe.Feature.Placeholder]: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
+      [Crepe.Feature.BlockEdit]: {
+        buildMenu: (builder) => {
+          builder.addGroup("figures", "Figures").addItem("figure", {
+            label: "Figure from a source",
+            icon: FIGURE_ICON,
+            onRun: (ctx) => {
+              const view = ctx.get(editorViewCtx);
+              clearSlashText(view);
+              openFigureDialog(view);
+            },
+          });
+          const group = builder.addGroup("diagrams", "Diagrams");
+          for (const k of KINDS) {
+            group.addItem(`diagram-${k.kind}`, {
+              label: `${k.name} diagram`,
+              icon: ICON.diagram.replace(/width="20" height="20"/, 'width="24" height="24"'),
+              onRun: (ctx) => {
+                const view = ctx.get(editorViewCtx);
+                clearSlashText(view);
+                openDiagramEditor(view, null, k.kind);
+              },
+            });
+          }
+        },
+      },
+    },
+  });
+  // Bullets stay "-", as written by the command and most editors (Milkdown
+  // would otherwise rewrite every list to "*" on save).
+  crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
+  crepe.editor.use(collab).use(emoji).use(references).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(figurePlugin)
+    .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary }), (w) => void addToDictionary(w)))
+    .use(claimsCheck((v) => openCiteDialog(v)))
+    .use(findReplace)
+    .use(handCitations)
+    .use(metaHide)
+    .use(attachmentsMeta)
+    .use(docWatch)
+    .use(wordCounter(wordsBtn))
+    .use(wordCompletion(() => {
+      // Touch keyboards predict for themselves; read-only documents take no typing.
+      const on = !readOnly && !guest && !matchMedia("(pointer: coarse)").matches;
+      return { enabled: on && settings.wordCompletion !== false, phrases: on && settings.aiTextPrediction, dictionary: settings.dictionary };
+    }));
+  // Baseline set once the document has finished loading (including turning
+  // review markers into marks), so merely opening a file never rewrites it.
+  // It's turned into text at the first edit, not on opening: in a long
+  // document that takes a while.
+  let loaded: ProseNode | null = null;
+  let last: string | null = null;
+  // Every change to the document, including other people's in a shared
+  // document. (Milkdown's own change listener skips changes kept out of the
+  // undo history, which is how changes from others arrive, so the host
+  // would never save them.)
+  let changeTimer = 0;
+  const changed = (ctx: Ctx, doc: ProseNode) => {
+    if (!loaded) return;
+    const md = metaToEnd(fileMarkdown(ctx, doc));
+    last ??= metaToEnd(fileMarkdown(ctx, loaded));
+    // A guest: the host saves; just keep the title current.
+    if (guest) {
+      if (titleEl) titleEl.textContent = titleOf(md);
+      return;
+    }
+    if (md === last) return;
+    last = md;
+    pending = md;
+    if (titleEl) titleEl.textContent = titleOf(md);
+    setStatus("Saving…");
+    clearTimeout(timer);
+    timer = window.setTimeout(flush, 100);
+  };
+  crepe.editor.use(
+    $prose(
+      (ctx) =>
+        new Plugin({
+          view: () => ({
+            update: (view, prev) => {
+              if (view.state.doc.eq(prev.doc)) return;
+              // Turning the document into file text takes a while in a long
+              // one: done in a pause, not between keystrokes.
+              clearTimeout(changeTimer);
+              catchUp = () => {
+                clearTimeout(changeTimer);
+                catchUp = null;
+                if (!view.isDestroyed) changed(ctx, view.state.doc);
+              };
+              changeTimer = window.setTimeout(catchUp, 700);
+            },
+            destroy: () => {
+              clearTimeout(changeTimer);
+              catchUp = null;
+            },
+          }),
+        }),
+    ),
+  );
+  // The page and its placeholder are drawn first: building the editor
+  // holds the window up for a moment in a long document.
+  await nextPaint();
+  await crepe.create();
+  loading.remove();
+  // The attachments panel as it was left for this document.
+  attachCount();
+  const unwatchAttachments = onAttachmentsChange(() => (attachBtn.isConnected ? attachCount() : unwatchAttachments()));
+  // Counts and button states as the document and panels change.
+  const unwatchDoc = onDocChange(() => (attachBtn.isConnected ? attachCount() : unwatchDoc()));
+  const unwatchPanels = onPanelsChange(() => (attachBtn.isConnected ? attachCount() : unwatchPanels()));
+  if (!builtIn && currentId && wasOpen(currentId)) {
+    void openAttachments(editorView(), currentId);
+    attachBtn.classList.add("on");
+  }
+  if (readOnly) {
+    crepe.setReadonly(true);
+    root.classList.add("read-only");
+  }
+  await new Promise((r) => setTimeout(r));
+  if (guest) {
+    // The shared document replaces the (empty) one the editor started with.
+    bindCollab(guest.conn);
+    showPresence(guest.conn);
+    if (role === "suggest") setSuggesting(editorView(), true);
+    await new Promise((r) => setTimeout(r));
+  }
+  // A document kept open on a server while this app was away: back in,
+  // with everyone's changes since.
+  if (!guest && !builtIn && currentId && viaServer()) {
+    const left = await keptBaseline(currentId);
+    if (left !== null) await rejoinKept(currentId, markdown, left);
+  }
+  loaded = editorView().state.doc;
+  // Back from a kept document with others' changes: the file gets them now.
+  if (hosting && currentId) {
+    last = currentText();
+    if (last !== markdown) {
+      pending = last;
+      void flush();
+    }
+  }
+  editorView().focus();
+}
+
+/** Shows who is in the open document (set by openEditor). */
+let presenceFor: ((conn: ShareConnection) => void) | null = null;
+
+/** The open document's text, as its file holds it. */
+function currentText(): string {
+  return crepe!.editor.action((ctx) => metaToEnd(fileMarkdown(ctx, ctx.get(editorViewCtx).state.doc)));
+}
+
+/** The open document as Markdown for other tools (Copy as Markdown, Export):
+ *  citations written out in `style`, no Simplesaurus metadata. In a page
+ *  layout, each page break can become an empty line. */
+function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggestions: "original" | "accepted" }): string {
+  return crepe!.editor.action((ctx) => {
+    const state = ctx.get(editorViewCtx).state;
+    let doc = o.pageBreaks && isPaged() ? withPageBreaks(state.doc, pageBreaks(state)) : state.doc;
+    if (o.suggestions === "accepted") doc = resolvedDoc(doc, true);
+    return cleanMarkdown(fileMarkdown(ctx, withInTextCitations(doc, o.style)));
+  });
+}
+
+/** Put file text into the open document as one change (shared ones send it to everyone). */
+function replaceText(text: string) {
+  crepe!.editor.action((ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const doc = docFromFile(ctx, text);
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content));
+  });
+}
+
+/** Rejoin a kept document: the server's copy (everyone's changes) becomes
+ *  the document; changes made to the file while away are merged in, and
+ *  where they clash with someone's, theirs show as suggestions. */
+async function rejoinKept(id: string, fileText: string, left: string) {
+  let h: HostShare;
+  try {
+    h = await HostShare.rejoin(id, titleEl?.textContent || "Document", editorView().state.doc);
+  } catch (e) {
+    toast(`Couldn't reach the sharing server (${e}). Your changes will be merged with everyone's when it's back.`);
+    return;
+  }
+  if (currentId !== id) return h.leave();
+  hosting = h;
+  crepe!.editor.action((ctx) => ctx.get(collabServiceCtx).bindDoc(h.conn.doc).setAwareness(h.conn.awareness).connect());
+  await new Promise((r) => setTimeout(r, 50));
+  document.querySelector<HTMLElement>(".share-button")?.classList.add("on");
+  presenceFor?.(h.conn);
+  const shared = currentText();
+  if (fileText !== left && fileText !== shared) {
+    const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base: left, ours: fileText, theirs: shared });
+    replaceText(m.text);
+    toast(m.conflicts ? "Back in the shared document. Your changes made while away were merged; where they met someone else's, theirs are shown as suggestions." : "Back in the shared document. Your changes made while away were merged with everyone's.");
+  } else if (shared !== fileText) toast("Back in the shared document, with everyone's changes while you were away.");
+}
+
+function noteAtCursor() {
+  const r = addNote(editorView());
+  if (r === false) toast("Select some text to add a note");
+  else if (r === "existing") toast("That text already has a note, so it's open for editing");
+}
+
+/** Remove the "/query" text the slash menu was opened with. */
+function clearSlashText(view: EditorView) {
+  const { $from } = view.state.selection;
+  const before = $from.parent.textBetween(0, $from.parentOffset, undefined, "￼");
+  const m = /\/[^\s/]*$/.exec(before);
+  if (m) view.dispatch(view.state.tr.delete($from.pos - m[0].length, $from.pos));
+}
+
+// ---------------------------------------------------------------- shortcuts
+
+// Find and replace, before the editor's own keys see them.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod || !crepe || e.shiftKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "f" && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      openFind(false);
+    } else if ((k === "h" && !e.altKey) || (k === "f" && e.altKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      openFind(true);
+    }
+  },
+  true,
+);
+
+document.addEventListener("keydown", (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  // A guest has no library: no new documents, nothing to go back to.
+  if (guest && mod && (e.key === "n" || e.key === "w" || e.key === ",")) return e.preventDefault();
+  if (mod && e.key === "s") {
+    e.preventDefault();
+    void flush();
+  } else if (mod && e.key === "n") {
+    e.preventDefault();
+    void newDocument(null);
+  } else if (mod && e.key === "w" && crepe) {
+    e.preventDefault();
+    void showHome();
+  } else if (mod && e.altKey && e.key.toLowerCase() === "m" && crepe) {
+    e.preventDefault();
+    noteAtCursor();
+  } else if (mod && e.shiftKey && e.key.toLowerCase() === "c" && crepe) {
+    e.preventDefault();
+    openWordCount?.();
+  } else if (mod && e.shiftKey && e.key.toLowerCase() === "e" && crepe) {
+    e.preventDefault();
+    openExportNow?.();
+  } else if (e.key === "F1") {
+    e.preventDefault();
+    void openGuide();
+  } else if (mod && e.key === ",") {
+    e.preventDefault();
+    void openSettings();
+  }
+});
+
+// Don't lose the last half-second of typing when the window closes.
+// Closing the window while people are in a shared document asks first; going
+// ahead tells them sharing has ended before the window goes.
+void getCurrentWindow().onCloseRequested(async (event) => {
+  if (!(await mayEndSharing("close Simplesaurus"))) return event.preventDefault();
+  await flush();
+  await invoke("history_commit").catch(() => null);
+  if (hosting) await closeEditor();
+});
+
+
+// A new citation style redraws the open document's citations.
+window.addEventListener("simplesaurus:settings", () => {
+  if (crepe) editorView().dispatch(editorView().state.tr.setMeta("simplesaurus:settings", true));
+});
+
+
+// A failure nothing else caught is said, not lost.
+window.addEventListener("unhandledrejection", (e) => toast(`Something went wrong: ${errorText(e.reason)}`));
+// ------------------------------------------- changes from outside the app
+
+// Agents (the `simplesaurus` command), text editors and sync tools write to the
+// library folder; the backend watches it.
+let homeRefresh = 0;
+async function onLibraryChanged(ids: string[]) {
+  if (!crepe) {
+    // Home page: refresh the lists (debounced: one change is often several events).
+    clearTimeout(homeRefresh);
+    homeRefresh = window.setTimeout(() => {
+      if (!crepe && !document.querySelector(".dialog-overlay, .menu")) void showHome();
+    }, 250);
+    return;
+  }
+  if (!currentId || !ids.includes(currentId)) return;
+  const id = currentId;
+  const text = await invoke<string>("read_doc", { id }).catch(() => null);
+  if (text === null || text === diskText || id !== currentId) return;
+  catchUp?.();
+  if (pending !== null || hosting) {
+    // Typing not saved yet, or a shared document (reopening would start a
+    // different one): merge the outside change into what's on screen as one
+    // change, which is then saved (and sent to everyone). Where both changed
+    // the same words, the outside change shows as a suggestion.
+    const base = diskText ?? text;
+    diskText = text;
+    const ours = currentText();
+    const m = ours === base ? { text, conflicts: 0 } : await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: text });
+    if (id !== currentId || !crepe) return;
+    replaceText(m.text);
+    toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
+    return;
+  }
+  const scroller = document.querySelector(".editor-root");
+  const top = scroller?.scrollTop ?? 0;
+  await openEditor(id);
+  document.querySelector(".editor-root")?.scrollTo({ top });
+  toast("Updated with changes made outside Simplesaurus");
+}
+
+void listen<string[]>("library-changed", (e) => void onLibraryChanged(e.payload));
+// Background syncs: say when documents came in from elsewhere, or when
+// overlapping edits became suggestions; say a failure once, not every time.
+let lastSyncError = "";
+void listen<{ Ok?: { result: string; changed: string[]; with_suggestions: string[] }; Err?: string }>("history-synced", (e) => {
+  const r = e.payload;
+  if (r.Err) {
+    if (r.Err !== lastSyncError) toast(`Couldn't sync: ${r.Err}`);
+    lastSyncError = r.Err;
+    return;
+  }
+  lastSyncError = "";
+  if (r.Ok && (r.Ok.changed.length || r.Ok.with_suggestions.length)) toast(syncSummary(r.Ok));
+});
+void listen<string>("open-doc", (e) => void openEditor(e.payload));
+
+if (guestToken) {
+  // A browser that opened a share link: join, then the shared document.
+  void loadSettings().then(() =>
+    joinScreen(
+      app,
+      guestToken!,
+      (s) => openEditor("shared", undefined, s),
+      (why) => {
+        crepe?.setReadonly(true);
+        document.querySelector(".editor-page")?.classList.add("share-ended");
+        toast(why);
+        setStatus(why);
+      },
+    ),
+  );
+}
+
+/** After main.ts has drawn the home page. */
+export async function start() {
+  // A document requested (`simplesaurus open`) before the window was ready.
+  const id = await invoke<string | null>("take_open_request").catch(() => null);
+  if (id) await openEditor(id);
+}
