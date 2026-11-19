@@ -38,8 +38,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc;
+
+/// Lock a mutex, carrying on if a thread panicked while holding it: one
+/// room's mishap mustn't stop every room.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -189,8 +195,8 @@ impl Relay {
     /// store: see [`Relay::keep_in`]). An open room can be switched to kept.
     pub fn open_kept(&self, key: &str, title: &str, keep: bool) -> RoomTokens {
         let tokens = self.open_room(key, title);
-        if keep && self.store.lock().unwrap().is_some() {
-            let mut inner = self.inner.lock().unwrap();
+        if keep && lock(&self.store).is_some() {
+            let mut inner = lock(&self.inner);
             if let Some(room) = inner.rooms.get_mut(key) {
                 if room.kept.is_none() {
                     room.kept = Some(keep::Kept { dirty: true, ..Default::default() });
@@ -202,11 +208,11 @@ impl Relay {
 
     /// Is this room kept open while its host is away?
     pub fn is_kept(&self, key: &str) -> bool {
-        self.inner.lock().unwrap().rooms.get(key).is_some_and(|r| r.kept.is_some())
+        lock(&self.inner).rooms.get(key).is_some_and(|r| r.kept.is_some())
     }
 
     fn open_room(&self, key: &str, title: &str) -> RoomTokens {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = lock(&self.inner);
         let room = inner.rooms.entry(key.to_owned()).or_insert_with(|| {
             let mut tokens = HashMap::new();
             for role in [Role::Host, Role::View, Role::Suggest, Role::Edit] {
@@ -222,16 +228,16 @@ impl Relay {
     /// Close a room: everyone in it is told; its links stop working. A kept
     /// room's saved document goes too.
     pub fn close(&self, key: &str) {
-        let room = self.inner.lock().unwrap().rooms.remove(key);
+        let room = lock(&self.inner).rooms.remove(key);
         if let Some(room) = room {
-            if let Some(dir) = self.store.lock().unwrap().as_ref() {
+            if let Some(dir) = lock(&self.store).as_ref() {
                 keep::remove(dir, key);
             }
             for p in room.peers.values() {
                 send_text(&p.tx, serde_json::json!({ "type": "ended" }));
                 let _ = p.tx.send(Message::Close(None));
             }
-            let f = self.on_close.lock().unwrap().clone();
+            let f = lock(&self.on_close).clone();
             if let Some(f) = f {
                 f(key);
             }
@@ -240,37 +246,37 @@ impl Relay {
 
     /// Call `f` with a room's key whenever one closes.
     pub fn on_close(&self, f: impl Fn(&str) + Send + Sync + 'static) {
-        *self.on_close.lock().unwrap() = Some(Arc::new(f));
+        *lock(&self.on_close) = Some(Arc::new(f));
     }
 
     pub fn is_empty(&self) -> bool {
-        self.inner.lock().unwrap().rooms.is_empty()
+        lock(&self.inner).rooms.is_empty()
     }
 
     pub fn room_keys(&self) -> Vec<String> {
-        self.inner.lock().unwrap().rooms.keys().cloned().collect()
+        lock(&self.inner).rooms.keys().cloned().collect()
     }
 
     /// People in a room (host included).
     pub fn people(&self, key: &str) -> usize {
-        self.inner.lock().unwrap().rooms.get(key).map(|r| r.peers.len()).unwrap_or(0)
+        lock(&self.inner).rooms.get(key).map(|r| r.peers.len()).unwrap_or(0)
     }
 
     /// Keep rooms in `dir`: load the ones saved there, and allow keeping.
     pub fn keep_in(&self, dir: std::path::PathBuf) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = lock(&self.inner);
         for (meta, doc) in keep::load(&dir) {
             let kept = keep::Kept { updates: if doc.is_empty() { vec![] } else { vec![doc] }, passes: meta.passes.into_iter().collect(), dirty: false };
             inner.rooms.insert(meta.key, Room { title: meta.title, created: std::time::Instant::now(), tokens: meta.tokens, peers: HashMap::new(), verify: meta.verify, kept: Some(kept), sessions: Default::default() });
         }
         drop(inner);
-        *self.store.lock().unwrap() = Some(dir);
+        *lock(&self.store) = Some(dir);
     }
 
     /// Save kept rooms that changed (call every few seconds).
     pub fn save_kept(&self) {
-        let Some(dir) = self.store.lock().unwrap().clone() else { return };
-        let mut inner = self.inner.lock().unwrap();
+        let Some(dir) = lock(&self.store).clone() else { return };
+        let mut inner = lock(&self.inner);
         for (key, room) in inner.rooms.iter_mut() {
             let Some(kept) = room.kept.as_mut() else { continue };
             if !kept.dirty {
@@ -287,7 +293,7 @@ impl Relay {
     /// Close rooms whose host never came (opened over `wait` ago, no host).
     pub fn reap(&self, wait: std::time::Duration) {
         let stale: Vec<String> = {
-            let inner = self.inner.lock().unwrap();
+            let inner = lock(&self.inner);
             inner.rooms.iter().filter(|(_, r)| r.kept.is_none() && r.created.elapsed() > wait && !r.peers.values().any(|p| p.role == Role::Host)).map(|(k, _)| k.clone()).collect()
         };
         for k in stale {
@@ -320,7 +326,7 @@ const NOT_SHARED: &str = r#"<!doctype html><html lang="en"><head><meta charset="
 <body><div class="card"><div class="brand">Simplesaurus</div><h1>This document isn't shared any more</h1><p>The person who shared it has stopped sharing, so this link no longer works. Ask them for a new link if you still need it.</p></div></body></html>"#;
 
 async fn guest_page(State(ctx): State<Ctx>, Path(tok): Path<String>) -> Response {
-    let role = find(&ctx.relay.inner.lock().unwrap(), &tok).map(|(_, r)| r);
+    let role = find(&lock(&ctx.relay.inner), &tok).map(|(_, r)| r);
     if matches!(role, None | Some(Role::Host)) {
         return (StatusCode::NOT_FOUND, axum::response::Html(NOT_SHARED)).into_response();
     }
@@ -335,7 +341,7 @@ struct Info {
 }
 
 async fn info(State(ctx): State<Ctx>, Path(tok): Path<String>) -> Response {
-    let inner = ctx.relay.inner.lock().unwrap();
+    let inner = lock(&ctx.relay.inner);
     match find(&inner, &tok) {
         Some((key, role)) => Json(Info { title: inner.rooms[&key].title.clone(), role }).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -352,7 +358,7 @@ async fn api(State(ctx): State<Ctx>, Path((tok, cmd)): Path<(String, String)>, h
     // Only for someone let in: their session key, from when they were.
     let session = headers.get("x-simplesaurus-session").and_then(|v| v.to_str().ok()).unwrap_or("");
     let room = {
-        let inner = ctx.relay.inner.lock().unwrap();
+        let inner = lock(&ctx.relay.inner);
         match find(&inner, &tok) {
             Some((key, r)) if r != Role::Host && !session.is_empty() && inner.rooms[&key].sessions.contains(session) => Some(key),
             _ => None,
@@ -377,7 +383,7 @@ struct Join {
 }
 
 async fn ws_upgrade(State(ctx): State<Ctx>, Path(tok): Path<String>, Query(join): Query<Join>, ws: WebSocketUpgrade) -> Response {
-    let found = find(&ctx.relay.inner.lock().unwrap(), &tok);
+    let found = find(&lock(&ctx.relay.inner), &tok);
     let Some((key, role)) = found else { return StatusCode::NOT_FOUND.into_response() };
     let name: String = join.name.unwrap_or_default().chars().filter(|c| !c.is_control()).take(40).collect();
     let name = if name.trim().is_empty() { "Guest".into() } else { name.trim().to_owned() };
@@ -404,7 +410,7 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
     let (mut sink, mut stream) = socket.split();
     // A full document: say so, and that's all.
     let full = {
-        let inner = share.inner.lock().unwrap();
+        let inner = lock(&share.inner);
         role != Role::Host && inner.rooms.get(&key).is_some_and(|r| r.peers.len() >= MAX_PEOPLE)
     };
     if full {
@@ -413,7 +419,7 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
     }
     let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
     let id = {
-        let mut inner = share.inner.lock().unwrap();
+        let mut inner = lock(&share.inner);
         inner.next_peer += 1;
         let id = inner.next_peer;
         let Some(room) = inner.rooms.get_mut(&key) else { return };
@@ -454,7 +460,7 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
     while let Some(Ok(msg)) = stream.next().await {
         match msg {
             Message::Binary(bytes) => {
-                let mut inner = share.inner.lock().unwrap();
+                let mut inner = lock(&share.inner);
                 let Some(room) = inner.rooms.get_mut(&key) else { break };
                 let Some(me) = room.peers.get(&id) else { break };
                 if !me.admitted || !allowed(me.role, &bytes) {
@@ -480,7 +486,7 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
         }
     }
     // Gone: the host leaving ends the room, unless it is kept open.
-    let mut inner = share.inner.lock().unwrap();
+    let mut inner = lock(&share.inner);
     let kept = inner.rooms.get(&key).is_some_and(|r| r.kept.is_some());
     if role == Role::Host && !kept {
         drop(inner);
@@ -496,18 +502,16 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
 fn host_command(share: &Relay, key: &str, text: &str) {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else { return };
     let id = v.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
-    let mut inner = share.inner.lock().unwrap();
+    let mut inner = lock(&share.inner);
     let Some(room) = inner.rooms.get_mut(key) else { return };
     match v.get("type").and_then(|t| t.as_str()) {
         Some("admit") => {
             let code = v.get("code").and_then(|c| c.as_str()).unwrap_or_default().trim().to_owned();
-            let title = room.title.clone();
             let found = room.peers.iter_mut().find(|(_, p)| !p.admitted && !p.code.is_empty() && p.code == code);
             let reply = match found {
                 Some((pid, p)) => {
                     p.admitted = true;
                     let (pid, prole, pname, ptx) = (*pid, p.role, p.name.clone(), p.tx.clone());
-                    let _ = title;
                     send_text(&ptx, admitted(room, prole, pid));
                     serde_json::json!({ "type": "admit-result", "code": code, "ok": true, "name": pname, "role": prole })
                 }

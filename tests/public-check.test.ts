@@ -1,29 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { asksNotToArchive, checkAddress, hasPasswordField, isPrivate, isSignIn, shareLink, workspace } from "../cli/public-check";
+import cases from "./public-check-vectors.json";
 
-const v = (u: string) => checkAddress(new URL(u))?.verdict ?? null;
-
+// The same cases as the app's copy of the check (cargo test, public_check.rs).
 describe("public-link check (CLI copy of the app's rules)", () => {
-  it("blocks credentials and internal hosts in the address", () => {
-    for (const u of ["https://u:p@example.com/", "https://example.com/f?token=a", "https://b.s3.amazonaws.com/f?X-Amz-Signature=a", "http://localhost:3000/", "https://wiki.corp/x", "https://jenkins/job/1", "http://10.1.2.3/", "http://[fd00::1]/", "ftp://example.com/"])
-      expect(v(u), u).toBe("blocked");
-    expect(v("https://valkey.io/docs?page=2")).toBeNull();
+  it("checks the address", () => {
+    for (const [u, want] of cases.address) expect(checkAddress(new URL(u as string))?.verdict ?? null, u as string).toBe(want);
   });
   it("knows private address ranges", () => {
-    for (const ip of ["10.0.0.1", "172.20.1.1", "192.168.1.1", "127.0.0.1", "169.254.1.1", "100.100.1.1", "::1", "fe80::1", "fd12::1", "::ffff:192.168.1.1"]) expect(isPrivate(ip), ip).toBe(true);
-    for (const ip of ["1.1.1.1", "142.250.1.1", "2606:4700::1111", "172.32.0.1"]) expect(isPrivate(ip), ip).toBe(false);
+    for (const [ip, want] of cases.private) expect(isPrivate(ip as string), ip as string).toBe(want);
   });
-  it("workspace apps, share links, sign-in pages, robots, password boxes", () => {
-    expect(workspace(new URL("https://acme.atlassian.net/browse/DM-1"))).toBe("Jira or Confluence");
-    expect(workspace(new URL("https://www.atlassian.com/software"))).toBeNull();
-    expect(shareLink(new URL("https://docs.google.com/document/d/x/edit"))).toMatch(/Google Docs/);
-    expect(shareLink(new URL("https://github.com/rust-lang/rust"))).toBeNull();
-    expect(isSignIn(new URL("https://acme.okta.com/app"))).toBe(true);
-    expect(isSignIn(new URL("https://gitlab.example.com/users/sign_in"))).toBe(true);
-    expect(isSignIn(new URL("https://www.sqlite.org/wal.html"))).toBe(false);
-    expect(asksNotToArchive(null, '<meta name="robots" content="noarchive">')).toBe(true);
-    expect(asksNotToArchive(null, '<meta name="description" content="none">')).toBe(false);
-    expect(hasPasswordField('<input type="password">')).toBe(true);
-    expect(hasPasswordField("<p>a strong password</p>")).toBe(false);
+  it("knows workspace apps, share links and sign-in pages", () => {
+    for (const [u, want] of cases.workspace) expect(workspace(new URL(u as string)), u as string).toBe(want);
+    for (const [u, want] of cases.share) expect(shareLink(new URL(u as string)) !== null, u as string).toBe(want);
+    for (const [u, want] of cases.signIn) expect(isSignIn(new URL(u as string)), u as string).toBe(want);
+  });
+  it("reads robots instructions and password boxes", () => {
+    for (const [header, html, want] of cases.robots) expect(asksNotToArchive(header as string | null, html as string), html as string).toBe(want);
+    for (const [html, want] of cases.password) expect(hasPasswordField(html as string), html as string).toBe(want);
   });
 });

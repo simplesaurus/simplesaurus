@@ -66,9 +66,7 @@ pub fn watch(app: AppHandle, root: PathBuf) {
     });
     let Ok(mut watcher) = watcher else { return };
     if watcher.watch(&root, RecursiveMode::Recursive).is_ok() {
-        if let Ok(mut slot) = WATCHER.lock() {
-            *slot = Some(watcher); // dropping the old watcher stops it
-        }
+        *crate::lock(&WATCHER) = Some(watcher); // dropping the old watcher stops it
     }
 }
 

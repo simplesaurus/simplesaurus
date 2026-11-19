@@ -17,6 +17,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use crate::lock;
 use std::sync::{Arc, Mutex};
 use tauri::Emitter;
 use tokenizers::Tokenizer;
@@ -76,6 +77,8 @@ struct Loaded {
 pub struct LocalAi {
     loaded: Mutex<HashMap<&'static str, Arc<Mutex<Loaded>>>>,
     downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Held while a model loads, so it is never loaded twice at once.
+    loading: Mutex<()>,
     /// The newest text-prediction request: older ones give up.
     latest_completion: std::sync::atomic::AtomicU64,
 }
@@ -94,7 +97,7 @@ pub struct ModelStatus {
 #[tauri::command]
 pub fn ai_models(state: tauri::State<'_, LocalAi>) -> Result<Vec<ModelStatus>, String> {
     let dir = models_dir()?;
-    let downloads = state.downloads.lock().unwrap();
+    let downloads = lock(&state.downloads);
     Ok(MODELS
         .iter()
         .map(|m| ModelStatus {
@@ -167,7 +170,7 @@ pub async fn ai_download(app: tauri::AppHandle, state: tauri::State<'_, LocalAi>
     let dir = models_dir()?;
     let stop = Arc::new(AtomicBool::new(false));
     {
-        let mut d = state.downloads.lock().unwrap();
+        let mut d = lock(&state.downloads);
         if d.contains_key(&id) {
             return Ok(());
         }
@@ -191,7 +194,7 @@ pub async fn ai_download(app: tauri::AppHandle, state: tauri::State<'_, LocalAi>
         .await
     }
     .await;
-    state.downloads.lock().unwrap().remove(&id);
+    lock(&state.downloads).remove(&id);
     match result {
         Ok(()) => {
             emit(m.size, "done", None);
@@ -211,7 +214,7 @@ pub async fn ai_download(app: tauri::AppHandle, state: tauri::State<'_, LocalAi>
 /// Pause a download (it resumes where it stopped).
 #[tauri::command]
 pub fn ai_cancel(state: tauri::State<'_, LocalAi>, id: String) {
-    if let Some(stop) = state.downloads.lock().unwrap().get(&id) {
+    if let Some(stop) = lock(&state.downloads).get(&id) {
         stop.store(true, Ordering::Relaxed);
     }
 }
@@ -221,7 +224,7 @@ pub fn ai_cancel(state: tauri::State<'_, LocalAi>, id: String) {
 pub fn ai_delete(state: tauri::State<'_, LocalAi>, id: String) -> Result<(), String> {
     let m = info(&id)?;
     let dir = models_dir()?;
-    state.loaded.lock().unwrap().remove(m.id);
+    lock(&state.loaded).remove(m.id);
     for f in [dir.join(m.file), dir.join(format!("{}.part", m.file))] {
         if f.exists() {
             std::fs::remove_file(f).map_err(|e| e.to_string())?;
@@ -237,8 +240,13 @@ pub fn ai_delete(state: tauri::State<'_, LocalAi>, id: String) -> Result<(), Str
 /// The model, loaded once and kept.
 fn model(state: &LocalAi, id: &str) -> Result<Arc<Mutex<Loaded>>, String> {
     let m = info(id)?;
-    if let Some(l) = state.loaded.lock().unwrap().get(m.id) {
-        return Ok(l.clone());
+    let loaded = || lock(&state.loaded).get(m.id).cloned();
+    if let Some(l) = loaded() {
+        return Ok(l);
+    }
+    let _one = lock(&state.loading);
+    if let Some(l) = loaded() {
+        return Ok(l); // loaded while we waited
     }
     let dir = models_dir()?;
     let path = dir.join(m.file);
@@ -250,7 +258,7 @@ fn model(state: &LocalAi, id: &str) -> Result<Arc<Mutex<Loaded>>, String> {
     let model = qwen2::ModelWeights::from_gguf(content, &mut f, &Device::Cpu).map_err(|e| e.to_string())?;
     let tokenizer = Tokenizer::from_file(dir.join("tokenizer.json")).map_err(|e| e.to_string())?;
     let l = Arc::new(Mutex::new(Loaded { model, tokenizer }));
-    state.loaded.lock().unwrap().insert(m.id, l.clone());
+    lock(&state.loaded).insert(m.id, l.clone());
     Ok(l)
 }
 
@@ -269,7 +277,7 @@ pub async fn ai_warm(state: tauri::State<'_, LocalAi>, id: String) -> Result<(),
 /// Free a model's memory (no tool that's on uses it any more).
 #[tauri::command]
 pub fn ai_unload(state: tauri::State<'_, LocalAi>, id: String) {
-    state.loaded.lock().unwrap().remove(id.as_str());
+    lock(&state.loaded).remove(id.as_str());
 }
 
 fn encode(t: &Tokenizer, text: &str) -> Result<Vec<u32>, String> {
@@ -287,7 +295,7 @@ const NEXT_MIN: f32 = 0.08;
 /// number: a newer request makes this one give up.
 pub fn complete(state: &LocalAi, context: &str, max_tokens: usize, id: u64) -> Result<String, String> {
     let l = model(state, "qwen-0.5b")?;
-    let mut l = l.lock().unwrap();
+    let mut l = lock(&l);
     let Loaded { model, tokenizer } = &mut *l;
     // The last ~1500 characters are plenty, and keep it quick.
     let start = context.char_indices().rev().nth(1500).map(|(i, _)| i).unwrap_or(0);
@@ -342,7 +350,7 @@ pub async fn ai_complete(state: tauri::State<'_, LocalAi>, context: String, max_
 /// it with a source.
 pub fn claims(state: &LocalAi, sentences: &[String]) -> Result<Vec<f32>, String> {
     let l = model(state, "qwen-1.5b")?;
-    let mut l = l.lock().unwrap();
+    let mut l = lock(&l);
     let Loaded { model, tokenizer } = &mut *l;
     let yes = tokenizer.token_to_id("Yes").ok_or("tokenizer has no Yes")?;
     let no = tokenizer.token_to_id("No").ok_or("tokenizer has no No")?;
@@ -456,7 +464,7 @@ pub fn evaluate(state: &LocalAi, text: &str, accurate: bool) -> Result<Evaluatio
         return Err("Too short to judge: at least 150 words are needed.".into());
     }
     let l = model(state, id)?;
-    let mut l = l.lock().unwrap();
+    let mut l = lock(&l);
     // About the first 1,500 words: enough to judge, and a minute at most.
     let mut parts = passages(text);
     let mut total = 0;

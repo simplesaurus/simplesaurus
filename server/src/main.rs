@@ -60,14 +60,16 @@ fn load_members(data: &Path) -> Vec<Member> {
 
 fn save_members(data: &Path, members: &[Member]) -> std::io::Result<()> {
     std::fs::create_dir_all(data)?;
+    // Written beside, then moved into place: a crash never loses the list.
     let file = members_file(data);
-    std::fs::write(&file, serde_json::to_string_pretty(members).unwrap())?;
+    let tmp = file.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(members).unwrap())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
     }
-    Ok(())
+    std::fs::rename(&tmp, &file)
 }
 
 fn sha256(s: &str) -> String {

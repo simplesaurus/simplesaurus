@@ -1,0 +1,44 @@
+{
+  "_": "The public-link check's lists, shared by the app (src-tauri/src/public_check.rs) and the simplesaurus command (cli/public-check.ts).",
+  "secretParams": [
+    "token", "access_token", "id_token", "refresh_token", "auth", "authorization", "key", "apikey", "api_key",
+    "secret", "client_secret", "password", "passwd", "pwd", "sig", "signature", "x-amz-signature",
+    "x-amz-credential", "x-amz-security-token", "x-goog-signature", "x-goog-credential", "sv", "sas", "jwt",
+    "session", "sessionid", "sid", "code", "ticket", "otp"
+  ],
+  "internalSuffixes": [".local", ".internal", ".intranet", ".lan", ".corp", ".home", ".home.arpa", ".localdomain", ".test", ".invalid"],
+  "shares": [
+    ["docs.google.com", "/", "a Google Docs share link"],
+    ["drive.google.com", "/", "a Google Drive share link"],
+    ["dropbox.com", "/s", "a Dropbox share link"],
+    ["dropbox.com", "/scl", "a Dropbox share link"],
+    ["1drv.ms", "/", "a OneDrive share link"],
+    ["onedrive.live.com", "/", "a OneDrive share link"],
+    ["sharepoint.com", "/", "a SharePoint link"],
+    ["box.com", "/s/", "a Box share link"],
+    ["notion.site", "/", "a published Notion page"],
+    ["gist.github.com", "/", "a GitHub gist (secret gists are unlisted)"],
+    ["hackmd.io", "/", "a HackMD note"],
+    ["loom.com", "/share", "a Loom share link"],
+    ["wetransfer.com", "/", "a WeTransfer link"],
+    ["we.tl", "/", "a WeTransfer link"],
+    ["pastebin.com", "/", "a Pastebin paste"],
+    ["figma.com", "/", "a Figma link"],
+    ["miro.com", "/", "a Miro board"]
+  ],
+  "workspaces": [
+    ["atlassian.net", "Jira or Confluence"], ["jira.com", "Jira"], ["slack.com", "Slack"], ["notion.so", "Notion"],
+    ["linear.app", "Linear"], ["monday.com", "monday.com"], ["asana.com", "Asana"], ["app.clickup.com", "ClickUp"],
+    ["trello.com", "Trello"], ["airtable.com", "Airtable"], ["coda.io", "Coda"], ["zendesk.com", "Zendesk"],
+    ["service-now.com", "ServiceNow"], ["force.com", "Salesforce"], ["salesforce.com", "Salesforce"],
+    ["app.hubspot.com", "HubSpot"], ["teams.microsoft.com", "Microsoft Teams"], ["outlook.office.com", "Outlook"],
+    ["mail.google.com", "Gmail"], ["calendar.google.com", "Google Calendar"], ["console.aws.amazon.com", "the AWS console"],
+    ["portal.azure.com", "the Azure portal"], ["console.cloud.google.com", "the Google Cloud console"],
+    ["app.datadoghq.com", "Datadog"], ["sentry.io", "Sentry"], ["grafana.net", "Grafana"]
+  ],
+  "signInHosts": [
+    "login.microsoftonline.com", "login.live.com", "accounts.google.com", "id.atlassian.com",
+    "okta.com", "oktapreview.com", "auth0.com", "onelogin.com", "duosecurity.com", "pingone.com", "jumpcloud.com"
+  ],
+  "signInPaths": ["/login", "/signin", "/sign-in", "/sso", "/saml", "/oauth", "/auth/", "/users/sign_in", "/account/login"]
+}

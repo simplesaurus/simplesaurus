@@ -19,6 +19,7 @@ use git2::{DiffFindOptions, DiffOptions, IndexAddOption, Oid, Repository, Reposi
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use crate::lock;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -58,14 +59,14 @@ pub fn open(root: &Path) -> Result<Repository, String> {
 
 /// A document's title from its text (its first heading), for messages.
 fn title(root: &Path, path: &str) -> String {
-    fs::read_to_string(root.join(path)).ok().and_then(|t| crate::title_of(&t)).unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned())
+    fs::read_to_string(root.join(path)).ok().and_then(|t| crate::library::title_of(&t)).unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned())
 }
 
 fn old_title(repo: &Repository, tree: &git2::Tree, path: &str) -> String {
     tree.get_path(Path::new(path))
         .ok()
         .and_then(|e| repo.find_blob(e.id()).ok())
-        .and_then(|b| crate::title_of(&String::from_utf8_lossy(b.content())))
+        .and_then(|b| crate::library::title_of(&String::from_utf8_lossy(b.content())))
         .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned())
 }
 
@@ -223,7 +224,7 @@ impl Committer {
 
     /// Something in the library changed.
     pub fn touch(&self) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = lock(&self.state);
         let now = Instant::now();
         s.0 = Some(now);
         s.1.get_or_insert(now);
@@ -231,7 +232,7 @@ impl Committer {
 
     /// Is a commit due now? (Clears the pending change if so.)
     pub fn due(&self) -> bool {
-        let mut s = self.state.lock().unwrap();
+        let mut s = lock(&self.state);
         let due = match *s {
             (Some(last), Some(first)) => last.elapsed() >= QUIET || first.elapsed() >= AT_LEAST,
             _ => false,

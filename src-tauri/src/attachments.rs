@@ -68,7 +68,7 @@ pub fn add(library: &Path, source: &Path) -> Result<Attachment, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let to = dir.join(&file);
     if !to.exists() {
-        std::fs::write(&to, &bytes).map_err(|e| e.to_string())?;
+        crate::library::write_atomic(&to, &bytes)?;
     }
     Ok(Attachment { path: format!("{DIR}/{file}"), name, size: meta.len() })
 }
@@ -81,15 +81,15 @@ pub fn listed(markdown: &str) -> Vec<String> {
     block.lines().skip(1).filter_map(|l| l.split('|').next()).map(|p| p.trim().to_owned()).filter(|p| p.starts_with(&format!("{DIR}/"))).collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn attach_file(path: String) -> Result<Attachment, String> {
-    add(&crate::library_dir()?, Path::new(&path))
+    add(&crate::library::library_dir()?, Path::new(&path))
 }
 
 /// The file's bytes (raw, not JSON: briefs can be megabytes).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_attachment(path: String) -> Result<tauri::ipc::Response, String> {
-    let file = resolve(&crate::library_dir()?, &path)?;
+    let file = resolve(&crate::library::library_dir()?, &path)?;
     let bytes = std::fs::read(&file).map_err(|_| "This attachment's file is missing (it may not have synced yet).".to_string())?;
     Ok(tauri::ipc::Response::new(bytes))
 }
@@ -97,15 +97,15 @@ pub fn read_attachment(path: String) -> Result<tauri::ipc::Response, String> {
 /// Keep the text read from an attachment, for agents and search.
 #[tauri::command]
 pub fn save_attachment_text(path: String, text: String) -> Result<(), String> {
-    let file = resolve(&crate::library_dir()?, &path)?;
-    std::fs::write(PathBuf::from(format!("{}.txt", file.display())), text).map_err(|e| e.to_string())
+    let file = resolve(&crate::library::library_dir()?, &path)?;
+    crate::library::write_atomic(&PathBuf::from(format!("{}.txt", file.display())), text)
 }
 
 /// Open it in the computer's own app for that kind of file.
 #[tauri::command]
 pub fn open_attachment(app: tauri::AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let file = resolve(&crate::library_dir()?, &path)?;
+    let file = resolve(&crate::library::library_dir()?, &path)?;
     app.opener().open_path(file.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 

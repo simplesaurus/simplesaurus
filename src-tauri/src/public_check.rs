@@ -13,8 +13,9 @@
 //! No check can be certain; this catches the realistic mistakes.
 
 use reqwest::Url;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -45,17 +46,31 @@ fn ok() -> PublicCheck {
     PublicCheck { verdict: Verdict::Ok, reason: "The page loads for anyone, without signing in.".into() }
 }
 
+/// The check's lists, shared with the `simplesaurus` command's copy of it
+/// (cli/public-check.ts).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Lists {
+    /// Query parameters that carry credentials or signatures.
+    secret_params: Vec<String>,
+    internal_suffixes: Vec<String>,
+    /// "Anyone with the link" shares: (host, path prefix, what it is).
+    shares: Vec<(String, String, String)>,
+    /// Company workspace apps: (host, name).
+    workspaces: Vec<(String, String)>,
+    /// Where a redirect lands that means "sign in first".
+    sign_in_hosts: Vec<String>,
+    sign_in_paths: Vec<String>,
+}
+
+static LISTS: LazyLock<Lists> = LazyLock::new(|| serde_json::from_str(include_str!("../../cli/public-check.json")).expect("cli/public-check.json"));
+
+/// `host` is `h` or one of its subdomains.
+fn host_is(host: &str, h: &str) -> bool {
+    host == h || host.strip_suffix(h).is_some_and(|rest| rest.ends_with('.'))
+}
+
 // ------------------------------------------------------------- the address
-
-/// Query parameters that carry credentials or signatures.
-const SECRET_PARAMS: &[&str] = &[
-    "token", "access_token", "id_token", "refresh_token", "auth", "authorization", "key", "apikey", "api_key",
-    "secret", "client_secret", "password", "passwd", "pwd", "sig", "signature", "x-amz-signature",
-    "x-amz-credential", "x-amz-security-token", "x-goog-signature", "x-goog-credential", "sv", "sas", "jwt",
-    "session", "sessionid", "sid", "code", "ticket", "otp",
-];
-
-const INTERNAL_SUFFIXES: &[&str] = &[".local", ".internal", ".intranet", ".lan", ".corp", ".home", ".home.arpa", ".localdomain", ".test", ".invalid"];
 
 /// Problems visible in the address alone.
 pub fn check_address(url: &Url) -> Option<PublicCheck> {
@@ -67,18 +82,16 @@ pub fn check_address(url: &Url) -> Option<PublicCheck> {
     }
     for (k, _) in url.query_pairs() {
         let k = k.to_ascii_lowercase();
-        if SECRET_PARAMS.contains(&k.as_str()) || k.starts_with("x-amz-") || k.starts_with("x-goog-") {
+        if LISTS.secret_params.contains(&k) || k.starts_with("x-amz-") || k.starts_with("x-goog-") {
             return Some(blocked(format!("The address contains what looks like a credential (“{k}=”).")));
         }
     }
     let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
-    if host == "localhost" || INTERNAL_SUFFIXES.iter().any(|s| host.ends_with(s)) || !host.contains('.') {
-        return Some(blocked(format!("{host} is an internal address.")));
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        return is_private(ip).then(|| blocked(format!("{host} is a private network address.")));
     }
-    if let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>() {
-        if is_private(ip) {
-            return Some(blocked(format!("{host} is a private network address.")));
-        }
+    if host == "localhost" || LISTS.internal_suffixes.iter().any(|s| host.ends_with(s.as_str())) || !host.contains('.') {
+        return Some(blocked(format!("{host} is an internal address.")));
     }
     None
 }
@@ -115,30 +128,7 @@ pub fn is_private(ip: IpAddr) -> bool {
 /// meant for the public.
 pub fn share_link(url: &Url) -> Option<&'static str> {
     let host = url.host_str()?.to_ascii_lowercase();
-    let path = url.path();
-    let rules: &[(&str, &str, &str)] = &[
-        ("docs.google.com", "/", "a Google Docs share link"),
-        ("drive.google.com", "/", "a Google Drive share link"),
-        ("dropbox.com", "/s", "a Dropbox share link"),
-        ("dropbox.com", "/scl", "a Dropbox share link"),
-        ("1drv.ms", "/", "a OneDrive share link"),
-        ("onedrive.live.com", "/", "a OneDrive share link"),
-        ("sharepoint.com", "/", "a SharePoint link"),
-        ("box.com", "/s/", "a Box share link"),
-        ("notion.site", "/", "a published Notion page"),
-        ("gist.github.com", "/", "a GitHub gist (secret gists are unlisted)"),
-        ("hackmd.io", "/", "a HackMD note"),
-        ("loom.com", "/share", "a Loom share link"),
-        ("wetransfer.com", "/", "a WeTransfer link"),
-        ("we.tl", "/", "a WeTransfer link"),
-        ("pastebin.com", "/", "a Pastebin paste"),
-        ("figma.com", "/", "a Figma link"),
-        ("miro.com", "/", "a Miro board"),
-    ];
-    rules
-        .iter()
-        .find(|(h, p, _)| (host == *h || host.ends_with(&format!(".{h}"))) && path.starts_with(p))
-        .map(|(_, _, what)| *what)
+    LISTS.shares.iter().find(|(h, p, _)| host_is(&host, h) && url.path().starts_with(p.as_str())).map(|(_, _, what)| what.as_str())
 }
 
 // ----------------------------------------------------- workspace apps
@@ -146,20 +136,9 @@ pub fn share_link(url: &Url) -> Option<&'static str> {
 /// Company workspace apps: their pages are private by default and sign the
 /// visitor in from inside the page (a 200 with an app shell), so the fetch
 /// can't tell. Even the address leaks project keys and titles.
-const WORKSPACES: &[(&str, &str)] = &[
-    ("atlassian.net", "Jira or Confluence"), ("jira.com", "Jira"), ("slack.com", "Slack"), ("notion.so", "Notion"),
-    ("linear.app", "Linear"), ("monday.com", "monday.com"), ("asana.com", "Asana"), ("app.clickup.com", "ClickUp"),
-    ("trello.com", "Trello"), ("airtable.com", "Airtable"), ("coda.io", "Coda"), ("zendesk.com", "Zendesk"),
-    ("service-now.com", "ServiceNow"), ("force.com", "Salesforce"), ("salesforce.com", "Salesforce"),
-    ("app.hubspot.com", "HubSpot"), ("teams.microsoft.com", "Microsoft Teams"), ("outlook.office.com", "Outlook"),
-    ("mail.google.com", "Gmail"), ("calendar.google.com", "Google Calendar"), ("console.aws.amazon.com", "the AWS console"),
-    ("portal.azure.com", "the Azure portal"), ("console.cloud.google.com", "the Google Cloud console"),
-    ("app.datadoghq.com", "Datadog"), ("sentry.io", "Sentry"), ("grafana.net", "Grafana"), ("app.slack.com", "Slack"),
-];
-
 pub fn workspace(url: &Url) -> Option<&'static str> {
     let host = url.host_str()?.to_ascii_lowercase();
-    WORKSPACES.iter().find(|(h, _)| host == *h || host.ends_with(&format!(".{h}"))).map(|(_, w)| *w)
+    LISTS.workspaces.iter().find(|(h, _)| host_is(&host, h)).map(|(_, w)| w.as_str())
 }
 
 /// A page with a password box is probably a sign-in page or behind one.
@@ -170,19 +149,11 @@ pub fn has_password_field(html: &str) -> bool {
 
 // --------------------------------------------------------- the page itself
 
-const SSO_HOSTS: &[&str] = &[
-    "login.microsoftonline.com", "login.live.com", "accounts.google.com", "id.atlassian.com", "github.com/login",
-    "okta.com", "oktapreview.com", "auth0.com", "onelogin.com", "duosecurity.com", "pingone.com", "jumpcloud.com",
-];
-
 /// Where a redirect lands that means "sign in first".
 pub fn is_sign_in(url: &Url) -> bool {
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-    let full = format!("{host}{}", url.path()).to_ascii_lowercase();
-    SSO_HOSTS.iter().any(|h| host == *h || host.ends_with(&format!(".{h}")) || full.starts_with(h))
-        || ["/login", "/signin", "/sign-in", "/sso", "/saml", "/oauth", "/auth/", "/users/sign_in", "/account/login"]
-            .iter()
-            .any(|p| url.path().to_ascii_lowercase().starts_with(p))
+    let path = url.path().to_ascii_lowercase();
+    LISTS.sign_in_hosts.iter().any(|h| host_is(&host, h)) || LISTS.sign_in_paths.iter().any(|p| path.starts_with(p.as_str()))
 }
 
 /// A page asking not to be archived or indexed (header or <meta>).
@@ -237,7 +208,7 @@ pub async fn check(raw: &str) -> PublicCheck {
         if is_sign_in(&url) {
             return blocked("The link leads to a sign-in page, so the page isn't public.");
         }
-        let host = url.host_str().unwrap_or_default().to_owned();
+        let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_owned();
         if let Err(problem) = resolves_publicly(&host, url.port_or_known_default().unwrap_or(443)).await {
             return problem;
         }
@@ -283,75 +254,36 @@ pub async fn check_public(url: String) -> PublicCheck {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
-    fn addr(u: &str) -> Option<Verdict> {
-        check_address(&Url::parse(u).unwrap()).map(|c| c.verdict)
-    }
-
+    /// The cases both copies of the check run (the CLI's in vitest).
     #[test]
-    fn credentials_and_internal_hosts_in_the_address() {
-        assert_eq!(addr("https://user:pw@example.com/x"), Some(Verdict::Blocked));
-        assert_eq!(addr("https://example.com/f?token=abc"), Some(Verdict::Blocked));
-        assert_eq!(addr("https://bucket.s3.amazonaws.com/f?X-Amz-Signature=abc&X-Amz-Expires=60"), Some(Verdict::Blocked));
-        assert_eq!(addr("https://acct.blob.core.windows.net/c/f?sv=2022&sig=abc"), Some(Verdict::Blocked));
-        assert_eq!(addr("http://localhost:3000/"), Some(Verdict::Blocked));
-        assert_eq!(addr("https://wiki.corp/page"), Some(Verdict::Blocked));
-        assert_eq!(addr("https://jenkins/job/1"), Some(Verdict::Blocked));
-        assert_eq!(addr("http://10.1.2.3/admin"), Some(Verdict::Blocked));
-        assert_eq!(addr("http://[fd00::1]/"), Some(Verdict::Blocked));
-        assert_eq!(addr("ftp://example.com/"), Some(Verdict::Blocked));
-        assert_eq!(addr("https://valkey.io/docs?page=2"), None);
-    }
-
-    #[test]
-    fn private_address_ranges() {
-        for ip in ["10.0.0.1", "172.20.1.1", "192.168.1.1", "127.0.0.1", "169.254.1.1", "100.100.1.1", "0.0.0.0", "::1", "fe80::1", "fd12::1", "::ffff:192.168.1.1"] {
-            assert!(is_private(ip.parse().unwrap()), "{ip} should be private");
+    fn shared_cases() {
+        let v: Value = serde_json::from_str(include_str!("../../tests/public-check-vectors.json")).unwrap();
+        let cases = |name: &str| v[name].as_array().unwrap().iter().map(|c| c.as_array().unwrap().clone()).collect::<Vec<_>>();
+        let url = |c: &Value| Url::parse(c.as_str().unwrap()).unwrap();
+        for c in cases("address") {
+            let got = check_address(&url(&c[0])).map(|r| serde_json::to_value(r.verdict).unwrap());
+            assert_eq!(got.unwrap_or(Value::Null), c[1], "address {}", c[0]);
         }
-        for ip in ["1.1.1.1", "142.250.1.1", "2606:4700::1111"] {
-            assert!(!is_private(ip.parse().unwrap()), "{ip} should be public");
+        for c in cases("private") {
+            assert_eq!(Value::Bool(is_private(c[0].as_str().unwrap().parse().unwrap())), c[1], "private {}", c[0]);
         }
-    }
-
-    #[test]
-    fn share_links_need_consent() {
-        let s = |u: &str| share_link(&Url::parse(u).unwrap());
-        assert!(s("https://docs.google.com/document/d/abc/edit").is_some());
-        assert!(s("https://www.dropbox.com/s/abc/f.pdf").is_some());
-        assert!(s("https://acme.sharepoint.com/:w:/s/team/abc").is_some());
-        assert!(s("https://gist.github.com/someone/abc").is_some());
-        assert!(s("https://github.com/rust-lang/rust").is_none());
-        assert!(s("https://www.sqlite.org/wal.html").is_none());
-    }
-
-    #[test]
-    fn workspace_apps_are_private() {
-        let w = |u: &str| workspace(&Url::parse(u).unwrap());
-        assert_eq!(w("https://acme.atlassian.net/browse/DM-1"), Some("Jira or Confluence"));
-        assert_eq!(w("https://acme.slack.com/archives/C1"), Some("Slack"));
-        assert_eq!(w("https://www.notion.so/acme/Plan-abc"), Some("Notion"));
-        assert!(w("https://acme.notion.site/Public-abc").is_none());
-        assert!(w("https://www.atlassian.com/software/jira").is_none());
-        assert!(has_password_field(r#"<form><input type="password" name="p"></form>"#));
-        assert!(!has_password_field("<p>Choose a strong password.</p>"));
-    }
-
-    #[test]
-    fn sign_in_pages() {
-        let s = |u: &str| is_sign_in(&Url::parse(u).unwrap());
-        assert!(s("https://login.microsoftonline.com/common/oauth2"));
-        assert!(s("https://acme.okta.com/app/x"));
-        assert!(s("https://jira.example.com/login.jsp?os_destination=x"));
-        assert!(s("https://gitlab.example.com/users/sign_in"));
-        assert!(!s("https://www.sqlite.org/whentouse.html"));
-    }
-
-    #[test]
-    fn robots_instructions() {
-        assert!(asks_not_to_archive(Some("noindex, nofollow"), ""));
-        assert!(asks_not_to_archive(None, r#"<head><meta name="robots" content="noarchive"></head>"#));
-        assert!(!asks_not_to_archive(None, r#"<meta name="description" content="none of it">"#));
-        assert!(!asks_not_to_archive(Some("all"), "<p>hello</p>"));
+        for c in cases("workspace") {
+            assert_eq!(workspace(&url(&c[0])).map_or(Value::Null, Value::from), c[1], "workspace {}", c[0]);
+        }
+        for c in cases("share") {
+            assert_eq!(Value::Bool(share_link(&url(&c[0])).is_some()), c[1], "share {}", c[0]);
+        }
+        for c in cases("signIn") {
+            assert_eq!(Value::Bool(is_sign_in(&url(&c[0]))), c[1], "sign-in {}", c[0]);
+        }
+        for c in cases("robots") {
+            assert_eq!(Value::Bool(asks_not_to_archive(c[0].as_str(), c[1].as_str().unwrap())), c[2], "robots {c:?}");
+        }
+        for c in cases("password") {
+            assert_eq!(Value::Bool(has_password_field(c[0].as_str().unwrap())), c[1], "password {}", c[0]);
+        }
     }
 }
 
