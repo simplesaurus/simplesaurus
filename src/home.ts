@@ -29,6 +29,8 @@ interface Nav {
   guide: () => Promise<void>;
   /** Make a document's screen ahead of opening it (app.ts). */
   prepare?: (id: string, title: string, builtIn?: boolean) => void;
+  /** Show a new document's screen while its file is made (app.ts). */
+  opening?: (title: string, template?: boolean) => void;
 }
 let nav: Nav;
 export const setNav = (n: Nav) => void (nav = n);
@@ -102,8 +104,16 @@ let search = "";
 
 export async function newDocument(template: string | null, asTemplate = false) {
   if (template && !asTemplate) noteTemplateUse(template);
+  // Its screen at once; the document once its file is made.
+  nav.opening?.(asTemplate ? "New template" : "Untitled document", asTemplate);
   // A new document goes in the folder chosen on the home page.
-  const id = await invoke<string>("create_doc", { template, asTemplate, today: localDate(), folder: asTemplate || currentFolder() === NEW ? null : currentFolder() || null });
+  let id: string;
+  try {
+    id = await invoke<string>("create_doc", { template, asTemplate, today: localDate(), folder: asTemplate || currentFolder() === NEW ? null : currentFolder() || null });
+  } catch (e) {
+    toast(`Couldn't make the document: ${e}`);
+    return nav.home();
+  }
   await nav.open(id);
 }
 

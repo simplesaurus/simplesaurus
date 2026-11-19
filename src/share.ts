@@ -8,7 +8,7 @@ import { prosemirrorToYDoc } from "y-prosemirror";
 import * as Y from "yjs";
 import { ShareConnection, colourFor, type Control, type Person, type Role } from "./collab";
 import { settings, update } from "./settings";
-import { el, confirm, openOverlay, closeAllOverlays, toast, errorText } from "./ui";
+import { el, confirm, openOverlay, closeAllOverlays, toast, errorText, onPress } from "./ui";
 
 type Links = { address?: string; port?: number; host: string; view: string; suggest: string; edit: string; host_socket?: string; kept?: boolean };
 
@@ -216,7 +216,7 @@ export function openShareDialog(opts: {
       keepRow.append(keep, el("span", undefined, "Keep it open when I close it: people can keep working, and the document is kept on the server until you stop sharing."));
       keepRow.hidden = !viaServer();
       const start = el("button", "primary", "Start sharing");
-      start.addEventListener("click", async () => {
+      onPress(start, async () => {
         start.disabled = true;
         start.textContent = "Starting…";
         await update({ shareName: name.value.trim() });
@@ -311,7 +311,7 @@ export function openShareDialog(opts: {
     unsubscribe = share.onChange(drawPeople);
     const actions = el("div", "dialog-actions");
     const stop = el("button", "danger", "Stop sharing");
-    stop.addEventListener("click", async () => {
+    onPress(stop, async () => {
       // false: the host changed their mind (people are still in).
       if ((await opts.stop()) !== false) close();
     });

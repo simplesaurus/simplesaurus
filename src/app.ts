@@ -77,7 +77,7 @@ function queued<A extends unknown[]>(run: (...a: A) => Promise<void>) {
 }
 const showHome = queued(showHomeNow);
 export const openEditor = queued(openEditorNow);
-setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide(), prepare });
+setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide(), prepare, opening: showOpening });
 onLibraryMoved(() => void showHome());
 /** The open document's Export window (Ctrl+Shift+E). */
 let openExportNow: (() => void) | null = null;
@@ -87,6 +87,7 @@ let openWordCount: (() => void) | null = null;
 /** Leave the open document (asking first if people are in it) for the home page. */
 async function showHomeNow() {
   if (!(await mayEndSharing("go back to your documents"))) return;
+  prepared = null;
   // The home page as it was, at once (drawn before the editor is taken
   // down, which takes a moment); then as the library is now.
   if (crepe && showLastHome(app)) await nextPaint();
@@ -476,6 +477,15 @@ export function prepare(id: string, title: string, builtIn = false) {
   prepared = { id, builtIn, screen: buildScreen(id, { builtIn, guest: null, title }) };
 }
 
+/** A new document's screen, shown at once while its file is made: the
+ *  next document opened takes it on (whatever its id turns out to be). */
+export function showOpening(title: string, template = false) {
+  if (crepe || guestToken) return;
+  // (Built for a template's id when it's a template: its own badge and buttons.)
+  prepared = { id: "*", builtIn: false, screen: buildScreen(template ? "Templates/new" : "", { builtIn: false, guest: null, title }) };
+  app.replaceChildren(prepared.screen.page);
+}
+
 async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
   if (!(await mayEndSharing("open another document"))) return;
   await closeEditor();
@@ -484,7 +494,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   readOnly = !!builtIn || role === "view";
   // The screen first (made ahead if the pointer rested on the card), then
   // the document read into it.
-  const ready = !guest && prepared?.id === id && prepared.builtIn === !!builtIn ? prepared.screen : null;
+  const ready = !guest && (prepared?.id === id || prepared?.id === "*") && prepared.builtIn === !!builtIn ? prepared.screen : null;
   prepared = null;
   const screen = ready ?? buildScreen(id, { builtIn: !!builtIn, guest, title: guest ? guest.title : builtIn ? titleOf(builtIn.markdown) : "" });
   const { root, loading, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, openExport } = screen;

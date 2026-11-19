@@ -10,7 +10,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { STYLES, isAuthorDate, type CitationStyle } from "./citestyle";
 import { PRESETS, buildDocument, type PaperSpec, type PresetId } from "./print";
-import { toast, openOverlay, fromHtml } from "./ui";
+import { toast, openOverlay, fromHtml, onPress } from "./ui";
 
 export { PRESETS };
 
@@ -221,7 +221,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     frame.contentWindow?.print();
   };
   printBtn.addEventListener("click", print);
-  go.addEventListener("click", async () => {
+  onPress(go, async () => {
     const f = FORMATS.find((x) => x.id === o.format)!;
     const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
     if (o.format === "pdf") {
