@@ -172,7 +172,13 @@ async fn git(State(app): State<App>, method: axum::http::Method, uri: axum::http
             return r;
         }
     };
-    backup::serve(backup::repo_root(&app.data, &member.key_sha256), &member.name, method, uri, headers, body).await
+    // /git/library.git: the member's own library; /git/org.git: their organisation's folder.
+    let repo = if uri.path().starts_with("/git/org.git/") {
+        backup::Repo { root: backup::org_root(&app.data, &member.org), name: "org.git", member: &member.name, may_push: member.role != Role::View }
+    } else {
+        backup::Repo { root: backup::repo_root(&app.data, &member.key_sha256), name: "library.git", member: &member.name, may_push: true }
+    };
+    backup::serve(repo, method, uri, headers, body).await
 }
 
 fn router(app: App) -> Router {
@@ -332,3 +338,68 @@ async fn serve(args: &[String], data: PathBuf) {
 }
 
 // The state's own tests are in state.rs.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    /// A server on a free port, with Acme (Ollie edits, Vic views) and
+    /// Globex (Gus edits). Returns the address and each member's key.
+    async fn server(tag: &str) -> (String, PathBuf, [String; 3]) {
+        let data = std::env::temp_dir().join(format!("simplesaurus-server-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let store = Store::open(&data).unwrap();
+        let ollie = store.setup("Acme", "Ollie").unwrap();
+        let vic = store.add_member("Vic", "Acme", Role::View, false, false).unwrap();
+        store.add_org("Globex").unwrap();
+        let gus = store.add_member("Gus", "Globex", Role::Edit, false, false).unwrap();
+        let app = App { relay: Relay::default(), data: data.clone(), store: Arc::new(store), public_url: Arc::new(Mutex::new(None)) };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router(app)).await.unwrap() });
+        (addr, data, [ollie, vic, gus])
+    }
+
+    /// `git` as a member (their key in the Authorization header), in `dir`.
+    fn git(dir: &std::path::Path, key: &str, args: &[&str]) -> std::process::Output {
+        Command::new("git")
+            .current_dir(dir)
+            .args(["-c", &format!("http.extraHeader=Authorization: Bearer {key}"), "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main"])
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_organisation_shares_one_folder_by_role() {
+        let (addr, data, [ollie, vic, gus]) = server("org-git").await;
+        let url = format!("{addr}/git/org.git");
+        let work = data.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let w = |name: &str| work.join(name);
+        // Ollie (edit) pushes a document to Acme's folder.
+        assert!(git(&work, &ollie, &["clone", "-q", &url, "ollie"]).status.success());
+        std::fs::write(w("ollie").join("plan.md"), "# Plan\n").unwrap();
+        git(&w("ollie"), &ollie, &["add", "."]);
+        git(&w("ollie"), &ollie, &["commit", "-qm", "plan"]);
+        let push = git(&w("ollie"), &ollie, &["push", "-q", "origin", "HEAD:main"]);
+        assert!(push.status.success(), "{}", String::from_utf8_lossy(&push.stderr));
+        // Vic (view) reads it, but can't push.
+        assert!(git(&work, &vic, &["clone", "-q", &url, "vic"]).status.success());
+        assert_eq!(std::fs::read_to_string(w("vic").join("plan.md")).unwrap(), "# Plan\n");
+        std::fs::write(w("vic").join("plan.md"), "# Changed\n").unwrap();
+        git(&w("vic"), &vic, &["commit", "-qam", "change"]);
+        let refused = git(&w("vic"), &vic, &["push", "-q", "origin", "HEAD:main"]);
+        assert!(!refused.status.success());
+        // Gus, in another organisation, gets his own (empty) folder, never Acme's.
+        assert!(git(&work, &gus, &["clone", "-q", &url, "gus"]).status.success());
+        assert!(!w("gus").join("plan.md").exists());
+        // And a wrong key gets nowhere.
+        assert!(!git(&work, "plk_wrong", &["clone", "-q", &url, "nobody"]).status.success());
+        // The repositories are where the admin pages will measure them.
+        let acme = Store::open(&data).unwrap().orgs()[0].id.clone();
+        assert!(backup::org_root(&data, &acme).join("org.git/HEAD").exists());
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+}

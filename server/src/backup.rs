@@ -3,9 +3,13 @@
 //! sharing server). That gives a backup, the full version history, and the
 //! same library on every computer the member signs in on.
 //!
+//! Each organisation's shared folder is a repository too
+//! (`data/orgs/<id>/org.git`, at /git/org.git), which all its members sync
+//! with; a member whose role is view may fetch from it but not push.
+//!
 //! Served over git's smart HTTP protocol by the computer's own `git
-//! http-backend`, at /git/library.git, after the member's access key is
-//! checked: each member only ever reaches their own repository.
+//! http-backend`, after the member's access key is checked: a member only
+//! ever reaches their own library and their own organisation's folder.
 
 use axum::{
     body::{to_bytes, Body},
@@ -20,13 +24,33 @@ use tokio::process::Command;
 /// The biggest push accepted at once (a large first backup included).
 pub const MAX_PUSH: usize = 1 << 30;
 
-/// Where a member's library repository lives (made on first use).
+/// Where a member's library repository lives (made on first use), as
+/// `library.git` inside it.
 pub fn repo_root(data: &Path, member_hash: &str) -> PathBuf {
     data.join("libraries").join(&member_hash[..32.min(member_hash.len())])
 }
 
-async fn ensure_repo(root: &Path) -> Result<(), String> {
-    let repo = root.join("library.git");
+/// Where an organisation's shared folder repository lives, as `org.git` inside it.
+pub fn org_root(data: &Path, org: &str) -> PathBuf {
+    data.join("orgs").join(org)
+}
+
+/// One repository to serve: under `root`, named `name` ("library.git",
+/// "org.git"), for `member`; `may_push` false refuses changes.
+pub struct Repo<'a> {
+    pub root: PathBuf,
+    pub name: &'a str,
+    pub member: &'a str,
+    pub may_push: bool,
+}
+
+/// Whether a git request is (part of) a push.
+fn is_push(uri: &Uri) -> bool {
+    uri.path().ends_with("/git-receive-pack") || uri.query().is_some_and(|q| q.split('&').any(|p| p == "service=git-receive-pack"))
+}
+
+async fn ensure_repo(root: &Path, name: &str) -> Result<(), String> {
+    let repo = root.join(name);
     if repo.join("HEAD").exists() {
         return Ok(());
     }
@@ -42,16 +66,20 @@ async fn ensure_repo(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Answer a git request for the member whose repository is under `root`.
-pub async fn serve(root: PathBuf, member: &str, method: Method, uri: Uri, headers: HeaderMap, body: Body) -> Response {
-    if let Err(e) = ensure_repo(&root).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response();
-    }
+/// Answer a git request for one repository.
+pub async fn serve(repo: Repo<'_>, method: Method, uri: Uri, headers: HeaderMap, body: Body) -> Response {
     // /git/library.git/info/refs?service=… → PATH_INFO /library.git/info/refs
     let path_info = uri.path().strip_prefix("/git").unwrap_or("").to_owned();
-    if !path_info.starts_with("/library.git/") || path_info.contains("..") {
+    if !path_info.starts_with(&format!("/{}/", repo.name)) || path_info.contains("..") {
         return StatusCode::NOT_FOUND.into_response();
     }
+    if !repo.may_push && is_push(&uri) {
+        return (StatusCode::FORBIDDEN, "You can read this organisation's documents but not change them: your role is view.").into_response();
+    }
+    if let Err(e) = ensure_repo(&repo.root, repo.name).await {
+        return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response();
+    }
+    let (root, member) = (repo.root, repo.member);
     let body = match to_bytes(body, MAX_PUSH).await {
         Ok(b) => b,
         Err(_) => return (StatusCode::PAYLOAD_TOO_LARGE, "Too much at once").into_response(),
@@ -112,6 +140,15 @@ fn cgi_response(raw: &[u8]) -> Response {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pushes_are_told_apart_from_fetches() {
+        let u = |s: &str| s.parse::<super::Uri>().unwrap();
+        assert!(super::is_push(&u("/git/org.git/info/refs?service=git-receive-pack")));
+        assert!(super::is_push(&u("/git/org.git/git-receive-pack")));
+        assert!(!super::is_push(&u("/git/org.git/info/refs?service=git-upload-pack")));
+        assert!(!super::is_push(&u("/git/org.git/git-upload-pack")));
+    }
+
     #[test]
     fn cgi_output_becomes_a_response() {
         let r = super::cgi_response(b"Status: 404 Not Found\r\nContent-Type: text/plain\r\n\r\nnope");
