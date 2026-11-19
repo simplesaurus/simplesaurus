@@ -19,6 +19,7 @@ use git2::{DiffFindOptions, DiffOptions, IndexAddOption, Oid, Repository, Reposi
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use crate::lock;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -223,7 +224,7 @@ impl Committer {
 
     /// Something in the library changed.
     pub fn touch(&self) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = lock(&self.state);
         let now = Instant::now();
         s.0 = Some(now);
         s.1.get_or_insert(now);
@@ -231,7 +232,7 @@ impl Committer {
 
     /// Is a commit due now? (Clears the pending change if so.)
     pub fn due(&self) -> bool {
-        let mut s = self.state.lock().unwrap();
+        let mut s = lock(&self.state);
         let due = match *s {
             (Some(last), Some(first)) => last.elapsed() >= QUIET || first.elapsed() >= AT_LEAST,
             _ => false,

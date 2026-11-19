@@ -53,13 +53,13 @@ pub async fn export_pdf(app: AppHandle, html: String, path: String, width_mm: f6
                     op.set_page_setup(&setup);
                     let ok = done.clone();
                     op.connect_finished(move |_| {
-                        if let Some(tx) = ok.lock().unwrap().take() {
+                        if let Some(tx) = crate::lock(&ok).take() {
                             let _ = tx.send(Ok(()));
                         }
                     });
                     let failed = done.clone();
                     op.connect_failed(move |_, err| {
-                        if let Some(tx) = failed.lock().unwrap().take() {
+                        if let Some(tx) = crate::lock(&failed).take() {
                             let _ = tx.send(Err(err.to_string()));
                         }
                     });

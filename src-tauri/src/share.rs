@@ -37,6 +37,7 @@ use axum::{
 use simplesaurus_relay::{BoxFuture, Relay, Site};
 use serde::Serialize;
 use std::net::{SocketAddr, UdpSocket};
+use crate::lock;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
@@ -105,11 +106,11 @@ impl Share {
     async fn ensure_server(&self, assets: Assets) -> Result<u16, String> {
         // Sharing again: a pending shutdown is off.
         self.idle.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if let Some((p, _)) = self.server.lock().unwrap().as_ref() {
+        if let Some((p, _)) = lock(&self.server).as_ref() {
             return Ok(*p);
         }
         // The same port as last time if it's free, so old links still work.
-        let last = *self.last_port.lock().unwrap();
+        let last = *lock(&self.last_port);
         let listener = match (last != 0).then(|| std::net::TcpListener::bind(("0.0.0.0", last))) {
             Some(Ok(l)) => {
                 l.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -118,7 +119,7 @@ impl Share {
             _ => tokio::net::TcpListener::bind("0.0.0.0:0").await.map_err(|e| format!("couldn't start sharing: {e}"))?,
         };
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        *self.last_port.lock().unwrap() = port;
+        *lock(&self.last_port) = port;
         let router = self.relay.router(Arc::new(AppSite { assets }));
         // No document shared any more: the server stops, after a while, so
         // anyone opening an old link meanwhile is told it isn't shared.
@@ -132,7 +133,7 @@ impl Share {
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(LINGER).await;
                 if idle.load(std::sync::atomic::Ordering::SeqCst) == ticket && relay.is_empty() {
-                    if let Some((_, stop)) = server.lock().unwrap().take() {
+                    if let Some((_, stop)) = lock(&server).take() {
                         let _ = stop.send(());
                     }
                 }
@@ -146,7 +147,7 @@ impl Share {
                 })
                 .await;
         });
-        *self.server.lock().unwrap() = Some((port, tx));
+        *lock(&self.server) = Some((port, tx));
         Ok(port)
     }
 }

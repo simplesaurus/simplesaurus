@@ -89,7 +89,7 @@ impl Kept {
         let mut pos = 1;
         let kind = read_var_uint(msg, &mut pos)?;
         let len = read_var_uint(msg, &mut pos)? as usize;
-        let payload = msg.get(pos..pos + len)?;
+        let payload = msg.get(pos..pos.checked_add(len)?)?;
         match kind {
             // Step 1: they ask for what they're missing; answer with step 2.
             0 => {
@@ -220,6 +220,13 @@ mod tests {
         joiner.transact_mut().apply_update(Update::decode_v1(&reply[pos..pos + len]).unwrap()).unwrap();
         assert_eq!(jt.get_string(&joiner.transact()), "Hello, world");
         assert_eq!(kept.updates.len(), 1, "compacted");
+    }
+
+    #[test]
+    fn a_message_claiming_a_huge_length_is_ignored() {
+        let mut msg = vec![0, 2];
+        write_var_uint(&mut msg, u64::MAX);
+        assert_eq!(Kept::default().on_message(&msg), None);
     }
 
     #[test]
