@@ -1,13 +1,17 @@
 import { defineConfig } from "vite";
 import { fileURLToPath } from "node:url";
 
-// The Rust folders at the top of the repository (not any path with these
-// names in it: a worktree called "server" must still be watched).
+// Not watched: the Rust folders at the top of the repository, the build
+// output, and .claude (agents' worktrees: whole copies of the repository
+// with their own build folders, enough to exhaust the system's file
+// watchers and stop `tauri dev`). By full path, not by name: a worktree
+// called "server" (inside .claude) must still be watched when the dev
+// server runs from it.
 const top = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
   clearScreen: false,
-  server: { port: 1420, strictPort: true, watch: { ignored: ["src-tauri", "server", "relay", "ai", "target"].map((d) => `${top}${d}/**`) } },
+  server: { port: 1420, strictPort: true, watch: { ignored: ["src-tauri", "server", "relay", "ai", "target", "dist", "cli/dist", ".claude"].map((d) => `${top}${d}/**`) } },
   build: { target: "es2022" },
   // Harper (the spelling and grammar checker) finds its WebAssembly file next
   // to its own code. Pre-bundled for the dev server, its code moves into
