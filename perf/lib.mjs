@@ -1,0 +1,126 @@
+// Shared by the speed checks (checks.mjs): the browsers, the backend
+// stand-in, and the ways of timing what a person sees.
+
+import { chromium, webkit } from "playwright-core";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+export const GUIDE = fs.readFileSync(fileURLToPath(new URL("../src/docs/guide.md", import.meta.url)), "utf8");
+
+/** The engines the app runs on: Chromium (WebView2 on Windows) and WebKit
+ *  (macOS, and WebKitGTK on Linux). */
+export const ENGINES = { chromium, webkit };
+
+/** A page of the app with the backend stood in for: `docs` on the home
+ *  page, `open` the text of any document opened, `settings` as saved.
+ *  `cpu`: slow the processor this many times (Chromium only). */
+export async function appPage(browser, url, { docs = [], open = "", settings = {}, cpu = 1, viewport = { width: 1300, height: 900 } } = {}) {
+  const context = await browser.newContext({ viewport });
+  const errors = [];
+  await context.addInitScript(
+    ({ docs, open, settings }) => {
+      let cb = 0;
+      const answer = (cmd, args) =>
+        cmd === "list_docs" ? (args.templates ? [] : docs)
+        : cmd === "read_doc" ? open
+        : cmd === "get_settings" ? settings
+        : ["list_folders", "list_trash", "library_words", "ai_models"].includes(cmd) ? []
+        : null;
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
+        transformCallback: () => ++cb,
+        invoke: async (cmd, args) => answer(cmd, args ?? {}),
+      };
+    },
+    { docs, open, settings },
+  );
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  if (cpu > 1 && browser.browserType().name() === "chromium") {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
+  }
+  await page.goto(url);
+  return { page, context, errors };
+}
+
+/** Documents for the home page, `n` of them, cut from the guide. */
+export const someDocs = (n) =>
+  Array.from({ length: n }, (_, i) => ({ id: `d${i}.md`, title: `Document ${i}`, preview: "", head: GUIDE.slice(i * 300, i * 300 + 3000), modified: 1.7e12 - i * 1e6, created: 1.7e12 }));
+
+export const until = (page, sel, timeout = 60000) => page.waitForFunction((s) => !!document.querySelector(s), sel, { timeout, polling: 16 }).then((h) => h.dispose());
+
+/** From the next press (pointerdown) to the end of the frame that first
+ *  shows `sel` (ms). Start it, then press. */
+export async function pressToDrawn(page, sel) {
+  await page.evaluate((sel) => {
+    window.__drawn = null;
+    document.addEventListener(
+      "pointerdown",
+      (e) => {
+        const t0 = e.timeStamp;
+        const done = () => requestAnimationFrame(() => setTimeout(() => (window.__drawn = performance.now() - t0)));
+        if (document.querySelector(sel)) return done();
+        const mo = new MutationObserver(() => document.querySelector(sel) && (mo.disconnect(), done()));
+        mo.observe(document.body, { subtree: true, childList: true, attributes: true });
+      },
+      { capture: true, once: true },
+    );
+  }, sel);
+  return async () => {
+    await page.waitForFunction(() => window.__drawn !== null, null, { timeout: 60000 });
+    return page.evaluate(() => window.__drawn);
+  };
+}
+
+/** Press the middle of `sel` with the mouse. */
+export async function press(page, sel) {
+  const b = await page.evaluate((s) => {
+    const r = document.querySelector(s).getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, sel);
+  await page.mouse.move(b.x, b.y);
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
+/** Each key's time from the key going down to the end of the frame that
+ *  shows it (ms), while typing `text` at a person's pace. */
+export async function typingTimes(page, text) {
+  await page.evaluate(() => {
+    window.__keys = [];
+    // From when the page gets the key (the event's own timeStamp is set
+    // earlier than that for keys Playwright sends to Chromium).
+    document.addEventListener("keydown", () => {
+      const t0 = performance.now();
+      requestAnimationFrame(() => setTimeout(() => window.__keys.push(performance.now() - t0)));
+    }, true);
+  });
+  // At a fast person's pace (a key every 120 ms, about 100 words a
+  // minute). Keys sent back to back make Chromium hold its frames until
+  // they stop, which no one typing would see.
+  for (const ch of text) {
+    await page.keyboard.type(ch);
+    await page.waitForTimeout(120);
+  }
+  await page.waitForTimeout(500);
+  return page.evaluate(() => window.__keys);
+}
+
+/** The longest stretches the page couldn't answer (ms), while `during`
+ *  runs: timed by a ticker that should run every 16 ms. */
+export async function freezes(page, during) {
+  await page.evaluate(() => {
+    window.__gaps = [];
+    let last = performance.now();
+    window.__ticker = setInterval(() => {
+      const now = performance.now();
+      if (now - last > 50) window.__gaps.push(now - last);
+      last = now;
+    }, 16);
+  });
+  await during();
+  return page.evaluate(() => (clearInterval(window.__ticker), window.__gaps.sort((a, b) => b - a)));
+}
+
+export const quantile = (xs, q) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(q * xs.length))] : NaN);

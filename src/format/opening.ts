@@ -24,8 +24,8 @@ export interface Opening {
 /** Below this, a document opens whole. */
 export const SPLIT_FROM = 20_000;
 /** About a screenful and more, then pieces about this size. */
-const FIRST = 4_000;
-const PIECE = 1_500;
+const FIRST = 1_500;
+const PIECE = 800;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,}|\$\$)/;
 /** At the start of the line: indented, it may be inside a list item. */

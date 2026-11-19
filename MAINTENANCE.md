@@ -26,6 +26,32 @@ Things to come back to as Simplesaurus's dependencies move on.
 - **`yrs` (relay/)** must speak the same Yjs update format as the `yjs` npm package the app uses. After updating either, run `cargo test` in `relay/` (the keep tests decode real Yjs updates) and the keep-it-open check in the guide's sharing section.
 - **The server's embedded web app.** `simplesaurus-server` builds `dist/` into itself: run `npm run build` before building the server, or guests get an old page.
 
+## Speed: launch time and the speed checks
+
+- **Speed checks:** `npm run perf` (see `perf/README.md`) times launching,
+  opening a long document, typing, pressing Settings, going back while a
+  document opens, and memory, in Chromium (also slowed four times, for a
+  budget laptop) and in WebKit, against budgets. Run it after any change to
+  the editor, its plugins, the home page or the styles; a check over budget
+  fails it.
+- **The launch log:** every launch adds a line to `launch.log` in the app's
+  data folder (`~/.local/share/simplesaurus/` on Linux; never sent
+  anywhere): milliseconds from the process starting to each step
+  (`setup-done`, `page-loaded`, `first-frame`, `page-code`,
+  `settings-fonts`, `home-drawn`, `editor-code`). When launching is slow on
+  someone's computer, ask for that file: it says which step is slow there.
+- **What we found** (November 2026): in WebKitGTK, each font the styles
+  name but the computer hasn't got made the first frame slower, the more
+  fonts installed the slower (a second on a laptop with many). So the
+  interface and document fonts ship with the app (STYLE.md: Type).
+- **The first frame** is the home page as it last settled, kept in the
+  window's storage (home.ts `keepForLaunch`, shown by index.html), or a
+  plain frame the first time. It's drawn before the app's code runs.
+- **Known cost:** adding each piece of a long document as it opens takes
+  50–300 ms in WebKit (Crepe's components for code blocks, lists and
+  tables; ProseMirror re-syncing the selection). Smaller pieces don't
+  help much; a cheaper way of drawing those blocks would.
+
 ## Known issue: a long code block ending at a page boundary
 
 CodeMirror draws only the lines near the visible part of the window and estimates the height of the rest, so the measured height of a long code block can differ by a few tens of pixels depending on what is on screen. When such a block ends right at the foot of a page, its last line can land on the next page at one window size and not at another. Found 18 November 2026 while testing page scaling (`pagination.ts`, `code-pages.ts` `lineTops`). A fix would measure every line of a code block on pages (making CodeMirror draw them all, or measuring from its line heights only once they're all known).
