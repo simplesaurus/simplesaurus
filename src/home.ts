@@ -27,6 +27,8 @@ interface Nav {
   open: (id: string) => Promise<void>;
   home: () => Promise<void>;
   guide: () => Promise<void>;
+  /** Make a document's screen ahead of opening it (app.ts). */
+  prepare?: (id: string, title: string, builtIn?: boolean) => void;
 }
 let nav: Nav;
 export const setNav = (n: Nav) => void (nav = n);
@@ -137,6 +139,19 @@ function sortMenu(): HTMLElement {
   return b;
 }
 
+/** Resting the pointer on a card (or pressing it) makes its document's
+ *  screen ahead, so opening it changes the screen at once. */
+function readyOnHover(card: HTMLElement, id: string, title: string, builtIn = false) {
+  let timer = 0;
+  const ready = () => nav.prepare?.(id, title, builtIn);
+  card.addEventListener("pointerenter", () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(ready, 80);
+  });
+  card.addEventListener("pointerleave", () => clearTimeout(timer));
+  card.addEventListener("pointerdown", ready);
+}
+
 function guideCard(): HTMLElement {
   const card = h("article", { class: "doc-card guide-card", tabIndex: 0, title: "Simplesaurus documentation (read only)" });
   card.append(
@@ -150,6 +165,7 @@ function guideCard(): HTMLElement {
   );
   card.addEventListener("click", () => void nav.guide());
   card.addEventListener("keydown", (e) => e.key === "Enter" && void nav.guide());
+  readyOnHover(card, "", "Simplesaurus documentation", true);
   return card;
 }
 
@@ -250,6 +266,7 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
     ),
   );
   card.addEventListener("click", () => nav.open(d.id));
+  readyOnHover(card, d.id, d.title);
   card.addEventListener("keydown", (e) => e.key === "Enter" && e.target === card && nav.open(d.id));
   return card;
 }

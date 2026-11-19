@@ -363,6 +363,8 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 .placeholder-head { height: 22px; margin-bottom: 14px; }
 @keyframes placeholder-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .placeholder-bar { animation: none; } }
+/* The formatting bar's place (.milkdown-top-bar: 44px and its border). */
+.top-bar-placeholder { height: 45px; box-sizing: border-box; background: var(--app-bg); border-bottom: 1px solid var(--border); }
 /* The document's, on the page where its text will be. */
 .doc-placeholder { box-sizing: border-box; width: min(816px, calc(100% - 32px)); min-height: 1056px; margin: 24px auto 64px; padding: 72px 88px; background: var(--page); box-shadow: var(--shadow-page); }
 :root[data-page-view="false"] .doc-placeholder { min-height: 0; max-width: 820px; margin: 0 auto; padding: 48px 56px; background: none; box-shadow: none; }
