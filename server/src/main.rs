@@ -164,6 +164,35 @@ async fn close_room(State(app): State<App>, headers: HeaderMap, Json(req): Json<
     }
 }
 
+#[derive(Deserialize)]
+struct Live {
+    /// The document's path in the organisation's folder.
+    path: String,
+}
+
+/// A document in the organisation's folder, open in a member's app: the
+/// room everyone with it open shares (members' rooms, relay), and the
+/// address this member connects to, with their role in the folder.
+async fn org_live(State(app): State<App>, headers: HeaderMap, Json(req): Json<Live>) -> Response {
+    let member = match app.member(&headers) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let path = req.path.trim().trim_start_matches('/');
+    if path.is_empty() || path.len() > 500 || path.split('/').any(|p| p.is_empty() || p == "." || p == "..") || !path.ends_with(".md") {
+        return (StatusCode::BAD_REQUEST, "That isn't a document in the organisation's folder.").into_response();
+    }
+    let t = app.relay.open_members(&format!("org:{}:{path}", member.org), "");
+    let token = match member.role {
+        Role::Edit => t.edit,
+        Role::Suggest => t.suggest,
+        Role::View => t.view,
+    };
+    let base = app.base(&headers);
+    let socket = format!("{}/s/{token}/ws", base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1));
+    Json(serde_json::json!({ "socket": socket, "role": member.role })).into_response()
+}
+
 /// The member's library repository (git's smart HTTP), for backup and sync.
 async fn git(State(app): State<App>, method: axum::http::Method, uri: axum::http::Uri, headers: HeaderMap, body: Body) -> Response {
     let member = match app.member(&headers) {
@@ -187,6 +216,7 @@ fn router(app: App) -> Router {
     let api = Router::new()
         .route("/api/me", get(me))
         .route("/api/rooms", post(open_room).delete(close_room))
+        .route("/api/org/live", post(org_live))
         .route("/git/{*path}", axum::routing::any(git).layer(axum::extract::DefaultBodyLimit::max(backup::MAX_PUSH)))
         .route("/healthz", get(|| async { "ok" }))
         .merge(admin::routes())
@@ -350,6 +380,11 @@ mod tests {
     /// A server on a free port, with Acme (Ollie edits, Vic views) and
     /// Globex (Gus edits). Returns the address and each member's key.
     async fn server(tag: &str) -> (String, PathBuf, [String; 3]) {
+        let (addr, data, keys, _) = server_app(tag).await;
+        (addr, data, keys)
+    }
+
+    async fn server_app(tag: &str) -> (String, PathBuf, [String; 3], App) {
         let data = std::env::temp_dir().join(format!("simplesaurus-server-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let store = Store::open(&data).unwrap();
@@ -360,8 +395,9 @@ mod tests {
         let app = App { relay: Relay::default(), data: data.clone(), store: Arc::new(store), public_url: Arc::new(Mutex::new(None)), started: std::time::Instant::now() };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = format!("http://{}", listener.local_addr().unwrap());
+        let kept = app.clone();
         tokio::spawn(async move { axum::serve(listener, router(app)).await.unwrap() });
-        (addr, data, [ollie, vic, gus])
+        (addr, data, [ollie, vic, gus], kept)
     }
 
     /// `git` as a member (their key in the Authorization header), in `dir`.
@@ -372,6 +408,93 @@ mod tests {
             .args(args)
             .output()
             .unwrap()
+    }
+
+    /// POST JSON as a member over plain HTTP/1.1: the answer's JSON.
+    async fn post(addr: &str, key: &str, path: &str, body: serde_json::Value) -> serde_json::Value {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let host = addr.trim_start_matches("http://");
+        let mut tcp = tokio::net::TcpStream::connect(host).await.unwrap();
+        let body = body.to_string();
+        let req = format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        tcp.write_all(req.as_bytes()).await.unwrap();
+        let mut out = String::new();
+        tcp.read_to_string(&mut out).await.unwrap();
+        serde_json::from_str(out.split("\r\n\r\n").nth(1).unwrap_or("")).unwrap_or(serde_json::Value::Null)
+    }
+
+    /// A Yjs sync message: `kind` 0 (step 1), 1 (step 2) or 2 (update).
+    fn sync_msg(kind: u8, payload: &[u8]) -> Vec<u8> {
+        let mut m = vec![0, kind];
+        simplesaurus_relay::keep::write_var_uint(&mut m, payload.len() as u64);
+        m.extend_from_slice(payload);
+        m
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn members_edit_a_shared_document_together() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        use yrs::{updates::decoder::Decode, updates::encoder::Encode, GetString, ReadTxn, Text, Transact};
+        let (addr, data, [ollie, vic, _], app) = server_app("live").await;
+        type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+        async fn join(addr: &str, key: &str) -> (Ws, serde_json::Value) {
+            let live = post(addr, key, "/api/org/live", serde_json::json!({ "path": "notes/plan.md" })).await;
+            let (mut ws, _) = tokio_tungstenite::connect_async(format!("{}?name=T", live["socket"].as_str().unwrap())).await.unwrap();
+            loop {
+                if let Some(Ok(Message::Text(t))) = ws.next().await {
+                    let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+                    if v["type"] == "admitted" {
+                        return (ws, v);
+                    }
+                }
+            }
+        }
+        // Ollie (edit) is first in: asked to fill the room, and does.
+        let (mut a, admitted) = join(&addr, &ollie).await;
+        assert_eq!((admitted["seed"].as_bool(), admitted["role"].as_str()), (Some(true), Some("edit")));
+        let doc = yrs::Doc::new();
+        let text = doc.get_or_insert_text("t");
+        text.insert(&mut doc.transact_mut(), 0, "# Plan");
+        let update = doc.transact().encode_state_as_update_v1(&yrs::StateVector::default());
+        a.send(Message::Binary(sync_msg(2, &update).into())).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // Vic (view) joins after: not asked to fill it; gets the document when asking.
+        let (mut b, admitted) = join(&addr, &vic).await;
+        assert_eq!((admitted["seed"].as_bool(), admitted["role"].as_str()), (Some(false), Some("view")));
+        b.send(Message::Binary(sync_msg(0, &yrs::StateVector::default().encode_v1()).into())).await.unwrap();
+        let reply = loop {
+            if let Some(Ok(Message::Binary(m))) = b.next().await {
+                break m;
+            }
+        };
+        assert_eq!(reply[..2], [0, 1], "step 2: the document");
+        let got = yrs::Doc::new();
+        let mut pos = 2;
+        let len = simplesaurus_relay::keep::read_var_uint(&reply, &mut pos).unwrap() as usize;
+        got.transact_mut().apply_update(yrs::Update::decode_v1(&reply[pos..pos + len]).unwrap()).unwrap();
+        assert_eq!(got.get_or_insert_text("t").get_string(&got.transact()), "# Plan");
+        // A viewer's change goes nowhere.
+        b.send(Message::Binary(sync_msg(2, &update).into())).await.unwrap();
+        let heard = tokio::time::timeout(Duration::from_millis(300), async {
+            loop {
+                // (Their request for the document is passed on; a change isn't.)
+                if let Some(Ok(Message::Binary(m))) = a.next().await {
+                    if m[..2] == [0, 2] {
+                        return;
+                    }
+                }
+            }
+        })
+        .await;
+        assert!(heard.is_err(), "the viewer's update reached the editor");
+        // Everyone gone: the room is too, and nothing was written to disk.
+        a.close(None).await.unwrap();
+        b.close(None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(app.relay.room_keys().is_empty());
+        assert!(!data.join("rooms").exists() || std::fs::read_dir(data.join("rooms")).unwrap().next().is_none());
+        std::fs::remove_dir_all(&data).unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]

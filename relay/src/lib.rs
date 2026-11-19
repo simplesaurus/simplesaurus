@@ -96,6 +96,12 @@ struct Room {
     /// Session keys of guests who were let in: what the lookups (/api)
     /// require, so a link alone isn't enough to use them.
     sessions: std::collections::HashSet<String>,
+    /// A room for members of an organisation (see [`Relay::open_members`]):
+    /// no host, its document held in memory only, closed when the last
+    /// person leaves.
+    members: bool,
+    /// Someone has been asked to fill the members' room from their file.
+    seeded: bool,
 }
 
 /// The most people in one document at once.
@@ -206,6 +212,23 @@ impl Relay {
         tokens
     }
 
+    /// Open a room for a document that several members share (an
+    /// organisation's folder): everyone in it is an equal, let in without a
+    /// code (the program serving it has checked who they are); the room
+    /// holds the document while anyone is in it, never on disk, and closes
+    /// when the last person leaves. The first person into an empty room is
+    /// asked to fill it from their own copy (`"seed": true`).
+    pub fn open_members(&self, key: &str, title: &str) -> RoomTokens {
+        let tokens = self.open_room(key, title);
+        let mut inner = lock(&self.inner);
+        if let Some(room) = inner.rooms.get_mut(key) {
+            room.members = true;
+            room.verify.clear();
+            room.kept.get_or_insert_with(Default::default);
+        }
+        tokens
+    }
+
     /// Is this room kept open while its host is away?
     pub fn is_kept(&self, key: &str) -> bool {
         lock(&self.inner).rooms.get(key).is_some_and(|r| r.kept.is_some())
@@ -218,7 +241,7 @@ impl Relay {
             for role in [Role::Host, Role::View, Role::Suggest, Role::Edit] {
                 tokens.insert(token(), role);
             }
-            Room { title: title.to_owned(), created: std::time::Instant::now(), tokens, peers: HashMap::new(), verify: vec![Role::Edit, Role::Suggest], kept: None, sessions: Default::default() }
+            Room { title: title.to_owned(), created: std::time::Instant::now(), tokens, peers: HashMap::new(), verify: vec![Role::Edit, Role::Suggest], kept: None, sessions: Default::default(), members: false, seeded: false }
         });
         room.title = title.to_owned();
         let tok = |want: Role| room.tokens.iter().find(|(_, r)| **r == want).map(|(t, _)| t.clone()).unwrap_or_default();
@@ -267,7 +290,7 @@ impl Relay {
         let mut inner = lock(&self.inner);
         for (meta, doc) in keep::load(&dir) {
             let kept = keep::Kept { updates: if doc.is_empty() { vec![] } else { vec![doc] }, passes: meta.passes.into_iter().collect(), dirty: false };
-            inner.rooms.insert(meta.key, Room { title: meta.title, created: std::time::Instant::now(), tokens: meta.tokens, peers: HashMap::new(), verify: meta.verify, kept: Some(kept), sessions: Default::default() });
+            inner.rooms.insert(meta.key, Room { title: meta.title, created: std::time::Instant::now(), tokens: meta.tokens, peers: HashMap::new(), verify: meta.verify, kept: Some(kept), sessions: Default::default(), members: false, seeded: false });
         }
         drop(inner);
         *lock(&self.store) = Some(dir);
@@ -277,7 +300,7 @@ impl Relay {
     pub fn save_kept(&self) {
         let Some(dir) = lock(&self.store).clone() else { return };
         let mut inner = lock(&self.inner);
-        for (key, room) in inner.rooms.iter_mut() {
+        for (key, room) in inner.rooms.iter_mut().filter(|(_, r)| !r.members) {
             let Some(kept) = room.kept.as_mut() else { continue };
             if !kept.dirty {
                 continue;
@@ -294,7 +317,14 @@ impl Relay {
     pub fn reap(&self, wait: std::time::Duration) {
         let stale: Vec<String> = {
             let inner = lock(&self.inner);
-            inner.rooms.iter().filter(|(_, r)| r.kept.is_none() && r.created.elapsed() > wait && !r.peers.values().any(|p| p.role == Role::Host)).map(|(k, _)| k.clone()).collect()
+            inner
+                .rooms
+                .iter()
+                .filter(|(_, r)| r.created.elapsed() > wait)
+                // A host's room its host never reached; a members' room nobody came to.
+                .filter(|(_, r)| if r.members { r.peers.is_empty() } else { r.kept.is_none() && !r.peers.values().any(|p| p.role == Role::Host) })
+                .map(|(k, _)| k.clone())
+                .collect()
         };
         for k in stale {
             self.close(&k);
@@ -394,9 +424,14 @@ async fn ws_upgrade(State(ctx): State<Ctx>, Path(tok): Path<String>, Query(join)
 
 /// The "you're in" message; in a kept room, a guest also gets a pass.
 fn admitted(room: &mut Room, role: Role, id: u64) -> serde_json::Value {
-    let pass = if role != Role::Host { room.kept.as_mut().map(|k| k.new_pass()) } else { None };
+    let pass = if role != Role::Host && !room.members { room.kept.as_mut().map(|k| k.new_pass()) } else { None };
     let session = new_session(room);
-    serde_json::json!({ "type": "admitted", "role": role, "title": room.title, "id": id, "pass": pass, "kept": room.kept.is_some(), "session": session })
+    // A members' room starts empty: the first person in who may change it fills it.
+    let seed = room.members && !room.seeded && role != Role::View && room.kept.as_mut().is_none_or(|k| k.document().is_none());
+    if seed {
+        room.seeded = true;
+    }
+    serde_json::json!({ "type": "admitted", "role": role, "title": room.title, "id": id, "pass": pass, "kept": room.kept.is_some() && !room.members, "session": session, "seed": seed })
 }
 
 /// A session key for someone just let in (see `Room::sessions`).
@@ -485,15 +520,25 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
             _ => {}
         }
     }
-    // Gone: the host leaving ends the room, unless it is kept open.
+    // Gone: the host leaving ends the room, unless it is kept open; the
+    // last member leaving ends a members' room.
     let mut inner = lock(&share.inner);
-    let kept = inner.rooms.get(&key).is_some_and(|r| r.kept.is_some());
+    let kept = inner.rooms.get(&key).is_some_and(|r| r.kept.is_some() && !r.members);
     if role == Role::Host && !kept {
         drop(inner);
         share.close(&key);
     } else if let Some(room) = inner.rooms.get_mut(&key) {
         room.peers.remove(&id);
-        announce_peers(room);
+        if room.members && room.peers.is_empty() {
+            drop(inner);
+            share.close(&key);
+        } else {
+            // Whoever was to fill it left before they did: the next one will.
+            if room.members && room.kept.as_mut().is_some_and(|k| k.document().is_none()) {
+                room.seeded = false;
+            }
+            announce_peers(room);
+        }
     }
     writer.abort();
 }
@@ -572,7 +617,7 @@ mod tests {
 
     #[test]
     fn waiting_guests_get_distinct_two_digit_codes() {
-        let mut room = Room { title: String::new(), created: std::time::Instant::now(), tokens: HashMap::new(), peers: HashMap::new(), verify: vec![], kept: None, sessions: Default::default() };
+        let mut room = Room { title: String::new(), created: std::time::Instant::now(), tokens: HashMap::new(), peers: HashMap::new(), verify: vec![], kept: None, sessions: Default::default(), members: false, seeded: false };
         for i in 0..80 {
             let code = new_code(&room);
             assert_eq!(code.len(), 2);
