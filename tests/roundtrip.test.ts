@@ -3,6 +3,7 @@
 // the same way. These tests drive the real editor schema + our plugins and
 // check what ends up on disk.
 
+import { metaToEnd, stripMeta } from "../src/format/meta";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -166,15 +167,14 @@ describe("citation styles", () => {
 describe("archive links", () => {
   it("are kept in one hidden block at the end, listed subtly in the editor, and left out of exports", async () => {
     const { setArchive, removeArchive, readArchive } = await import("../src/archive-store");
-    const { sourcesToEnd, stripSources } = await import("../src/diagrams/plugin");
     const { view, md } = await editor("See [Valkey](https://valkey.io) docs[^r].\n\n[^r]: Redis Ltd. (2024). https://redis.io");
     setArchive(view, "https://valkey.io", "https://web.archive.org/web/20261116044838/https://valkey.io/");
     setArchive(view, "https://redis.io", "https://web.archive.org/web/20261116000000/https://redis.io/");
-    const out = sourcesToEnd(md());
+    const out = metaToEnd(md());
     expect(out.trimEnd().endsWith(
       "<!-- simplesaurus:archive\nhttps://valkey.io https://web.archive.org/web/20261116044838/https://valkey.io/\nhttps://redis.io https://web.archive.org/web/20261116000000/https://redis.io/\n-->",
     )).toBe(true);
-    expect(stripSources(out)).not.toContain("archive");
+    expect(stripMeta(out)).not.toContain("archive");
     // Editor: a small icon after the archived link, and a References-style list.
     expect(view.dom.querySelectorAll(".archived-mark")).toHaveLength(2); // the inline link and the entry's
     const rows = [...view.dom.querySelectorAll(".archive-row")].map((r) => r.textContent);

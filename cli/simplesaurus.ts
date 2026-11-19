@@ -17,7 +17,7 @@ import { hash as diagramHash } from "../src/diagrams/format";
 import { commitRef, codeEntry, codeRef, numbered, parseRef, permalink } from "./code-source";
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
 import { STYLES, type CitationStyle } from "../src/citestyle";
-import { parseAttachments } from "../src/attachments";
+import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta } from "../src/format/meta";
 import {
   TREE_SKIP, createSection, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, keyForUrl, markNotClaim, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
@@ -779,7 +779,7 @@ async function main() {
         if (section) {
           // The drawing goes at the end of the section; its hidden source
           // goes with the others at the end of the file.
-          const hidden = /^<!--\s*simplesaurus:diagram[\s\S]*?-->$/m.exec(markdown)?.[0] ?? "";
+          const hidden = metaBlocks(markdown)[0] ?? "";
           next = writeSection(md, section, markdown.replace(hidden, "").trim(), "append").trimEnd() + "\n\n" + hidden + "\n";
         } else next = appendBlock(md, markdown);
         const id = save(doc, next);
@@ -945,13 +945,10 @@ async function main() {
     case "layout": {
       const doc = resolveDoc(rest[0], true);
       const md = fs.readFileSync(doc.file, "utf8");
-      const TAG = /<!--\s*simplesaurus:layout\s+([\w-]+)\s*-->/;
       const want = rest[1];
-      if (!want) return console.log(TAG.exec(md)?.[1] ?? "page");
-      const ok = ["page", "full", "a4", "a4-landscape", "a4-book"];
-      if (!ok.includes(want)) fail(`layouts: ${ok.join(", ")}`);
-      const without = md.replace(new RegExp(TAG.source + "\\s*", "g"), "");
-      const id = save(doc, want === "page" ? without : `${without.trimEnd()}\n\n<!-- simplesaurus:layout ${want} -->\n`);
+      if (!want) return console.log(parseLayout(readMeta(md, "layout").at(-1)));
+      if (!isLayout(want)) fail(`layouts: ${LAYOUTS.map((l) => l.id).join(", ")}`);
+      const id = save(doc, setMeta(md, "layout", layoutBlock(want)));
       return console.log(id);
     }
 
@@ -969,7 +966,7 @@ async function main() {
         }
       };
       const md = () => fs.readFileSync(doc.file, "utf8");
-      const layoutTag = /<!--\s*simplesaurus:layout\s+([\w-]+)\s*-->/.exec(md())?.[1] ?? "page";
+      const layoutTag = parseLayout(readMeta(md(), "layout").at(-1));
       if (layoutTag === "page" || layoutTag === "full")
         return console.log(`${doc.id} has the “${layoutTag}” layout, which has no pages. Choose a page layout first: simplesaurus layout ${doc.id} a4 (or a4-landscape, a4-book).`);
       // The app lays the document out again after a change (as when the
@@ -1053,7 +1050,7 @@ async function main() {
     case "attachments": {
       const doc = resolveDoc(rest[0], true);
       const md = fs.readFileSync(doc.file, "utf8");
-      const list = parseAttachments(/<!--\s*simplesaurus:attachments\n?([\s\S]*?)\n?-->/.exec(md)?.[1] ?? "").sort((a, b) => Number(b.brief) - Number(a.brief));
+      const list = parseAttachments(readMeta(md, "attachments").at(-1)).sort((a, b) => Number(b.brief) - Number(a.brief));
       if (!list.length) return console.log(`${doc.id} has no attachments.`);
       const lib = library();
       for (const a of list) {

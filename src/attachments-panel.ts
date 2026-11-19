@@ -124,7 +124,7 @@ export async function addFiles(view: EditorView, paths: string[]): Promise<strin
   let last: string | null = null;
   for (const p of paths) {
     const a = await invoke<{ path: string; name: string }>("attach_file", { path: p });
-    const { list } = readAttachments(view.state.doc);
+    const list = readAttachments(view.state.doc);
     if (!list.some((x) => x.path === a.path)) {
       const label = a.name.replace(/\.[^.]+$/, "");
       // The first one, or one that says so, is the brief.
@@ -194,7 +194,7 @@ export async function openAttachments(view: EditorView, docId: string, show?: st
   p.append(grip, head, viewer);
 
   let current: Attachment | null = null;
-  const list = () => readAttachments(view.state.doc).list;
+  const list = () => readAttachments(view.state.doc);
 
   const fill = () => {
     const all = list();

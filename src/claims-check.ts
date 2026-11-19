@@ -7,7 +7,10 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { askModel, claimKey, MODEL_REASON, notClaims, notClaimsBlock, uncitedClaims, type ClaimReason, NOT_CLAIMS } from "./claims";
+import { askModel, claimKey, MODEL_REASON, uncitedClaims, type ClaimReason } from "./claims";
+import { notClaimsBlock, parseNotClaims } from "./format/meta";
+import { findMeta, replaceMeta } from "./meta-blocks";
+import { errorText } from "./ui";
 import { invoke } from "@tauri-apps/api/core";
 import { settings } from "./settings";
 
@@ -44,15 +47,6 @@ export interface Flag {
 
 const key = new PluginKey<boolean>("claims-check");
 
-/** Where the not-claims block is (a paragraph holding one html node). */
-function blockPos(doc: PMNode): { pos: number; node: PMNode; value: string } | null {
-  let found: { pos: number; node: PMNode; value: string } | null = null;
-  doc.forEach((n, pos) => {
-    if (n.type.name === "paragraph" && n.childCount === 1 && n.firstChild!.type.name === "html" && NOT_CLAIMS.test(n.firstChild!.attrs.value)) found = { pos, node: n, value: n.firstChild!.attrs.value };
-  });
-  return found;
-}
-
 /** Prose a claim can be in: not headings, code, tables, quotes, captions
  *  or the reference list. */
 function isProse(doc: PMNode, pos: number, node: PMNode): boolean {
@@ -80,8 +74,7 @@ function scan(doc: PMNode): { flags: Flag[]; pending: string[] } {
   const hit = cache.get(doc);
   if (hit && hit.version === version) return hit;
   const pending: string[] = [];
-  const block = blockPos(doc);
-  const dismissed = notClaims(block?.value ?? "");
+  const dismissed = new Set(findMeta(doc, "not-claims").flatMap((f) => [...parseNotClaims(f.meta)]));
   const flags: Flag[] = [];
   doc.descendants((node, pos) => {
     if (node.isTextblock) {
@@ -147,13 +140,8 @@ export function setChecking(view: EditorView, on: boolean) {
 
 /** Remember that `text` isn't a claim, in the file's hidden block. */
 export function markNotClaim(view: EditorView, text: string) {
-  const { state } = view;
-  const block = blockPos(state.doc);
-  const keys = notClaims(block?.value ?? "").add(claimKey(text));
-  const { schema } = state;
-  const node = schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: notClaimsBlock(keys) }));
-  const tr = block ? state.tr.replaceWith(block.pos, block.pos + block.node.nodeSize, node) : state.tr.insert(state.doc.content.size, node);
-  view.dispatch(tr.setMeta("addToHistory", true));
+  const keys = new Set(findMeta(view.state.doc, "not-claims").flatMap((f) => [...parseNotClaims(f.meta)])).add(claimKey(text));
+  view.dispatch(replaceMeta(view.state.tr, "not-claims", notClaimsBlock(keys)));
 }
 
 /** `onCite(view)`: open the citation window at the selection. */
@@ -169,9 +157,6 @@ export function claimsCheck(onCite: (view: EditorView) => void) {
         props: {
           decorations(state) {
             const decos: Decoration[] = [];
-            // The hidden block is never shown, check or no check.
-            const block = blockPos(state.doc);
-            if (block) decos.push(Decoration.node(block.pos, block.pos + block.node.nodeSize, { class: "simplesaurus-meta" }));
             if (key.getState(state)) {
               for (const f of findFlags(state.doc)) decos.push(Decoration.inline(f.from, f.to, { class: "claim-flag", title: f.reasons.map((r) => r.why).join(" ") }));
             }
@@ -254,7 +239,7 @@ export function claimsCheck(onCite: (view: EditorView) => void) {
           // The local model, a few sentences at a time while the check is on.
           let asking = false;
           const askNext = async () => {
-            if (asking || view.isDestroyed || !key.getState(view.state) || !settings.aiCitationPrediction) return;
+            if (asking || modelError || view.isDestroyed || !key.getState(view.state) || !settings.aiCitationPrediction) return;
             // A few at a time, so the progress moves steadily.
             const batch = pendingForModel(view.state.doc).slice(0, 3);
             if (!batch.length) return;
@@ -264,9 +249,13 @@ export function claimsCheck(onCite: (view: EditorView) => void) {
               const scores = await invoke<number[]>("ai_claims", { sentences: batch });
               batch.forEach((w, i) => modelScores.set(claimKey(w), Math.round((scores[i] ?? 0) * 100) / 100));
               saveScores();
-            } catch {
-              // No model (or it failed): judge them as not flagged, and stop asking.
-              batch.forEach((w) => modelScores.set(claimKey(w), 0));
+            } catch (e) {
+              // The model failed: stop, and say so. Nothing is recorded, so
+              // these sentences are read again next time.
+              modelError = errorText(e);
+              asking = false;
+              drawBar();
+              return;
             }
             modelVersion++;
             modelDone += batch.length;
@@ -278,6 +267,7 @@ export function claimsCheck(onCite: (view: EditorView) => void) {
           let drawnVersion = modelVersion;
           // This check's progress through the local model's sentences.
           let modelDone = 0;
+          let modelError = "";
           let index = -1;
           const drawBar = () => {
             const on = key.getState(view.state);
@@ -287,7 +277,10 @@ export function claimsCheck(onCite: (view: EditorView) => void) {
             bar.replaceChildren();
             const label = document.createElement("span");
             const left = settings.aiCitationPrediction ? pendingForModel(view.state.doc).length : 0;
-            if (left) {
+            if (left && modelError) {
+              label.textContent = `${flags.length ? `${flags.length} found by the rules` : "Only the rules could check"}: the local model failed (${modelError})`;
+              bar.append(label);
+            } else if (left) {
               // Still reading: say so, with how far it has got, rather than
               // "none found" before it has finished.
               const total = modelDone + left;
@@ -324,7 +317,7 @@ export function claimsCheck(onCite: (view: EditorView) => void) {
           drawBar();
           return {
             update(v, prev) {
-              if (key.getState(v.state) && !key.getState(prev)) modelDone = 0;
+              if (key.getState(v.state) && !key.getState(prev)) (modelDone = 0), (modelError = "");
               if (v.state.doc !== prev.doc || key.getState(v.state) !== key.getState(prev) || drawnVersion !== modelVersion) {
                 drawnVersion = modelVersion;
                 drawBar();

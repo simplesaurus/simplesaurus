@@ -1,5 +1,6 @@
 // Suggesting mode, loading review markup, and accept / reject / resolve.
 
+import { INTERNAL } from "../meta-blocks";
 import { Transform } from "@milkdown/kit/prose/transform";
 import { $prose } from "@milkdown/kit/utils";
 import { parserCtx, serializerCtx } from "@milkdown/kit/core";
@@ -18,7 +19,6 @@ interface ReviewState {
 }
 
 export const reviewKey = new PluginKey<ReviewState>("review");
-const INTERNAL = "review-internal";
 
 export const isSuggesting = (state: EditorState) => reviewKey.getState(state)?.suggesting ?? false;
 

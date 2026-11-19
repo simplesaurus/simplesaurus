@@ -10,80 +10,43 @@
 // In the editor: a small archive icon after each archived link, which opens
 // the archived copy. Exports leave the block out.
 
+import { archiveBlock, parseArchive } from "./format/meta";
+import { findMeta, replaceMeta } from "./meta-blocks";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 
-const BLOCK = /^<!--\s*simplesaurus:archive\n([\s\S]*?)\n?-->\s*$/;
 const WAYBACK = /https?:\/\/web\.archive\.org\/web\/\S+/;
-
-function blockOf(node: PMNode): string | null {
-  if (node.type.name !== "paragraph" || node.childCount !== 1) return null;
-  const c = node.firstChild!;
-  if (c.type.name !== "html") return null;
-  return BLOCK.exec(c.attrs.value)?.[1] ?? null;
-}
 
 const cache = new WeakMap<PMNode, { map: Map<string, string>; pos: number | null }>();
 
 /** original URL -> archived copy, and where the block is (if any). */
 export function readArchive(doc: PMNode): { map: Map<string, string>; pos: number | null } {
-  const hit = cache.get(doc);
-  if (hit) return hit;
-  const map = new Map<string, string>();
-  let pos: number | null = null;
-  doc.forEach((n, off) => {
-    const body = blockOf(n);
-    if (body === null) return;
-    pos = off;
-    for (const line of body.split("\n")) {
-      const [orig, copy] = line.trim().split(/\s+/);
-      if (orig && copy) map.set(orig, copy);
-    }
-  });
-  const r = { map, pos };
-  cache.set(doc, r);
-  return r;
-}
-
-function writeBlock(map: Map<string, string>): string {
-  return `<!-- simplesaurus:archive\n${[...map].map(([o, c]) => `${o} ${c}`).join("\n")}\n-->`;
+  let hit = cache.get(doc);
+  if (!hit) {
+    const found = findMeta(doc, "archive");
+    hit = { map: new Map(found.flatMap((f) => [...parseArchive(f.meta)])), pos: found.at(-1)?.pos ?? null };
+    cache.set(doc, hit);
+  }
+  return hit;
 }
 
 /** Record (or replace) the archived copy of `url`, in `tr`. */
-export function putArchive(tr: Transaction, state: EditorState, url: string, copy: string): Transaction {
-  const { map, pos } = readArchive(tr.doc);
-  const next = new Map(map).set(url, copy);
-  const { schema } = state;
-  const node = schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: writeBlock(next) }));
-  if (pos === null) return tr.insert(tr.doc.content.size, node);
-  return tr.replaceWith(pos, pos + tr.doc.child(childIndexAt(tr.doc, pos)).nodeSize, node);
-}
-
-function childIndexAt(doc: PMNode, pos: number): number {
-  let found = 0;
-  doc.forEach((_n, off, idx) => {
-    if (off === pos) found = idx;
-  });
-  return found;
+export function putArchive(tr: Transaction, url: string, copy: string): Transaction {
+  return replaceMeta(tr, "archive", archiveBlock(new Map(readArchive(tr.doc).map).set(url, copy)));
 }
 
 export function setArchive(view: EditorView, url: string, copy: string) {
-  view.dispatch(putArchive(view.state.tr, view.state, url, copy));
+  view.dispatch(putArchive(view.state.tr, url, copy));
 }
 
 export function removeArchive(view: EditorView, url: string) {
-  const { map, pos } = readArchive(view.state.doc);
-  if (pos === null || !map.has(url)) return;
+  const { map } = readArchive(view.state.doc);
+  if (!map.has(url)) return;
   const next = new Map(map);
   next.delete(url);
-  const node = view.state.doc.nodeAt(pos)!;
-  const { schema } = view.state;
-  const tr = next.size
-    ? view.state.tr.replaceWith(pos, pos + node.nodeSize, schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: writeBlock(next) })))
-    : view.state.tr.delete(pos, pos + node.nodeSize);
-  view.dispatch(tr);
+  view.dispatch(replaceMeta(view.state.tr, "archive", archiveBlock(next)));
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -197,8 +160,8 @@ export function migrateVisibleArchives(state: EditorState): Transaction | null {
   if (found.length === 0) return null;
   let tr = state.tr;
   for (const [from, to] of removals.sort((a, b) => b[0] - a[0])) tr.delete(from, to);
-  for (const f of found) tr = putArchive(tr, state, f.url, f.copy);
-  return tr.setMeta("addToHistory", false).setMeta("review-internal", true);
+  for (const f of found) tr = putArchive(tr, f.url, f.copy);
+  return tr.setMeta("addToHistory", false);
 }
 
 // ------------------------------------------------------------------ plugin
@@ -214,12 +177,9 @@ export function archivePlugin(open: (url: string) => void) {
           decorations(state) {
             const { map, pos } = readArchive(state.doc);
             const decos: Decoration[] = [];
-            if (pos !== null) {
-              decos.push(Decoration.node(pos, pos + state.doc.nodeAt(pos)!.nodeSize, { class: "simplesaurus-meta" }));
-              if (map.size) {
-                const key = `archive-section-${[...map].flat().join("|")}`;
-                decos.push(Decoration.widget(pos, (view) => archiveSection(view, map, open), { side: -1, key, ignoreSelection: true }));
-              }
+            if (pos !== null && map.size) {
+              const key = `archive-section-${[...map].flat().join("|")}`;
+              decos.push(Decoration.widget(pos, (view) => archiveSection(view, map, open), { side: -1, key, ignoreSelection: true }));
             }
             if (map.size) {
               // One icon after each archived link (a link may span several text nodes).

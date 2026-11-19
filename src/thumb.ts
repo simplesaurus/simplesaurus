@@ -3,7 +3,7 @@
 
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
-import { stripSources } from "./diagrams/plugin";
+import { stripMeta } from "./format/meta";
 import { stripReview } from "./review/model";
 
 export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
@@ -14,7 +14,7 @@ export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
   inner.className = "thumb-inner";
   // micromark escapes raw HTML by default, so this is safe to inject.
   // Hidden comments (writing guidance, template details) are not shown.
-  inner.innerHTML = micromark(stripReview(stripSources(markdown)).replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/\{\{date\}\}/g, "—"), {
+  inner.innerHTML = micromark(stripReview(stripMeta(markdown)).replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/\{\{date\}\}/g, "—"), {
     extensions: [gfm()],
     htmlExtensions: [gfmHtml()],
   });

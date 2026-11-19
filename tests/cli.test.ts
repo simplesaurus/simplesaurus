@@ -2,6 +2,7 @@
 // What the `simplesaurus` command writes must be exactly what the app writes:
 // load it in the app's editor and check every feature is recognised and the
 // file comes back unchanged.
+import { metaToEnd, stripMeta } from "../src/format/meta";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -11,7 +12,7 @@ import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import { reviewSchema, collectItems } from "../src/review/model";
 import { reviewPlugin, fileMarkdown } from "../src/review/plugin";
-import { diagrams, findLinks, sourcesToEnd } from "../src/diagrams/plugin";
+import { diagrams, findLinks } from "../src/diagrams/plugin";
 import { archivePlugin, readArchive } from "../src/archive-store";
 import {
   addNote, appendBlock, citeAfter, citedKey, replaceText, diagramBlock, entryText, exportMarkdown, freeKey, freeName, keyForUrl,
@@ -32,7 +33,7 @@ async function openInApp(markdown: string) {
     .create();
   await new Promise((r) => setTimeout(r));
   const view = e.action((ctx) => ctx.get(editorViewCtx));
-  return { view, file: () => sourcesToEnd(fileMarkdown(c, view.state.doc)) };
+  return { view, file: () => metaToEnd(fileMarkdown(c, view.state.doc)) };
 }
 
 function agentDocument() {

@@ -1,4 +1,5 @@
-// Claims that may need a source: sentences with the marks of a factual
+
+import { notClaimsBlock, parseNotClaims, readMeta } from "./format/meta";// Claims that may need a source: sentences with the marks of a factual
 // claim (numbers, attribution, superlatives, history, research language)
 // and no citation or link near them. Rules, on this computer: the app's
 // "Check claims" (claims-check.ts) and `simplesaurus check` both use them.
@@ -139,21 +140,9 @@ export function claimKey(sentence: string): string {
   return (h >>> 0).toString(36);
 }
 
-export const NOT_CLAIMS = /^<!--\s*simplesaurus:not-claims\n?([\s\S]*?)\n?-->\s*$/m;
-
 /** The fingerprints marked "Not a claim" in a file. */
-export function notClaims(md: string): Set<string> {
-  const m = NOT_CLAIMS.exec(md);
-  return new Set((m?.[1] ?? "").split(/\s+/).filter(Boolean));
-}
-
-export function notClaimsBlock(keys: Iterable<string>): string {
-  const list = [...new Set(keys)];
-  // Six fingerprints a line keeps the block short and diffs readable.
-  const lines: string[] = [];
-  for (let i = 0; i < list.length; i += 6) lines.push(list.slice(i, i + 6).join(" "));
-  return `<!-- simplesaurus:not-claims\n${lines.join("\n")}\n-->`;
-}
+export const notClaims = (md: string): Set<string> => new Set(readMeta(md, "not-claims").flatMap((m) => [...parseNotClaims(m)]));
+export { notClaimsBlock };
 
 /** A paragraph's sentences that may need a source. `cited(from, to)` says
  *  whether a citation or link sits in that range of the text. A citation

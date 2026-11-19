@@ -6,9 +6,10 @@
 // written in the app. No file or network access here: see simplesaurus.ts.
 
 import { render, type DiagramKind } from "../src/diagrams/render";
-import { figureProblems, renumberFigures, stripFigures } from "../src/figures";
-import { claimKey, claimsInMarkdown, notClaims, notClaimsBlock, NOT_CLAIMS } from "../src/claims";
-import { RENDERER, hash as hashArt, makeComment, parseComment, sourcesToEnd, stripSources } from "../src/diagrams/format";
+import { figureProblems, renumberFigures } from "../src/figures";
+import { claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
+import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
+import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, stripMeta as stripSources } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { sourceIdentity, inText, isAuthorDate, referenceAuthors, repositoryOwner, siteName, sourceInfos, type CitationStyle } from "../src/citestyle";
 
@@ -46,7 +47,7 @@ export function freeName(taken: Set<string>, slug: string, current?: string): st
 /** Normalise before writing: hidden blocks (diagram sources, archived
  *  links) at the very end, one trailing newline. */
 export function normalise(md: string): string {
-  return renumberFigures(sourcesToEnd(orderReferences(md.replace(/\r\n/g, "\n")))).trimEnd() + "\n";
+  return renumberFigures(metaToEnd(orderReferences(md.replace(/\r\n/g, "\n")))).trimEnd() + "\n";
 }
 
 const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|\n(?=\[\^)|$))+)$/;
@@ -54,7 +55,7 @@ const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\
 /** The reference list at the end in the order of first citation, as
  *  footnotes are numbered (entries never cited keep their place, last). */
 export function orderReferences(md: string): string {
-  const hidden = md.match(/^<!--\s*simplesaurus:(?:diagram|archive|layout|not-claims|attachments)\s[\s\S]*?-->/gm) ?? [];
+  const hidden = metaBlocks(md);
   const body = stripSources(md).trimEnd();
   const tail = REFS_TAIL.exec(body);
   if (!tail) return md;
@@ -78,8 +79,7 @@ export function appendBlock(md: string, block: string): string {
   return normalise([main, block.trim(), refs].filter(Boolean).join("\n\n") + "\n\n" + hiddenBlocks(md));
 }
 
-const HIDDEN = /^<!--\s*simplesaurus:(?:diagram|archive|layout|not-claims|attachments)\s[\s\S]*?-->/gm;
-const hiddenBlocks = (md: string) => (md.match(HIDDEN) ?? []).join("\n\n");
+const hiddenBlocks = (md: string) => metaBlocks(md).join("\n\n");
 
 /** Ranges of the text that are not code (fenced or inline) and, unless
  *  `comments` is set, not HTML comments, so searches never match inside them. */
@@ -221,13 +221,13 @@ export interface DiagramInFile {
 /** Every diagram in a file, with its drawing and its state. */
 export function diagramsIn(md: string): DiagramInFile[] {
   const blocks = [...md.matchAll(/^```text\n([\s\S]*?)\n```[ \t]*$/gm)];
-  return [...md.matchAll(/^<!--\s*simplesaurus:diagram\s[\s\S]*?-->/gm)].flatMap((m) => {
-    const src = parseComment(m[0]);
+  return metaBlocks(md).flatMap((comment) => {
+    const src = parseComment(comment);
     if (!src) return [];
     const b = blocks.find((x) => hashArt(x[1]) === src.hash);
     const art = b ? b[1] : null;
     const fresh = art !== null && render(src.kind, src.source) === art;
-    return [{ kind: src.kind, source: src.source, comment: m[0], block: b ? b[0] : null, art, outdated: !fresh && src.renderer < RENDERER, handEdited: art !== null && !fresh && src.renderer >= RENDERER }];
+    return [{ kind: src.kind, source: src.source, comment, block: b ? b[0] : null, art, outdated: !fresh && src.renderer < RENDERER, handEdited: art !== null && !fresh && src.renderer >= RENDERER }];
   });
 }
 
@@ -371,22 +371,10 @@ export function replaceText(md: string, old: string, next: string): string {
 
 // --------------------------------------------------------- archived links
 
-const ARCHIVE = /<!--\s*simplesaurus:archive\n([\s\S]*?)\n?-->/;
-
-export function archiveMap(md: string): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const line of ARCHIVE.exec(md)?.[1].split("\n") ?? []) {
-    const [o, c] = line.trim().split(/\s+/);
-    if (o && c) map.set(o, c);
-  }
-  return map;
-}
+export const archiveMap = (md: string): Map<string, string> => new Map(readMeta(md, "archive").flatMap((m) => [...parseArchive(m)]));
 
 export function setArchive(md: string, url: string, copy: string): string {
-  const map = archiveMap(md).set(url, copy);
-  const block = `<!-- simplesaurus:archive\n${[...map].map(([o, c]) => `${o} ${c}`).join("\n")}\n-->`;
-  const without = md.replace(ARCHIVE, "");
-  return normalise(`${without.trimEnd()}\n\n${block}\n`);
+  return normalise(setMeta(md, "archive", archiveBlock(archiveMap(md).set(url, copy))));
 }
 
 // ---------------------------------------------------------------- export
@@ -420,7 +408,7 @@ export function exportMarkdown(md: string, style: CitationStyle): string {
       out = out.replace(re, (_m, a: string, y: string, b: string) => `${a}${y}${y === "n.d." ? "-" : ""}${letter[2]}${b}`);
     }
   }
-  return stripFigures(stripReview(stripSources(out))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  return cleanMarkdown(out);
 }
 
 // ----------------------------------------------------------------- tree
@@ -515,8 +503,7 @@ export function markNotClaim(md: string, text: string): { md: string; sentence: 
   const found = claimsInMarkdown(md).find((c) => c.text.includes(text.trim()));
   if (!found) throw new Error(`No flagged claim contains “${text}” (simplesaurus check lists them).`);
   const keys = notClaims(md).add(claimKey(found.text));
-  const without = md.replace(NOT_CLAIMS, "").trimEnd();
-  return { md: normalise(`${without}\n\n${notClaimsBlock(keys)}\n`), sentence: found.text };
+  return { md: normalise(setMeta(md, "not-claims", notClaimsBlock(keys))), sentence: found.text };
 }
 
 export interface Problem { kind: string; detail: string }

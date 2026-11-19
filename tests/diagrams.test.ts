@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { metaToEnd, stripMeta } from "../src/format/meta";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -9,7 +10,7 @@ import { getMarkdown } from "@milkdown/kit/utils";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { diagramWarnings, render, tree, timeline, flowchart, sequence, layers } from "../src/diagrams/render";
 import { strWidth } from "../src/diagrams/canvas";
-import { diagrams, findLinks, hash, insertDiagram, sourcesToEnd, stripSources, updateDiagram } from "../src/diagrams/plugin";
+import { diagrams, findLinks, hash, insertDiagram, updateDiagram } from "../src/diagrams/plugin";
 
 describe("renderers", () => {
   it("tree", () => {
@@ -56,8 +57,8 @@ describe("renderers", () => {
 describe("file layout", () => {
   it("moves diagram sources to the end of the file", () => {
     const md = "# T\n\n<!-- simplesaurus:diagram tree 0a\nx\n-->\n\n```text\nx\n```\n\nEnd.\n";
-    expect(sourcesToEnd(md)).toBe("# T\n\n```text\nx\n```\n\nEnd.\n\n<!-- simplesaurus:diagram tree 0a\nx\n-->\n");
-    expect(stripSources(md)).toBe("# T\n\n```text\nx\n```\n\nEnd.\n");
+    expect(metaToEnd(md)).toBe("# T\n\n```text\nx\n```\n\nEnd.\n\n<!-- simplesaurus:diagram tree 0a\nx\n-->\n");
+    expect(stripMeta(md)).toBe("# T\n\n```text\nx\n```\n\nEnd.\n");
   });
 });
 
@@ -74,7 +75,7 @@ async function editor(markdown: string) {
     .use(diagrams(() => {}))
     .create();
   const view = e.action((ctx) => ctx.get(editorViewCtx));
-  return { view, md: () => sourcesToEnd(e.action(getMarkdown())) };
+  return { view, md: () => metaToEnd(e.action(getMarkdown())) };
 }
 
 describe("diagrams in the editor", () => {
@@ -144,8 +145,8 @@ describe("flowchart labels", () => {
 describe("hidden blocks are whole lines", () => {
   it("an example of a tag in inline code is left alone", () => {
     const md = "| `<!-- simplesaurus:diagram … -->` | A diagram's source |\n\n<!-- simplesaurus:layout a4 -->\n\nAfter.\n";
-    expect(sourcesToEnd(md)).toBe("| `<!-- simplesaurus:diagram … -->` | A diagram's source |\n\nAfter.\n\n<!-- simplesaurus:layout a4 -->\n");
-    expect(stripSources(md)).toContain("`<!-- simplesaurus:diagram … -->`");
+    expect(metaToEnd(md)).toBe("| `<!-- simplesaurus:diagram … -->` | A diagram's source |\n\nAfter.\n\n<!-- simplesaurus:layout a4 -->\n");
+    expect(stripMeta(md)).toContain("`<!-- simplesaurus:diagram … -->`");
   });
 });
 

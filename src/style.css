@@ -416,7 +416,6 @@ input { font: inherit; color: inherit; }
 
 /* -------------------------------------------------------------- diagrams */
 
-.milkdown .diagram-source { display: none; }
 .milkdown .diagram-bar {
   display: flex;
   align-items: center;

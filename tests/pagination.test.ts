@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { metaToEnd, stripMeta } from "../src/format/meta";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { Editor, rootCtx, defaultValueCtx, editorViewCtx } from "@milkdown/kit/core";
@@ -76,7 +77,6 @@ describe("exporting page breaks", () => {
 describe("layout is stored in the document", () => {
   it("as a hidden tag at the end, only when it isn't the default", async () => {
     const { layoutOf, setLayout } = await import("../src/pagination");
-    const { sourcesToEnd, stripSources } = await import("../src/diagrams/plugin");
     const root = document.createElement("div");
     const e = await Editor.make()
       .config((ctx) => {
@@ -86,14 +86,14 @@ describe("layout is stored in the document", () => {
       .use(commonmark).use(gfm)
       .create();
     const view = e.action((ctx) => ctx.get(editorViewCtx));
-    const md = () => sourcesToEnd(e.action(getMarkdown())).trim();
+    const md = () => metaToEnd(e.action(getMarkdown())).trim();
     expect(layoutOf(view.state.doc).layout).toBe("page");
     setLayout(view, "a4-landscape");
     expect(md()).toBe("# Report\n\nText.\n\n<!-- simplesaurus:layout a4-landscape -->");
     expect(layoutOf(view.state.doc).layout).toBe("a4-landscape");
     setLayout(view, "a4-book");
     expect(md().match(/simplesaurus:layout/g)).toHaveLength(1);
-    expect(stripSources(md())).not.toContain("layout");
+    expect(stripMeta(md())).not.toContain("layout");
     setLayout(view, "page");
     expect(md()).toBe("# Report\n\nText.");
   });

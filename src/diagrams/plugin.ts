@@ -22,9 +22,9 @@ import { KINDS, render, type DiagramKind } from "./render";
 
 import { figureComment, figureId } from "../figures";
 import { figuresOf } from "../figure-plugin";
-import { RENDERER, hash, makeComment, parseComment, sourcesToEnd, stripSources, type Source } from "./format";
+import { RENDERER, hash, makeComment, parseComment, type Source } from "./format";
 import { isRemote } from "../collab";
-export { hash, makeComment, sourcesToEnd, stripSources };
+export { hash, makeComment };
 
 function commentOf(node: PMNode | null | undefined): Source | null {
   if (!node || node.type.name !== "paragraph" || node.childCount !== 1) return null;
@@ -191,9 +191,6 @@ export function diagrams(openEditor: OpenEditor) {
         props: {
           decorations(state) {
             const decos: Decoration[] = [];
-            state.doc.forEach((node, pos) => {
-              if (commentOf(node)) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: "diagram-source" }));
-            });
             for (const link of KEY.getState(state) ?? []) {
               const block = state.doc.nodeAt(link.block)!;
               decos.push(Decoration.node(link.block, link.block + block.nodeSize, { class: "diagram-block" }));

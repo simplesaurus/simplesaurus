@@ -18,9 +18,11 @@ import { claimsCheck, isChecking, setChecking } from "./claims-check";
 import { findReplace, openFind } from "./find-replace";
 import { handCitations } from "./hand-citations";
 import { attachmentsMeta, onAttachmentsChange, readAttachments } from "./attachments";
+import { metaHide } from "./meta-blocks";
 import { closeAttachments, isAttachmentsOpen, openAttachments, wasOpen } from "./attachments-panel";
 import { closeCitations, docWatch, isCitationsOpen, onDocChange, openCitations } from "./citations-panel";
-import { diagrams, sourcesToEnd, stripSources } from "./diagrams/plugin";
+import { diagrams } from "./diagrams/plugin";
+import { cleanMarkdown, metaToEnd } from "./format/meta";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { syncSummary, addToDictionary, loadSettings, openSettings, recordOpened, setSortBy, settings } from "./settings";
@@ -40,7 +42,7 @@ import { highlightMark } from "./highlight";
 import { selectionInk } from "./selection-ink";
 import { figurePlugin } from "./figure-plugin";
 import { openFigureDialog } from "./figure-dialog";
-import { stripFigures } from "./figures";
+import type { CitationStyle } from "./citestyle";
 import { openExportDialog } from "./export";
 import { closeSourcePanel } from "./source-panel";
 import { openHistoryPanel, closeHistoryPanel } from "./history-panel";
@@ -589,7 +591,7 @@ onPagesMeasured((breaks, view) => {
   pageMapTimer = window.setTimeout(() => {
     if (!crepe || currentId !== id || view.isDestroyed) return;
     // The text the file has (or is about to have): what the command checks against.
-    const md = pending ?? diskText ?? crepe.editor.action((ctx) => sourcesToEnd(fileMarkdown(ctx, view.state.doc)));
+    const md = pending ?? diskText ?? currentText();
     const map = pageMap(view.state.doc, breaks, md);
     void invoke("save_page_map", { id, json: JSON.stringify(map, null, 1) }).catch(() => {});
   }, 400);
@@ -769,13 +771,7 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
     // Diagram sources are Simplesaurus's own metadata; other tools only need the art.
     // Exports leave out Simplesaurus's own metadata: diagram sources, suggestions
     // and notes. Pending suggestions are not applied.
-    const md = crepe!.editor.action((ctx) => {
-      const state = ctx.get(editorViewCtx).state;
-      // In "A4 pages" layout, each page break becomes an empty line.
-      const doc = isPaged() ? withPageBreaks(state.doc, pageBreaks(state)) : state.doc;
-      return fileMarkdown(ctx, withInTextCitations(doc, settings.citationStyle));
-    });
-    await navigator.clipboard.writeText(stripFigures(stripReview(stripSources(md))));
+    await navigator.clipboard.writeText(exportMarkdown({ style: settings.citationStyle, pageBreaks: true, suggestions: "original" }));
     toast("Markdown copied");
   };
   // The Export window: options, a preview, then copy, save or print.
@@ -785,15 +781,8 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
         title: titleEl?.textContent || "Document",
         paged: isPaged(),
         layout: layoutOf(editorView().state.doc).layout,
-        markdown: (o) =>
-          crepe!.editor.action((ctx) => {
-            const state = ctx.get(editorViewCtx).state;
-            let doc = o.pageBreaks && isPaged() ? withPageBreaks(state.doc, pageBreaks(state)) : state.doc;
-            if (o.suggestions === "accepted") doc = resolvedDoc(doc, true);
-            const md = fileMarkdown(ctx, withInTextCitations(doc, o.style));
-            return stripFigures(stripReview(stripSources(md))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
-          }),
-        file: () => crepe!.editor.action((ctx) => sourcesToEnd(fileMarkdown(ctx, ctx.get(editorViewCtx).state.doc))),
+        markdown: exportMarkdown,
+        file: currentText,
       },
       { style: settings.citationStyle },
     );
@@ -805,7 +794,7 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
     if (!currentId) return;
     void openHistoryPanel(
       currentId,
-      () => crepe!.editor.action((ctx) => sourcesToEnd(fileMarkdown(ctx, ctx.get(editorViewCtx).state.doc))),
+      currentText,
       async (text, label) => {
         if (hosting) return toast("Stop sharing before restoring an earlier version");
         await flush();
@@ -882,7 +871,7 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
   });
   citesBtn.classList.add("corner-button", "corner-right");
   const attachCount = () => {
-    const n = crepe ? readAttachments(editorView().state.doc).list.length : 0;
+    const n = crepe ? readAttachments(editorView().state.doc).length : 0;
     attachBtn.dataset.count = n ? String(n) : "";
     // Closed from inside the panel: the button follows.
     attachBtn.classList.toggle("on", isAttachmentsOpen());
@@ -981,6 +970,7 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)
     .use(handCitations)
+    .use(metaHide)
     .use(attachmentsMeta)
     .use(docWatch)
     .use(wordCompletion(() => {
@@ -998,7 +988,7 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
   let changeTimer = 0;
   const changed = (ctx: Ctx, doc: ProseNode) => {
     if (last === null) return;
-    const md = sourcesToEnd(fileMarkdown(ctx, doc));
+    const md = metaToEnd(fileMarkdown(ctx, doc));
     // A guest: the host saves; just keep the title current.
     if (guest) {
       if (titleEl) titleEl.textContent = titleOf(md);
@@ -1054,7 +1044,7 @@ async function openEditor(id: string, builtIn?: { markdown: string }, joined?: G
   // A document kept open on a server while this app was away: back in,
   // with everyone's changes since.
   if (!guest && !builtIn && currentId && viaServer() && keptBaseline(currentId) !== undefined) await rejoinKept(currentId, markdown);
-  last = crepe.editor.action((ctx) => sourcesToEnd(fileMarkdown(ctx, ctx.get(editorViewCtx).state.doc)));
+  last = currentText();
   // Back from a kept document with others' changes: the file gets them now.
   if (hosting && currentId && last !== markdown) {
     pending = last;
@@ -1068,7 +1058,19 @@ let presenceFor: ((conn: ShareConnection) => void) | null = null;
 
 /** The open document's text, as its file holds it. */
 function currentText(): string {
-  return crepe!.editor.action((ctx) => sourcesToEnd(fileMarkdown(ctx, ctx.get(editorViewCtx).state.doc)));
+  return crepe!.editor.action((ctx) => metaToEnd(fileMarkdown(ctx, ctx.get(editorViewCtx).state.doc)));
+}
+
+/** The open document as Markdown for other tools (Copy as Markdown, Export):
+ *  citations written out in `style`, no Simplesaurus metadata. In a page
+ *  layout, each page break can become an empty line. */
+function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggestions: "original" | "accepted" }): string {
+  return crepe!.editor.action((ctx) => {
+    const state = ctx.get(editorViewCtx).state;
+    let doc = o.pageBreaks && isPaged() ? withPageBreaks(state.doc, pageBreaks(state)) : state.doc;
+    if (o.suggestions === "accepted") doc = resolvedDoc(doc, true);
+    return cleanMarkdown(fileMarkdown(ctx, withInTextCitations(doc, o.style)));
+  });
 }
 
 /** Put file text into the open document as one change (shared ones send it to everyone). */

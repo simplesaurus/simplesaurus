@@ -31,16 +31,10 @@ import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/
 import { clearAllCodePages, editorOf, lineTops, setCodePages } from "./code-pages";
 import { Fragment, type Node as PMNode } from "@milkdown/kit/prose/model";
 import { pageZoom, setPageZoom } from "./page-zoom";
+import { LAYOUTS, layoutBlock, parseLayout, type Layout } from "./format/meta";
+import { findMeta, replaceMeta } from "./meta-blocks";
 
-export type Layout = "page" | "full" | "a4" | "a4-landscape" | "a4-book";
-
-export const LAYOUTS: { id: Layout; name: string; hint: string }[] = [
-  { id: "page", name: "Page", hint: "One long sheet" },
-  { id: "full", name: "Full width", hint: "No paper, the window's width" },
-  { id: "a4", name: "A4 portrait", hint: "Printed-size pages" },
-  { id: "a4-landscape", name: "A4 landscape", hint: "Wide pages, for tables and diagrams" },
-  { id: "a4-book", name: "A4 book", hint: "Two pages side by side" },
-];
+export { LAYOUTS, type Layout };
 
 // A4 at 96 dpi: 210 × 297 mm, with 25 mm margins.
 const MM = 96 / 25.4;
@@ -51,41 +45,19 @@ const GAP = 24;
 /** Gap between the two pages of a pair in book layout. */
 const BOOK_GAP = 24;
 
-const isLayout = (s: string): s is Layout => LAYOUTS.some((l) => l.id === s);
 
 // --------------------------------------------------------- stored choice
 
-const TAG = /^<!--\s*simplesaurus:layout\s+([\w-]+)\s*-->$/;
-
-function tagOf(node: PMNode): Layout | null {
-  if (node.type.name !== "paragraph" || node.childCount !== 1 || node.firstChild!.type.name !== "html") return null;
-  const m = TAG.exec((node.firstChild!.attrs.value as string).trim());
-  return m && isLayout(m[1]) ? m[1] : null;
-}
-
 /** The document's layout (the last tag wins) and where its tag is (null:
- *  the default). `all` lists every tag, in case a file has several. */
-export function layoutOf(doc: PMNode): { layout: Layout; pos: number | null; all: number[] } {
-  let found: { layout: Layout; pos: number | null; all: number[] } = { layout: "page", pos: null, all: [] };
-  doc.forEach((node, pos) => {
-    const l = tagOf(node);
-    if (l) found = { layout: l, pos, all: [...found.all, pos] };
-  });
-  return found;
+ *  the default). */
+export function layoutOf(doc: PMNode): { layout: Layout; pos: number | null } {
+  const found = findMeta(doc, "layout").at(-1);
+  return { layout: parseLayout(found?.meta), pos: found?.pos ?? null };
 }
 
 /** Store a layout in the document: a tag at the end, or none for "page". */
 export function setLayout(view: EditorView, layout: Layout) {
-  const { state } = view;
-  const { all } = layoutOf(state.doc);
-  const schema = state.schema;
-  let tr = state.tr;
-  for (const p of [...all].reverse()) tr = tr.delete(p, p + state.doc.nodeAt(p)!.nodeSize);
-  if (layout !== "page") {
-    const tag = schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: `<!-- simplesaurus:layout ${layout} -->` }));
-    tr = tr.insert(tr.doc.content.size, tag);
-  }
-  view.dispatch(tr.setMeta("review-internal", true));
+  view.dispatch(replaceMeta(view.state.tr, "layout", layoutBlock(layout)));
 }
 
 /** Show the open document in its layout (the root element's data attributes
@@ -415,7 +387,6 @@ export const pagination = $prose(
       props: {
         decorations(state) {
           const decos: Decoration[] = [];
-          for (const p of layoutOf(state.doc).all) decos.push(Decoration.node(p, p + state.doc.nodeAt(p)!.nodeSize, { class: "simplesaurus-meta" }));
           const s = pagesKey.getState(state);
           if (s?.breaks.length && isPaged()) {
             for (const b of s.breaks) {
