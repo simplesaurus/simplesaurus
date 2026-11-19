@@ -2,9 +2,9 @@
 // every document, with search and the trash.
 
 import { invoke } from "@tauri-apps/api/core";
-import { h, iconButton, toast, showMenu, confirm } from "./ui";
+import { h, iconButton, toast, showMenu, confirm, whenPointerRests } from "./ui";
 import { ICON } from "./icons";
-import { openSettings, setSortBy, settings } from "./settings";
+import { openSettings, prepareSettings, setSortBy, settings } from "./settings";
 import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
 import { makeDraggable } from "./card-drag";
@@ -45,12 +45,43 @@ function cardDate(d: DocSummary): string {
   return `Edited ${edited(d.modified)}`;
 }
 
+// Made once: making a formatter for each card's date was a good part of
+// drawing the home page.
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const DAY = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+const DAY_YEAR = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+
 function edited(ms: number): string {
   const d = new Date(ms);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const sameYear = d.getFullYear() === now.getFullYear();
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+  if (d.toDateString() === now.toDateString()) return TIME.format(d);
+  return (d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d);
+}
+
+/** Cards made before, kept while what they show is unchanged: switching
+ *  folders, searching and coming back home move cards rather than make
+ *  them. Those of documents no longer listed go (keepCards). */
+const cards = new Map<string, HTMLElement>();
+function cardFor(d: DocSummary, folder: string): HTMLElement {
+  const key = [d.id, d.modified, d.title, d.head.length, folder, cardDate(d)].join("\0");
+  let card = cards.get(key);
+  if (!card) cards.set(key, (card = docCard(d, folder)));
+  return card;
+}
+function keepCards(docs: DocSummary[]) {
+  const ids = new Set(docs.map((d) => d.id));
+  for (const key of cards.keys()) if (!ids.has(key.slice(0, key.indexOf("\0")))) cards.delete(key);
+  // (Each folder and date wording makes its own: not without end.)
+  if (cards.size > docs.length * 4 + 50) cards.clear();
+}
+
+/** The home page as last drawn, shown at once on the way back to it while
+ *  it's drawn again with the library as it is now. */
+let lastHome: HTMLElement | null = null;
+export function showLastHome(app: HTMLElement): boolean {
+  if (!lastHome) return false;
+  app.replaceChildren(lastHome);
+  return true;
 }
 
 const guideButton = () => {
@@ -59,7 +90,11 @@ const guideButton = () => {
   return b;
 };
 
-export const settingsButton = () => iconButton(ICON.gear, "Settings", () => void openSettings());
+export function settingsButton() {
+  const b = iconButton(ICON.gear, "Settings", () => void openSettings());
+  whenPointerRests(b, prepareSettings);
+  return b;
+}
 
 // --------------------------------------------------------------------- home
 
@@ -139,18 +174,8 @@ function sortMenu(): HTMLElement {
   return b;
 }
 
-/** Resting the pointer on a card (or pressing it) makes its document's
- *  screen ahead, so opening it changes the screen at once. */
-function readyOnHover(card: HTMLElement, id: string, title: string, builtIn = false) {
-  let timer = 0;
-  const ready = () => nav.prepare?.(id, title, builtIn);
-  card.addEventListener("pointerenter", () => {
-    clearTimeout(timer);
-    timer = window.setTimeout(ready, 80);
-  });
-  card.addEventListener("pointerleave", () => clearTimeout(timer));
-  card.addEventListener("pointerdown", ready);
-}
+/** Resting the pointer on a card makes its document's screen ahead. */
+const readyOnHover = (card: HTMLElement, id: string, title: string, builtIn = false) => whenPointerRests(card, () => nav.prepare?.(id, title, builtIn));
 
 function guideCard(): HTMLElement {
   const card = h("article", { class: "doc-card guide-card", tabIndex: 0, title: "Simplesaurus documentation (read only)" });
@@ -282,6 +307,7 @@ export async function renderHome(app: HTMLElement) {
   // The chosen folder, unless it has gone (renamed or removed outside).
   if (currentFolder() && currentFolder() !== NEW && !folders.includes(currentFolder())) setCurrentFolder("");
   homeFolders = folders;
+  keepCards(docs);
 
   const searchBox = h("input", { type: "search", placeholder: "Search", value: search });
   searchBox.setAttribute("aria-label", "Search documents");
@@ -299,7 +325,7 @@ export async function renderHome(app: HTMLElement) {
       .sort((a, b) => when(b) - when(a) || b.modified - a.modified);
     // The built-in documentation, always last (it isn't a file in the folder).
     const guideShown = !folder && (!q || guide.toLowerCase().includes(q));
-    grid.replaceChildren(...shown.map((d) => docCard(d, folder)), ...(guideShown ? [guideCard()] : []));
+    grid.replaceChildren(...shown.map((d) => cardFor(d, folder)), ...(guideShown ? [guideCard()] : []));
     if (!shown.length) {
       const empty = q ? `No documents match “${search}”.` : folder === NEW ? "Nothing unsorted: every document is in a folder. New documents start here." : folder ? "No documents in this folder yet. Start one above: it will be made here." : docs.length ? "" : "No documents of your own yet. Start one above.";
       if (empty) grid.append(h("div", { class: "empty", textContent: empty }));
@@ -364,8 +390,7 @@ export async function renderHome(app: HTMLElement) {
   const newTemplate = h("button", { class: "text-button", textContent: "New template" });
   newTemplate.addEventListener("click", () => newDocument(null, true));
 
-  app.replaceChildren(
-    h(
+  lastHome = h(
       "div",
       { class: "home" },
       h(
@@ -387,6 +412,6 @@ export async function renderHome(app: HTMLElement) {
       ),
       recent,
       bin,
-    ),
-  );
+    );
+  app.replaceChildren(lastHome);
 }

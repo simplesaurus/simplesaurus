@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { onAttachmentsChange, readAttachments, setAttachments, type Attachment } from "./attachments";
-import { el } from "./ui";
+import { el, nextPaint, placeholder } from "./ui";
 import { closePanel, openPanel } from "./side-panel";
 
 
@@ -380,5 +380,9 @@ export async function openAttachments(view: EditorView, docId: string, show?: st
   });
 
   fill();
+  // The panel first, with placeholder lines; what's attached once that's drawn.
+  viewer.replaceChildren(placeholder("attach-loading", [80, 100, 96, 60]));
+  await nextPaint();
+  if (panel !== p) return;
   await drawCurrent();
 }

@@ -278,9 +278,10 @@ let libraryMoved = () => {};
 export const onLibraryMoved = (f: () => void) => void (libraryMoved = f);
 
 /** The settings window, on `section` (or where it was last left). */
-export async function openSettings(section?: string) {
-  if (document.querySelector(".settings-dialog")) return;
-  const path = await invoke<string>("library_path");
+/** The Settings window, ready to show. Each section is made the first time
+ *  it's shown; the library's path arrives a moment later. */
+function buildSettings(section?: string) {
+  let path = "";
 
   const dialog = document.createElement("div");
   dialog.className = "dialog settings-dialog";
@@ -299,8 +300,11 @@ export async function openSettings(section?: string) {
   const folder = document.createElement("div");
   folder.className = "folder-picker";
   const code = document.createElement("code");
-  code.textContent = path;
-  code.title = path;
+  code.textContent = "…";
+  void invoke<string>("library_path").then((p) => {
+    path = p;
+    code.textContent = code.title = p;
+  });
   const change = document.createElement("button");
   change.className = "secondary";
   change.textContent = "Change…";
@@ -409,12 +413,12 @@ export async function openSettings(section?: string) {
   nameBox.addEventListener("change", () => void update({ shareName: nameBox.value.trim() }));
 
   // One section at a time, chosen from the list on the left.
-  const sections: { id: string; name: string; intro: string; rows: HTMLElement[] }[] = [
+  const sections: { id: string; name: string; intro: string; rows: () => HTMLElement[] }[] = [
     {
       id: "general",
       name: "General",
       intro: "Where your documents live, and how Simplesaurus looks.",
-      rows: [
+      rows: () => [
         row("Documents folder", "Every document is a .md file here. Templates live in its Templates folder.", folder),
         row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
         row("Document font", null, choice("docFont", [["sans", "Sans"], ["serif", "Serif"]])),
@@ -425,7 +429,7 @@ export async function openSettings(section?: string) {
       id: "writing",
       name: "Writing",
       intro: "Spelling, grammar and word completion, all on this computer.",
-      rows: [
+      rows: () => [
         row("Check spelling and grammar", "Underlines problems as you write. Runs on this computer (Harper); nothing is sent anywhere.", toggle("grammar")),
         row("Complete words as you type", "Shows the rest of a word in grey; press Tab to take it. Words come from this document, your library and the dictionary.", toggle("wordCompletion")),
         row("English", null, choice("dialect", [["british", "British"], ["american", "American"], ["australian", "Australian"], ["canadian", "Canadian"]])),
@@ -436,7 +440,7 @@ export async function openSettings(section?: string) {
       id: "citations",
       name: "Citations",
       intro: "How sources are looked up and how citations read.",
-      rows: [
+      rows: () => [
         row("Citation style", "How citations read in the editor and in exports. Files keep only the footnote marker. Hover a citation to switch between (Smith, 2024) and Smith (2024).", style),
         row("Look up URLs with Citoid", "Sends cited URLs to Wikipedia's citation service for authors, dates and titles. When off, Simplesaurus reads only the page itself.", toggle("useCitoid")),
       ],
@@ -445,7 +449,7 @@ export async function openSettings(section?: string) {
       id: "history",
       name: "History & sync",
       intro: "Earlier versions of every document, and keeping the library backed up and the same on every computer.",
-      rows: [
+      rows: () => [
         row("Keep version history", "Saves a version of each document a minute after you stop typing and when you close it, on this computer (in the library's hidden .simplesaurus folder). See them with Version history in a document's ⋮ menu.", toggle("history")),
         row("Sync with", "A git remote: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. Backs up the library and keeps it the same on every computer that syncs with it; changes made offline are merged when back online, and where two computers changed the same lines, you get suggestions to accept or reject. Uses this computer's git sign-in (an SSH key, or gh auth login).", syncBox()),
       ],
@@ -454,7 +458,7 @@ export async function openSettings(section?: string) {
       id: "sharing",
       name: "Sharing",
       intro: "Working on a document with other people, in their browsers.",
-      rows: [
+      rows: () => [
         row("Your name", "As people you share with see it, beside your cursor; and on the versions in a document's history.", nameBox),
         row("Sharing server", "A Simplesaurus Server (your own, or one you were given a key for). With one set, Share makes links that work from any network and can keep documents open while you're away; without, sharing works on this network only.", serverBox()),
       ],
@@ -463,13 +467,13 @@ export async function openSettings(section?: string) {
       id: "local-ai",
       name: "Local AI",
       intro: "Writing tools that run small language models on this computer. Download a tool's model to use it; turn any of them off at any time.",
-      rows: [localAiSection(settings, update)],
+      rows: () => [localAiSection(settings, update)],
     },
     {
       id: "claude",
       name: "Claude",
       intro: "Let Claude write documents in your library.",
-      rows: [row("Let Claude write here", "Claude makes documents with the simplesaurus command and the Simplesaurus skill. Connect checks the command works (installing it if needed) and installs the skill for Claude Code. Copy the skill to use it elsewhere.", claude)],
+      rows: () => [row("Let Claude write here", "Claude makes documents with the simplesaurus command and the Simplesaurus skill. Connect checks the command works (installing it if needed) and installs the skill for Claude Code. Copy the skill to use it elsewhere.", claude)],
     },
   ];
   const nav = document.createElement("nav");
@@ -477,6 +481,7 @@ export async function openSettings(section?: string) {
   nav.setAttribute("aria-label", "Settings sections");
   const pane = document.createElement("div");
   pane.className = "settings-pane";
+  const made = new Map<string, HTMLElement[]>();
   const show = (id: string) => {
     const sec = sections.find((x) => x.id === id) ?? sections[0];
     nav.querySelectorAll("button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.id === sec.id)));
@@ -486,7 +491,9 @@ export async function openSettings(section?: string) {
     const intro = document.createElement("p");
     intro.className = "settings-pane-intro";
     intro.textContent = sec.intro;
-    pane.replaceChildren(title, intro, ...sec.rows);
+    let rows = made.get(sec.id);
+    if (!rows) made.set(sec.id, (rows = sec.rows()));
+    pane.replaceChildren(title, intro, ...rows);
     pane.scrollTop = 0;
     try {
       localStorage.setItem("simplesaurus-settings-section", sec.id);
@@ -513,7 +520,28 @@ export async function openSettings(section?: string) {
   body.append(nav, pane);
 
   dialog.append(head, body);
-  const close = openOverlay(dialog);
-  closeBtn.addEventListener("click", close);
-  closeBtn.focus();
+  return { dialog, closeBtn, show };
+}
+
+/** Settings made ahead (prepareSettings), until shown or a setting changes. */
+let ready: ReturnType<typeof buildSettings> | null = null;
+let watching = false;
+
+/** Make the Settings window ahead: the pointer is resting on a Settings button. */
+export function prepareSettings() {
+  if (!watching) {
+    watching = true;
+    window.addEventListener("simplesaurus:settings", () => (ready = null));
+  }
+  if (!ready && !document.querySelector(".settings-dialog")) ready = buildSettings();
+}
+
+export async function openSettings(section?: string) {
+  if (document.querySelector(".settings-dialog")) return;
+  const s = ready ?? buildSettings(section);
+  ready = null;
+  if (section) s.show(section);
+  const close = openOverlay(s.dialog);
+  s.closeBtn.addEventListener("click", close);
+  s.closeBtn.focus();
 }

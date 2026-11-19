@@ -242,6 +242,10 @@ input { font: inherit; color: inherit; }
   cursor: pointer;
   background: var(--surface);
   transition: border-color 0.12s;
+  /* Cards off screen aren't laid out or drawn until scrolled near: a long
+     list of documents shows as fast as a short one. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 290px;
 }
 .doc-card:hover { border-color: var(--accent); }
 .doc-card .thumb { height: 220px; border-bottom: 1px solid var(--border); }

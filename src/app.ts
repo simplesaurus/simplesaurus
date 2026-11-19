@@ -4,7 +4,7 @@
 import { wordCounter } from "./word-count";
 import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON } from "./icons";
-import { renderHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
+import { renderHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
 import { guestToken } from "./guest-shim";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -87,6 +87,9 @@ let openWordCount: (() => void) | null = null;
 /** Leave the open document (asking first if people are in it) for the home page. */
 async function showHomeNow() {
   if (!(await mayEndSharing("go back to your documents"))) return;
+  // The home page as it was, at once (drawn before the editor is taken
+  // down, which takes a moment); then as the library is now.
+  if (crepe && showLastHome(app)) await nextPaint();
   await closeEditor();
   await renderHome(app);
 }
@@ -337,7 +340,6 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
 
   // Version history: earlier versions of this document, and Restore.
   const showHistory = async () => {
-    await flush();
     if (!currentId) return;
     void openHistoryPanel(
       currentId,
@@ -357,6 +359,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         await openEditor(id);
         toast(`Restored the version from ${label}. The text it replaced is in the history too.`);
       },
+      flush,
     );
   };
 

@@ -3,7 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { closePanel, openPanel, panelOn } from "./side-panel";
-import { el } from "./ui";
+import { el, placeholder } from "./ui";
 
 export interface Version {
   id: string;
@@ -66,8 +66,10 @@ export function closeHistoryPanel() {
 }
 
 /** Open the history of document `id`. `current()` is its text now;
- *  `restore(text, label)` puts an old version back. */
-export async function openHistoryPanel(id: string, current: () => string, restore: (text: string, label: string) => void) {
+ *  `restore(text, label)` puts an old version back; `save()` writes what
+ *  hasn't been saved yet (the panel shows at once, and lists the versions
+ *  once that's done). */
+export async function openHistoryPanel(id: string, current: () => string, restore: (text: string, label: string) => void, save: () => Promise<void>) {
   const p = el("aside", "source-panel history-panel");
   if (!openPanel("right", p, { onClose: () => (panel = null) })) return;
   panel = p;
@@ -83,14 +85,18 @@ export async function openHistoryPanel(id: string, current: () => string, restor
   const list = el("div", "history-list");
   const view = el("div", "history-view");
   p.append(head, list, view);
+  const loading = placeholder("history-loading", [72, 40, 0, 72, 40, 0, 72, 40]);
+  list.append(loading);
 
   // Anything not yet in history goes in first, so the list is current.
+  await save();
   await invoke("history_commit").catch(() => null);
   const versions = await invoke<Version[]>("history_versions", { id }).catch((e) => {
     view.textContent = String(e);
     return [] as Version[];
   });
   if (panel !== p) return;
+  loading.remove();
   if (!versions.length) {
     list.append(el("p", "history-empty", "No versions yet. Simplesaurus saves one a minute after you stop typing, and when you close the document."));
     return;

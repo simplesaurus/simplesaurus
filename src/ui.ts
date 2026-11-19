@@ -195,6 +195,22 @@ export function placeholder(cls: string, widths: number[]): HTMLElement {
   return box;
 }
 
+/** Run `ready` when the pointer rests on `el` (80 ms) or presses it: to make
+ *  what `el` opens ahead of time, so opening it changes the screen at once
+ *  (STYLE.md: Loading). `ready` must be cheap enough not to be noticed. */
+export function whenPointerRests(el: HTMLElement, ready: () => void) {
+  let timer = 0;
+  el.addEventListener("pointerenter", () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(ready, 80);
+  });
+  el.addEventListener("pointerleave", () => clearTimeout(timer));
+  el.addEventListener("pointerdown", () => {
+    clearTimeout(timer);
+    ready();
+  }, true);
+}
+
 /** Resolves once what's on screen now has been drawn: before work that
  *  holds the window up, so the change that started it shows first. */
 export const nextPaint = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
