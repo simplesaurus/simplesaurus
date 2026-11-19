@@ -221,6 +221,7 @@ fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, Stri
     // What each file becomes (None: deleted).
     let mut writes: Vec<(String, Option<Vec<u8>>)> = Vec::new();
     let mut with_suggestions = Vec::new();
+    let mut clashes = Vec::new();
     let all: BTreeSet<String> = files(&ours).union(&files(&theirs)).cloned().collect();
     for path in &all {
         let o = blob(&repo, &ours, path);
@@ -239,6 +240,7 @@ fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, Stri
                         let m = merge::merge3(&b, &o, &t);
                         if m.conflicts > 0 {
                             with_suggestions.push(path.clone());
+                            clashes.push((path.clone(), m.clashes));
                         }
                         Some(m.text.into_bytes())
                     }
@@ -282,6 +284,11 @@ fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, Stri
         }
     }
     let changed: Vec<String> = writes.into_iter().map(|(p, _)| p).collect();
+    // The clashes, for the conflict editor (by their paths in the library).
+    let from = remote.author().name().unwrap_or("").to_owned();
+    for (path, c) in clashes {
+        crate::conflicts::record(&h.root, &format!("{}{path}", h.prefix), &from, c)?;
+    }
 
     // Record it: the remote's commit moved to, or a merge of both.
     let mut index = repo.index().map_err(|e| e.to_string())?;
@@ -349,6 +356,12 @@ mod tests {
         assert!(merged.contains("First, from A."), "{merged}");
         assert!(merged.contains("Third, from B."), "{merged}");
         assert!(merged.contains("Second, <!--del-->B's <!--/del--><!--add: A's -->way."), "{merged}");
+        // The clash is recorded for the conflict editor, with what the file holds there.
+        let waiting = crate::conflicts::list(&b);
+        assert_eq!((waiting.len(), waiting[0].path.as_str(), waiting[0].from.as_str()), (1, "notes.md", "A"));
+        let clash = &waiting[0].clashes[0];
+        assert_eq!((clash.ours.as_str(), clash.theirs.as_str(), clash.base.as_str()), ("Second, B's way.", "Second, A's way.", "Second."));
+        assert!(merged.contains(&clash.merged));
         assert!(b.join("only-a.md").exists());
 
         // A gets the merge back.

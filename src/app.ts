@@ -31,6 +31,7 @@ import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg } from "./settings";
 import { joinOrgDocument } from "./org-live";
+import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
 import { grammar } from "./grammar";
 import guide from "./docs/guide.md?raw";
 import { reviewSchema, stripReview } from "./review/model";
@@ -716,6 +717,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     if (left !== null) await rejoinKept(currentId, markdown, left);
   }
   loaded = editorView().state.doc;
+  void showConflicts();
   // Back from a kept document with others' changes: the file gets them now.
   if (hosting && currentId) {
     last = currentText();
@@ -784,10 +786,29 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
   if (shared === fileText) return;
   const base = await invoke<string | null>("org_base", { path: inner }).catch(() => null);
   if (base !== null && fileText !== base) {
-    const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours: fileText, theirs: shared });
+    const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours: fileText, theirs: shared, path: id });
     replaceText(m.text);
+    if (m.conflicts) void showConflicts();
     toast(m.conflicts ? "Your changes made offline were merged with everyone's; where they met someone else's, theirs are shown as suggestions." : "Your changes made offline were merged with everyone's.");
   }
+}
+
+/** The bar for clashes waiting in the open document, if any: Resolve opens
+ *  the conflict editor (conflicts.ts). */
+async function showConflicts() {
+  const id = currentId;
+  if (!id || !crepe || readOnly) return;
+  document.querySelector(".conflict-bar")?.remove();
+  const rec = await clashesIn(id, currentText());
+  if (!rec || currentId !== id) return;
+  const bar = conflictBar(rec, () =>
+    openConflictEditor(rec, {
+      text: async () => currentText(),
+      apply: async (t) => replaceText(t),
+      done: () => bar.remove(),
+    }),
+  );
+  document.querySelector(".doc-bar")?.after(bar);
 }
 
 /** Rejoin a kept document: the server's copy (everyone's changes) becomes
@@ -809,8 +830,9 @@ async function rejoinKept(id: string, fileText: string, left: string) {
   presenceFor?.(h.conn);
   const shared = currentText();
   if (fileText !== left && fileText !== shared) {
-    const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base: left, ours: fileText, theirs: shared });
+    const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base: left, ours: fileText, theirs: shared, path: id });
     replaceText(m.text);
+    if (m.conflicts) void showConflicts();
     toast(m.conflicts ? "Back in the shared document. Your changes made while away were merged; where they met someone else's, theirs are shown as suggestions." : "Back in the shared document. Your changes made while away were merged with everyone's.");
   } else if (shared !== fileText) toast("Back in the shared document, with everyone's changes while you were away.");
 }
@@ -928,9 +950,10 @@ async function onLibraryChanged(ids: string[]) {
     const base = diskText ?? text;
     diskText = text;
     const ours = currentText();
-    const m = ours === base ? { text, conflicts: 0 } : await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: text });
+    const m = ours === base ? { text, conflicts: 0 } : await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: text, path: id, from: "Outside Simplesaurus" });
     if (id !== currentId || !crepe) return;
     replaceText(m.text);
+    if (m.conflicts) void showConflicts();
     toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
     return;
   }

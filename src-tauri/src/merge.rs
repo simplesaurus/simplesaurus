@@ -102,21 +102,35 @@ fn matches(a: &[String], b: &[String]) -> Vec<Option<usize>> {
 pub struct Merged {
     pub text: String,
     pub conflicts: usize,
+    /// Each place both sides changed (for the conflict editor).
+    pub clashes: Vec<Clash>,
+}
+
+/// A place both sides changed differently: the text before either change,
+/// each side's, and what the merge wrote there (ours, with theirs as
+/// suggestions). Line-based, without the trailing newline.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct Clash {
+    pub base: String,
+    pub ours: String,
+    pub theirs: String,
+    pub merged: String,
 }
 
 /// Merge `ours` and `theirs`, both descended from `base`.
 pub fn merge3(base: &str, ours: &str, theirs: &str) -> Merged {
     if ours == theirs || theirs == base {
-        return Merged { text: ours.to_owned(), conflicts: 0 };
+        return Merged { text: ours.to_owned(), conflicts: 0, clashes: vec![] };
     }
     if ours == base {
-        return Merged { text: theirs.to_owned(), conflicts: 0 };
+        return Merged { text: theirs.to_owned(), conflicts: 0, clashes: vec![] };
     }
     let (b, o, t) = (units(base), units(ours), units(theirs));
     let mo = matches(&b, &o);
     let mt = matches(&b, &t);
     let mut out: Vec<String> = Vec::new();
     let mut conflicts = 0;
+    let mut clashes = Vec::new();
     let (mut i, mut j, mut k) = (0, 0, 0);
     loop {
         // The next base line both sides kept (in order): a stable point.
@@ -132,7 +146,9 @@ pub fn merge3(base: &str, ours: &str, theirs: &str) -> Merged {
             out.extend_from_slice(oc);
         } else {
             conflicts += 1;
-            out.extend(suggest(oc, tc));
+            let merged = suggest(oc, tc);
+            clashes.push(Clash { base: bc.join("\n"), ours: oc.join("\n"), theirs: tc.join("\n"), merged: merged.join("\n") });
+            out.extend(merged);
         }
         match stable {
             Some(_) => {
@@ -150,7 +166,7 @@ pub fn merge3(base: &str, ours: &str, theirs: &str) -> Merged {
     if ours.ends_with('\n') {
         text.push_str(nl);
     }
-    Merged { text, conflicts }
+    Merged { text, conflicts, clashes }
 }
 
 /// A line's Markdown lead ("## ", "- ", "> ", "1. ") and its text.

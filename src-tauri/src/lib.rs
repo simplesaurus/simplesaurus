@@ -10,6 +10,7 @@ mod share;
 mod trash;
 mod history;
 mod merge;
+mod conflicts;
 mod code_cite;
 mod local_ai;
 mod attachments;
@@ -122,9 +123,32 @@ fn history_read(version: String, path: String) -> Result<String, String> {
 /// Merge two versions of a document from a common one (merge.rs): for a
 /// kept document whose file changed while its owner was away.
 #[tauri::command]
-fn merge_text(base: String, ours: String, theirs: String) -> serde_json::Value {
+fn merge_text(base: String, ours: String, theirs: String, path: Option<String>, from: Option<String>) -> Result<serde_json::Value, String> {
     let m = merge::merge3(&base, &ours, &theirs);
-    serde_json::json!({ "text": m.text, "conflicts": m.conflicts })
+    // Clashes in a document are kept for the conflict editor.
+    if let Some(p) = path.filter(|p| valid_id(p)) {
+        conflicts::record(&library_dir()?, &p, from.as_deref().unwrap_or(""), m.clashes)?;
+    }
+    Ok(serde_json::json!({ "text": m.text, "conflicts": m.conflicts }))
+}
+
+/// Documents with clashes waiting to be resolved (newest first).
+#[tauri::command(async)]
+fn conflicts_list() -> Result<Vec<conflicts::Record>, String> {
+    Ok(conflicts::list(&library_dir()?))
+}
+
+/// A document's clashes waiting, if any.
+#[tauri::command(async)]
+fn conflict_get(path: String) -> Result<Option<conflicts::Record>, String> {
+    Ok(conflicts::get(&library_dir()?, &path))
+}
+
+/// A document's clashes are dealt with.
+#[tauri::command(async)]
+fn conflict_clear(path: String) -> Result<(), String> {
+    conflicts::clear(&library_dir()?, &path);
+    Ok(())
 }
 
 // ----------------------------------------------------------- sharing server
@@ -372,6 +396,9 @@ pub fn run() {
             org_sync,
             server_admin,
             org_live,
+            conflicts_list,
+            conflict_get,
+            conflict_clear,
             org_base,
             history_set_remote,
             history_versions,

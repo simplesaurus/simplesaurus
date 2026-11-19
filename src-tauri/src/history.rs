@@ -64,6 +64,10 @@ pub struct Hist {
     pub work: PathBuf,
     pub git_dir: PathBuf,
     exclude: String,
+    /// The library folder, and what a path in this history has in front of
+    /// it there ("" for the library's own; "Acme/" for the organisation's).
+    pub root: PathBuf,
+    pub prefix: String,
 }
 
 impl Hist {
@@ -73,13 +77,13 @@ impl Hist {
         if let Some(f) = org_folder(root) {
             exclude.push_str(&format!("/{f}/\n"));
         }
-        Hist { work: root.to_path_buf(), git_dir: root.join(DIR).join(GIT_DIR), exclude }
+        Hist { work: root.to_path_buf(), git_dir: root.join(DIR).join(GIT_DIR), exclude, root: root.to_path_buf(), prefix: String::new() }
     }
 
     /// The organisation's shared folder's, if the library has one.
     pub fn org(root: &Path) -> Option<Hist> {
         let f = org_folder(root)?;
-        Some(Hist { work: root.join(f), git_dir: root.join(DIR).join("org.git"), exclude: EXCLUDE.to_owned() })
+        Some(Hist { work: root.join(&f), git_dir: root.join(DIR).join("org.git"), exclude: EXCLUDE.to_owned(), root: root.to_path_buf(), prefix: format!("{f}/") })
     }
 }
 
