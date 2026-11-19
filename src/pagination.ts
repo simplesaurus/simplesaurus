@@ -155,6 +155,36 @@ export function layout(boxes: Box[], height = A4_LONG - 2 * MARGIN): { breaks: P
   return { breaks, lastUsed: usedBy(pageStart, boxes.length) };
 }
 
+// Measuring after an edit (the plugin's measure): only from the page
+// before the edit, down to where the pages come back into step.
+
+/** How many of the last measure's `old` breaks still stand after an edit
+ *  from `editedFrom`: those up to the start of the page before the edited
+ *  one (the edit may let that page take more). Measuring goes a block at a
+ *  time, so only a page that starts between two top-level blocks (`between`)
+ *  can be measured from. */
+export function breaksToKeep(old: PageBreak[], editedFrom: number, between: (b: PageBreak) => boolean): number {
+  let k = -1;
+  old.forEach((b, i) => between(b) && b.pos < editedFrom && (k = i));
+  let prev = k - 1;
+  while (prev >= 0 && !between(old[prev])) prev--;
+  return Math.max(0, prev + 1);
+}
+
+/** Where breaks measured again (`found`) come back into step with the last
+ *  measure's (`old`): the first after the edit (past `editedTo`) that starts
+ *  a page at the same block with the same space left. Every page after it
+ *  is as it was, so its old breaks (`tail`) stand. Null: not yet. */
+export function rejoin(found: PageBreak[], old: PageBreak[], editedTo: number): { found: PageBreak[]; tail: PageBreak[] } | null {
+  for (let i = 0; i < found.length; i++) {
+    const b = found[i];
+    if (b.pos <= editedTo || b.line !== undefined) continue;
+    const j = old.findIndex((o) => o.pos === b.pos && o.line === undefined && Math.abs(o.fill - b.fill) < 1);
+    if (j >= 0) return { found: found.slice(0, i + 1), tail: old.slice(j + 1) };
+  }
+  return null;
+}
+
 function breakWidget(br: PageBreak) {
   return () => {
     const el = document.createElement("div");
@@ -672,16 +702,8 @@ export const pagination = $prose(
             const old = pagesKey.getState(view.state)!.breaks;
             let keep = 0;
             if (!wholeDoc && edited) {
-              // (A page that starts between two blocks, not inside a code
-              // block, table or list: measuring goes a whole block at a time.)
               const size = view.state.doc.content.size;
-              const between = (b: PageBreak) => b.line === undefined && b.pos <= size && view.state.doc.resolve(b.pos).depth === 0;
-              let k = -1;
-              old.forEach((b, i) => between(b) && b.pos < edited.from && (k = i));
-              // The page before, which the edit may let take more.
-              let prevPage = k - 1;
-              while (prevPage >= 0 && !between(old[prevPage])) prevPage--;
-              keep = Math.max(0, prevPage + 1);
+              keep = breaksToKeep(old, edited.from, (b) => b.line === undefined && b.pos <= size && view.state.doc.resolve(b.pos).depth === 0);
             }
             const startAt = keep ? old[keep - 1].pos : 0;
             const blocks: [PMNode, number][] = [];
@@ -697,13 +719,9 @@ export const pagination = $prose(
               for (const end = Math.min(blocks.length, i + 24); i < end; i++) boxesOf(blocks[i][0], blocks[i][1], boxes);
               ({ breaks: found, lastUsed } = layout(boxes, height));
               if (wholeDoc || !edited || i >= blocks.length) continue;
-              const same = found.findIndex(
-                (b) => b.pos > edited.to && b.line === undefined && old.some((o) => o.pos === b.pos && o.line === undefined && Math.abs(o.fill - b.fill) < 1),
-              );
-              if (same >= 0) {
-                const from = old.findIndex((o) => o.pos === found[same].pos && o.line === undefined);
-                tail = old.slice(from + 1);
-                found = found.slice(0, same + 1);
+              const joined = rejoin(found, old, edited.to);
+              if (joined) {
+                ({ found, tail } = joined);
                 break;
               }
             }

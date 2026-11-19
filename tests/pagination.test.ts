@@ -7,7 +7,7 @@ import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import { getMarkdown } from "@milkdown/kit/utils";
 import { serializerCtx } from "@milkdown/kit/core";
-import { layout, withPageBreaks, A4_LONG as PAGE_H, MARGIN, type Box } from "../src/pagination";
+import { breaksToKeep, layout, rejoin, withPageBreaks, A4_LONG as PAGE_H, MARGIN, type Box } from "../src/pagination";
 
 const CONTENT = PAGE_H - 2 * MARGIN;
 /** Blocks of the given heights, 10px apart. */
@@ -108,5 +108,34 @@ describe("layout over a long document", () => {
     // 10 blocks (600px) per page: a break before blocks 10, 20 and 30.
     expect(breaks.map((b) => b.pos)).toEqual([10, 20, 30]);
     expect(breaks.every((b) => b.fill === 0)).toBe(true);
+  });
+});
+
+describe("measuring again after an edit", () => {
+  const br = (pos: number, fill = 10, line?: number) => ({ pos, fill, page: 0, ...(line !== undefined ? { line } : {}) });
+  const old = [br(100), br(200), br(250, 10, 3), br(300), br(400)];
+  const anywhere = (b: { line?: number }) => b.line === undefined;
+
+  it("keeps the breaks above the page before the edited one", () => {
+    // Edited on the page starting at 300: measured again from 200.
+    expect(breaksToKeep(old, 350, anywhere)).toBe(2);
+    // On the first or second page: from the start.
+    expect(breaksToKeep(old, 50, anywhere)).toBe(0);
+    expect(breaksToKeep(old, 150, anywhere)).toBe(0);
+  });
+
+  it("only measures from a page that starts between blocks", () => {
+    // The page before the edited one starts inside a code block (line 3),
+    // and the one at 200 can't be measured from either: from 100.
+    expect(breaksToKeep(old, 350, (b) => anywhere(b) && b.pos !== 200)).toBe(1);
+  });
+
+  it("rejoins where a page starts at the same block, with the same space left", () => {
+    const found = [br(300, 4), br(400), br(470)];
+    expect(rejoin(found, old, 320)).toEqual({ found: [br(300, 4), br(400)], tail: [] });
+    // Not before the edit's end, and not where the space left differs.
+    expect(rejoin([br(300)], old, 320)).toBeNull();
+    expect(rejoin([br(400, 30)], old, 320)).toBeNull();
+    expect(rejoin([br(300)], old, 250)).toEqual({ found: [br(300)], tail: [br(400)] });
   });
 });
