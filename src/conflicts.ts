@@ -40,10 +40,12 @@ export const waiting = (rec: ConflictRecord, text: string) => rec.clashes.filter
 
 /** A document's clashes still waiting; a record whose clashes have all been
  *  dealt with (by hand) is cleared. */
-export async function clashesIn(path: string, text: string): Promise<ConflictRecord | null> {
+export async function clashesIn(path: string, text: () => string): Promise<ConflictRecord | null> {
   const rec = await invoke<ConflictRecord | null>("conflict_get", { path }).catch(() => null);
   if (!rec) return null;
-  const left = waiting(rec, text);
+  // (The document's text only when there's a record: in a long one, making
+  // it takes a moment, on every opening otherwise.)
+  const left = waiting(rec, text());
   if (!left.length) {
     await invoke("conflict_clear", { path }).catch(() => {});
     return null;

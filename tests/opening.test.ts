@@ -13,11 +13,11 @@ describe("opening in pieces", () => {
     expect(splitForOpening("# A\n\nText.\n")).toEqual({ head: "# A\n\nText.\n", tail: "", rest: [] });
   });
 
-  it("splits a long one before headings, and the pieces make the file", () => {
+  it("splits a long one before headings and plain paragraphs, and the pieces make the file", () => {
     const o = splitForOpening(guide);
     expect(guide.length).toBeGreaterThan(SPLIT_FROM);
     expect(o.rest.length).toBeGreaterThan(3);
-    for (const piece of o.rest) expect(piece).toMatch(/^#{1,6} /);
+    for (const piece of o.rest) expect(piece).toMatch(/^(#{1,6} |\p{L})/u);
     const body = o.tail ? o.head.slice(0, o.head.lastIndexOf(o.tail)) : o.head;
     expect(words([body, ...o.rest, o.tail].join("\n\n"))).toBe(words(guide));
   });

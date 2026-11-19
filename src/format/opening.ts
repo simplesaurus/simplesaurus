@@ -1,9 +1,11 @@
 // Opening a long document in pieces (app.ts): the editor is made with its
 // start, so it's on screen at once, and the rest goes in a section at a
 // time in the moments after. The pieces must make exactly the document the
-// whole file would, so a piece only ever ends before a heading (which
-// always starts a new block: no list, quote or paragraph is cut in two),
-// never inside a code fence or a comment.
+// whole file would, so a piece only ever ends where a block starts that
+// can't belong to what's before it: a heading, or a plain paragraph (a line
+// at the left margin starting with a letter, after a blank line: that ends
+// any list, quote, table or footnote above it). Never inside a code fence
+// or a comment.
 //
 // What the start needs from the end of the file goes with it: footnote
 // definitions (so citations read right at once) and the hidden blocks
@@ -23,22 +25,24 @@ export interface Opening {
 export const SPLIT_FROM = 20_000;
 /** About a screenful and more, then pieces about this size. */
 const FIRST = 4_000;
-const PIECE = 6_000;
+const PIECE = 1_500;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,}|\$\$)/;
 /** At the start of the line: indented, it may be inside a list item. */
 const HEADING = /^#{1,6}(\s|$)/;
 const DEFINITION = /^ {0,3}\[\^?[^\]\n]+\]:/;
+/** A plain paragraph's first line (not a list item, quote, table or code). */
+const PARAGRAPH = /^\p{L}/u;
 
 /** The file's top-level blocks (separated by blank lines), each with
  *  whether a heading starts it, keeping code fences and comments whole. */
-function blocks(md: string): { text: string; heading: boolean }[] {
-  const out: { text: string; heading: boolean }[] = [];
+function blocks(md: string): { text: string; heading: boolean; paragraph: boolean }[] {
+  const out: { text: string; heading: boolean; paragraph: boolean }[] = [];
   let cur: string[] = [];
   let fence: string | null = null;
   let comment = false;
   const end = () => {
-    if (cur.length) out.push({ text: cur.join("\n"), heading: HEADING.test(cur[0]) });
+    if (cur.length) out.push({ text: cur.join("\n"), heading: HEADING.test(cur[0]), paragraph: PARAGRAPH.test(cur[0]) });
     cur = [];
   };
   for (const line of md.split("\n")) {
@@ -78,21 +82,17 @@ export function splitForOpening(md: string): Opening {
   while (t > 0 && (DEFINITION.test(all[t - 1].text) || all[t - 1].text.trimStart().startsWith("<!--"))) t--;
   const body = all.slice(0, t);
   const tail = all.slice(t).map((b) => b.text).join("\n\n");
-  // Sections: a new one at each heading.
-  const sections: string[][] = [];
-  for (const b of body) {
-    if (b.heading || !sections.length) sections.push([]);
-    sections[sections.length - 1].push(b.text);
-  }
+  // Pieces: whole sections while they fit; a long section is cut before
+  // a plain paragraph.
   const pieces: string[] = [];
   let cur = "";
-  for (const s of sections.map((x) => x.join("\n\n"))) {
+  for (const b of body) {
     const limit = pieces.length ? PIECE : FIRST;
-    if (cur && cur.length >= limit) {
+    if (cur && cur.length >= limit && (b.heading || b.paragraph)) {
       pieces.push(cur);
       cur = "";
     }
-    cur = cur ? `${cur}\n\n${s}` : s;
+    cur = cur ? `${cur}\n\n${b.text}` : b.text;
   }
   if (cur) pieces.push(cur);
   if (pieces.length < 2) return { head: md, tail: "", rest: [] };

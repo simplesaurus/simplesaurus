@@ -71,15 +71,26 @@ const app = document.getElementById("app")!;
 // Opening a document and going home happen one at a time: a second request
 // (a click while an agent's change reopens the document, say) waits for the
 // first, so there is never more than one editor.
+// A request made while another is unfinished (Back while a long document is
+// still filling in) makes that one stop at its next step: it doesn't wait
+// for it to finish. `now` runs at once, at the request: what can change on
+// screen before then.
 let navigating: Promise<unknown> = Promise.resolve();
-function queued<A extends unknown[]>(run: (...a: A) => Promise<void>) {
+let navSeq = 0;
+/** Whether navigation `seq` has been overtaken by a newer request. */
+const superseded = (seq: number) => seq !== navSeq;
+function queued<A extends unknown[]>(run: (...a: A) => Promise<void>, now?: (...a: A) => void) {
   return (...a: A): Promise<void> => {
+    navSeq++;
+    now?.(...a);
     const next = navigating.then(() => run(...a));
     navigating = next.catch(() => {});
     return next;
   };
 }
-const showHome = queued(showHomeNow);
+// The home page as it was, at the press (unless people are in a shared
+// document: that asks first).
+const showHome = queued(showHomeNow, () => void (crepe && !hosting && showLastHome(app)));
 export const openEditor = queued(openEditorNow);
 setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide(), prepare, opening: showOpening });
 onLibraryMoved(() => void showHome());
@@ -519,8 +530,10 @@ export function showOpening(title: string, template = false) {
 }
 
 async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
+  const seq = navSeq;
   if (!(await mayEndSharing("open another document"))) return;
   await closeEditor();
+  if (superseded(seq)) return;
   guest = joined ?? null;
   const role = roleFor(id, guest);
   readOnly = !!builtIn || role === "view";
@@ -540,6 +553,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   let markdown: string;
   try {
     markdown = builtIn ? builtIn.markdown : guest ? "" : await invoke<string>("read_doc", { id });
+    if (superseded(seq)) return;
   } catch (e) {
     toast(`Couldn't open it: ${errorText(e)}`);
     void showHome();
@@ -675,12 +689,17 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   await nextPaint();
   await crepe.create();
   loading.remove();
+  if (superseded(seq)) return;
   // The rest of a long document, a piece per frame (its start is on screen).
   // Not editable until it's all in: what's typed meanwhile would be lost.
   if (opening.rest.length) {
     const me = crepe;
     me.setReadonly(true);
-    if (!(await fillIn((f) => me.editor.action(f), opening, () => crepe === me))) return;
+    if (!(await fillIn((f) => me.editor.action(f), opening, () => crepe === me && !superseded(seq)))) return;
+    // The pieces aren't edits: nothing to save (that would make the
+    // document into file text, in a long one a moment's work, for nothing).
+    clearTimeout(changeTimer);
+    catchUp = null;
     if (!readOnly) me.setReadonly(false);
   }
   // The attachments panel as it was left for this document.
@@ -800,7 +819,7 @@ async function showConflicts() {
   const id = currentId;
   if (!id || !crepe || readOnly) return;
   document.querySelector(".conflict-bar")?.remove();
-  const rec = await clashesIn(id, currentText());
+  const rec = await clashesIn(id, currentText);
   if (!rec || currentId !== id) return;
   const bar = conflictBar(rec, () =>
     openConflictEditor(rec, {

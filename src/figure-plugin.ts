@@ -31,16 +31,28 @@ const isImage = (n: PMNode | null | undefined) =>
   !!n && (n.type.name === "image-block" || n.type.name === "code_block" || (n.type.name === "paragraph" && n.childCount === 1 && n.firstChild!.type.name === "image"));
 const CAPTION = /^Figure (\d+|\?)\.\s*/;
 
+/** The figure a top-level node's hidden comment describes, if it is one.
+ *  Remembered per node: an edit leaves every other block the same object,
+ *  so typing doesn't read every figure's comment again. */
+const metaOf = new WeakMap<PMNode, ReturnType<typeof figuresIn>[number] | null>();
+function figureMeta(node: PMNode) {
+  let meta = metaOf.get(node);
+  if (meta === undefined) {
+    // A comment on its own line is a paragraph holding one html node.
+    const html = node.type.name === "html" ? node : node.type.name === "paragraph" && node.childCount === 1 && node.firstChild!.type.name === "html" ? node.firstChild! : null;
+    meta = html ? (figuresIn(String(html.attrs.value).trim())[0] ?? null) : null;
+    metaOf.set(node, meta);
+  }
+  return meta;
+}
+
 /** The figures, in order, found by their hidden comments. */
 export function figuresOf(doc: PMNode): FigureInDoc[] {
   const out: FigureInDoc[] = [];
   const kids: { node: PMNode; pos: number }[] = [];
   doc.forEach((node, pos) => kids.push({ node, pos }));
   kids.forEach(({ node, pos }, i) => {
-    // A comment on its own line is a paragraph holding one html node.
-    const html = node.type.name === "html" ? node : node.type.name === "paragraph" && node.childCount === 1 && node.firstChild!.type.name === "html" ? node.firstChild! : null;
-    if (!html) return;
-    const meta = figuresIn(String(html.attrs.value).trim())[0];
+    const meta = figureMeta(node);
     if (!meta) return;
     const cap = kids[i - 1] && CAPTION.test(kids[i - 1].node.textContent) ? kids[i - 1] : null;
     const imgAt = cap ? i - 2 : i - 1;
