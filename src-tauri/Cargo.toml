@@ -2,6 +2,8 @@
 name = "simplesaurus"
 version = "0.1.0"
 edition = "2021"
+# The app; src/bin/simplesaurus-ai.rs is a helper for the command line (cli/).
+default-run = "simplesaurus"
 
 [lib]
 name = "simplesaurus_lib"

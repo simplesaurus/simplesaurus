@@ -11,7 +11,7 @@ mod trash;
 mod history;
 mod merge;
 mod code_cite;
-mod local_ai;
+pub mod local_ai;
 mod attachments;
 mod pdf;
 mod sync;
