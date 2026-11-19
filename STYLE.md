@@ -92,6 +92,16 @@ Rules:
 - Errors say what happened and what to do, in one line, with a text button
   to fix it when there is one ("Download it in Settings → Local AI").
 
+## Loading
+
+- A click changes the screen at once: the new screen's frame (bars,
+  buttons, panels) appears straight away, and grey placeholder bars
+  (`placeholder()` in `ui.ts`) stand where its content is still coming.
+  Never leave a click with no visible answer while work runs.
+- Work that holds the window up (opening a long document) starts after
+  `await nextPaint()`, so the change that started it is drawn first.
+- Placeholders pulse gently, and not at all with reduced motion.
+
 ## Words
 
 - Sentence case everywhere: "Check all for AI", not "Check All For AI".

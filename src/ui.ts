@@ -131,6 +131,26 @@ export function showMenu(at: HTMLElement | { x: number; y: number }, items: Menu
   if (anchored) menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
 }
 
+// ------------------------------------------------------------ loading
+
+/** Grey bars where content is coming (STYLE.md: Loading): one per entry of
+ *  `widths` (percent of the line), the first drawn as a heading. */
+export function placeholder(cls: string, widths: number[]): HTMLElement {
+  const box = el("div", `placeholder ${cls}`);
+  box.setAttribute("aria-busy", "true");
+  box.setAttribute("aria-label", "Loading");
+  widths.forEach((w, i) => {
+    const bar = el("span", i === 0 ? "placeholder-bar placeholder-head" : "placeholder-bar");
+    bar.style.width = `${w}%`;
+    box.append(bar);
+  });
+  return box;
+}
+
+/** Resolves once what's on screen now has been drawn: before work that
+ *  holds the window up, so the change that started it shows first. */
+export const nextPaint = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
+
 // ----------------------------------------------------------------- dialogs
 
 /** Show `dialog` over the app. Escape or a click outside it closes it

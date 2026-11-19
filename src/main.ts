@@ -1,6 +1,6 @@
 // First: in a browser that opened a share link, it stands in for the backend.
 import { wordCounter } from "./word-count";
-import { h, iconButton, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
+import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON } from "./icons";
 import { renderHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
 import { guestToken } from "./guest-shim";
@@ -429,6 +429,9 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   };
 
   const root = h("div", { class: "editor-root" });
+  // The text's place on the page until the editor has drawn it.
+  const loading = placeholder("doc-placeholder", [55, 100, 96, 98, 64, 0, 100, 97, 92, 99, 45]);
+  root.append(loading);
   app.replaceChildren(
     h(
       "div",
@@ -532,6 +535,9 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     }));
   // Baseline set once the document has finished loading (including turning
   // review markers into marks), so merely opening a file never rewrites it.
+  // It's turned into text at the first edit, not on opening: in a long
+  // document that takes a while.
+  let loaded: ProseNode | null = null;
   let last: string | null = null;
   // Every change to the document, including other people's in a shared
   // document. (Milkdown's own change listener skips changes kept out of the
@@ -539,8 +545,9 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   // would never save them.)
   let changeTimer = 0;
   const changed = (ctx: Ctx, doc: ProseNode) => {
-    if (last === null) return;
+    if (!loaded) return;
     const md = metaToEnd(fileMarkdown(ctx, doc));
+    last ??= metaToEnd(fileMarkdown(ctx, loaded));
     // A guest: the host saves; just keep the title current.
     if (guest) {
       if (titleEl) titleEl.textContent = titleOf(md);
@@ -579,7 +586,11 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
         }),
     ),
   );
+  // The page and its placeholder are drawn first: building the editor
+  // holds the window up for a moment in a long document.
+  await nextPaint();
   await crepe.create();
+  loading.remove();
   // The attachments panel as it was left for this document.
   attachCount();
   const unwatchAttachments = onAttachmentsChange(() => (attachBtn.isConnected ? attachCount() : unwatchAttachments()));
@@ -608,11 +619,14 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     const left = await keptBaseline(currentId);
     if (left !== null) await rejoinKept(currentId, markdown, left);
   }
-  last = currentText();
+  loaded = editorView().state.doc;
   // Back from a kept document with others' changes: the file gets them now.
-  if (hosting && currentId && last !== markdown) {
-    pending = last;
-    void flush();
+  if (hosting && currentId) {
+    last = currentText();
+    if (last !== markdown) {
+      pending = last;
+      void flush();
+    }
   }
   editorView().focus();
 }
