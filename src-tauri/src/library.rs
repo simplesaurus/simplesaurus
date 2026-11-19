@@ -736,6 +736,9 @@ mod tests {
     fn slugs() {
         assert_eq!(slugify("Spike: Redis vs. Valkey!"), "spike-redis-vs-valkey");
         assert_eq!(slugify("🔥🔥"), "untitled");
+        // The command (cli/core.ts slugify) is tested with the same titles.
+        assert_eq!(slugify("हिन्दी नोट्स"), "हिन-दी-नोट-स");
+        assert_eq!(slugify("Ⓐ test"), "ⓐ-test");
     }
 
     #[test]

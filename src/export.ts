@@ -8,7 +8,6 @@
 //   PDF                 the web page, printed (the print dialog saves PDFs)
 
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
 import { STYLES, isAuthorDate, type CitationStyle } from "./citestyle";
 import { PRESETS, buildDocument, type PaperSpec, type PresetId } from "./print";
 import { toast, openOverlay, fromHtml } from "./ui";
@@ -226,14 +225,14 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     const f = FORMATS.find((x) => x.id === o.format)!;
     const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
     if (o.format === "pdf") {
-      const path = await save({ defaultPath: `${base}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] }).catch(() => null);
-      if (!path) return;
       const paper = paperFor(o.paper, src.layout);
       const html = buildDocument(src.markdown(effective()), { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false });
       go.disabled = true;
       go.textContent = "Making the PDF…";
       try {
-        await invoke("export_pdf", { html, path, widthMm: paper.width, heightMm: paper.height });
+        // The Save dialog is shown by the app itself (null: cancelled).
+        const path = await invoke<string | null>("export_pdf", { html, name: `${base}.pdf`, widthMm: paper.width, heightMm: paper.height });
+        if (!path) return;
         toast(`Saved ${path}`);
         close();
       } catch (e) {

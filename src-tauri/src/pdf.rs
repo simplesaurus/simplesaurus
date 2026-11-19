@@ -10,9 +10,20 @@ use tauri::AppHandle;
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
-pub async fn export_pdf(app: AppHandle, html: String, path: String, width_mm: f64, height_mm: f64) -> Result<(), String> {
+pub async fn export_pdf(app: AppHandle, html: String, name: String, width_mm: f64, height_mm: f64) -> Result<Option<String>, String> {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
     use webkit2gtk::{LoadEvent, PrintOperationExt, WebViewExt};
+
+    // Where to save it: asked here, so the window can't name any other path.
+    let picker = app.clone();
+    let chosen = tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        picker.dialog().file().set_file_name(&name).add_filter("PDF", &["pdf"]).blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(chosen) = chosen else { return Ok(None) };
+    let path = chosen.into_path().map_err(|e| e.to_string())?.display().to_string();
 
     let label = format!("pdf-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
     let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External("about:blank".parse().unwrap()))
@@ -72,7 +83,7 @@ pub async fn export_pdf(app: AppHandle, html: String, path: String, width_mm: f6
     let result = tokio::time::timeout(std::time::Duration::from_secs(90), rx).await;
     let _ = app.get_webview_window(&label).map(|w| w.destroy());
     match result {
-        Ok(Ok(r)) => r,
+        Ok(Ok(r)) => r.map(|()| Some(path)),
         Ok(Err(_)) => Err("The PDF wasn't made.".into()),
         Err(_) => Err("Making the PDF took too long.".into()),
     }
@@ -80,6 +91,6 @@ pub async fn export_pdf(app: AppHandle, html: String, path: String, width_mm: f6
 
 #[cfg(not(target_os = "linux"))]
 #[tauri::command]
-pub async fn export_pdf(_app: AppHandle, _html: String, _path: String, _width_mm: f64, _height_mm: f64) -> Result<(), String> {
+pub async fn export_pdf(_app: AppHandle, _html: String, _name: String, _width_mm: f64, _height_mm: f64) -> Result<Option<String>, String> {
     Err("unsupported".into())
 }
