@@ -153,10 +153,16 @@ async fn server_share_close(id: String) -> Result<(), String> {
     server_call(reqwest::Method::DELETE, "/api/rooms", Some(serde_json::json!({ "doc": id, "title": "" })), &url, &key).await.map(|_| ())
 }
 
-/// Write an export where the person chose in the Save dialog.
-#[tauri::command]
-fn write_export(path: String, contents: String) -> Result<(), String> {
-    fs::write(&path, contents).map_err(|e| format!("Couldn't save {path}: {e}"))
+/// Ask where to save an export (the Save dialog, shown from here so the
+/// window can't write anywhere else) and write it there. Returns the path,
+/// or None if the person cancelled.
+#[tauri::command(async)]
+fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: String, contents: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(path) = app.dialog().file().set_file_name(&name).add_filter(&filter, &[extension.as_str()]).blocking_save_file() else { return Ok(None) };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    fs::write(&path, contents).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+    Ok(Some(path.display().to_string()))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -194,7 +200,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             library::take_open_request,
-            write_export,
+            save_export,
             library::save_page_map,
             claude::connect_claude,
             share::share_start,

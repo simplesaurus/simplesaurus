@@ -247,10 +247,9 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
       }
       return;
     }
-    const path = await save({ defaultPath: `${base}.${f.ext}`, filters: [{ name: f.name, extensions: [f.ext] }] }).catch(() => null);
-    if (!path) return;
     try {
-      await invoke("write_export", { path, contents: output() });
+      const path = await invoke<string | null>("save_export", { name: `${base}.${f.ext}`, filter: f.name, extension: f.ext, contents: output() });
+      if (!path) return;
       toast(`Exported to ${path}`);
       close();
     } catch (e) {
