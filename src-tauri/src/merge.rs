@@ -6,15 +6,75 @@
 //! stays and the other side's change is offered as a Simplesaurus suggestion,
 //! to accept or reject in the app. Nothing is lost, and there are no
 //! conflict markers for anyone to untangle.
+//!
+//! A fenced code block or a hidden comment block (a diagram's source, the
+//! app's lists of archived links, attachments and not-claims) is merged as
+//! one unit, never with suggestions inside it: changed on both sides, this
+//! side's stays, except that the app's lists take the lines of both.
 
+use std::sync::LazyLock;
+
+/// Text made safe inside an inline HTML comment, exactly as `enc` in
+/// src/review/format.ts.
 fn enc(s: &str) -> String {
-    // As review/format.ts: safe inside an inline HTML comment.
-    s.replace("&#45;", "&amp;#45;").replace("--", "-&#45;").replace('\n', " ").trim_end_matches('-').to_owned() + if s.ends_with('-') { "&#45;" } else { "" }
+    static NEWLINES: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\n+").unwrap());
+    let s = s.replace("&#45;", "&amp;#45;").replace("--", "-&#45;");
+    let s = s.strip_suffix('-').map_or(s.clone(), |x| format!("{x}&#45;"));
+    NEWLINES.replace_all(&s, " ").into_owned()
+}
+
+/// The hidden blocks that are lists, one entry a line: merged by taking
+/// every line from both sides.
+const LISTS: &[&str] = &["<!-- simplesaurus:archive", "<!-- simplesaurus:attachments", "<!-- simplesaurus:not-claims"];
+
+/// A text's lines, with each fenced code block and each comment block
+/// spanning several lines made into one unit.
+fn units(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        let t = line.trim_start();
+        let fence = ["```", "~~~"].into_iter().find(|f| t.starts_with(f));
+        let comment = t.starts_with("<!--") && !t.contains("-->");
+        let mut unit = line.to_owned();
+        if fence.is_some() || comment {
+            for next in lines.by_ref() {
+                unit.push('\n');
+                unit.push_str(next);
+                let done = match fence {
+                    Some(f) => next.trim_start().starts_with(f),
+                    None => next.contains("-->"),
+                };
+                if done {
+                    break;
+                }
+            }
+        }
+        out.push(unit);
+    }
+    out
+}
+
+fn is_block(unit: &str) -> bool {
+    unit.contains('\n')
+}
+
+/// Both sides' versions of one of the app's lists: ours, then the lines
+/// only theirs has.
+fn union(ours: &str, theirs: &str) -> String {
+    let body = |b: &str| -> Vec<String> { b.lines().skip(1).filter(|l| l.trim() != "-->").map(str::to_owned).collect() };
+    let mut lines = body(ours);
+    for l in body(theirs) {
+        if !lines.contains(&l) {
+            lines.push(l);
+        }
+    }
+    format!("{}\n{}\n-->", ours.lines().next().unwrap_or_default(), lines.join("\n"))
 }
 
 /// Longest-common-subsequence matches between `a` and `b`: for each line of
 /// `a`, the line of `b` it is matched with.
-fn matches(a: &[&str], b: &[&str]) -> Vec<Option<usize>> {
+fn matches(a: &[String], b: &[String]) -> Vec<Option<usize>> {
     let (n, m) = (a.len(), b.len());
     let mut lcs = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
@@ -52,9 +112,7 @@ pub fn merge3(base: &str, ours: &str, theirs: &str) -> Merged {
     if ours == base {
         return Merged { text: theirs.to_owned(), conflicts: 0 };
     }
-    let b: Vec<&str> = base.lines().collect();
-    let o: Vec<&str> = ours.lines().collect();
-    let t: Vec<&str> = theirs.lines().collect();
+    let (b, o, t) = (units(base), units(ours), units(theirs));
     let mo = matches(&b, &o);
     let mt = matches(&b, &t);
     let mut out: Vec<String> = Vec::new();
@@ -69,16 +127,16 @@ pub fn merge3(base: &str, ours: &str, theirs: &str) -> Merged {
         };
         let (bc, oc, tc) = (&b[i..bi], &o[j..oj], &t[k..tk]);
         if oc == bc {
-            out.extend(tc.iter().map(|s| s.to_string()));
+            out.extend_from_slice(tc);
         } else if tc == bc || oc == tc {
-            out.extend(oc.iter().map(|s| s.to_string()));
+            out.extend_from_slice(oc);
         } else {
             conflicts += 1;
             out.extend(suggest(oc, tc));
         }
         match stable {
             Some(_) => {
-                out.push(b[bi].to_string());
+                out.push(b[bi].clone());
                 i = bi + 1;
                 j = oj + 1;
                 k = tk + 1;
@@ -86,9 +144,11 @@ pub fn merge3(base: &str, ours: &str, theirs: &str) -> Merged {
             None => break,
         }
     }
-    let mut text = out.join("\n");
+    // Lines end as ours do (CRLF on Windows).
+    let nl = if ours.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut text = out.join("\n").replace('\n', nl);
     if ours.ends_with('\n') {
-        text.push('\n');
+        text.push_str(nl);
     }
     Merged { text, conflicts }
 }
@@ -113,7 +173,7 @@ fn plain(line: &str) -> bool {
 
 /// Where both sides changed the same lines: ours, with theirs offered as
 /// suggestions (word by word when the lines pair up).
-fn suggest(ours: &[&str], theirs: &[&str]) -> Vec<String> {
+fn suggest(ours: &[String], theirs: &[String]) -> Vec<String> {
     let pairs = ours.len() == theirs.len() && ours.iter().zip(theirs).all(|(o, t)| plain(o) && plain(t) && split_lead(o).0 == split_lead(t).0);
     if pairs {
         return ours
@@ -128,8 +188,19 @@ fn suggest(ours: &[&str], theirs: &[&str]) -> Vec<String> {
     }
     // Different shapes: keep ours, then theirs as suggested insertions
     // (each text line its own suggested paragraph).
-    let mut out: Vec<String> = ours.iter().map(|s| s.to_string()).collect();
+    let mut out: Vec<String> = ours.to_vec();
     for t in theirs.iter().filter(|t| !t.trim().is_empty()) {
+        // A block: one of the app's lists joins ours; any other block ours
+        // also has (by its first line) stays as ours is.
+        if is_block(t) {
+            let head = t.lines().next().unwrap_or_default();
+            if let Some(o) = out.iter_mut().find(|o| is_block(o) && o.lines().next() == Some(head)) {
+                if LISTS.iter().any(|l| head.trim() == *l) {
+                    *o = union(o, t);
+                }
+                continue;
+            }
+        }
         if !out.last().is_some_and(|l| l.trim().is_empty()) {
             out.push(String::new());
         }
@@ -137,7 +208,7 @@ fn suggest(ours: &[&str], theirs: &[&str]) -> Vec<String> {
             let (lead, text) = split_lead(t);
             out.push(format!("{lead}<!--add: {}-->", enc(text)));
         } else {
-            out.push(t.to_string());
+            out.push(t.clone());
         }
     }
     out
@@ -209,5 +280,53 @@ mod tests {
     fn same_change_on_both_sides_is_not_a_conflict() {
         let ours = BASE.replace("First", "1st");
         assert_eq!(merge3(BASE, &ours, &ours).conflicts, 0);
+    }
+
+    #[test]
+    fn encoding_matches_the_apps() {
+        // Expected values from src/review/format.ts's enc.
+        for (s, want) in [("x--", "x-&#45;"), ("a-", "a&#45;"), ("a---", "a-&#45;&#45;"), ("a\n\nb", "a b"), ("&#45;", "&amp;#45;"), ("one -- two\n", "one -&#45; two "), ("a-\n", "a- ")] {
+            assert_eq!(enc(s), want, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn code_blocks_get_no_suggestions_inside() {
+        let base = "# T\n\n```rust\nlet a = 1;\n```\n\nEnd.\n";
+        let ours = base.replace("let a = 1;", "let a = 2;");
+        let theirs = base.replace("let a = 1;", "let a = 3;");
+        let m = merge3(base, &ours, &theirs);
+        assert_eq!(m.text, ours, "ours stays, whole");
+        // Changed on one side only: taken whole.
+        let m = merge3(base, base, &theirs);
+        assert_eq!(m.text, theirs);
+        let both = merge3(base, &ours.replace("End.", "The end."), &theirs);
+        assert_eq!(both.text, "# T\n\n```rust\nlet a = 2;\n```\n\nThe end.\n");
+    }
+
+    #[test]
+    fn hidden_blocks_stay_whole_and_lists_take_both_sides() {
+        let base = "# T\n\nText.\n\n<!-- simplesaurus:diagram flow 00\nA -> B\n-->\n\n<!-- simplesaurus:attachments\n.attachments/a.pdf | A\n-->\n";
+        let ours = base.replace("A -> B", "A -> C").replace(".attachments/a.pdf | A", ".attachments/a.pdf | A\n.attachments/o.pdf | Ours");
+        let theirs = base.replace("A -> B", "A -> D").replace(".attachments/a.pdf | A", ".attachments/a.pdf | A\n.attachments/t.pdf | Theirs");
+        let m = merge3(base, &ours, &theirs);
+        assert_eq!(
+            m.text,
+            "# T\n\nText.\n\n<!-- simplesaurus:diagram flow 00\nA -> C\n-->\n\n<!-- simplesaurus:attachments\n.attachments/a.pdf | A\n.attachments/o.pdf | Ours\n.attachments/t.pdf | Theirs\n-->\n"
+        );
+        assert!(!m.text.contains("<!--add") && !m.text.contains("<!--del"), "{}", m.text);
+    }
+
+    #[test]
+    fn windows_line_endings_are_kept() {
+        let crlf = |s: &str| s.replace('\n', "\r\n");
+        let ours = BASE.replace("First paragraph.", "First paragraph, edited here.");
+        let theirs = BASE.replace("Third paragraph.", "Third paragraph, edited there.");
+        let m = merge3(&crlf(BASE), &crlf(&ours), &crlf(&theirs));
+        assert_eq!(m.text, crlf("# Notes\n\nFirst paragraph, edited here.\n\nSecond paragraph.\n\nThird paragraph, edited there.\n"));
+        // A CRLF side against an LF base still lines up.
+        let m = merge3(BASE, &crlf(&ours), &theirs);
+        assert_eq!(m.conflicts, 0);
+        assert!(m.text.ends_with("edited there.\r\n"), "{:?}", m.text);
     }
 }
