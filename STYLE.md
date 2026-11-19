@@ -1,0 +1,112 @@
+# Simplesaurus style guide
+
+How the app's interface looks and reads. Check new UI against this before
+adding it; if something here is wrong, change this file in the same edit.
+
+The look is quiet and flat, close to Google Docs: white or near-white
+surfaces, grey text for anything secondary, one blue for what matters, round
+shapes, no borders on controls. The document is the loudest thing on screen.
+
+## Colour
+
+Use the tokens at the top of `src/style.css`, never raw colours. Every token
+has a dark-mode value, so a token-only rule works in both themes.
+
+| Token | Use |
+|---|---|
+| `--text` | Body text and labels on buttons that aren't primary. |
+| `--muted` | Secondary text, icons, idle toolbar buttons. |
+| `--faint` | Hints, disabled text. |
+| `--accent` | The primary button, links, selected state, focus rings. Only one primary action per area. |
+| `--on-accent` | Text and icons on an `--accent` or `--danger` fill. White in light mode, dark navy in dark mode (the dark-mode blue is too light for white text). Never hard-code `#fff`. |
+| `--accent-soft` | Background of a selected or switched-on control (with `--accent` text). |
+| `--surface` / `--surface-2` | Panels, menus, dialogs / tonal buttons and chips. |
+| `--hover` | Translucent overlay for hover on anything. |
+| `--border` | Dividers, input fields, cards. Not buttons. |
+| `--danger` | Destructive actions and errors only. |
+| `--suggest`, `--note-bg` | Suggestion and comment marks in the document. |
+
+Blue text means "selected" or "this is a link". Don't use it to make an
+ordinary button stand out.
+
+## Buttons
+
+Five kinds. Pick one; don't invent a sixth.
+
+| Kind | Class | Looks | When |
+|---|---|---|---|
+| Primary | `primary` | Blue fill, white text, pill | The main action of a dialog or panel: Save, Insert, **+ New**. At most one per area. |
+| Secondary | `secondary` | Grey (`--surface-2`) fill, `--text` text, pill, no border | Other actions that need to look like buttons: Check all for AI, Check claims, Choose a file…, Replace. |
+| Text | `text-button` | Blue text, no fill until hover | Inline actions in a line of text or a list row: Restore, Edit as text, a link to Settings. |
+| Ghost | `ghost` | `--muted` text, no fill until hover | Cancel, Not now, Pause, Delete in a list. Quiet ways out. |
+| Icon | `icon-button`, `source-icon`, `tool-button` | `--muted` icon, round hover | Toolbars, panel close ✕, the corner buttons. |
+
+Rules:
+
+- **No outlined buttons.** No `border` on a button. (The old `.outline`
+  class, blue text in a grey border, was removed for this reason.)
+- **Shape:** pills, `border-radius: 18px` (14px at 28px height). Rows of list
+  actions and the find bar's small square toggles may use 6px.
+- **Hover:** add `--hover` on top; for filled buttons use
+  `box-shadow: inset 0 0 0 100vmax var(--hover)` so the fill darkens
+  instead of being replaced.
+- **On / pressed:** `--accent-soft` fill with `--accent` text, plus
+  `aria-pressed` or `aria-current`.
+- **Disabled:** `--faint` text, no hover, no fill change.
+- **Danger:** `primary danger` for a confirm-to-delete button, `danger-text`
+  for a text button. Never a red outline.
+- **Destructive actions ask once** (a dialog or a confirm step) unless
+  undoable.
+- **Corner buttons** (attachments, citations): the icon only, no fill,
+  border or shadow, no count.
+- **Sizes:** 14px text in dialogs and settings; 13px in side panels and bars,
+  with `padding: 5px 14px`.
+
+## Type
+
+- **UI:** `--font-ui` (Inter), 14px. Panels 13–13.5px, captions 12–12.5px.
+- **Section labels in panels:** 12px, uppercase, `letter-spacing: 0.04em`,
+  `--muted`.
+- **Document fonts** (`--font-serif`, `--font-sans`) are for the page only,
+  never for UI.
+- Weight 500 for buttons and selected items. Never bold UI text for emphasis.
+
+## Surfaces
+
+| Thing | Radius | Shadow | Notes |
+|---|---|---|---|
+| Menu | 8px | `--shadow-pop` | Items full width, 8px 18px padding, `--hover` on hover. |
+| Dialog | 10px | `--shadow-pop` | Over `.dialog-overlay`; actions bottom right, primary last; ghost Cancel. |
+| Floating card (join request, hand-cite card, find bar) | 10–12px | `--shadow-pop` | |
+| Bottom bar (claims) | pill | `--shadow-pop` | Short label plus text buttons. |
+| Side panel | none | none | Divided from the page by `--border`; header = title + muted subtitle, then actions, ✕ at the far right. |
+| Toast | 6px | `--shadow-pop` | Dark in both themes, bottom left, one sentence. |
+| Card in settings | 10px | none | `1px solid var(--border)`. |
+
+## Progress and state
+
+- Long work shows progress where it was started: a thin bar plus
+  "Checking 3 of 7…". Never announce a result before the work has finished.
+- Status chips (AI check result, "Not cited") are small `--surface-2` or
+  `--accent-soft` pills, 11.5–12px.
+- Errors say what happened and what to do, in one line, with a text button
+  to fix it when there is one ("Download it in Settings → Local AI").
+
+## Words
+
+- Sentence case everywhere: "Check all for AI", not "Check All For AI".
+- Buttons are verbs: Cite, Open, Remove, Check claims. While running, a
+  button names how to stop: "Stop checking claims".
+- Plain, short, no jargon: "sentences that may need a source", not "uncited
+  claim detections". Name the setting's real path: Settings → Local AI.
+- Tooltips (`title`) explain what a button does in one sentence.
+- No exclamation marks, no "Oops", no emoji in UI text.
+- The app is **Simplesaurus**. No other name appears anywhere.
+
+## Checking a change
+
+- Look at it in light and dark (`data-theme` on `:root`).
+- Look at it at phone width (`max-width: 600px` rules).
+- Look at it in WebKitGTK as well as Chromium: the app runs on WebKitGTK.
+- Keyboard: every control reachable by Tab, with the 2px `--accent` focus
+  ring.

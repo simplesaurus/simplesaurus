@@ -1,0 +1,56 @@
+[package]
+name = "simplesaurus"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "simplesaurus_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# "unstable": the live view embedded in the source panel (source_view.rs).
+# Pinned to 2.12 because that API may change between minor versions.
+# To update it later, and what to check: see MAINTENANCE.md at the top.
+tauri = { version = "~2.12", features = ["unstable"] }
+serde = { version = "1", features = ["derive"] }
+dirs = "6"
+sha2 = "0.10"
+base64 = "0.22"
+# Local AI tools (local_ai/): language models run on this computer.
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+candle-transformers = "0.11.1"
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
+tracing = "0.1"
+serde_json = "1"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "stream"] }
+urlencoding = "2"
+tauri-plugin-dialog = "2"
+ignore = "0.4"
+tauri-plugin-opener = "2"
+
+notify = "8"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync"] }
+axum = { version = "0.8.9", features = ["ws"] }
+rand = "0.8"
+futures-util = "0.3.34"
+git2 = { version = "0.21.0", default-features = false }
+simplesaurus-relay = { version = "0.1.0", path = "../relay" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+
+# Printing an export straight to a PDF file (WebKitGTK, as Tauri uses on Linux).
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0"
+gtk = "0.18"
+
+# Dependencies optimised even in `tauri dev`: the local AI models (candle's
+# matrix code) are tens of times slower unoptimised. Simplesaurus's own code
+# stays quick to rebuild.
+[profile.dev.package."*"]
+opt-level = 3

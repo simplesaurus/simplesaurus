@@ -1,0 +1,667 @@
+// HTML and PDF documents for export, in five styles modelled on the
+// documents they imitate:
+//
+//   Simplesaurus  a modern technical document (AWS whitepapers, GOV.UK guidance)
+//   Academic   an APA 7 paper: title page, Times 12 pt, double spacing,
+//              centred level-1 headings, a References page with hanging indents
+//   Report     a consulting or agency report (McKinsey Global Institute,
+//              BIT/UKRI): a cover, strong coloured section heads, a footer
+//              with the title and page number
+//   Book       a Tufte-style book page: Palatino, italic heads, letter-spaced
+//              small-caps running heads, generous margins
+//   Compact    a dense technical reference: small type, tinted table heads,
+//              a header and footer on every page
+//
+// For PDF, the document lays out its own pages (the script at the end): every
+// page is an element of the paper's exact size with its header and footer,
+// and content is placed page by page: a heading never ends a page, tables
+// break between rows (repeating their header row), lists between items, code
+// between lines and paragraphs between lines (never leaving one line alone).
+// This doesn't depend on the browser's support for printed page numbers
+// (WebKit, which the app prints with, has none), and the preview shows the
+// exact pages.
+
+import { micromark } from "micromark";
+import { gfm, gfmHtml } from "micromark-extension-gfm";
+
+export type PresetId = "simplesaurus" | "academic" | "report" | "book" | "compact";
+
+export interface PaperSpec {
+  /** In millimetres. */
+  width: number;
+  height: number;
+  name: string;
+  /** Facing pages: inner and outer margins swap between left and right pages. */
+  mirrored?: boolean;
+}
+
+interface Preset {
+  id: PresetId;
+  name: string;
+  hint: string;
+  /** Margins in mm: top, bottom, inner (left on right-hand pages), outer. */
+  margins: [number, number, number, number];
+  /** "cover": the title (and the details under it) on a page of its own. */
+  opening: "cover" | "title-page" | "inline";
+  /** Header and footer, with {title} {section} {page} {pages} {date};
+   *  "|" separates left, centre and right. Book pages use verso/recto. */
+  head?: string;
+  foot?: string;
+  versoHead?: string;
+  rectoHead?: string;
+  /** Running heads and feet are left off the opening page. */
+  plainFirst?: boolean;
+  /** References start on a new page. */
+  referencesOnNewPage?: boolean;
+  css: string;
+}
+
+const MONO = `"DejaVu Sans Mono", "SF Mono", Menlo, Consolas, monospace`;
+const SANS = `Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Liberation Sans", sans-serif`;
+const SERIF_TIMES = `"Times New Roman", "Liberation Serif", "Nimbus Roman", "TeX Gyre Termes", Times, serif`;
+const SERIF_BOOK = `"ETBembo", "Palatino Linotype", Palatino, "TeX Gyre Pagella", "URW Palladio L", "Book Antiqua", Georgia, serif`;
+
+/** What every style shares: structure, code, tables, figures, references. */
+const BASE = `
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; color: var(--text); font-family: var(--font); font-size: var(--size); line-height: var(--leading); font-kerning: normal; text-rendering: optimizeLegibility; }
+  .doc { max-width: var(--measure); margin: 0 auto; padding: 56px 28px 80px; }
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
+  p { margin: 0 0 var(--para-gap); orphans: 2; widows: 2; }
+  ul, ol { margin: 0 0 var(--para-gap); padding-left: 1.4em; }
+  li { margin: 0.2em 0; }
+  li > p { margin: 0; }
+  a { color: var(--link); text-decoration-thickness: 0.06em; text-underline-offset: 0.15em; }
+  img { display: block; max-width: 100%; max-height: var(--max-figure, 100%); margin: 0.6em auto 0.3em; }
+  pre { margin: 0 0 var(--para-gap); padding: 0.75em 0.9em; overflow: hidden; white-space: pre; line-height: 1.3; font-size: 0.8em; background: var(--code-bg); border-radius: var(--code-radius, 3px); }
+  code { font-family: ${MONO}; font-size: 0.88em; }
+  pre code { font-size: 1em; }
+  :not(pre) > code { background: var(--code-bg); padding: 0.05em 0.3em; border-radius: 3px; }
+  td code, th code { overflow-wrap: anywhere; }
+  blockquote { margin: 0 0 var(--para-gap); }
+  hr { border: 0; border-top: 1px solid var(--rule); margin: 1.4em 0; }
+  table { width: 100%; border-collapse: collapse; margin: 0.4em 0 var(--para-gap); font-size: var(--table-size, 0.92em); line-height: 1.35; font-variant-numeric: tabular-nums; }
+  th, td { padding: 0.45em 0.6em; text-align: left; vertical-align: top; }
+  mark { background: #fff1a8; color: inherit; padding: 0 0.1em; }
+  /* A figure's caption ("Figure 2. …"), right under its picture. */
+  p.figure-caption { font-size: 0.88em; color: var(--muted); margin-top: -0.2em; }
+  p.figure-caption > em:first-child { font-style: normal; font-weight: 600; color: var(--text); }
+  .footnotes { margin-top: 2em; font-size: var(--ref-size, 0.9em); }
+  .footnotes h2 { font-size: 1.15em; }
+  .footnotes li { margin: 0 0 0.55em; }
+  .footnotes li p { margin: 0; }
+  [data-footnote-backref] { display: none; }
+  /* The rest of a paragraph split across pages: not a new paragraph. */
+  p.continued { text-indent: 0 !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* References in author-date styles: alphabetical, hanging indent, no numbers. */
+  .footnotes.author-date ol { list-style: none; padding-left: 0; }
+  .footnotes.author-date li { padding-left: 2em; text-indent: -2em; }
+  .footnotes.numbered ol { padding-left: 2.2em; }
+`;
+
+export const PRESETS: Preset[] = [
+  {
+    id: "simplesaurus",
+    name: "Simplesaurus",
+    hint: "Modern technical document: clean sans-serif, tinted table heads.",
+    margins: [25, 22, 22, 22],
+    opening: "inline",
+    head: "{title}||",
+    foot: "{section}||{page}",
+    plainFirst: true,
+    css: `
+  :root { --font: ${SANS}; --size: 10.5pt; --leading: 1.55; --text: #1f2328; --muted: #59636e; --link: #0b5cad; --rule: #d6dbe1; --code-bg: #f3f5f7; --para-gap: 0.7em; --measure: 720px; }
+  h1 { font-size: 24pt; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 0.35em; }
+  h1 + p { color: var(--muted); }
+  h2 { font-size: 15pt; font-weight: 700; margin: 1.5em 0 0.45em; padding-bottom: 0.2em; border-bottom: 1px solid var(--rule); }
+  h3 { font-size: 12pt; font-weight: 700; margin: 1.2em 0 0.35em; }
+  h4 { font-size: 10.5pt; font-weight: 700; margin: 1em 0 0.3em; }
+  th { background: #e8eef5; font-weight: 600; border-bottom: 1px solid #c3ccd6; }
+  td { border-bottom: 1px solid var(--rule); }
+  blockquote { padding: 0.5em 0.9em; border-left: 3px solid #0b5cad; background: #f3f7fb; color: #33404d; }
+  .page-head, .page-foot { font-size: 8pt; color: var(--muted); }
+  .page-head { border-bottom: 0.5pt solid var(--rule); padding-bottom: 1.5mm; }
+`,
+  },
+  {
+    id: "academic",
+    name: "Academic",
+    hint: "APA 7 paper: title page, Times 12 pt, double-spaced, References page.",
+    margins: [25.4, 25.4, 25.4, 25.4],
+    opening: "title-page",
+    head: "||{page}",
+    referencesOnNewPage: true,
+    css: `
+  :root { --font: ${SERIF_TIMES}; --size: 12pt; --leading: 2; --text: #000; --muted: #000; --link: #000; --rule: #000; --code-bg: transparent; --para-gap: 0; --measure: 6.5in; --table-size: 12pt; --ref-size: 12pt; }
+  .opening { text-align: center; padding-top: 30%; }
+  .opening h1 { margin-bottom: 1em; }
+  .opening p { text-indent: 0; }
+  h1 { font-size: 12pt; font-weight: 700; text-align: center; margin: 0; }
+  h2 { font-size: 12pt; font-weight: 700; text-align: center; margin: 0; }
+  h3 { font-size: 12pt; font-weight: 700; margin: 0; }
+  h4 { font-size: 12pt; font-weight: 700; font-style: italic; margin: 0; }
+  p { text-indent: 0.5in; }
+  li p, td p, th p, blockquote p, .footnotes p, p.figure-caption { text-indent: 0; }
+  ul, ol { padding-left: 0.5in; }
+  li { margin: 0; }
+  a { text-decoration: none; }
+  pre { font-size: 9.5pt; line-height: 1.25; border: 0; padding: 0.4em 0; }
+  blockquote { margin: 0 0 0 0.5in; }
+  table { line-height: 1.5; border-top: 1px solid #000; border-bottom: 1px solid #000; }
+  th { border-bottom: 1px solid #000; font-weight: 700; }
+  th, td { padding: 0.25em 0.5em; }
+  p.figure-caption { font-size: 12pt; color: #000; margin-top: 0; }
+  p.figure-caption > em:first-child { font-weight: 700; font-style: normal; }
+  .footnotes { margin-top: 0; }
+  .footnotes h2 { font-size: 12pt; text-align: center; margin: 0; }
+  .footnotes.author-date li { padding-left: 0.5in; text-indent: -0.5in; margin: 0; }
+  .page-head { font-size: 12pt; }
+`,
+  },
+  {
+    id: "report",
+    name: "Report",
+    hint: "Consulting-style report: a cover, coloured section heads, title and page in the footer.",
+    margins: [22, 24, 24, 24],
+    opening: "cover",
+    foot: "||{title}   {page}",
+    plainFirst: true,
+    css: `
+  :root { --font: ${SANS}; --size: 10pt; --leading: 1.55; --text: #1b2430; --muted: #5b6573; --link: #1f4e8c; --rule: #d3d9e0; --code-bg: #f2f4f7; --para-gap: 0.75em; --measure: 760px; --accent: #0d2c54; --accent-2: #2a6ac1; }
+  /* The cover (full bleed): a colour field with the title at its foot, the
+     details under it, as on McKinsey and BIT covers. */
+  .opening { display: flex; flex-direction: column; }
+  .opening h1 { flex: 0 0 64%; display: flex; align-items: flex-end; margin: 0; padding: 0 26mm 16mm; background: linear-gradient(160deg, var(--accent) 0%, #163f75 58%, var(--accent-2) 100%); color: #fff; font-size: 34pt; line-height: 1.06; font-weight: 700; letter-spacing: -0.015em; }
+  .opening p { margin: 0; padding: 0 26mm; color: var(--muted); font-size: 11pt; line-height: 1.5; }
+  .opening p:first-of-type { padding-top: 12mm; }
+  .opening p:first-of-type::before { content: ""; display: block; width: 16mm; height: 3px; background: var(--accent-2); margin-bottom: 6mm; }
+  .opening p strong { color: var(--text); }
+  h1 { font-size: 26pt; line-height: 1.1; font-weight: 700; color: var(--accent); margin: 0 0 0.5em; }
+  h2 { font-size: 17pt; line-height: 1.2; font-weight: 700; color: var(--accent); margin: 1.4em 0 0.5em; }
+  h2::before { content: ""; display: block; width: 14mm; height: 3px; background: var(--accent-2); margin-bottom: 3mm; }
+  h3 { font-size: 11.5pt; font-weight: 700; color: var(--accent); margin: 1.2em 0 0.35em; }
+  h4 { font-size: 10pt; font-weight: 700; margin: 1em 0 0.3em; }
+  h2 + p { font-size: 11pt; }
+  th { background: var(--accent); color: #fff; font-weight: 600; }
+  td { border-bottom: 1px solid var(--rule); }
+  tr:nth-child(even) td { background: #f5f7fa; }
+  blockquote { padding: 0.7em 1em; background: #eef3fa; border-left: 4px solid var(--accent-2); font-size: 10.5pt; }
+  .footnotes h2::before { display: none; }
+  .page-foot { font-size: 8pt; color: var(--muted); }
+  .page-foot b { color: var(--text); }
+`,
+  },
+  {
+    id: "book",
+    name: "Book",
+    hint: "Book page (Tufte-style): Palatino, italic heads, small-caps running heads.",
+    margins: [24, 26, 26, 34],
+    opening: "inline",
+    versoHead: "{page}   {title}||",
+    rectoHead: "||{section}   {page}",
+    plainFirst: true,
+    css: `
+  :root { --font: ${SERIF_BOOK}; --size: 11pt; --leading: 1.45; --text: #151515; --muted: #555; --link: #151515; --rule: #bbb; --code-bg: transparent; --para-gap: 0; --measure: 600px; }
+  body { hyphens: auto; -webkit-hyphens: auto; }
+  .footnotes { hyphens: manual; }
+  h1 { font-size: 22pt; font-weight: 400; font-style: italic; line-height: 1.15; margin: 0 0 0.3em; }
+  h1 + p { font-style: italic; color: var(--muted); margin-bottom: 1.4em; }
+  h2 { font-size: 15pt; font-weight: 400; font-style: italic; margin: 1.6em 0 0.6em; }
+  h3 { font-size: 12pt; font-weight: 400; font-style: italic; margin: 1.2em 0 0.4em; }
+  h4 { font-size: 11pt; font-weight: 400; font-variant: small-caps; letter-spacing: 0.04em; margin: 1em 0 0.3em; }
+  /* Ragged right, as Tufte's own books and handouts: justified lines open
+     wide gaps around unbreakable code. */
+  p { text-indent: 1.5em; }
+  h1 + p, h2 + p, h3 + p, h4 + p, li p, td p, th p, blockquote p, .footnotes p, p.figure-caption, pre + p, table + p, ul + p, ol + p, blockquote + p { text-indent: 0; }
+  ul, ol { margin: 0.6em 0; }
+  a { text-decoration-color: #aaa; }
+  pre { font-size: 8.5pt; padding: 0.5em 0; margin: 0.8em 0; border-top: 0.5pt solid var(--rule); border-bottom: 0.5pt solid var(--rule); }
+  :not(pre) > code { background: none; padding: 0; }
+  table { border-top: 1pt solid #151515; border-bottom: 1pt solid #151515; margin: 0.8em 0; }
+  th { border-bottom: 0.5pt solid #151515; font-weight: 400; font-style: italic; }
+  blockquote { margin: 0.8em 2em; font-size: 10pt; }
+  p.figure-caption { font-style: italic; text-align: left; }
+  p.figure-caption > em:first-child { font-style: normal; font-weight: 400; font-variant: small-caps; letter-spacing: 0.04em; }
+  .footnotes h2 { font-size: 13pt; }
+  .page-head { font-size: 9pt; font-variant: small-caps; letter-spacing: 0.12em; text-transform: lowercase; color: #333; }
+`,
+  },
+  {
+    id: "compact",
+    name: "Compact",
+    hint: "Dense technical reference: small type, a header and footer on every page.",
+    margins: [17, 15, 15, 15],
+    opening: "inline",
+    head: "{title}||{date}",
+    foot: "{section}||{page} of {pages}",
+    css: `
+  :root { --font: ${SANS}; --size: 9pt; --leading: 1.4; --text: #16191d; --muted: #646b74; --link: #0b5cad; --rule: #dfe3e8; --code-bg: #f4f5f7; --para-gap: 0.5em; --measure: 880px; --table-size: 0.95em; }
+  h1 { font-size: 17pt; font-weight: 700; line-height: 1.15; margin: 0 0 0.3em; }
+  h2 { font-size: 12pt; font-weight: 700; margin: 1.1em 0 0.35em; }
+  h3 { font-size: 10pt; font-weight: 700; margin: 0.9em 0 0.25em; }
+  h4 { font-size: 9pt; font-weight: 700; margin: 0.8em 0 0.2em; }
+  th, td { padding: 0.3em 0.5em; }
+  th { background: #dfe9f5; font-weight: 600; }
+  td { border-bottom: 1px solid var(--rule); }
+  pre { font-size: 7.5pt; padding: 0.5em 0.7em; }
+  blockquote { padding: 0.3em 0.7em; border-left: 2px solid #9aa5b1; color: #3c434b; }
+  .page-head, .page-foot { font-size: 7pt; color: var(--muted); }
+  .page-head { border-bottom: 0.5pt solid var(--rule); padding-bottom: 1mm; }
+  .page-foot { border-top: 0.5pt solid var(--rule); padding-top: 1mm; }
+`,
+  },
+];
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+export interface PrintOptions {
+  title: string;
+  preset: PresetId;
+  /** Lay out pages (PDF); null: a web page (HTML). */
+  paper: PaperSpec | null;
+  /** In-text citations are author-date (the reference list is alphabetical). */
+  authorDate: boolean;
+  /** The preview: pages on a grey desk. */
+  preview?: boolean;
+}
+
+/** Markdown to the document: references and figure captions marked up for
+ *  the style, then either a web page or a document that lays out its pages. */
+export function buildDocument(md: string, o: PrintOptions): string {
+  const preset = PRESETS.find((p) => p.id === o.preset) ?? PRESETS[0];
+  let body = sanitize(micromark(md, { allowDangerousHtml: true, extensions: [gfm()], htmlExtensions: [gfmHtml()] }))
+    .replace(/<p>(?:&nbsp;|\u00a0)<\/p>/g, '<div class="page-break"></div>')
+    // A figure's caption: the paragraph that starts "*Figure N.*".
+    .replace(/<p><em>(Figure \d+\.)<\/em>/g, '<p class="figure-caption"><em>$1</em>')
+    .replace(/<section data-footnotes="" class="footnotes"><h2 id="footnote-label" class="sr-only">Footnotes<\/h2>/, `<section data-footnotes="" class="footnotes ${o.authorDate ? "author-date" : "numbered"}"><h2 id="footnote-label">References</h2>`);
+  // Author-date styles: the footnote number after the in-text citation goes.
+  if (o.authorDate) body = body.replace(/<sup><a href="#user-content-fn-[^"]*" id="user-content-fnref-[^"]*" data-footnote-ref="" aria-describedby="footnote-label">\d+<\/a><\/sup>/g, "");
+  const date = new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+  const paged = !!o.paper;
+  const css = BASE + preset.css + (paged ? pageCss(preset, o.paper!, !!o.preview) : webCss(preset));
+  const cfg = paged
+    ? JSON.stringify({
+        title: o.title,
+        date,
+        mm: 96 / 25.4,
+        paper: o.paper,
+        margins: preset.margins,
+        opening: preset.opening,
+        head: preset.head ?? "",
+        foot: preset.foot ?? "",
+        versoHead: preset.versoHead ?? "",
+        rectoHead: preset.rectoHead ?? "",
+        plainFirst: !!preset.plainFirst,
+        refsNewPage: !!preset.referencesOnNewPage,
+        authorDate: o.authorDate,
+      })
+    : "";
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(o.title)}</title>
+<style>${css}</style>
+</head>
+<body>
+<main class="doc" id="pl-src">
+${body}
+</main>
+${paged ? `<script type="application/json" id="pl-cfg">${cfg.replace(/</g, "\\u003c")}</script>\n<script>${PAGINATE}</script>` : `<script>${SORT_REFERENCES}${WEB_OPENING}</script>`}
+</body>
+</html>
+`;
+}
+
+/** Documents may hold raw HTML (from anyone, if shared). The exported page
+ *  runs its own layout script, and its preview runs inside the app, so
+ *  nothing executable from the document is kept: no scripts, frames,
+ *  objects or forms, no event-handler attributes, no javascript: links. */
+export function sanitize(html: string): string {
+  return html
+    .replace(/<(script|style|iframe|object|embed|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<\/?(script|iframe|object|embed|link|meta|base|form|input|button|textarea|select|frame|frameset|applet|template|noscript)\b[^>]*>/gi, "")
+    .replace(/\s(on[a-z]+|formaction|srcdoc)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/\s(href|src|xlink:href|action)\s*=\s*(["']?)\s*(javascript|vbscript|data:text\/html)[^"'>\s]*\2/gi, "");
+}
+
+/** A web page's opening: the title and the short lines under it (date,
+ *  status, author), gathered as the PDF's opening page gathers them. */
+const WEB_OPENING = String.raw`
+(() => {
+  const doc = document.getElementById("pl-src");
+  const h1 = doc && doc.firstElementChild;
+  if (!h1 || h1.tagName !== "H1") return;
+  const head = document.createElement("header");
+  head.className = "web-opening";
+  h1.before(head);
+  head.append(h1);
+  while (head.nextElementSibling && head.nextElementSibling.tagName === "P" && head.nextElementSibling.textContent.length < 320 && head.children.length < 4) head.append(head.nextElementSibling);
+})();`;
+
+/** The web page (HTML export): the preset's opening, made for a screen
+ *  rather than a sheet of paper. */
+function webCss(p: Preset): string {
+  const common = `
+  .web-opening { margin: 0 0 2.4em; }
+  .web-opening h1 { margin: 0 0 0.4em; }
+  .web-opening p { text-indent: 0; margin: 0.2em 0; color: var(--muted); }
+`;
+  if (p.opening === "title-page")
+    return common + `
+  .web-opening { text-align: center; padding: 1.2em 0 1.6em; border-bottom: 1px solid var(--rule); }
+`;
+  if (p.opening === "cover")
+    return common + `
+  .web-opening h1 { margin: -56px -28px 0; padding: 88px 40px 28px; background: linear-gradient(160deg, var(--accent) 0%, #163f75 58%, var(--accent-2) 100%); color: #fff; font-size: 30pt; line-height: 1.08; letter-spacing: -0.015em; border-radius: 0 0 12px 12px; }
+  .web-opening p:first-of-type { padding-top: 1.4em; }
+  .web-opening p:first-of-type::before { content: ""; display: block; width: 56px; height: 3px; background: var(--accent-2); margin-bottom: 1em; }
+  .web-opening p strong { color: var(--text); }
+  @media (max-width: 600px) { .web-opening h1 { padding: 56px 24px 20px; font-size: 24pt; } }
+`;
+  return common;
+}
+
+function pageCss(p: Preset, paper: PaperSpec, preview: boolean): string {
+  return `
+  @page { size: ${paper.width}mm ${paper.height}mm; margin: 0; }
+  html, body { margin: 0; padding: 0; }
+  .doc { max-width: none; margin: 0; padding: 0; }
+  #pl-src { position: absolute; left: -10000px; top: 0; width: ${paper.width - p.margins[2] - p.margins[3]}mm; }
+  .page { position: relative; width: ${paper.width}mm; height: ${paper.height}mm; overflow: hidden; background: #fff; break-after: page; page-break-after: always; }
+  .page:last-of-type { break-after: auto; page-break-after: auto; }
+  /* Printed: a page a hair shorter than the paper, so rounding never spills
+     a sliver onto a blank sheet; the text's off-screen copy isn't printed. */
+  @media print {
+    .page { height: calc(${paper.height}mm - 0.5mm); }
+    #pl-src { display: none; }
+  }
+  .page-body { position: absolute; overflow: hidden; }
+  .page-head, .page-foot { position: absolute; display: flex; gap: 6mm; line-height: 1.2; white-space: nowrap; }
+  .page-head > span, .page-foot > span { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .page-head > span:empty, .page-foot > span:empty { flex: 0 0 0; }
+  .page-head > :nth-child(3), .page-foot > :nth-child(3) { text-align: right; }
+  .page-head > :nth-child(2), .page-foot > :nth-child(2) { text-align: center; }
+  /* A figure with its caption: placed as one. */
+  .figure { break-inside: avoid; margin: 0 0 var(--para-gap); }
+  ${preview ? `@media screen { html { background: #e8eaed; } .page { margin: 16px auto; box-shadow: 0 1px 4px rgba(0,0,0,.18); } }` : ""}
+`;
+}
+
+/** For the web page: references in author-date styles in alphabetical order. */
+const SORT_REFERENCES = `(() => {
+  const ol = document.querySelector(".footnotes.author-date ol");
+  if (ol) [...ol.children].sort((a, b) => a.textContent.trim().localeCompare(b.textContent.trim())).forEach((li) => ol.append(li));
+})();`;
+
+/** Runs in the exported document: lays the content out on pages. */
+const PAGINATE = String.raw`window.addEventListener("load", () => {
+  const cfg = JSON.parse(document.getElementById("pl-cfg").textContent);
+  const src = document.getElementById("pl-src");
+  const mm = cfg.mm;
+  const W = cfg.paper.width, H = cfg.paper.height;
+  const [mt, mb, mi, mo] = cfg.margins;
+  ${SORT_REFERENCES}
+
+  // Wide preformatted blocks fit the text column: a diagram is scaled down
+  // whole (its lines must not break); code shrinks a little, then wraps.
+  // (The source is laid out at the column's width, the same on every page.)
+  for (const pre of src.querySelectorAll("pre")) {
+    const cs = getComputedStyle(pre);
+    const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+    const base = parseFloat(cs.fontSize);
+    const diagram = /[┌┐└┘│─╭╮╰╯]/.test(pre.textContent);
+    const floor = base * (diagram ? 0.3 : 0.7);
+    let size = base;
+    for (let i = 0; i < 6 && pre.scrollWidth > pre.clientWidth + 1 && size > floor; i++) {
+      size = Math.max(floor, size * ((pre.clientWidth - pad) / (pre.scrollWidth - pad)) * 0.99);
+      pre.style.fontSize = size + "px";
+    }
+    if (pre.scrollWidth > pre.clientWidth + 1 && !diagram) {
+      pre.style.whiteSpace = "pre-wrap";
+      pre.style.overflowWrap = "anywhere";
+    }
+  }
+
+  // A figure (an image or a diagram) and its caption are one block.
+  for (const cap of [...src.querySelectorAll(":scope > p.figure-caption")]) {
+    const pic = cap.previousElementSibling;
+    if (!pic || !isPicture(pic)) continue;
+    const fig = document.createElement("div");
+    fig.className = "figure";
+    pic.before(fig);
+    fig.append(pic, cap);
+  }
+  const blocks = [...src.children];
+  const refsFirst = src.querySelector(".footnotes");
+
+  const pages = [];
+  let body = null, section = "";
+  const fill = (tpl, n) => tpl.replace("{title}", "<b>" + esc(cfg.title) + "</b>").replace("{section}", esc(section)).replace("{date}", esc(cfg.date)).replace("{page}", '<span class="pn">' + n + "</span>").replace("{pages}", '<span class="pt"></span>');
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+  function newPage(kind) {
+    const n = pages.length + 1;
+    const right = n % 2 === 1;
+    const left = cfg.paper.mirrored ? (right ? mi : mo) : mi;
+    const rightM = cfg.paper.mirrored ? (right ? mo : mi) : mo;
+    const page = document.createElement("section");
+    page.className = "page" + (kind ? " " + kind : "");
+    const b = document.createElement("div");
+    b.className = "page-body" + (kind === "opening-page" ? " opening" : "");
+    // A cover runs to the edges of the paper.
+    b.style.cssText = kind === "opening-page" && cfg.opening === "cover" ? "inset:0" : "top:" + mt + "mm;bottom:" + mb + "mm;left:" + left + "mm;right:" + rightM + "mm";
+    page.append(b);
+    const sec = section;
+    page._parts = { left, rightM, right, sec };
+    document.body.append(page);
+    pages.push(page);
+    body = b;
+    // Pictures that didn't fit on the last page open this one.
+    if (kind !== "opening-page") {
+      const w = waiting;
+      waiting = [];
+      for (const f of w) { body.append(f); if (over() && body.children.length > 1) { f.remove(); waiting.push(f); } }
+    }
+    return b;
+  }
+  const over = () => body.scrollHeight > body.clientHeight + 1;
+  const isHeading = (el) => /^H[1-6]$/.test(el.tagName);
+  // Pictures float: one that doesn't fit waits for the top of the next page
+  // while the text after it fills this one, as in typeset documents.
+  function isPicture(el) {
+    return (el.tagName === "P" && el.children.length === 1 && el.firstElementChild.tagName === "IMG" && !el.textContent.trim()) || (el.tagName === "PRE" && /[┌┐└┘│─]/.test(el.textContent));
+  }
+  const floats = (el) => el.classList.contains("figure") || isPicture(el);
+  let waiting = [];
+  const isCaption = (el) => el.matches("p.figure-caption");
+
+  // The opening: a cover or title page holds the title and the short lines
+  // under it (date, scope, author); the text then starts on the next page.
+  let queue = blocks.slice();
+  if (cfg.opening !== "inline" && queue[0] && queue[0].tagName === "H1") {
+    newPage("opening-page");
+    body.append(queue.shift());
+    while (queue[0] && queue[0].tagName === "P" && queue[0].textContent.length < 320 && body.children.length < 4) body.append(queue.shift());
+    // An APA paper repeats its title at the top of the first page of text.
+    if (cfg.opening === "title-page") queue.unshift(body.firstElementChild.cloneNode(true));
+    newPage();
+  } else newPage();
+
+  // Split a block so that its first part fits on this page: returns the rest
+  // (or the block unchanged when nothing fits).
+  function split(el) {
+    if (el.tagName === "TABLE") {
+      const rows = [...el.tBodies[0]?.rows ?? []];
+      if (rows.length < 2) return el;
+      const head = el.cloneNode(false);
+      if (el.tHead) head.append(el.tHead.cloneNode(true));
+      const tb = document.createElement("tbody");
+      head.append(tb);
+      body.append(head);
+      let k = 0;
+      while (k < rows.length) { tb.append(rows[k]); if (over()) { rows[k].remove(); break; } k++; }
+      if (k === 0) { head.remove(); for (const r of rows) el.tBodies[0].append(r); return el; }
+      const rest = el.cloneNode(false);
+      if (el.tHead) rest.append(el.tHead.cloneNode(true));
+      const rb = document.createElement("tbody");
+      for (const r of rows.slice(k)) rb.append(r);
+      rest.append(rb);
+      return k === rows.length ? null : rest;
+    }
+    if (el.tagName === "UL" || el.tagName === "OL") {
+      const items = [...el.children];
+      if (items.length < 2) return el;
+      const head = el.cloneNode(false);
+      body.append(head);
+      let k = 0;
+      while (k < items.length) { head.append(items[k]); if (over()) { items[k].remove(); break; } k++; }
+      if (k === 0) { head.remove(); for (const i of items) el.append(i); return el; }
+      const rest = el.cloneNode(false);
+      if (el.tagName === "OL") rest.start = (el.start || 1) + k;
+      for (const i of items.slice(k)) rest.append(i);
+      return rest;
+    }
+    if (el.matches("section.footnotes")) {
+      const ol = el.querySelector("ol");
+      const items = ol ? [...ol.children] : [];
+      if (items.length < 2) return el;
+      const head = el.cloneNode(false);
+      const h = el.querySelector(":scope > h2");
+      if (h) head.append(h.cloneNode(true));
+      const hol = ol.cloneNode(false);
+      head.append(hol);
+      body.append(head);
+      let k = 0;
+      while (k < items.length) { hol.append(items[k]); if (over()) { items[k].remove(); break; } k++; }
+      if (k === 0) { head.remove(); for (const i of items) ol.append(i); return el; }
+      const rest = el.cloneNode(false);
+      rest.classList.add("continued");
+      const rol = ol.cloneNode(false);
+      rol.start = (ol.start || 1) + k;
+      for (const i of items.slice(k)) rol.append(i);
+      rest.append(rol);
+      return rest;
+    }
+    if (el.tagName === "PRE") {
+      const lines = el.textContent.replace(/\n$/, "").split("\n");
+      if (lines.length < 4) return el;
+      // A diagram or code block that fits on a page of its own moves there whole.
+      body.append(el);
+      const tooTall = el.offsetHeight > body.clientHeight;
+      el.remove();
+      if (!tooTall && body.children.length) return el;
+      const make = (ls) => { const p = el.cloneNode(false); const c = document.createElement("code"); c.textContent = ls.join("\n"); p.append(c); return p; };
+      const head = make([]);
+      body.append(head);
+      let k = 0;
+      while (k < lines.length) { head.firstChild.textContent = lines.slice(0, k + 1).join("\n"); if (over()) break; k++; }
+      if (k < 2 || lines.length - k < 2) { head.remove(); return el; }
+      head.firstChild.textContent = lines.slice(0, k).join("\n");
+      return make(lines.slice(k));
+    }
+    if (el.tagName === "P" && !isCaption(el)) {
+      // Between lines: the line that doesn't fit and everything after it.
+      body.append(el);
+      const box = body.getBoundingClientRect();
+      const lines = lineTops(el);
+      if (lines.length < 4) { el.remove(); return el; }
+      let cut = -1;
+      for (let i = 0; i < lines.length; i++) if (lines[i].bottom > box.bottom + 0.5) { cut = i; break; }
+      if (cut < 2 || lines.length - cut < 2) { el.remove(); return el; }
+      // Finding the text at a point only works for points in the window:
+      // bring the line into view for the lookup, then put the scroll back.
+      const before = window.scrollY;
+      window.scrollTo(0, before + lines[cut].top - window.innerHeight / 2);
+      const line = lineTops(el)[cut];
+      const left = body.getBoundingClientRect().left;
+      const r = line ? caretAt(left + 1, line.top + (line.bottom - line.top) / 2, el) : null;
+      window.scrollTo(0, before);
+      if (!r) { el.remove(); return el; }
+      const tail = document.createRange();
+      tail.setStart(r.startContainer, r.startOffset);
+      tail.setEndAfter(el.lastChild);
+      const rest = el.cloneNode(false);
+      rest.classList.add("continued");
+      rest.append(tail.extractContents());
+      if (over()) { // safety: put it back
+        el.append(...rest.childNodes);
+        el.remove();
+        return el;
+      }
+      return rest;
+    }
+    return el;
+  }
+  function lineTops(el) {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    const tops = [];
+    for (const q of r.getClientRects()) {
+      const last = tops[tops.length - 1];
+      if (!last || q.top >= last.bottom - 1) tops.push({ top: q.top, bottom: q.bottom });
+      else last.bottom = Math.max(last.bottom, q.bottom);
+    }
+    return tops;
+  }
+  function caretAt(x, y, within) {
+    let r = null;
+    if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
+    else if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (p) { r = document.createRange(); r.setStart(p.offsetNode, p.offset); } }
+    return r && within.contains(r.startContainer) ? r : null;
+  }
+
+  while (queue.length) {
+    const el = queue.shift();
+    if (el.classList.contains("page-break")) { if (body.children.length) newPage(); continue; }
+    if (el.tagName === "H2") section = el.textContent.trim();
+    // The references start a new page in styles that want it.
+    if (cfg.refsNewPage && el === refsFirst && body.children.length) newPage();
+    body.append(el);
+    if (!over()) continue;
+    el.remove();
+    if (floats(el) && body.children.length) { waiting.push(el); continue; }
+    const rest = split(el);
+    if (rest !== el) { if (rest) queue.unshift(rest); newPage(); continue; }
+    if (!body.children.length) { body.append(el); newPage(); continue; } // taller than a page and can't split
+    // Nothing of it fits. What belongs with it goes to the next page too:
+    // the picture a caption describes, and headings that introduce it.
+    const carry = [];
+    const take = () => { const last = body.lastElementChild; carry.unshift(last); last.remove(); };
+    if (isCaption(el) && body.children.length > 1) take();
+    while (body.children.length > 1 && isHeading(body.lastElementChild)) take();
+    newPage();
+    for (const c of carry) body.append(c);
+    queue.unshift(el);
+  }
+  while (waiting.length) newPage();
+  if (body && !body.children.length && pages.length > 1) { pages.pop().remove(); }
+
+  // Running heads and feet.
+  const total = pages.length;
+  pages.forEach((page, i) => {
+    const n = i + 1;
+    const p = page._parts;
+    const opening = page.classList.contains("opening-page");
+    // A cover has no running heads; with plainFirst, neither has page one.
+    if (opening && cfg.opening === "cover") return;
+    if (!opening && i === 0 && cfg.plainFirst) return;
+    const head = cfg.versoHead && cfg.rectoHead ? (p.right ? cfg.rectoHead : cfg.versoHead) : cfg.head;
+    const add = (tpl, cls, edge) => {
+      if (!tpl) return;
+      const d = document.createElement("div");
+      d.className = cls;
+      d.style.cssText = "left:" + p.left + "mm;right:" + p.rightM + "mm;" + edge;
+      for (const part of tpl.split("|")) { const s = document.createElement("span"); s.innerHTML = fill(part, n); d.append(s); }
+      d.querySelectorAll(".pt").forEach((e) => (e.textContent = total));
+      page.append(d);
+    };
+    // The section a page continues, for running heads: its first heading, or the last one before it.
+    add(head.replace("{section}", esc(p.sec)), "page-head", "top:" + Math.max(7, mt * 0.42) + "mm");
+    add(cfg.foot.replace("{section}", esc(p.sec)), "page-foot", "bottom:" + Math.max(6, mb * 0.38) + "mm");
+  });
+  src.remove();
+  document.documentElement.dataset.pages = String(total);
+});`;

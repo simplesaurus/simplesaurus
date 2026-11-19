@@ -1,0 +1,533 @@
+// Structured editors for each diagram kind. Each one reads the diagram's
+// source text into a small model, shows it as a form, and writes the text
+// back on every change, so the text format (and the file) stays the same.
+
+import type { DiagramKind } from "./render";
+
+type Change = (src: string) => void;
+
+// ---------------------------------------------------------------- helpers
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function input(value: string, placeholder: string, onInput: (v: string) => void, cls = "f-input"): HTMLInputElement {
+  const i = el("input", cls);
+  i.value = value;
+  i.placeholder = placeholder;
+  i.addEventListener("input", () => onInput(i.value));
+  return i;
+}
+
+function iconBtn(label: string, title: string, onClick: () => void, cls = "f-icon"): HTMLButtonElement {
+  const b = el("button", cls, label);
+  b.type = "button";
+  b.title = title;
+  b.setAttribute("aria-label", title);
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function addBtn(label: string, onClick: () => void): HTMLButtonElement {
+  return iconBtn(`+ ${label}`, label, onClick, "f-add");
+}
+
+function select(options: string[], value: number, onChange: (i: number) => void, placeholder = "Choose…"): HTMLSelectElement {
+  const s = el("select", "f-select");
+  const blank = el("option", "", placeholder);
+  blank.value = "-1";
+  s.append(blank);
+  options.forEach((o, i) => {
+    const opt = el("option", "", o || `(step ${i + 1})`);
+    opt.value = String(i);
+    s.append(opt);
+  });
+  s.value = String(value);
+  s.addEventListener("change", () => onChange(Number(s.value)));
+  return s;
+}
+
+function section(title: string, hint = ""): HTMLElement {
+  const s = el("div", "f-section");
+  const h = el("div", "f-title", title);
+  s.append(h);
+  if (hint) s.append(el("div", "f-hint", hint));
+  return s;
+}
+
+/** Reorder / delete buttons for row `i` of `list`. */
+function rowTools<T>(list: T[], i: number, changed: () => void): HTMLElement {
+  const box = el("span", "f-rowtools");
+  const move = (d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    changed();
+  };
+  box.append(
+    iconBtn("↑", "Move up", () => move(-1)),
+    iconBtn("↓", "Move down", () => move(1)),
+    iconBtn("✕", "Remove", () => {
+      list.splice(i, 1);
+      changed();
+    }, "f-icon f-remove"),
+  );
+  return box;
+}
+
+/** Text that is safe inside the line-based source syntax. */
+const clean = (s: string) => s.replace(/\s*->\s*|\s*\.\.>\s*/g, " → ").replace(/:\s/g, ": ").replace(/\n/g, " ").trim();
+
+const lines = (src: string) => src.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() && !l.trim().startsWith("#"));
+
+function splitLabel(s: string): [string, string] {
+  const i = s.search(/:\s/);
+  return i < 0 ? [s.trim(), ""] : [s.slice(0, i).trim(), s.slice(i + 1).trim()];
+}
+
+/** Focus the last matching input after a re-render. */
+function focusLast(root: HTMLElement, sel: string) {
+  requestAnimationFrame(() => {
+    const all = root.querySelectorAll<HTMLInputElement>(sel);
+    all[all.length - 1]?.focus();
+  });
+}
+
+// --------------------------------------------------------------- flowchart
+
+interface Flow { steps: string[]; links: { from: number; to: number; label: string }[] }
+
+function parseFlow(src: string): Flow {
+  const steps: string[] = [];
+  const idx = (name: string) => {
+    let i = steps.indexOf(name);
+    if (i < 0) i = steps.push(name) - 1;
+    return i;
+  };
+  const links: Flow["links"] = [];
+  for (const line of lines(src)) {
+    const parts = line.split(/\s*->\s*/);
+    let label = "";
+    if (parts.length > 1) [parts[parts.length - 1], label] = splitLabel(parts[parts.length - 1]);
+    const ids = parts.filter((p) => p.trim()).map((p) => idx(p.trim()));
+    for (let i = 0; i + 1 < ids.length; i++) links.push({ from: ids[i], to: ids[i + 1], label: i + 2 === ids.length ? label : "" });
+  }
+  return { steps, links };
+}
+
+function writeFlow(m: Flow): string {
+  const used = new Set<number>();
+  const out: string[] = [];
+  for (const l of m.links) {
+    if (l.from < 0 || l.to < 0 || !m.steps[l.from]?.trim() || !m.steps[l.to]?.trim()) continue;
+    used.add(l.from).add(l.to);
+    out.push(`${clean(m.steps[l.from])} -> ${clean(m.steps[l.to])}${l.label.trim() ? `: ${clean(l.label)}` : ""}`);
+  }
+  // Steps without connections still appear, on their own line.
+  m.steps.forEach((s, i) => !used.has(i) && s.trim() && out.unshift(clean(s)));
+  return out.join("\n");
+}
+
+function flowForm(root: HTMLElement, src: string, change: Change) {
+  const m = parseFlow(src);
+  const emit = () => change(writeFlow(m));
+  const draw = () => {
+    root.replaceChildren();
+    const steps = section("Steps", "Each step is a box.");
+    m.steps.forEach((name, i) => {
+      const row = el("div", "f-row");
+      row.append(
+        el("span", "f-num", String(i + 1)),
+        input(name, "Step name", (v) => {
+          m.steps[i] = v;
+          emit();
+          redrawLinks();
+        }),
+        iconBtn("+ next", "Add a step that follows this one", () => {
+          const j = m.steps.push("") - 1;
+          m.links.push({ from: i, to: j, label: "" });
+          draw();
+          emit();
+          focusLast(root, ".f-steps .f-input");
+        }, "f-chip"),
+        iconBtn("✕", "Remove step", () => {
+          m.steps.splice(i, 1);
+          m.links = m.links
+            .filter((l) => l.from !== i && l.to !== i)
+            .map((l) => ({ ...l, from: l.from > i ? l.from - 1 : l.from, to: l.to > i ? l.to - 1 : l.to }));
+          draw();
+          emit();
+        }, "f-icon f-remove"),
+      );
+      row.querySelector("input")!.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") (row.querySelector(".f-chip") as HTMLButtonElement).click();
+      });
+      steps.append(row);
+    });
+    steps.classList.add("f-steps");
+    steps.append(addBtn("Add step", () => {
+      m.steps.push("");
+      draw();
+      focusLast(root, ".f-steps .f-input");
+    }));
+
+    const links = section("Connections", "Arrows between steps, with an optional label such as “yes”.");
+    const linkRows = el("div");
+    const redrawLinks = () => {
+      linkRows.replaceChildren(
+        ...m.links.map((l, i) => {
+          const row = el("div", "f-row");
+          row.append(
+            select(m.steps, l.from, (v) => ((l.from = v), emit()), "From…"),
+            el("span", "f-arrow", "→"),
+            select(m.steps, l.to, (v) => ((l.to = v), emit()), "To…"),
+            input(l.label, "label", (v) => ((l.label = v), emit()), "f-input f-small"),
+            rowTools(m.links, i, () => (redrawLinks(), emit())),
+          );
+          return row;
+        }),
+      );
+    };
+    redrawLinks();
+    links.append(linkRows, addBtn("Add connection", () => {
+      m.links.push({ from: Math.max(0, m.steps.length - 2), to: m.steps.length - 1, label: "" });
+      redrawLinks();
+      emit();
+    }));
+    root.append(steps, links);
+  };
+  if (m.steps.length === 0) m.steps.push("Start");
+  draw();
+}
+
+// ---------------------------------------------------------------- sequence
+
+interface Seq { people: string[]; msgs: { from: number; to: number; text: string; reply: boolean }[] }
+
+function parseSeq(src: string): Seq {
+  const people: string[] = [];
+  const idx = (n: string) => {
+    let i = people.indexOf(n);
+    if (i < 0) i = people.push(n) - 1;
+    return i;
+  };
+  const msgs: Seq["msgs"] = [];
+  for (const line of lines(src)) {
+    const m = /^(.+?)\s*(\.\.>|->)\s*(.+)$/.exec(line.trim());
+    if (!m) {
+      idx(line.trim().replace(/^participant\s+/i, ""));
+      continue;
+    }
+    const [to, text] = splitLabel(m[3]);
+    msgs.push({ from: idx(m[1].trim()), to: idx(to), text, reply: m[2] === "..>" });
+  }
+  return { people, msgs };
+}
+
+function writeSeq(m: Seq): string {
+  const named = m.people.map((p) => clean(p));
+  return [
+    // Listing participants first fixes their left-to-right order.
+    ...named.filter(Boolean).map((p) => `participant ${p}`),
+    ...m.msgs
+      .filter((x) => named[x.from] && named[x.to])
+      .map((x) => `${named[x.from]} ${x.reply ? "..>" : "->"} ${named[x.to]}${x.text.trim() ? `: ${clean(x.text)}` : ""}`),
+  ].join("\n");
+}
+
+function seqForm(root: HTMLElement, src: string, change: Change) {
+  const m = parseSeq(src);
+  if (m.people.length === 0) m.people.push("Client", "Server");
+  const emit = () => change(writeSeq(m));
+  const draw = () => {
+    root.replaceChildren();
+    const people = section("Participants", "Left to right across the top.");
+    const chips = el("div", "f-chips");
+    m.people.forEach((p, i) => {
+      const chip = el("span", "f-chipbox");
+      chip.append(
+        input(p, "Name", (v) => {
+          m.people[i] = v;
+          emit();
+          redrawMsgs();
+        }, "f-input f-chipinput"),
+        iconBtn("✕", "Remove participant", () => {
+          m.people.splice(i, 1);
+          m.msgs = m.msgs
+            .filter((x) => x.from !== i && x.to !== i)
+            .map((x) => ({ ...x, from: x.from > i ? x.from - 1 : x.from, to: x.to > i ? x.to - 1 : x.to }));
+          draw();
+          emit();
+        }, "f-icon f-remove"),
+      );
+      chips.append(chip);
+    });
+    chips.append(addBtn("Add", () => {
+      m.people.push("");
+      draw();
+      focusLast(root, ".f-chipinput");
+    }));
+    people.append(chips);
+
+    const msgs = section("Messages", "Top to bottom. Pick the same participant twice for a self-call.");
+    const rows = el("div");
+    const redrawMsgs = () => {
+      rows.replaceChildren(
+        ...m.msgs.map((x, i) => {
+          const row = el("div", "f-row");
+          const kind = select(["→ call", "⇢ reply"], x.reply ? 1 : 0, (v) => ((x.reply = v === 1), emit()), "");
+          kind.classList.add("f-kind");
+          kind.querySelector("option[value='-1']")?.remove();
+          row.append(
+            select(m.people, x.from, (v) => ((x.from = v), emit()), "From…"),
+            kind,
+            select(m.people, x.to, (v) => ((x.to = v), emit()), "To…"),
+            input(x.text, "message", (v) => ((x.text = v), emit())),
+            rowTools(m.msgs, i, () => (redrawMsgs(), emit())),
+          );
+          return row;
+        }),
+      );
+    };
+    redrawMsgs();
+    msgs.append(rows, addBtn("Add message", () => {
+      const last = m.msgs[m.msgs.length - 1];
+      // Default to the reverse of the last message: requests are usually answered.
+      m.msgs.push(last ? { from: last.to, to: last.from, text: "", reply: !last.reply } : { from: 0, to: Math.min(1, m.people.length - 1), text: "", reply: false });
+      redrawMsgs();
+      emit();
+      focusLast(root, ".f-row .f-input:not(.f-chipinput)");
+    }));
+    root.append(people, msgs);
+  };
+  draw();
+}
+
+// -------------------------------------------------------------------- tree
+
+interface TreeRow { depth: number; text: string }
+
+function parseTree(src: string): TreeRow[] {
+  const stack: number[] = [];
+  return lines(src).map((l) => {
+    const indent = /^\s*/.exec(l.replace(/\t/g, "    "))![0].length;
+    while (stack.length && stack[stack.length - 1] >= indent) stack.pop();
+    const depth = stack.length;
+    stack.push(indent);
+    return { depth, text: l.trim().replace(/^[-*+]\s+/, "") };
+  });
+}
+
+const writeTree = (rows: TreeRow[]) => rows.filter((r) => r.text.trim()).map((r) => "  ".repeat(r.depth) + r.text.trim()).join("\n");
+
+function treeForm(root: HTMLElement, src: string, change: Change) {
+  let rows = parseTree(src);
+  if (rows.length === 0) rows = [{ depth: 0, text: "" }];
+  const emit = () => change(writeTree(rows));
+  const draw = (focus = -1) => {
+    root.replaceChildren();
+    const s = section("Outline", "Enter adds a line · Tab indents · Shift+Tab outdents · Backspace on an empty line removes it.");
+    rows.forEach((r, i) => {
+      const row = el("div", "f-row f-tree");
+      row.style.paddingLeft = `${r.depth * 22}px`;
+      const field = input(r.text, i === 0 ? "Root" : "Item", (v) => ((r.text = v), emit()));
+      const indent = (d: number) => {
+        const max = i === 0 ? 0 : rows[i - 1].depth + 1;
+        const next = Math.max(0, Math.min(max, r.depth + d));
+        if (next === r.depth) return;
+        // Children move with their parent.
+        const delta = next - r.depth;
+        for (let j = i + 1; j < rows.length && rows[j].depth > r.depth; j++) rows[j].depth += delta;
+        r.depth = next;
+        draw(i);
+        emit();
+      };
+      field.addEventListener("keydown", (e) => {
+        if (e.key === "Tab") {
+          e.preventDefault();
+          indent(e.shiftKey ? -1 : 1);
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          rows.splice(i + 1, 0, { depth: r.depth, text: "" });
+          draw(i + 1);
+        } else if (e.key === "Backspace" && field.value === "" && rows.length > 1) {
+          e.preventDefault();
+          rows.splice(i, 1);
+          draw(Math.max(0, i - 1));
+          emit();
+        } else if (e.key === "ArrowUp" && i > 0) draw(i - 1);
+        else if (e.key === "ArrowDown" && i + 1 < rows.length) draw(i + 1);
+      });
+      row.append(
+        el("span", "f-bullet", r.depth === 0 ? "■" : "•"),
+        field,
+        iconBtn("⇤", "Outdent (Shift+Tab)", () => indent(-1)),
+        iconBtn("⇥", "Indent (Tab)", () => indent(1)),
+      );
+      s.append(row);
+    });
+    s.append(addBtn("Add line", () => {
+      rows.push({ depth: Math.min(1, rows.length), text: "" });
+      draw(rows.length - 1);
+    }));
+    root.append(s);
+    if (focus >= 0) requestAnimationFrame(() => root.querySelectorAll<HTMLInputElement>(".f-tree .f-input")[focus]?.focus());
+  };
+  draw();
+}
+
+// ------------------------------------------------------------------ layers
+
+function layersForm(root: HTMLElement, src: string, change: Change) {
+  let m = lines(src).map((l) => l.split("|").map((s) => s.trim()));
+  if (m.length === 0) m = [[""]];
+  const emit = () => change(m.map((r) => r.filter((b) => b.trim()).map((b) => b.replace(/\|/g, "/")).join(" | ")).filter(Boolean).join("\n"));
+  const draw = () => {
+    root.replaceChildren();
+    const s = section("Layers", "Top to bottom. Add boxes to a layer to put them side by side.");
+    m.forEach((layer, i) => {
+      const row = el("div", "f-row f-layer");
+      row.append(el("span", "f-num", String(i + 1)));
+      const boxes = el("div", "f-chips");
+      layer.forEach((b, j) => {
+        const chip = el("span", "f-chipbox");
+        chip.append(input(b, "Box", (v) => ((layer[j] = v), emit()), "f-input f-chipinput"));
+        if (layer.length > 1) {
+          chip.append(iconBtn("✕", "Remove box", () => {
+            layer.splice(j, 1);
+            draw();
+            emit();
+          }, "f-icon f-remove"));
+        }
+        boxes.append(chip);
+      });
+      boxes.append(iconBtn("+ box", "Add a box beside these", () => {
+        layer.push("");
+        draw();
+        requestAnimationFrame(() => root.querySelectorAll<HTMLElement>(".f-layer")[i]?.querySelectorAll("input")[layer.length - 1]?.focus());
+      }, "f-chip"));
+      row.append(boxes, rowTools(m, i, () => (draw(), emit())));
+      s.append(row);
+    });
+    s.append(addBtn("Add layer", () => {
+      m.push([""]);
+      draw();
+      focusLast(root, ".f-layer .f-chipinput");
+    }));
+    root.append(s);
+  };
+  draw();
+}
+
+// ---------------------------------------------------------------- timeline
+
+function timelineForm(root: HTMLElement, src: string, change: Change) {
+  let m = lines(src).map((l) => splitLabel(l.trim()));
+  if (m.length === 0) m = [["", ""]];
+  const emit = () => change(m.filter(([w, t]) => w.trim() || t.trim()).map(([w, t]) => `${clean(w) || "?"}: ${clean(t)}`).join("\n"));
+  const draw = () => {
+    root.replaceChildren();
+    const s = section("Events", "In order. “When” can be anything: a date, a quarter, “Week 3”.");
+    m.forEach((ev, i) => {
+      const row = el("div", "f-row");
+      const what = input(ev[1], "What happened", (v) => ((ev[1] = v), emit()));
+      what.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && i === m.length - 1) {
+          m.push(["", ""]);
+          draw();
+          focusLast(root, ".f-when");
+        }
+      });
+      row.append(input(ev[0], "When", (v) => ((ev[0] = v), emit()), "f-input f-when"), what, rowTools(m, i, () => (draw(), emit())));
+      s.append(row);
+    });
+    s.append(addBtn("Add event", () => {
+      m.push(["", ""]);
+      draw();
+      focusLast(root, ".f-when");
+    }));
+    root.append(s);
+  };
+  draw();
+}
+
+// ------------------------------------------------------------------- bar
+
+function barForm(root: HTMLElement, src: string, change: Change) {
+  let m = lines(src).map((l) => {
+    const i = l.lastIndexOf(":");
+    return i < 0 ? [l.trim(), ""] : [l.slice(0, i).trim(), l.slice(i + 1).trim()];
+  });
+  if (m.length === 0) m = [["", ""]];
+  const emit = () => change(m.filter(([a, b]) => a.trim() || b.trim()).map(([a, b]) => `${clean(a).replace(/:/g, "") || "?"}: ${clean(b)}`).join("\n"));
+  const draw = () => {
+    root.replaceChildren();
+    const s = section("Bars", "One per row. The value is a number, optionally with a unit: 120 ms.");
+    m.forEach((bar, i) => {
+      const row = el("div", "f-row");
+      const value = input(bar[1], "Value", (v) => ((bar[1] = v), emit()), "f-input f-when");
+      value.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && i === m.length - 1) {
+          m.push(["", ""]);
+          draw();
+          focusLast(root, ".f-label");
+        }
+      });
+      row.append(input(bar[0], "Label", (v) => ((bar[0] = v), emit()), "f-input f-label"), value, rowTools(m, i, () => (draw(), emit())));
+      s.append(row);
+    });
+    s.append(addBtn("Add bar", () => {
+      m.push(["", ""]);
+      draw();
+      focusLast(root, ".f-label");
+    }));
+    root.append(s);
+  };
+  draw();
+}
+
+// ------------------------------------------------------------------ line
+
+function lineForm(root: HTMLElement, src: string, change: Change) {
+  const ls = lines(src);
+  let xs = ls.find((l) => /^x\s*:/i.test(l))?.replace(/^x\s*:/i, "").trim() ?? "";
+  let m = ls.filter((l) => !/^x\s*:/i.test(l) && l.includes(":")).map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]);
+  if (m.length === 0) m = [["", ""]];
+  const emit = () => change([`x: ${clean(xs)}`, ...m.filter(([a, b]) => a.trim() || b.trim()).map(([a, b]) => `${clean(a).replace(/:/g, "") || "Series"}: ${clean(b)}`)].join("\n"));
+  const draw = () => {
+    root.replaceChildren();
+    const ax = section("X values", "Comma-separated, in order: 1, 2, 4, 8 or Jan, Feb, Mar.");
+    ax.append(input(xs, "1, 2, 4, 8", (v) => ((xs = v), emit()), "f-input"));
+    root.append(ax);
+    const s = section("Series", "One per row: a name, then one value per x value, comma-separated.");
+    m.forEach((ser, i) => {
+      const row = el("div", "f-row");
+      row.append(input(ser[0], "Name", (v) => ((ser[0] = v), emit()), "f-input f-when f-label"), input(ser[1], "1, 1.9, 3.4, 5.8", (v) => ((ser[1] = v), emit())), rowTools(m, i, () => (draw(), emit())));
+      s.append(row);
+    });
+    s.append(addBtn("Add series", () => {
+      m.push(["", ""]);
+      draw();
+      focusLast(root, ".f-label");
+    }));
+    root.append(s);
+  };
+  draw();
+}
+
+export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change: Change) => void> = {
+  bar: barForm,
+  line: lineForm,
+  flow: flowForm,
+  sequence: seqForm,
+  tree: treeForm,
+  layers: layersForm,
+  timeline: timelineForm,
+};
+
+// Exported for tests.
+export const _internal = { parseFlow, writeFlow, parseSeq, writeSeq, parseTree, writeTree };

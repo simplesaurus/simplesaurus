@@ -1,0 +1,184 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+import { Editor, rootCtx, defaultValueCtx, editorViewCtx } from "@milkdown/kit/core";
+import { commonmark } from "@milkdown/kit/preset/commonmark";
+import { gfm } from "@milkdown/kit/preset/gfm";
+import { getMarkdown } from "@milkdown/kit/utils";
+import { TextSelection } from "@milkdown/kit/prose/state";
+import { diagramWarnings, render, tree, timeline, flowchart, sequence, layers } from "../src/diagrams/render";
+import { strWidth } from "../src/diagrams/canvas";
+import { diagrams, findLinks, hash, insertDiagram, sourcesToEnd, stripSources, updateDiagram } from "../src/diagrams/plugin";
+
+describe("renderers", () => {
+  it("tree", () => {
+    expect(tree("root\n  a\n    a1\n    a2\n  b")).toBe(["root", "├── a", "│   ├── a1", "│   └── a2", "└── b"].join("\n"));
+  });
+
+  it("timeline", () => {
+    expect(timeline("Q1: Start\nQ2: End")).toBe(["Q1  ●  Start", "    │", "Q2  ◆  End"].join("\n"));
+  });
+
+  it("flowchart chain is a straight vertical line", () => {
+    expect(flowchart("A -> B")).toBe(["┌───┐", "│ A │", "└─┬─┘", "  │", "  ▼", "┌───┐", "│ B │", "└───┘"].join("\n"));
+  });
+
+  it("flowchart branches with junctions and lists cycles as notes", () => {
+    const art = flowchart("A -> B\nA -> C\nC -> A: again");
+    expect(art).toContain("┴");
+    expect(art).toContain("↺ C → A: again");
+  });
+
+  it("sequence draws lifelines, arrows and dashed replies", () => {
+    const art = sequence("A -> B: hi\nB ..> A: yo");
+    expect(art).toContain("▶");
+    expect(art).toContain("◀╌");
+    expect(art.split("\n")[0]).toMatch(/^┌───┐ +┌───┐$/);
+  });
+
+  it("layers: every line is the same width", () => {
+    const rows = layers("Top\nA | B | C\nBottom").split("\n").filter((l) => l.startsWith("┌"));
+    expect(new Set(rows.map(strWidth)).size).toBe(1);
+  });
+
+  it("wide characters keep boxes aligned", () => {
+    const [top, mid, bottom] = flowchart("日本 -> x").split("\n");
+    expect(strWidth(top)).toBe(strWidth(mid));
+    expect(strWidth(mid)).toBe(strWidth(bottom));
+  });
+
+  it("empty source draws nothing instead of throwing", () => {
+    for (const k of ["flow", "sequence", "tree", "layers", "timeline"] as const) expect(render(k, "  \n")).toBe("");
+  });
+});
+
+describe("file layout", () => {
+  it("moves diagram sources to the end of the file", () => {
+    const md = "# T\n\n<!-- simplesaurus:diagram tree 0a\nx\n-->\n\n```text\nx\n```\n\nEnd.\n";
+    expect(sourcesToEnd(md)).toBe("# T\n\n```text\nx\n```\n\nEnd.\n\n<!-- simplesaurus:diagram tree 0a\nx\n-->\n");
+    expect(stripSources(md)).toBe("# T\n\n```text\nx\n```\n\nEnd.\n");
+  });
+});
+
+async function editor(markdown: string) {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const e = await Editor.make()
+    .config((ctx) => {
+      ctx.set(rootCtx, root);
+      ctx.set(defaultValueCtx, markdown);
+    })
+    .use(commonmark)
+    .use(gfm)
+    .use(diagrams(() => {}))
+    .create();
+  const view = e.action((ctx) => ctx.get(editorViewCtx));
+  return { view, md: () => sourcesToEnd(e.action(getMarkdown())) };
+}
+
+describe("diagrams in the editor", () => {
+  it("insert -> save -> reload keeps the art in place and the source at the end", async () => {
+    const a = await editor("# Doc\n\nBefore.\n\nAfter.");
+    const { view } = a;
+    // cursor at end of "Before."
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.doc.child(0).nodeSize + 8)));
+    insertDiagram(view, "flow", "A -> B");
+    const saved = a.md();
+    const art = flowchart("A -> B");
+    expect(saved.indexOf("Before.")).toBeLessThan(saved.indexOf(art));
+    expect(saved.indexOf(art)).toBeLessThan(saved.indexOf("After."));
+    expect(saved.trimEnd().endsWith("A -> B\n-->")).toBe(true);
+    expect(saved).toContain("```text\n" + art + "\n```");
+
+    const b = await editor(saved);
+    const links = findLinks(b.view.state.doc);
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ kind: "flow", source: "A -> B", handEdited: false });
+    expect(b.md()).toBe(saved); // stable
+    expect(b.view.dom.querySelector(".diagram-bar")).not.toBeNull();
+  });
+
+  it("hand edits keep the link and are flagged", async () => {
+    const a = await editor("");
+    insertDiagram(a.view, "tree", "root\n  kid");
+    const link = findLinks(a.view.state.doc)[0];
+    a.view.dispatch(a.view.state.tr.insertText("!", link.block + 2));
+    const after = findLinks(a.view.state.doc);
+    expect(after).toHaveLength(1);
+    expect(after[0].handEdited).toBe(true);
+    // ...and the link survives a save/reload
+    expect(findLinks((await editor(a.md())).view.state.doc)).toHaveLength(1);
+  });
+
+  it("update redraws from the source", async () => {
+    const a = await editor("");
+    insertDiagram(a.view, "tree", "root\n  kid");
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "timeline", "now: go");
+    expect(a.md()).toContain("now  ◆  go");
+    expect(a.md()).toContain("simplesaurus:diagram timeline");
+    expect(a.md()).not.toContain("simplesaurus:diagram tree");
+  });
+
+  it("deleting the art deletes its source", async () => {
+    const a = await editor("Text.");
+    insertDiagram(a.view, "tree", "root\n  kid");
+    const link = findLinks(a.view.state.doc)[0];
+    const block = a.view.state.doc.nodeAt(link.block)!;
+    a.view.dispatch(a.view.state.tr.delete(link.block, link.block + block.nodeSize));
+    expect(a.md()).not.toContain("simplesaurus:diagram");
+    expect(a.md().trim()).toBe("Text.");
+  });
+});
+
+describe("flowchart labels", () => {
+  it("two labelled arrows into the same box both keep their labels", () => {
+    const src = "Start -> Many writers?\nMany writers? -> PostgreSQL: yes\nMany writers? -> Huge data?: no\nHuge data? -> PostgreSQL: yes\nHuge data? -> SQLite: no";
+    const art = flowchart(src);
+    expect(diagramWarnings("flow", src)).toEqual([]);
+    expect(art.match(/\byes\b/g)?.length).toBe(2);
+    expect(art.match(/\bno\b/g)?.length).toBe(2);
+  });
+});
+
+describe("hidden blocks are whole lines", () => {
+  it("an example of a tag in inline code is left alone", () => {
+    const md = "| `<!-- simplesaurus:diagram … -->` | A diagram's source |\n\n<!-- simplesaurus:layout a4 -->\n\nAfter.\n";
+    expect(sourcesToEnd(md)).toBe("| `<!-- simplesaurus:diagram … -->` | A diagram's source |\n\nAfter.\n\n<!-- simplesaurus:layout a4 -->\n");
+    expect(stripSources(md)).toContain("`<!-- simplesaurus:diagram … -->`");
+  });
+});
+
+describe("flowchart labels", () => {
+  it("combines arrows between the same boxes into one, with all their labels", () => {
+    const src = "Char class? -> Keep: punctuation\nChar class? -> Keep: space\nChar class? -> Keep: unassigned\nChar class? -> Replace: letter";
+    const art = flowchart(src);
+    expect(art.match(/│ Keep │/g)).toHaveLength(1);
+    expect(art).toContain("punctuation, space, unassigned");
+    // labels never run into each other or a line
+    expect(art).not.toMatch(/unassigned\S|\Sletter/);
+    expect(diagramWarnings("flow", src)).toEqual([]);
+  });
+  it("names the arrow whose label couldn't be shown", () => {
+    const src = "Start -> A\nStart -> B\nStart -> C\nA -> Done: one\nB -> Done: two\nC -> Done: three";
+    expect(diagramWarnings("flow", src)).toEqual([expect.stringContaining("“three” (C → Done)")]);
+  });
+});
+
+describe("charts", () => {
+  it("draws bars to scale, keeping units", () => {
+    const art = render("bar", "Postgres: 120 ms\nOracle: 60 ms\nNone: 0");
+    const [pg, ora, none] = art.split("\n");
+    expect(pg).toMatch(/^Postgres │█{40} 120 ms$/);
+    expect(ora).toMatch(/^Oracle   │█{20} {21}60 ms$/);
+    expect(none).toBe("None     │                                         0");
+    expect(diagramWarnings("bar", "Postgres\nX: -3")).toEqual([expect.stringContaining("no value"), expect.stringContaining("negative")]);
+  });
+  it("draws line charts with axes, markers and a legend", () => {
+    const art = render("line", "x: 1, 2, 3\nUp: 0, 5, 10\nFlat: 2, 2, 2");
+    expect(art).toContain("└┬");
+    expect(art).toContain("● Up   ○ Flat");
+    expect(art.split("\n")[0]).toMatch(/^10 ┤ [ ·]+●$/);
+    expect(diagramWarnings("line", "x: 1, 2\nA: 1")).toEqual([expect.stringContaining("1 values for 2 x values")]);
+  });
+});

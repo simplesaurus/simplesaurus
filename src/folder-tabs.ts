@@ -1,0 +1,203 @@
+import { dropTargets } from "./card-drag";
+
+// Folders on the home page, as tabs along the top of the document list, the
+// way tabs stick up from folders in a filing cabinet:
+//
+//   | All files | 2026 | Work |        ← the library's top-level folders
+//   | All of 2026 | Jan | Feb | + |    ← shown once 2026 is chosen
+//
+// Each row starts with an "All" tab: every document in that folder and the
+// folders inside it. Choosing a folder adds a row for the folders inside it;
+// "+" at the end of the last row makes a new folder there.
+
+/** The folder chosen on the home page ("" = all files), kept for next time. */
+const KEY = "simplesaurus-folder";
+export function currentFolder(): string {
+  try {
+    return localStorage.getItem(KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+export function setCurrentFolder(folder: string) {
+  try {
+    localStorage.setItem(KEY, folder);
+  } catch {
+    /* no storage */
+  }
+}
+
+/** The "New" tab: documents not in any folder yet (where new ones start).
+ *  Not a folder on disk: they sit at the top of the library. */
+export const NEW = ":new";
+
+/** Is document `id` in `folder` (or a folder inside it)? */
+export const inFolder = (id: string, folder: string) => (folder === NEW ? !id.includes("/") : !folder || id.startsWith(`${folder}/`));
+
+/** The folders directly inside `parent` ("" = the library). */
+export function childrenOf(folders: string[], parent: string): string[] {
+  return folders.filter((f) => (parent ? f.startsWith(`${parent}/`) && !f.slice(parent.length + 1).includes("/") : !f.includes("/")));
+}
+
+export const name = (folder: string) => folder.slice(folder.lastIndexOf("/") + 1);
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+/** The rows of tabs for `current`, given every folder in the library. */
+export function folderTabs(opts: {
+  folders: string[];
+  current: string;
+  counts: (folder: string) => number;
+  choose: (folder: string) => void;
+  create: (parent: string, name: string) => Promise<void>;
+  /** A document dropped on a tab: move it into that folder. */
+  drop: (id: string, folder: string) => void;
+  /** Open a folder while a document is dragged over its tab (the tabs
+   *  only: the dragged card stays where it is). */
+  peek: (folder: string) => void;
+  /** Rename or delete a folder (from its tab's menu). */
+  menu: (folder: string, anchor: HTMLElement) => void;
+}): HTMLElement {
+  const { folders, current } = opts;
+  dropTargets.drop = opts.drop;
+  dropTargets.peek = opts.peek;
+  const box = el("nav", "folder-tabs");
+  box.setAttribute("aria-label", "Folders");
+  // The chain of chosen folders: "" then "2026" then "2026/jan"…
+  const chain = [""];
+  for (const part of current && current !== NEW ? current.split("/") : []) chain.push(chain.length > 1 ? `${chain[chain.length - 1]}/${part}` : part);
+
+  chain.forEach((parent, level) => {
+    const kids = childrenOf(folders, parent);
+    const last = level === chain.length - 1;
+    const row = el("div", "folder-row");
+    row.setAttribute("role", "tablist");
+    const chosen = chain[level + 1] ?? (level === 0 && current === NEW ? NEW : null);
+    const tab = (label: string, folder: string, active: boolean, all = false) => {
+      const b = el("button", `folder-tab${all ? " all" : ""}`);
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(active));
+      b.append(el("span", "folder-tab-name", label), el("span", "folder-tab-count", String(opts.counts(folder))));
+      b.title = all ? (folder ? `Everything in ${folder}, including its folders` : "Every document, in every folder") : folder === NEW ? "Documents not in a folder yet: new documents start here" : folder;
+      b.addEventListener("click", () => opts.choose(folder));
+      // A card dragged here (card-drag.ts): dropped, it moves into this
+      // folder ("All of 2026": into 2026 itself; New: out of every folder).
+      // "All files" isn't a place. Held over a folder that isn't open yet,
+      // the folder opens to show the ones inside it.
+      b.dataset.folder = folder;
+      b.dataset.droppable = String(!(all && !folder));
+      b.dataset.spring = String(!all && !active && folder !== NEW);
+      if (!all && folder !== NEW) {
+        b.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          opts.menu(folder, b);
+        });
+        // The chosen folder shows its menu button.
+        if (active) {
+          const more = el("span", "folder-tab-more", "⋯");
+          more.title = `Rename or delete ${name(folder)}`;
+          more.setAttribute("role", "button");
+          more.addEventListener("click", (e) => {
+            e.stopPropagation();
+            opts.menu(folder, more);
+          });
+          b.append(more);
+        }
+      }
+      return b;
+    };
+    row.append(tab(parent ? `All of ${name(parent)}` : "All files", parent, chosen === null, true));
+    if (level === 0) row.append(tab("New", NEW, chosen === NEW));
+    for (const k of kids) row.append(tab(name(k), k, chosen === k));
+    // New folder, inside the folder the last row belongs to.
+    if (last) {
+      const add = el("button", "folder-tab folder-add", "+");
+      add.title = parent ? `New folder in ${parent}` : "New folder";
+      add.addEventListener("click", () => {
+        const input = el("input", "folder-new");
+        input.placeholder = "Folder name";
+        input.setAttribute("aria-label", "New folder name");
+        add.replaceWith(input);
+        input.focus();
+        let done = false;
+        const finish = async (save: boolean) => {
+          if (done) return;
+          done = true;
+          const n = input.value.trim().replace(/\//g, "-");
+          if (save && n) await opts.create(parent, n);
+          else input.replaceWith(add);
+        };
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") void finish(true);
+          if (e.key === "Escape") void finish(false);
+        });
+        input.addEventListener("blur", () => void finish(true));
+      });
+      row.append(add);
+    }
+    box.append(row);
+  });
+  return box;
+}
+
+/** "Delete 2026 and its 4 documents?": an in-app confirmation. Resolves true to go ahead. */
+export function confirmDialog(title: string, text: string, ok: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const overlay = el("div", "dialog-overlay");
+    const dialog = el("div", "dialog share-dialog share-confirm");
+    dialog.setAttribute("role", "alertdialog");
+    const done = (go: boolean) => {
+      overlay.remove();
+      document.removeEventListener("keydown", onKey, true);
+      resolve(go);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        done(false);
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    overlay.addEventListener("mousedown", (e) => e.target === overlay && done(false));
+    const cancel = el("button", "primary", "Cancel");
+    const go = el("button", "danger", ok);
+    cancel.addEventListener("click", () => done(false));
+    go.addEventListener("click", () => done(true));
+    const actions = el("div", "dialog-actions");
+    actions.append(go, cancel);
+    dialog.append(el("h2", undefined, title), el("p", "share-lead", text), actions);
+    overlay.append(dialog);
+    document.body.append(overlay);
+    cancel.focus();
+  });
+}
+
+/** Ask for a folder's new name in place of its tab's label. */
+export function renameInPlace(anchor: HTMLElement, current: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const tab = anchor.closest<HTMLElement>(".folder-tab") ?? anchor;
+    const input = el("input", "folder-new");
+    input.value = current;
+    input.setAttribute("aria-label", "Folder name");
+    tab.replaceWith(input);
+    input.focus();
+    input.select();
+    let finished = false;
+    const finish = (value: string | null) => {
+      if (finished) return;
+      finished = true;
+      if (value === null) input.replaceWith(tab);
+      resolve(value);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") finish(input.value.trim() || null);
+      if (e.key === "Escape") finish(null);
+    });
+    input.addEventListener("blur", () => finish(input.value.trim() && input.value.trim() !== current ? input.value.trim() : null));
+  });
+}

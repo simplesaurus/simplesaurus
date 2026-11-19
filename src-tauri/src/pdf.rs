@@ -1,0 +1,85 @@
+//! Download PDF: an export's pages printed straight to a file, with no
+//! print dialog. The export (print.ts) is loaded into a hidden window, given
+//! a moment to lay out its pages, and printed by the window's own browser
+//! engine to the chosen file, at the document's paper size with no margins
+//! (the export draws its own).
+//!
+//! Linux (WebKitGTK) for now; elsewhere the app falls back to Print.
+
+use tauri::AppHandle;
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn export_pdf(app: AppHandle, html: String, path: String, width_mm: f64, height_mm: f64) -> Result<(), String> {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+    use webkit2gtk::{LoadEvent, PrintOperationExt, WebViewExt};
+
+    let label = format!("pdf-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External("about:blank".parse().unwrap()))
+        .visible(false)
+        .inner_size(900.0, 1200.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
+    let tx = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
+    let uri = format!("file://{}", path);
+    window
+        .with_webview(move |wv| {
+            let view = wv.inner();
+            let done = tx.clone();
+            let started = std::rc::Rc::new(std::cell::Cell::new(false));
+            view.connect_load_changed(move |view, event| {
+                if event != LoadEvent::Finished || started.get() {
+                    return;
+                }
+                started.set(true);
+                let view = view.clone();
+                let done = done.clone();
+                let uri = uri.clone();
+                // The export lays out its pages when it has loaded.
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
+                    let settings = gtk::PrintSettings::new();
+                    settings.set_printer("Print to File");
+                    settings.set(gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT, Some("pdf"));
+                    settings.set(gtk::PRINT_SETTINGS_OUTPUT_URI, Some(&uri));
+                    let setup = gtk::PageSetup::new();
+                    let paper = gtk::PaperSize::new_custom("simplesaurus", "Simplesaurus", width_mm, height_mm, gtk::Unit::Mm);
+                    setup.set_paper_size(&paper);
+                    for set in [gtk::PageSetup::set_top_margin, gtk::PageSetup::set_bottom_margin, gtk::PageSetup::set_left_margin, gtk::PageSetup::set_right_margin] {
+                        set(&setup, 0.0, gtk::Unit::Mm);
+                    }
+                    let op = webkit2gtk::PrintOperation::new(&view);
+                    op.set_print_settings(&settings);
+                    op.set_page_setup(&setup);
+                    let ok = done.clone();
+                    op.connect_finished(move |_| {
+                        if let Some(tx) = ok.lock().unwrap().take() {
+                            let _ = tx.send(Ok(()));
+                        }
+                    });
+                    let failed = done.clone();
+                    op.connect_failed(move |_, err| {
+                        if let Some(tx) = failed.lock().unwrap().take() {
+                            let _ = tx.send(Err(err.to_string()));
+                        }
+                    });
+                    op.print();
+                });
+            });
+            view.load_html(&html, None);
+        })
+        .map_err(|e| e.to_string())?;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(90), rx).await;
+    let _ = app.get_webview_window(&label).map(|w| w.destroy());
+    match result {
+        Ok(Ok(r)) => r,
+        Ok(Err(_)) => Err("The PDF wasn't made.".into()),
+        Err(_) => Err("Making the PDF took too long.".into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+pub async fn export_pdf(_app: AppHandle, _html: String, _path: String, _width_mm: f64, _height_mm: f64) -> Result<(), String> {
+    Err("unsupported".into())
+}

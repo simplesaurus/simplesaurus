@@ -1,0 +1,16 @@
+[package]
+name = "simplesaurus-server"
+version = "0.1.0"
+edition = "2021"
+description = "Simplesaurus Server: share Simplesaurus documents across networks. Self-hosted; one program."
+
+[dependencies]
+simplesaurus-relay = { path = "../relay" }
+axum = { version = "0.8.9", features = ["ws"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "process", "io-util", "fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand = "0.8"
+sha2 = "0.10"
+include_dir = "0.7"
+mime_guess = "2"

@@ -1,0 +1,588 @@
+//! Simplesaurus's shared-document rooms, used by the desktop app (sharing on
+//! the local network) and by Simplesaurus Server (sharing across networks).
+//!
+//! Each shared document is a *room* with a random link per role (view,
+//! suggest, edit) and one for the host. A guest's browser connects to a
+//! link's websocket:
+//!
+//! - binary messages are the Yjs collaboration protocol (y-websocket
+//!   framing: sync and awareness), relayed to everyone in the room. From
+//!   view-only guests, document changes are dropped here, so view-only
+//!   holds even against a modified browser;
+//! - text messages are control messages (JSON). A guest who opens a link is
+//!   given a two-digit code ({"type":"waiting","code":"42"}) and waits. The
+//!   host isn't told: the guest asks them, and the host types the code in
+//!   ({"type":"admit","code":"42"}, answered with {"type":"admit-result"});
+//!   the guest then gets {"type":"admitted"} with the role their link
+//!   gives. The host can remove people, and when the host leaves the room
+//!   ends ({"type":"ended"}).
+//!
+//! Where the page itself and the guests' lookups come from is up to the
+//! program using this (a [`Site`]).
+
+pub mod keep;
+
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Path, Query, State,
+    },
+    http::{StatusCode, Uri},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use futures_util::{SinkExt, StreamExt};
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc;
+
+pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+/// What a program serving rooms provides: the page and its files, and the
+/// few lookups guests may ask of it.
+pub trait Site: Send + Sync + 'static {
+    /// A file of the web app ("index.html", "assets/…").
+    fn asset(&self, path: String) -> BoxFuture<Response>;
+    /// A guest's request (cite_url, …) from the shared document `room`:
+    /// the result, or a status and message.
+    fn api(&self, room: String, cmd: String, args: serde_json::Value) -> BoxFuture<Result<serde_json::Value, (StatusCode, String)>>;
+}
+
+#[derive(Clone)]
+struct Ctx {
+    relay: Relay,
+    site: Arc<dyn Site>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Host,
+    Edit,
+    Suggest,
+    View,
+}
+
+struct Peer {
+    name: String,
+    role: Role,
+    admitted: bool,
+    /// The code a waiting guest gives the host.
+    code: String,
+    tx: mpsc::UnboundedSender<Message>,
+}
+
+struct Room {
+    title: String,
+    created: std::time::Instant,
+    tokens: HashMap<String, Role>,
+    peers: HashMap<u64, Peer>,
+    /// Roles whose guests need the host to enter their code. View links
+    /// start open; edit and suggest links start needing a code.
+    verify: Vec<Role>,
+    /// Kept open while the host is away (keep.rs).
+    kept: Option<keep::Kept>,
+    /// Session keys of guests who were let in: what the lookups (/api)
+    /// require, so a link alone isn't enough to use them.
+    sessions: std::collections::HashSet<String>,
+}
+
+/// The most people in one document at once.
+pub const MAX_PEOPLE: usize = 50;
+
+#[derive(Default)]
+struct Inner {
+    /// Room key (a document) -> room.
+    rooms: HashMap<String, Room>,
+    next_peer: u64,
+}
+
+/// Every shared document's room. Cheap to clone (shared inside).
+#[derive(Clone, Default)]
+pub struct Relay {
+    inner: Arc<Mutex<Inner>>,
+    /// Where kept rooms are saved (none: rooms can't be kept).
+    store: Arc<Mutex<Option<std::path::PathBuf>>>,
+    /// Called (with the room's key) when a room closes: its host left or it
+    /// was stopped.
+    on_close: Arc<Mutex<Option<Arc<dyn Fn(&str) + Send + Sync>>>>,
+}
+
+fn token() -> String {
+    let mut b = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// A Yjs message that changes the document (sync step 2 or update). From a
+/// view-only guest these are dropped.
+pub fn changes_document(msg: &[u8]) -> bool {
+    matches!(msg, [0, 1, ..] | [0, 2, ..])
+}
+
+/// Messages a peer may send on to the room, by role.
+pub fn allowed(role: Role, msg: &[u8]) -> bool {
+    match msg.first() {
+        Some(0) => role != Role::View || !changes_document(msg),
+        Some(1) => true, // awareness: cursors and names
+        _ => false,
+    }
+}
+
+/// A two-digit code no one else waiting in the room has.
+fn new_code(room: &Room) -> String {
+    use rand::Rng;
+    let taken: Vec<&str> = room.peers.values().filter(|p| !p.admitted).map(|p| p.code.as_str()).collect();
+    let mut rng = rand::thread_rng();
+    for _ in 0..200 {
+        let c = format!("{:02}", rng.gen_range(10..100));
+        if !taken.contains(&c.as_str()) {
+            return c;
+        }
+    }
+    format!("{:02}", rng.gen_range(10..100))
+}
+
+fn find(inner: &Inner, tok: &str) -> Option<(String, Role)> {
+    inner.rooms.iter().find_map(|(k, r)| r.tokens.get(tok).map(|role| (k.clone(), *role)))
+}
+
+fn send_text(tx: &mpsc::UnboundedSender<Message>, v: serde_json::Value) {
+    let _ = tx.send(Message::Text(v.to_string().into()));
+}
+
+/// Tell the host who is in (and waiting).
+fn announce_peers(room: &Room) {
+    let people: Vec<_> = room
+        .peers
+        .iter()
+        // Only people who are in: waiting guests aren't announced.
+        .filter(|(_, p)| p.role != Role::Host && p.admitted)
+        .map(|(id, p)| serde_json::json!({ "id": id, "name": p.name, "role": p.role, "admitted": p.admitted }))
+        .collect();
+    for p in room.peers.values().filter(|p| p.role == Role::Host) {
+        send_text(&p.tx, serde_json::json!({ "type": "peers", "people": people }));
+    }
+}
+
+/// A room's links (the tokens; the program makes them into addresses).
+#[derive(Serialize, Clone, Debug)]
+pub struct RoomTokens {
+    pub host: String,
+    pub view: String,
+    pub suggest: String,
+    pub edit: String,
+}
+
+impl Relay {
+    /// Open a room for document `key` (or return the open one's tokens).
+    pub fn open(&self, key: &str, title: &str) -> RoomTokens {
+        self.open_kept(key, title, false)
+    }
+
+    /// Open a room, kept open while its host is away if `keep` (needs a
+    /// store: see [`Relay::keep_in`]). An open room can be switched to kept.
+    pub fn open_kept(&self, key: &str, title: &str, keep: bool) -> RoomTokens {
+        let tokens = self.open_room(key, title);
+        if keep && self.store.lock().unwrap().is_some() {
+            let mut inner = self.inner.lock().unwrap();
+            if let Some(room) = inner.rooms.get_mut(key) {
+                if room.kept.is_none() {
+                    room.kept = Some(keep::Kept { dirty: true, ..Default::default() });
+                }
+            }
+        }
+        tokens
+    }
+
+    /// Is this room kept open while its host is away?
+    pub fn is_kept(&self, key: &str) -> bool {
+        self.inner.lock().unwrap().rooms.get(key).is_some_and(|r| r.kept.is_some())
+    }
+
+    fn open_room(&self, key: &str, title: &str) -> RoomTokens {
+        let mut inner = self.inner.lock().unwrap();
+        let room = inner.rooms.entry(key.to_owned()).or_insert_with(|| {
+            let mut tokens = HashMap::new();
+            for role in [Role::Host, Role::View, Role::Suggest, Role::Edit] {
+                tokens.insert(token(), role);
+            }
+            Room { title: title.to_owned(), created: std::time::Instant::now(), tokens, peers: HashMap::new(), verify: vec![Role::Edit, Role::Suggest], kept: None, sessions: Default::default() }
+        });
+        room.title = title.to_owned();
+        let tok = |want: Role| room.tokens.iter().find(|(_, r)| **r == want).map(|(t, _)| t.clone()).unwrap_or_default();
+        RoomTokens { host: tok(Role::Host), view: tok(Role::View), suggest: tok(Role::Suggest), edit: tok(Role::Edit) }
+    }
+
+    /// Close a room: everyone in it is told; its links stop working. A kept
+    /// room's saved document goes too.
+    pub fn close(&self, key: &str) {
+        let room = self.inner.lock().unwrap().rooms.remove(key);
+        if let Some(room) = room {
+            if let Some(dir) = self.store.lock().unwrap().as_ref() {
+                keep::remove(dir, key);
+            }
+            for p in room.peers.values() {
+                send_text(&p.tx, serde_json::json!({ "type": "ended" }));
+                let _ = p.tx.send(Message::Close(None));
+            }
+            let f = self.on_close.lock().unwrap().clone();
+            if let Some(f) = f {
+                f(key);
+            }
+        }
+    }
+
+    /// Call `f` with a room's key whenever one closes.
+    pub fn on_close(&self, f: impl Fn(&str) + Send + Sync + 'static) {
+        *self.on_close.lock().unwrap() = Some(Arc::new(f));
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.inner.lock().unwrap().rooms.is_empty()
+    }
+
+    pub fn room_keys(&self) -> Vec<String> {
+        self.inner.lock().unwrap().rooms.keys().cloned().collect()
+    }
+
+    /// People in a room (host included).
+    pub fn people(&self, key: &str) -> usize {
+        self.inner.lock().unwrap().rooms.get(key).map(|r| r.peers.len()).unwrap_or(0)
+    }
+
+    /// Keep rooms in `dir`: load the ones saved there, and allow keeping.
+    pub fn keep_in(&self, dir: std::path::PathBuf) {
+        let mut inner = self.inner.lock().unwrap();
+        for (meta, doc) in keep::load(&dir) {
+            let kept = keep::Kept { updates: if doc.is_empty() { vec![] } else { vec![doc] }, passes: meta.passes.into_iter().collect(), dirty: false };
+            inner.rooms.insert(meta.key, Room { title: meta.title, created: std::time::Instant::now(), tokens: meta.tokens, peers: HashMap::new(), verify: meta.verify, kept: Some(kept), sessions: Default::default() });
+        }
+        drop(inner);
+        *self.store.lock().unwrap() = Some(dir);
+    }
+
+    /// Save kept rooms that changed (call every few seconds).
+    pub fn save_kept(&self) {
+        let Some(dir) = self.store.lock().unwrap().clone() else { return };
+        let mut inner = self.inner.lock().unwrap();
+        for (key, room) in inner.rooms.iter_mut() {
+            let Some(kept) = room.kept.as_mut() else { continue };
+            if !kept.dirty {
+                continue;
+            }
+            let doc = kept.document();
+            let meta = keep::Saved { key: key.clone(), title: room.title.clone(), tokens: room.tokens.clone(), verify: room.verify.clone(), passes: kept.passes.iter().cloned().collect() };
+            if keep::save(&dir, &meta, doc.as_deref()).is_ok() {
+                kept.dirty = false;
+            }
+        }
+    }
+
+    /// Close rooms whose host never came (opened over `wait` ago, no host).
+    pub fn reap(&self, wait: std::time::Duration) {
+        let stale: Vec<String> = {
+            let inner = self.inner.lock().unwrap();
+            inner.rooms.iter().filter(|(_, r)| r.kept.is_none() && r.created.elapsed() > wait && !r.peers.values().any(|p| p.role == Role::Host)).map(|(k, _)| k.clone()).collect()
+        };
+        for k in stale {
+            self.close(&k);
+        }
+    }
+
+    /// The routes for rooms: /s/<token> (the page), /s/<token>/info,
+    /// /s/<token>/ws, /s/<token>/api/<cmd>, and the app's files.
+    pub fn router(&self, site: Arc<dyn Site>) -> Router {
+        Router::new()
+            .route("/s/{token}", get(guest_page))
+            .route("/s/{token}/", get(guest_page))
+            .route("/s/{token}/ws", get(ws_upgrade))
+            .route("/s/{token}/info", get(info))
+            .route("/s/{token}/api/{cmd}", post(api))
+            .fallback(asset)
+            .with_state(Ctx { relay: self.clone(), site })
+    }
+}
+
+// ------------------------------------------------------------------ pages
+
+/// What an old link shows: the document isn't shared (any more).
+const NOT_SHARED: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not shared · Simplesaurus</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:#f1f3f4;color:#202124}
+.card{max-width:420px;margin:16px;padding:28px;background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.brand{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#1a73e8}h1{font-size:20px;font-weight:500;margin:10px 0 6px}p{margin:0;color:#5f6368}
+@media (prefers-color-scheme:dark){body{background:#202124;color:#e8eaed}.card{background:#2d2e31}p{color:#9aa0a6}}</style></head>
+<body><div class="card"><div class="brand">Simplesaurus</div><h1>This document isn't shared any more</h1><p>The person who shared it has stopped sharing, so this link no longer works. Ask them for a new link if you still need it.</p></div></body></html>"#;
+
+async fn guest_page(State(ctx): State<Ctx>, Path(tok): Path<String>) -> Response {
+    let role = find(&ctx.relay.inner.lock().unwrap(), &tok).map(|(_, r)| r);
+    if matches!(role, None | Some(Role::Host)) {
+        return (StatusCode::NOT_FOUND, axum::response::Html(NOT_SHARED)).into_response();
+    }
+    // The app's own page: it sees the /s/<token> address and runs as a guest.
+    ctx.site.asset("index.html".into()).await
+}
+
+#[derive(Serialize)]
+struct Info {
+    title: String,
+    role: Role,
+}
+
+async fn info(State(ctx): State<Ctx>, Path(tok): Path<String>) -> Response {
+    let inner = ctx.relay.inner.lock().unwrap();
+    match find(&inner, &tok) {
+        Some((key, role)) => Json(Info { title: inner.rooms[&key].title.clone(), role }).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn asset(State(ctx): State<Ctx>, uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let path = uri.query().map(|q| format!("{path}?{q}")).unwrap_or_else(|| path.to_owned());
+    ctx.site.asset(path).await
+}
+
+async fn api(State(ctx): State<Ctx>, Path((tok, cmd)): Path<(String, String)>, headers: axum::http::HeaderMap, Json(args): Json<serde_json::Value>) -> Response {
+    // Only for someone let in: their session key, from when they were.
+    let session = headers.get("x-simplesaurus-session").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let room = {
+        let inner = ctx.relay.inner.lock().unwrap();
+        match find(&inner, &tok) {
+            Some((key, r)) if r != Role::Host && !session.is_empty() && inner.rooms[&key].sessions.contains(session) => Some(key),
+            _ => None,
+        }
+    };
+    let Some(room) = room else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match ctx.site.api(room, cmd, args).await {
+        Ok(v) => Json(v).into_response(),
+        Err((status, e)) => (status, e).into_response(),
+    }
+}
+
+// -------------------------------------------------------------- websocket
+
+#[derive(Deserialize)]
+struct Join {
+    name: Option<String>,
+    /// From an earlier visit to a kept room: in without a code.
+    pass: Option<String>,
+}
+
+async fn ws_upgrade(State(ctx): State<Ctx>, Path(tok): Path<String>, Query(join): Query<Join>, ws: WebSocketUpgrade) -> Response {
+    let found = find(&ctx.relay.inner.lock().unwrap(), &tok);
+    let Some((key, role)) = found else { return StatusCode::NOT_FOUND.into_response() };
+    let name: String = join.name.unwrap_or_default().chars().filter(|c| !c.is_control()).take(40).collect();
+    let name = if name.trim().is_empty() { "Guest".into() } else { name.trim().to_owned() };
+    // Documents are small; a message this big is a mistake or an attack.
+    let pass = join.pass.unwrap_or_default();
+    ws.max_message_size(4 << 20).on_upgrade(move |socket| peer(ctx.relay, key, role, name, pass, socket))
+}
+
+/// The "you're in" message; in a kept room, a guest also gets a pass.
+fn admitted(room: &mut Room, role: Role, id: u64) -> serde_json::Value {
+    let pass = if role != Role::Host { room.kept.as_mut().map(|k| k.new_pass()) } else { None };
+    let session = new_session(room);
+    serde_json::json!({ "type": "admitted", "role": role, "title": room.title, "id": id, "pass": pass, "kept": room.kept.is_some(), "session": session })
+}
+
+/// A session key for someone just let in (see `Room::sessions`).
+fn new_session(room: &mut Room) -> String {
+    let s = token();
+    room.sessions.insert(s.clone());
+    s
+}
+
+async fn peer(share: Relay, key: String, role: Role, name: String, pass: String, socket: WebSocket) {
+    let (mut sink, mut stream) = socket.split();
+    // A full document: say so, and that's all.
+    let full = {
+        let inner = share.inner.lock().unwrap();
+        role != Role::Host && inner.rooms.get(&key).is_some_and(|r| r.peers.len() >= MAX_PEOPLE)
+    };
+    if full {
+        let _ = sink.send(Message::Text(serde_json::json!({ "type": "full" }).to_string().into())).await;
+        return;
+    }
+    let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
+    let id = {
+        let mut inner = share.inner.lock().unwrap();
+        inner.next_peer += 1;
+        let id = inner.next_peer;
+        let Some(room) = inner.rooms.get_mut(&key) else { return };
+        let host = role == Role::Host;
+        // In straight away: the host, links that don't need a code, and
+        // people back in a kept room with their pass.
+        let returning = !pass.is_empty() && room.kept.as_ref().is_some_and(|k| k.passes.contains(&pass));
+        let open = host || returning || !room.verify.contains(&role);
+        let code = if open { String::new() } else { new_code(room) };
+        room.peers.insert(id, Peer { name: name.clone(), role, admitted: open, code: code.clone(), tx: tx.clone() });
+        if open {
+            let msg = if returning {
+                let session = new_session(room);
+                serde_json::json!({ "type": "admitted", "role": role, "title": room.title, "id": id, "pass": pass, "kept": true, "session": session })
+            } else {
+                admitted(room, role, id)
+            };
+            send_text(&tx, msg);
+            // A kept room learns the host's whole document as they arrive.
+            if host && room.kept.is_some() {
+                let _ = tx.send(Message::Binary(keep::ask_for_everything().into()));
+            }
+        } else {
+            // Waits for the host to enter their code (the host isn't told).
+            send_text(&tx, serde_json::json!({ "type": "waiting", "code": code }));
+        }
+        announce_peers(room);
+        id
+    };
+    let writer = tokio::spawn(async move {
+        while let Some(m) = rx.recv().await {
+            let close = matches!(m, Message::Close(_));
+            if sink.send(m).await.is_err() || close {
+                break;
+            }
+        }
+    });
+    while let Some(Ok(msg)) = stream.next().await {
+        match msg {
+            Message::Binary(bytes) => {
+                let mut inner = share.inner.lock().unwrap();
+                let Some(room) = inner.rooms.get_mut(&key) else { break };
+                let Some(me) = room.peers.get(&id) else { break };
+                if !me.admitted || !allowed(me.role, &bytes) {
+                    continue;
+                }
+                // A kept room keeps the changes, and answers requests for
+                // the document itself.
+                let me_tx = me.tx.clone();
+                if let Some(kept) = room.kept.as_mut() {
+                    if let Some(reply) = kept.on_message(&bytes) {
+                        let _ = me_tx.send(Message::Binary(reply.into()));
+                    }
+                }
+                for (pid, p) in &room.peers {
+                    if *pid != id && p.admitted {
+                        let _ = p.tx.send(Message::Binary(bytes.clone()));
+                    }
+                }
+            }
+            Message::Text(text) if role == Role::Host => host_command(&share, &key, &text),
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+    // Gone: the host leaving ends the room, unless it is kept open.
+    let mut inner = share.inner.lock().unwrap();
+    let kept = inner.rooms.get(&key).is_some_and(|r| r.kept.is_some());
+    if role == Role::Host && !kept {
+        drop(inner);
+        share.close(&key);
+    } else if let Some(room) = inner.rooms.get_mut(&key) {
+        room.peers.remove(&id);
+        announce_peers(room);
+    }
+    writer.abort();
+}
+
+/// The host answers a request, or removes someone.
+fn host_command(share: &Relay, key: &str, text: &str) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else { return };
+    let id = v.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
+    let mut inner = share.inner.lock().unwrap();
+    let Some(room) = inner.rooms.get_mut(key) else { return };
+    match v.get("type").and_then(|t| t.as_str()) {
+        Some("admit") => {
+            let code = v.get("code").and_then(|c| c.as_str()).unwrap_or_default().trim().to_owned();
+            let title = room.title.clone();
+            let found = room.peers.iter_mut().find(|(_, p)| !p.admitted && !p.code.is_empty() && p.code == code);
+            let reply = match found {
+                Some((pid, p)) => {
+                    p.admitted = true;
+                    let (pid, prole, pname, ptx) = (*pid, p.role, p.name.clone(), p.tx.clone());
+                    let _ = title;
+                    send_text(&ptx, admitted(room, prole, pid));
+                    serde_json::json!({ "type": "admit-result", "code": code, "ok": true, "name": pname, "role": prole })
+                }
+                None => serde_json::json!({ "type": "admit-result", "code": code, "ok": false }),
+            };
+            for p in room.peers.values().filter(|p| p.role == Role::Host) {
+                send_text(&p.tx, reply.clone());
+            }
+        }
+        Some("verify") => {
+            let Ok(r) = serde_json::from_value::<Role>(v.get("role").cloned().unwrap_or_default()) else { return };
+            let on = v.get("on").and_then(|o| o.as_bool()).unwrap_or(true);
+            room.verify.retain(|x| *x != r);
+            if on {
+                room.verify.push(r);
+            } else {
+                // No code needed any more: whoever is waiting on that link is in.
+                let waiting: Vec<u64> = room.peers.iter().filter(|(_, p)| !p.admitted && p.role == r).map(|(id, _)| *id).collect();
+                for pid in waiting {
+                    let p = room.peers.get_mut(&pid).unwrap();
+                    p.admitted = true;
+                    let (prole, ptx) = (p.role, p.tx.clone());
+                    send_text(&ptx, admitted(room, prole, pid));
+                }
+            }
+        }
+        Some("remove") => {
+            if let Some(p) = room.peers.remove(&id) {
+                send_text(&p.tx, serde_json::json!({ "type": "removed" }));
+                let _ = p.tx.send(Message::Close(None));
+            }
+        }
+        _ => {}
+    }
+    announce_peers(room);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn view_only_guests_cannot_change_the_document() {
+        let step1 = [0u8, 0, 1, 0];
+        let step2 = [0u8, 1, 3, 1, 2, 3];
+        let update = [0u8, 2, 3, 1, 2, 3];
+        let awareness = [1u8, 5, 1, 2];
+        assert!(allowed(Role::View, &step1));
+        assert!(!allowed(Role::View, &step2));
+        assert!(!allowed(Role::View, &update));
+        assert!(allowed(Role::View, &awareness));
+        for r in [Role::Edit, Role::Suggest, Role::Host] {
+            assert!(allowed(r, &update) && allowed(r, &step2));
+        }
+        assert!(!allowed(Role::Edit, &[7, 1, 2]));
+        assert!(!allowed(Role::Edit, &[]));
+    }
+
+    #[test]
+    fn waiting_guests_get_distinct_two_digit_codes() {
+        let mut room = Room { title: String::new(), created: std::time::Instant::now(), tokens: HashMap::new(), peers: HashMap::new(), verify: vec![], kept: None, sessions: Default::default() };
+        for i in 0..80 {
+            let code = new_code(&room);
+            assert_eq!(code.len(), 2);
+            assert!(room.peers.values().all(|p| p.code != code));
+            let (tx, _rx) = mpsc::unbounded_channel();
+            room.peers.insert(i, Peer { name: String::new(), role: Role::Edit, admitted: false, code, tx });
+        }
+    }
+
+    #[test]
+    fn tokens_are_long_and_distinct() {
+        let a = token();
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, token());
+    }
+
+}

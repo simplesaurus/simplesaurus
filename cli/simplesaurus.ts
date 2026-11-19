@@ -1,0 +1,1132 @@
+// `simplesaurus`: use Simplesaurus from the command line, so agents (and scripts)
+// can make the same documents a person makes in the app. The app watches
+// its library folder, so changes appear in its window straight away.
+//
+// Run `simplesaurus help` for the commands.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import ignore from "ignore";
+import { KINDS, diagramWarnings, type DiagramKind } from "../src/diagrams/render";
+import { jiraText } from "./jira";
+import { checkAddress, checkPublic, isPrivate, workspace } from "./public-check";
+import dns from "node:dns/promises";
+import { diagramCaption, entryTitle, figureId, figureMarkdown, figuresIn, rawArchived } from "../src/figures";
+import { hash as diagramHash } from "../src/diagrams/format";
+import { commitRef, codeEntry, codeRef, numbered, parseRef, permalink } from "./code-source";
+import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
+import { STYLES, type CitationStyle } from "../src/citestyle";
+import { parseAttachments } from "../src/attachments";
+import {
+  TREE_SKIP, createSection, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
+  freeKey, freeName, keyForUrl, markNotClaim, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
+  type Citation,
+} from "./core";
+
+const HELP = `simplesaurus — create and edit Simplesaurus documents from the command line.
+
+Documents are Markdown files in the Simplesaurus library folder. The app watches
+that folder: whatever you write shows up in its window straight away.
+
+A <doc> is a document's id ("my-report.md"), its name without ".md", its
+title, or a path to a file inside the library.
+
+DOCUMENTS
+  simplesaurus path                         Print the library folder
+  simplesaurus list [--templates] [--json]  List documents (newest first)
+  simplesaurus templates                    List templates, each with what it is for
+  simplesaurus read <doc>                   Print a document's Markdown
+  simplesaurus folders                      List the library's folders
+  simplesaurus move <doc> --to <folder>     Move a document into a folder ("" for the
+                                         library itself); prints its new id
+  simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]
+                                         Create a document; prints its id.
+                                         --stdin: body from standard input
+  simplesaurus write <doc> [--file F]       Replace a document's text (stdin or --file);
+                                         prints its id (renamed to match a new title)
+  simplesaurus append <doc> [--file F]      Add Markdown to the end of the body
+  simplesaurus open <doc>                   Show the document in the Simplesaurus window;
+                                         says whether it is on screen (exit 2 if
+                                         the app isn't running)
+  simplesaurus delete <doc>                 Move a document to the library's .trash
+  simplesaurus export <doc> [--style S]     Clean Markdown for other tools: no
+                                         Simplesaurus metadata, in-text citations
+
+DIAGRAMS (box-drawing art, editable in the app)
+  simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading"]]
+      kinds: ${KINDS.map((k) => k.kind).join(", ")} (bar and line are charts).
+      Source from stdin or --file. --caption makes it a numbered figure,
+      referred to in text as [[fig:<id>]].
+      Prints the Markdown to paste; with --into, appends it to the document
+      (with --section, to the end of that section).
+  simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
+  simplesaurus diagram --redraw <doc> [--force]
+                                         Redraw a document's diagrams from their
+                                         sources (after a Simplesaurus update);
+                                         --force also redraws hand-edited ones
+  simplesaurus diagram --help               Source syntax for every kind
+
+SOURCES AND CITATIONS (a source must be read in full before it can be cited)
+  simplesaurus source add <url|doi|file> [--no-citoid] [--for <doc>]
+                                         Fetch a source, keep its text; prints its id.
+                                         --for: list it under that document
+  simplesaurus source add <file> [--lines A-B[,C-D…]] [--author NAME]
+                                         Lines of a file (also file:A-B or
+                                         file#LA-LB), one source per range. In git:
+                                         pinned to the commit, with a permalink.
+                                         Elsewhere (benchmark output, a crate in
+                                         ~/.cargo/registry): pinned by SHA-256;
+                                         crates link to docs.rs
+  simplesaurus source read <id> [<id> …] [--page N]
+                                         Print sources' text, page by page. Receipt
+                                         parts are spread through the text.
+  simplesaurus source read <id> --find "text"
+                                         Print the page that contains the text
+                                         (citing still needs the full receipt)
+  simplesaurus source add <url> --private (--stdin | --file F) [--title T] [--author A] [--date YYYY]
+                                         (a Jira issue's REST JSON is read as is:
+                                         summary, details, description, comments)
+                                         An internal record (Jira issue, Confluence
+                                         page, private page): its text is given,
+                                         nothing is fetched or sent anywhere, and
+                                         the entry reads "Owner (Year). *DM-5068:
+                                         title* [Jira issue]. <link>"
+  simplesaurus source add <repo> --commit <sha>
+                                         A commit: its message and the files it
+                                         changed, with a link to the commit
+  simplesaurus source list [--doc <doc>]    Sources fetched so far, or those added
+                                         for or cited in one document
+  simplesaurus cite <source-id> --into <doc> --after "text" --quote "…" --receipt R [--narrative]
+      Cites the source right after "text" in the document. --quote: a passage
+      copied word for word from the source that supports the claim. --receipt:
+      every receipt part from the source's pages, in order, joined by "-".
+      Adds the bibliography entry the first time; reuses it after that.
+      The receipt is needed for a source's first citation only; the quote,
+      every time. The marker goes before closing punctuation.
+  simplesaurus figure add <source-id> --image N --caption "…" --into <doc>
+                [--section "Heading" | --after "text"] [--adapted] [--receipt R]
+      An image from a source you have read (N: its ⟦image N⟧ marker) as a
+      numbered figure with a caption and a credit line ("From …", or with
+      --adapted "Adapted from …"), citing the source. The image is the
+      Internet Archive's copy: never local, so only public images. Refer to
+      a figure in text as [[fig:<id>]]: it becomes "Figure N" and is
+      renumbered when figures move.
+  simplesaurus figure list <doc>            Figures, numbers and ids
+  simplesaurus archive <url> --into <doc>   Save the page to the Internet Archive and
+                                         record the copy (public: web.archive.org).
+                                         Refuses links that aren't public (private
+                                         address, login, credentials, workspace
+                                         apps like Jira). Share links need
+                                         --confirm-public, given only when the
+                                         user has said the page may be public.
+
+LONG DOCUMENTS
+  simplesaurus outline <doc>                Headings, with word counts
+  simplesaurus section <doc> "Heading"      Print one section
+  simplesaurus section <doc> "Heading" --write|--append [--file F]
+                                         Replace or extend a section (stdin): the
+                                         body only; a leading copy of the
+                                         heading is dropped
+  simplesaurus section <doc> "New heading" --create [--after "Heading"] [--level N] [--file F]
+                                         Add a section (stdin: its body): after
+                                         that section and its subsections, at the
+                                         same level; else at the end, as ##
+  simplesaurus replace <doc> --old "text" --new "text"
+                                         Change wording directly (not a suggestion),
+                                         keeping citations and metadata
+  simplesaurus layout <doc> [page|full|a4|a4-landscape|a4-book]
+                                         Show or set the document's page layout
+  simplesaurus pages <doc> [--json]         Where each page starts, as the app lays
+                                         the document out on screen (the file line,
+                                         the block, and pages that end early). The
+                                         app must have the document open
+                                         (simplesaurus open <doc>)
+  simplesaurus check <doc>                  Problems that keep it from being finished:
+                                         placeholders, template text, empty sections,
+                                         citation gaps, broken diagrams, and claims
+                                         that may need a source. Exit 1 if any.
+  simplesaurus attachments <doc>            Files attached to the document in the app (an
+                                         assignment brief, a rubric…): their names,
+                                         and with --read, their text (the brief
+                                         first). Read the brief before writing.
+  simplesaurus not-claim <doc> "text"       A flagged sentence (containing text) isn't a
+                                         claim that needs a source: check stops
+                                         listing it. Cite real claims instead.
+
+REVIEW (shown in the app as Google-Docs-style margin cards)
+  simplesaurus note <doc> --on "exact text" --text "the note"
+  simplesaurus suggest <doc> --replace "old text" --with "new text"
+  simplesaurus suggest <doc> --delete "text"
+  simplesaurus suggest <doc> --after "text" --insert "new text"
+`;
+
+// ----------------------------------------------------------------- args
+
+const argv = process.argv.slice(2);
+const flags = new Map<string, string | true>();
+const positional: string[] = [];
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a.startsWith("--")) {
+    const [k, v] = a.slice(2).split("=", 2);
+    const next = argv[i + 1];
+    if (v !== undefined) flags.set(k, v);
+    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create"].includes(k)) {
+      flags.set(k, next);
+      i++;
+    } else flags.set(k, true);
+  } else positional.push(a);
+}
+const flag = (k: string) => (typeof flags.get(k) === "string" ? (flags.get(k) as string) : undefined);
+const has = (k: string) => flags.has(k);
+
+function fail(msg: string): never {
+  process.stderr.write(`simplesaurus: ${msg}\n`);
+  process.exit(1);
+}
+
+// -------------------------------------------------------------- library
+
+const HOME = os.homedir();
+const configDir = () => path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, ".config"), "simplesaurus");
+const configFile = () => path.join(configDir(), "config.json");
+
+function readConfig(): Record<string, unknown> {
+  try {
+    return JSON.parse(fs.readFileSync(configFile(), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+/** The XDG Documents folder (as the app's `dirs` crate finds it), else home. */
+function documentsDir(): string {
+  try {
+    const dirs = fs.readFileSync(path.join(HOME, ".config", "user-dirs.dirs"), "utf8");
+    const m = /^XDG_DOCUMENTS_DIR="(.*)"$/m.exec(dirs);
+    if (m) return m[1].replace(/^\$HOME/, HOME).replace(/\/$/, "") || HOME;
+  } catch {
+    /* no user-dirs file */
+  }
+  return HOME;
+}
+
+function library(): string {
+  const configured = readConfig().library;
+  const dir = typeof configured === "string" && path.isAbsolute(configured) ? configured : path.join(documentsDir(), "Simplesaurus");
+  fs.mkdirSync(path.join(dir, "Templates"), { recursive: true });
+  return dir;
+}
+
+const citationStyle = (): CitationStyle => {
+  const s = flag("style") ?? readConfig().citationStyle;
+  return STYLES.some((x) => x.id === s) ? (s as CitationStyle) : "apa";
+};
+
+// ------------------------------------------------------------ documents
+
+interface Doc { id: string; file: string; title: string; modified: number }
+
+/** A folder inside the library ("2026/jan"; "" is the library itself), as
+ *  the app allows: plain names, nothing hidden, not Templates. */
+function validFolder(folder: string): boolean {
+  if (!folder) return true;
+  const parts = folder.split("/");
+  return parts.length <= 8 && parts.every((p, i) => p && !p.startsWith(".") && p.trim() === p && !/[\\:]/.test(p) && p.length <= 80 && !(i === 0 && p === "Templates"));
+}
+
+/** Folders in the library, parents before children. */
+function listFolders(dir = library(), prefix = "", depth = 0): string[] {
+  if (depth >= 8) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && validFolder(prefix + e.name))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((e) => [prefix + e.name, ...listFolders(path.join(dir, e.name), `${prefix}${e.name}/`, depth + 1)]);
+}
+
+function listDocs(templates = false): Doc[] {
+  const root = library();
+  const dirs = templates ? [["Templates", "Templates/"]] : [["", ""], ...listFolders().map((f) => [f, `${f}/`])];
+  return dirs
+    .flatMap(([rel, prefix]) => {
+      const dir = path.join(root, rel);
+      if (!fs.existsSync(dir)) return [];
+      return fs
+        .readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isFile() && e.name.endsWith(".md") && !e.name.startsWith("."))
+        .map((e) => {
+          const file = path.join(dir, e.name);
+          const text = fs.readFileSync(file, "utf8");
+          return { id: prefix + e.name, file, title: titleOf(text) ?? e.name.replace(/\.md$/, ""), modified: fs.statSync(file).mtimeMs };
+        });
+    })
+    .sort((a, b) => b.modified - a.modified);
+}
+
+function resolveDoc(ref: string | undefined, templates = false): Doc {
+  if (!ref) fail("which document? (an id, name, title or path)");
+  const all = [...listDocs(false), ...listDocs(true)];
+  const abs = path.resolve(ref);
+  const want = ref.toLowerCase();
+  const found =
+    all.find((d) => d.file === abs) ??
+    all.find((d) => d.id === ref || d.id === `${ref}.md`) ??
+    all.find((d) => d.title.toLowerCase() === want) ??
+    (templates ? all.find((d) => d.id === `Templates/${ref}` || d.id === `Templates/${ref}.md`) : undefined);
+  if (!found) fail(`no document “${ref}” (try: simplesaurus list)`);
+  return found;
+}
+
+function readStdin(): string {
+  try {
+    return fs.readFileSync(0, "utf8");
+  } catch {
+    return "";
+  }
+}
+const input = () => (flag("file") ? fs.readFileSync(flag("file")!, "utf8") : readStdin());
+
+/** Today in the local time zone (toISOString would give the UTC date). */
+const isoToday = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Note that this command (an agent, usually) wrote a file, so the app's
+ *  version history marks the change as made with an agent. */
+function noteAgentWrite(id: string) {
+  try {
+    const dir = path.join(library(), ".simplesaurus");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, "agent-writes"), `${id}\n`);
+  } catch {
+    /* history is a nicety: never fail a write over it */
+  }
+}
+
+/** Write a document; like the app, rename the file to match its title.
+ *  Returns the (possibly new) id. */
+function save(doc: Doc, text: string): string {
+  const body = normalise(text);
+  const dir = path.dirname(doc.file);
+  const current = path.basename(doc.file);
+  const taken = new Set(fs.readdirSync(dir));
+  const name = freeName(taken, slugify(titleOf(body) ?? "untitled"), current);
+  fs.writeFileSync(doc.file, body);
+  if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
+  const id = doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
+  noteAgentWrite(id);
+  return id;
+}
+
+function create(body: string, asTemplate = false, folder = ""): string {
+  const root = library();
+  folder = folder.replace(/^\/+|\/+$/g, "");
+  if (!validFolder(folder)) fail(`not a folder name Simplesaurus allows: ${folder}`);
+  const rel = asTemplate ? "Templates" : folder;
+  const dir = path.join(root, rel);
+  fs.mkdirSync(dir, { recursive: true });
+  const name = freeName(new Set<string>(fs.readdirSync(dir)), slugify(titleOf(body) ?? "untitled"));
+  fs.writeFileSync(path.join(dir, name), normalise(body));
+  noteAgentWrite((rel ? `${rel}/` : "") + name);
+  return (rel ? `${rel}/` : "") + name;
+}
+
+// -------------------------------------------------------------- network
+
+const UA = "Simplesaurus/0.1 (markdown editor; command line)";
+
+async function getJson(url: string): Promise<unknown> {
+  const r = await fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+async function citoid(url: string): Promise<Citation | null> {
+  try {
+    const items = (await getJson(`https://en.wikipedia.org/api/rest_v1/data/citation/mediawiki/${encodeURIComponent(url)}`)) as Record<string, unknown>[];
+    const it = items[0];
+    const s = (k: string) => (typeof it?.[k] === "string" && (it[k] as string).trim() ? (it[k] as string).trim() : undefined);
+    if (!it || !s("title") || s("title") === url) return null;
+    const authors = ((it.author as string[][] | undefined) ?? [])
+      // Citoid gives [given, family], but splits "A B & C D" as given "A B &
+      // C", family "D": keep such names whole (they are split on "&" later).
+      .map((a) => (a.length === 2 && !/\s(?:&|and)\s/.test(a[0]) ? `${a[1]}, ${a[0]}` : a.join(" ")).trim())
+      .filter(Boolean);
+    return {
+      title: s("title"),
+      authors,
+      container: s("publicationTitle") ?? s("websiteTitle") ?? s("blogTitle") ?? s("bookTitle") ?? s("repository"),
+      publisher: s("publisher") ?? s("institution"),
+      date: s("date"),
+      // The address given, not Citoid's canonical one: that may drop a
+      // version ("/3.12/" -> "/3/") and so cite a different page.
+      url: /^https?:/.test(url) ? url : (s("url") ?? url),
+      doi: s("DOI"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const unescape = (s: string) =>
+  s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+
+/** Read citation_*, OpenGraph and <title> metadata from the page itself. */
+async function fromPage(url: string): Promise<Citation | null> {
+  try {
+    const r = await fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    const html = await r.text();
+    const metas: [string, string][] = [];
+    for (const tag of html.match(/<meta\s[^>]*>/gi) ?? []) {
+      let key: string | undefined;
+      let content: string | undefined;
+      for (const m of tag.matchAll(/([a-z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+        const v = m[2] ?? m[3] ?? "";
+        const k = m[1].toLowerCase();
+        if (k === "name" || k === "property" || k === "itemprop") key = v.toLowerCase();
+        else if (k === "content") content = unescape(v);
+      }
+      if (key && content) metas.push([key, content]);
+    }
+    const first = (...keys: string[]) => keys.map((k) => metas.find(([mk]) => mk === k)?.[1]).find(Boolean);
+    let authors = metas.filter(([k]) => k === "citation_author" || k === "dc.creator").map(([, v]) => v);
+    if (!authors.length) {
+      const a = first("author", "article:author");
+      if (a && !a.startsWith("http")) authors = [a];
+    }
+    const title = first("citation_title", "dc.title", "og:title", "twitter:title") ?? (/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] && unescape(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)![1]));
+    if (!title) return null;
+    return {
+      title,
+      authors,
+      container: first("citation_journal_title", "og:site_name", "application-name"),
+      publisher: first("citation_publisher", "dc.publisher"),
+      date: first("citation_publication_date", "citation_date", "dc.date", "article:published_time", "datepublished")?.slice(0, 10),
+      url, // as given (og:url may be a canonical page that differs)
+      doi: first("citation_doi")?.startsWith("10.") ? first("citation_doi") : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function lookUp(source: string, useCitoid: boolean): Promise<Citation> {
+  const isDoi = /^10\.\d{4,}\//.test(source);
+  if (!isDoi && !/^https?:\/\//.test(source)) fail("cite needs a web address (https://…) or a DOI (10.…)");
+  return (
+    // Citoid (Wikipedia) fetches the address itself: public pages only.
+    (useCitoid && (isDoi || (await checkPublic(source)).verdict === "ok") ? await citoid(source) : null) ??
+    (await fromPage(isDoi ? `https://doi.org/${source}` : source)) ?? { url: source, authors: [] }
+  );
+}
+
+/** The document's bibliography key for a source: the existing entry when
+ *  it already cites it, otherwise a new key (the entry is then to be added
+ *  with setEntry, which also leaves an existing entry as it is). */
+function ensureEntry(md: string, s: Source): { key: string; isNew: boolean; entry: string } {
+  const entry = s.code ? s.code.entry : entryText(s.citation);
+  const existing = citedKey(md, s.url) ?? [...entries(md)].find(([, t]) => t === entry)?.[0] ?? null;
+  if (existing) return { key: existing, isNew: false, entry: entries(md).get(existing) ?? entry };
+  // A commit's key is its source id ("commit-31f79309"); a line range's, the
+  // file and lines; anything else, from its address.
+  const base = s.code && !s.code.file ? s.id : s.code ? `${path.basename(s.code.file).replace(/\.\w+$/, "")}-${s.code.from}-${s.code.to}` : keyForUrl(s.url);
+  return { key: flag("key") ?? freeKey(md, base), isNew: true, entry };
+}
+
+/** The Internet Archive's raw copy of an image: an existing capture if
+ *  there is one, else a new one. Never a local copy. */
+async function archivedImage(url: string): Promise<string> {
+  const v = (await getJson(`https://archive.org/wayback/available?url=${encodeURIComponent(url)}`).catch(() => null)) as {
+    archived_snapshots?: { closest?: { available?: boolean; url?: string } };
+  } | null;
+  const snap = v?.archived_snapshots?.closest;
+  if (snap?.available && snap.url) return rawArchived(snap.url);
+  return rawArchived((await archiveCopy(url)).url);
+}
+
+/** Lines of a file in a git repository, pinned to the current commit. */
+function addCodeSource(file: string, from?: number, to?: number): Source {
+  const { ref, text } = codeRef(file, from, to);
+  if (to !== undefined && ref.to < to)
+    process.stderr.write(`Note: ${ref.file} has only ${ref.to} lines, so the range is lines ${ref.from}–${ref.to} (not ${from}–${to}).\n`);
+  const entry = codeEntry(ref, flag("author"));
+  const where = `${ref.file}#L${ref.from}-${ref.to}`;
+  const url = permalink(ref) ?? (ref.local ? `${ref.file}#L${ref.from}-${ref.to}` : `${ref.web ?? ref.root}@${ref.commit}:${where}`);
+  const base = path.basename(ref.file).replace(/\.\w+$/, "");
+  const source = addSourceFrom(url, `${ref.file} lines ${ref.from}–${ref.to}`, numbered(text, ref.from), { title: ref.file, authors: [], url });
+  source.id = `${base}-${ref.from}-${ref.to}-${source.id.slice(-4)}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  source.code = { ...ref, entry };
+  if (ref.dirty) process.stderr.write(`Note: ${ref.file} has uncommitted changes, so the citation can't link to a commit that contains them.\n`);
+  return source;
+}
+
+/** Fetch a source's readable text and citation details, and cache it. */
+/** What an internal address is, from its shape alone (nothing is fetched). */
+export function internalKind(url: string): { kind: string; owner: string; key: string | null } {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return { kind: "Internal document", owner: "", key: null };
+  }
+  const sub = u.hostname.split(".")[0];
+  const owner = sub ? sub[0].toUpperCase() + sub.slice(1) : "";
+  const jira = /\/browse\/([A-Z][A-Z0-9]+-\d+)/.exec(u.pathname) ?? (/selectedIssue=([A-Z][A-Z0-9]+-\d+)/.exec(u.search));
+  if (jira) return { kind: "Jira issue", owner, key: jira[1] };
+  if (/\/wiki\//.test(u.pathname) || /confluence/i.test(u.hostname)) return { kind: "Confluence page", owner, key: null };
+  const mr = /\/-\/merge_requests\/(\d+)/.exec(u.pathname);
+  if (mr) return { kind: "Merge request", owner, key: `!${mr[1]}` };
+  const pr = /\/pull\/(\d+)/.exec(u.pathname);
+  if (pr) return { kind: "Pull request", owner, key: `#${pr[1]}` };
+  return { kind: "Internal document", owner, key: null };
+}
+
+/** An internal record: its text comes from stdin or --file (pasted, or
+ *  from a tool that can read it), and nothing is fetched or sent anywhere. */
+function addPrivateSource(url: string): Source {
+  let text = input();
+  // Jira's own JSON (REST API, or saved from a tool): kept verbatim as text.
+  const jira = jiraText(text);
+  if (jira) text = jira.text;
+  if (!text.trim()) fail("a private source needs its text: give it on stdin (--stdin) or with --file. Nothing is fetched, so Simplesaurus only knows what you give it");
+  const k = internalKind(url);
+  const firstLine = text.trim().split("\n")[0].replace(/^#+\s*/, "").trim();
+  let title = flag("title") ?? jira?.title ?? (firstLine.length <= 120 ? firstLine : k.key ?? url);
+  if (k.key && !title.includes(k.key)) title = `${k.key}: ${title}`;
+  const date = flag("date") ?? jira?.date ?? String(new Date().getFullYear());
+  const citation = { title, authors: flag("author") ? [flag("author")!] : [], publisher: flag("author") ? undefined : k.owner || undefined, date, url, kind: k.kind };
+  const source = addSourceFrom(url, title, text.trim(), citation);
+  source.private = true;
+  saveSource(source);
+  return source;
+}
+
+async function addSource(ref: string, useCitoid: boolean, lines = flag("lines")): Promise<Source> {
+  if (flag("commit")) {
+    // A commit: its message and diffstat, linked on the repository's host.
+    const c = commitRef(ref, flag("commit")!);
+    const source = addSourceFrom(c.url, c.title, c.text, { title: c.title, authors: [], url: c.url });
+    source.id = `commit-${c.sha.slice(0, 8)}`;
+    source.code = { root: ref, file: "", commit: c.sha, from: 0, to: 0, dirty: false, web: null, owner: null, year: "", entry: c.entry };
+    saveSource(source);
+    return source;
+  }
+  if (has("private")) {
+    if (!/^https?:\/\//.test(ref)) fail("source add --private needs the record's address (its link), so readers of the document can open it");
+    return addPrivateSource(ref);
+  }
+  // A file inside a git repository is cited as code, pinned to its commit.
+  const parsed = parseRef(ref, lines);
+  // One argument holding "path --lines A-B" (a shell variable under zsh,
+  // which doesn't split words): say so rather than "not a file".
+  const glued = /^(.+?)\s+--(lines|author)\b/.exec(ref);
+  if (glued && !fs.existsSync(ref))
+    fail(`no file “${ref}”. It looks like the path and --${glued[2]} arrived as one argument; pass them separately: simplesaurus source add "${glued[1]}" --${glued[2]} …`);
+  // Any local file: in git, pinned to the commit; otherwise (benchmark
+  // output, a crate in ~/.cargo/registry), pinned by a hash of its contents.
+  if (fs.existsSync(parsed.file) && fs.statSync(parsed.file).isFile()) {
+    const s = addCodeSource(parsed.file, parsed.from, parsed.to);
+    saveSource(s);
+    return s;
+  }
+  let url = ref;
+  let text: string;
+  let title = "";
+  let images: SourceImage[] = [];
+  if (fs.existsSync(ref)) {
+    url = path.resolve(ref);
+    text = fs.readFileSync(ref, "utf8");
+    title = titleOf(text) ?? path.basename(ref);
+  } else {
+    if (/^10\.\d{4,}\//.test(ref)) url = `https://doi.org/${ref}`;
+    if (!/^https?:\/\//.test(url)) fail("source add needs a web address (https://…), a DOI (10.…) or a file path");
+    // Internal records (Jira, a private wiki) can't be fetched, and their
+    // address shouldn't reach any outside service: they're added with
+    // their text instead. Judged from the address and DNS only.
+    const quick = checkAddress(new URL(url));
+    const app = workspace(new URL(url));
+    const priv = quick?.verdict === "blocked" || app || (await dns.lookup(new URL(url).hostname, { all: true }).then((a) => a.some((x) => isPrivate(x.address))).catch(() => false));
+    if (priv) fail(`${url} is internal (${app ?? quick?.reason ?? "a private network address"}), so it can't be fetched or looked up. Add its text instead, and nothing leaves this machine: simplesaurus source add "${url}" --private --stdin < ticket.txt  (optional: --title "…" --author "…" --date YYYY)`);
+    const r = await fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(20000) }).catch((e) => fail(`couldn't fetch ${url}: ${e.message}`));
+    if (!r.ok) fail(`couldn't fetch ${url}: HTTP ${r.status}`);
+    const type = r.headers.get("content-type") ?? "";
+    if (/pdf/i.test(type)) fail("PDFs can't be read yet: save the text as a .txt or .md file and add that file");
+    const raw = await r.text();
+    url = r.url || url;
+    if (/html/i.test(type) || /^\s*</.test(raw)) ({ title, text, images } = htmlToText(raw, url));
+    else text = raw;
+  }
+  if (text.trim().length < 200) fail(`${ref} has almost no readable text (${text.trim().length} characters): it may need a browser to render`);
+  const citation = fs.existsSync(ref) ? { title, authors: [], url } : await lookUp(url, useCitoid);
+  const source = addSourceFrom(url, citation.title || title || url, text, citation);
+  if (images.length) source.images = images;
+  saveSource(source);
+  return source;
+}
+
+async function archiveCopy(url: string): Promise<{ url: string; fresh: boolean }> {
+  try {
+    const r = await fetch(`https://web.archive.org/save/${url}`, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(90000) });
+    const i = r.url.indexOf("web.archive.org/web/");
+    if (i >= 0) return { url: `https://${r.url.slice(i)}`, fresh: true };
+    const loc = r.headers.get("content-location");
+    if (loc?.startsWith("/web/")) return { url: `https://web.archive.org${loc}`, fresh: true };
+  } catch {
+    /* fall back to an existing snapshot */
+  }
+  const v = (await getJson(`https://archive.org/wayback/available?url=${encodeURIComponent(url)}`).catch(() => null)) as {
+    archived_snapshots?: { closest?: { available?: boolean; url?: string } };
+  } | null;
+  const snap = v?.archived_snapshots?.closest;
+  if (snap?.available && snap.url) return { url: snap.url.replace(/^http:/, "https:"), fresh: false };
+  fail("the Internet Archive couldn't save this page and has no earlier copy of it");
+}
+
+// ----------------------------------------------------------------- tree
+
+/** A folder as Tree-diagram source: folders first, .gitignore respected. */
+function folderTree(root: string, maxDepth: number, hidden: boolean): string {
+  if (!fs.statSync(root).isDirectory()) fail(`${root} is not a folder`);
+  const PER_FOLDER = 25;
+  let budget = 400;
+  const out = [`${path.basename(path.resolve(root))}/`];
+  const walk = (dir: string, depth: number, rules: ReturnType<typeof ignore>) => {
+    // Each folder's .gitignore adds to the rules from above (an
+    // approximation of git's per-folder scoping, close enough for a diagram).
+    let local = rules;
+    const gi = path.join(dir, ".gitignore");
+    if (!hidden && fs.existsSync(gi)) local = ignore().add(rules).add(fs.readFileSync(gi, "utf8"));
+    const entries = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => hidden || (!e.name.startsWith(".") && !TREE_SKIP.includes(e.name)))
+      .filter((e) => {
+        if (hidden) return true;
+        const rel = path.relative(root, path.join(dir, e.name)) + (e.isDirectory() ? "/" : "");
+        return !local.ignores(rel);
+      })
+      .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    let shown = 0;
+    for (const e of entries) {
+      if (shown === PER_FOLDER || budget === 0) break;
+      out.push(`${"  ".repeat(depth)}${e.name}${e.isDirectory() ? "/" : ""}`);
+      shown++;
+      budget--;
+      if (e.isDirectory() && depth < maxDepth) walk(path.join(dir, e.name), depth + 1, local);
+    }
+    if (shown < entries.length) out.push(`${"  ".repeat(depth)}… ${entries.length - shown} more`);
+  };
+  walk(root, 1, ignore());
+  return out.join("\n");
+}
+
+// ------------------------------------------------------------- commands
+
+const DIAGRAM_HELP = KINDS.map((k) => `${k.name} (${k.kind})\n  ${k.help}\n  Example:\n${k.example.split("\n").map((l) => "    " + l).join("\n")}`).join("\n\n");
+
+async function main() {
+  const [cmd, ...rest] = positional;
+  switch (cmd) {
+    case undefined:
+    case "help":
+      return void process.stdout.write(HELP);
+
+    case "path":
+      return console.log(library());
+
+    case "list":
+    case "templates": {
+      const docs = listDocs(cmd === "templates" || has("templates"));
+      if (has("json")) return console.log(JSON.stringify(docs.map(({ id, title, modified }) => ({ id, title, modified: new Date(modified).toISOString() })), null, 2));
+      if (cmd === "templates") {
+        // Each template's first guide says what it is for: the name to pass
+        // to `new --template`, then that.
+        for (const d of docs) {
+          const name = d.id.replace(/^Templates\//, "").replace(/\.md$/, "");
+          const use = /^\*([^*\n][^\n]*?)\*[ \t]*$/m.exec(fs.readFileSync(d.file, "utf8"))?.[1].replace(/\s+/g, " ") ?? d.title;
+          console.log(`${name}\n    ${use}`);
+        }
+        return;
+      }
+      for (const d of docs) console.log(`${d.id}\t${d.title}`);
+      return;
+    }
+
+    case "read":
+      return void process.stdout.write(fs.readFileSync(resolveDoc(rest[0], true).file, "utf8"));
+
+    case "new": {
+      let body = has("stdin") ? readStdin() : "";
+      if (flag("template")) {
+        const t = resolveDoc(flag("template")!.replace(/^Templates\//, "Templates/"), true);
+        // The template's own name-and-category line stays with the template.
+        const text = fs.readFileSync(t.file, "utf8").replace(/^[ \t]*<!-- simplesaurus:template[^\n]*-->[ \t]*\n(?:[ \t]*\n)?/m, "");
+        body = text.replaceAll("{{date}}", isoToday()) + (body ? `\n${body}` : "");
+      }
+      if (flag("title")) {
+        // Replace the template's first heading, or start with one.
+        body = /^# .*$/m.test(body) ? body.replace(/^# .*$/m, `# ${flag("title")}`) : `# ${flag("title")}\n\n${body}`;
+      }
+      return console.log(create(body || "# Untitled\n", has("as-template"), flag("folder") ?? ""));
+    }
+
+    case "folders":
+      for (const f of listFolders()) console.log(f);
+      return;
+
+    case "move": {
+      const doc = resolveDoc(rest[0]);
+      if (doc.id.startsWith("Templates/")) fail("templates stay in Templates");
+      const to = (flag("to") ?? fail("move needs --to <folder> (\"\" for the library itself)")).replace(/^\/+|\/+$/g, "");
+      if (!validFolder(to)) fail(`not a folder name Simplesaurus allows: ${to}`);
+      const dir = path.join(library(), to);
+      fs.mkdirSync(dir, { recursive: true });
+      const name = freeName(new Set<string>(fs.readdirSync(dir)), path.basename(doc.file, ".md"));
+      fs.renameSync(doc.file, path.join(dir, name));
+      noteAgentWrite((to ? `${to}/` : "") + name);
+      return console.log((to ? `${to}/` : "") + name);
+    }
+
+    case "write": {
+      const doc = resolveDoc(rest[0], true);
+      const text = input();
+      if (!text.trim()) fail("nothing to write (give the Markdown on stdin or with --file)");
+      const id = save(doc, text);
+      const words = text.replace(/<!--[\s\S]*?-->/g, "").split(/\s+/).filter((w) => /\w/.test(w)).length;
+      process.stderr.write(`Wrote ${words} words to ${id}\n`);
+      return console.log(id);
+    }
+
+    case "append": {
+      const doc = resolveDoc(rest[0], true);
+      const text = input();
+      if (!text.trim()) fail("nothing to append");
+      return console.log(save(doc, appendBlock(fs.readFileSync(doc.file, "utf8"), text)));
+    }
+
+    case "open": {
+      const doc = resolveDoc(rest[0], true);
+      const request = path.join(library(), ".simplesaurus-open");
+      fs.writeFileSync(request, doc.id);
+      // The running app takes the request at once (it watches the folder).
+      for (let i = 0; i < 30 && fs.existsSync(request); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!fs.existsSync(request)) return console.log(`Opened ${doc.id} in Simplesaurus: it's on screen now.`);
+      console.log(`Simplesaurus isn't running, so ${doc.id} isn't on screen yet. It opens when Simplesaurus next starts; tell the user the document is ready.`);
+      process.exitCode = 2;
+      return;
+    }
+
+    case "delete": {
+      const doc = resolveDoc(rest[0], true);
+      const trash = path.join(library(), ".trash");
+      fs.mkdirSync(trash, { recursive: true });
+      // As the app does: named by time and old path, and recorded in the
+      // trash's index so Restore puts it back in its folder.
+      const secs = Math.floor(Date.now() / 1000);
+      const name = `${secs}-${doc.id.replaceAll("/", "-")}`;
+      fs.renameSync(doc.file, path.join(trash, name));
+      noteAgentWrite(doc.id);
+      const indexFile = path.join(trash, ".index.json");
+      let index: Record<string, { original: string; deleted: number }> = {};
+      try {
+        index = JSON.parse(fs.readFileSync(indexFile, "utf8"));
+      } catch {
+        /* first item */
+      }
+      index[name] = { original: doc.id, deleted: secs * 1000 };
+      fs.writeFileSync(indexFile, JSON.stringify(index, null, 2));
+      return console.log(`Moved ${doc.id} to the trash (restore it from the trash icon on Simplesaurus's home page)`);
+    }
+
+    case "export":
+      return void process.stdout.write(exportMarkdown(fs.readFileSync(resolveDoc(rest[0]).file, "utf8"), citationStyle()));
+
+    case "diagram": {
+      if (flag("redraw")) {
+        // Redraw from the stored sources: drawings from an older renderer
+        // always; hand-edited ones only with --force.
+        const doc = resolveDoc(flag("redraw")!, true);
+        const { md, redrawn, skipped } = redrawDiagrams(fs.readFileSync(doc.file, "utf8"), has("force"));
+        if (redrawn) save(doc, md);
+        process.stderr.write(`Redrew ${redrawn} diagram${redrawn === 1 ? "" : "s"} in ${doc.id}.${skipped ? ` ${skipped} edited by hand left as they are (add --force to redraw them from their source).` : ""}\n`);
+        return;
+      }
+      const kind = rest[0] as DiagramKind | undefined;
+      if (!kind || has("help")) return void process.stdout.write(DIAGRAM_HELP + "\n");
+      if (!KINDS.some((k) => k.kind === kind)) fail(`unknown diagram kind “${kind}” (${KINDS.map((k) => k.kind).join(", ")})`);
+      const source = flag("from-folder")
+        ? (kind === "tree" ? folderTree(flag("from-folder")!, Number(flag("depth") ?? 3), has("hidden")) : fail("--from-folder only works with tree"))
+        : input();
+      if (!source.trim()) fail("no diagram source (give it on stdin or with --file; see simplesaurus diagram --help)");
+      const drawn = diagramBlock(kind, source.trimEnd());
+      const { art } = drawn;
+      let { markdown } = drawn;
+      // With a caption, the diagram is a numbered figure ("Figure N").
+      let figId: string | null = null;
+      if (flag("caption")) {
+        const taken = flag("into") ? figuresIn(fs.readFileSync(resolveDoc(flag("into")!, true).file, "utf8")).map((f) => f.id) : [];
+        figId = flag("id") ?? figureId(flag("caption")!, taken);
+        const fence = "```text\n" + art + "\n```";
+        markdown = markdown.replace(fence, `${fence}\n\n${diagramCaption(figId, flag("caption")!)}`);
+      }
+      for (const w of diagramWarnings(kind, source)) process.stderr.write(`warning: ${w}\n`);
+      if (flag("into")) {
+        const doc = resolveDoc(flag("into"), true);
+        const md = fs.readFileSync(doc.file, "utf8");
+        const section = flag("section");
+        let next: string;
+        if (section) {
+          // The drawing goes at the end of the section; its hidden source
+          // goes with the others at the end of the file.
+          const hidden = /^<!--\s*simplesaurus:diagram[\s\S]*?-->$/m.exec(markdown)?.[0] ?? "";
+          next = writeSection(md, section, markdown.replace(hidden, "").trim(), "append").trimEnd() + "\n\n" + hidden + "\n";
+        } else next = appendBlock(md, markdown);
+        const id = save(doc, next);
+        process.stderr.write(`Added this ${kind} diagram to ${section ? `“${findHeading(md, section).text}” in ` : ""}${id}:\n${art}\n`);
+        if (figId) process.stderr.write(`It is figure “${figId}”: refer to it in the text as [[fig:${figId}]].\n`);
+      } else console.log(markdown);
+      return;
+    }
+
+    case "source": {
+      const sub = rest[0];
+      if (sub === "add") {
+        const ref = rest[1] ?? fail("source add needs a web address, DOI or file path");
+        // Several ranges ("--lines 1-8,231-240"): one source each.
+        const ranges = flag("lines")?.split(",").map((r) => r.trim()).filter(Boolean) ?? [undefined];
+        const forDoc = flag("for") ? resolveDoc(flag("for")!, true).id : null;
+        const added: Source[] = [];
+        for (const range of ranges) {
+          const s = await addSource(ref, !has("no-citoid"), range);
+          if (forDoc) {
+            s.docs = [...new Set([...(s.docs ?? []), forDoc])];
+            saveSource(s);
+          }
+          added.push(s);
+          const n = sourcePages(s).length;
+          console.log(`${s.id}\t${s.title}\t${s.text.length} characters, ${n} page${n > 1 ? "s" : ""}`);
+        }
+        const one = added.length === 1 ? added[0] : null;
+        const n = one ? sourcePages(one).length : 0;
+        process.stderr.write(
+          one
+            ? `Now read all of it: simplesaurus source read ${one.id}${n > 1 ? " (then --page 2 … " + n + ")" : ""}\n`
+            : `Now read them all: simplesaurus source read ${added.map((s) => s.id).join(" ")}\n`,
+        );
+        return;
+      }
+      if (sub === "read") {
+        // Ids never contain spaces: split, so a zsh variable holding several works.
+        const ids = rest.slice(1).flatMap((x) => x.split(/\s+/)).filter(Boolean);
+        if (!ids.length) fail("source read <id> [<id> …] [--page N | --find \"text\"]");
+        const sources = ids.map((id) => loadSource(id) ?? fail(`no source “${id}” (simplesaurus source list)`));
+        const find = flag("find");
+        const out: string[] = [];
+        for (const s of sources) {
+          const n = sourcePages(s).length;
+          let page = Number(flag("page") ?? 1);
+          if (find) {
+            // The page holding a passage, to check a quote against it.
+            const want = find.toLowerCase().replace(/\s+/g, " ");
+            const hit = sourcePages(s).findIndex((p) => p.toLowerCase().replace(/^[ \t]*\d+│ ?/gm, "").replace(/\s+/g, " ").includes(want));
+            if (hit < 0) fail(`“${find}” isn't in ${s.id} (spacing and case are ignored; the text must otherwise match)`);
+            page = hit + 1;
+            if (!s.verified) process.stderr.write(`Note: citing ${s.id} still needs its full receipt, from every page.\n`);
+          }
+          if (!(page >= 1 && page <= n)) fail(`${s.id} has ${n} page(s)`);
+          out.push(renderPage(s, page - 1));
+          if (sources.length > 1 && !find && n > 1 && page === 1) out.push(`(${s.id} has ${n} pages: read the rest with simplesaurus source read ${s.id} --page 2 …)`);
+        }
+        return console.log(out.join("\n\n"));
+      }
+      if (sub === "list") {
+        const doc = flag("doc") ? resolveDoc(flag("doc")!, true).id : null;
+        for (const s of listSources()) {
+          if (doc && !s.docs?.includes(doc)) continue;
+          console.log(`${s.id}\t${s.title}\t${s.url}${s.verified ? "" : "\t(not read in full yet)"}`);
+        }
+        return;
+      }
+      fail("source add <url|doi|file> [--for <doc>] · source read <id> [<id> …] [--page N | --find TEXT] · source list [--doc <doc>]");
+    }
+
+    case "cite": {
+      const ref = rest[0] ?? fail("cite which source? (simplesaurus source list)");
+      const s = loadSource(ref);
+      if (!s) {
+        fail(
+          /^(https?:|10\.)/.test(ref)
+            ? `cite takes a source id, not an address: add and read the source first (simplesaurus source add ${ref}, then simplesaurus source read <id>)`
+            : `no source “${ref}” (simplesaurus source list)`,
+        );
+      }
+      // The receipt proves the whole source was read; it is asked for once
+      // per source. Every citation still needs its own supporting quote.
+      if (!s.verified || flag("receipt")) {
+        const bad = checkReceipt(s, flag("receipt"));
+        if (bad) fail(bad);
+      }
+      const badQuote = checkQuote(s, flag("quote"));
+      if (badQuote) fail(badQuote);
+      const after = flag("after") ?? fail('cite needs --after "the text in the document that the quote supports"');
+      const doc = resolveDoc(flag("into") ?? fail("cite needs --into <doc>"), true);
+      if (!s.docs?.includes(doc.id)) {
+        s.docs = [...(s.docs ?? []), doc.id];
+        saveSource(s);
+      }
+      let md = fs.readFileSync(doc.file, "utf8");
+      const { key, isNew, entry } = ensureEntry(md, s);
+      md = citeAfter(setEntry(md, key, entry), after, key, has("narrative"));
+      save(doc, md);
+      if (!s.verified) saveSource({ ...s, verified: true });
+      if (isNew) process.stderr.write(`Added a bibliography entry [^${key}]: ${entry}\n`);
+      process.stderr.write(`Cited [^${key}] after “${after}”, supported by: “${flag("quote")!.trim()}”\n`);
+      console.log(`[^${key}]`);
+      return;
+    }
+
+    case "figure": {
+      const sub = rest[0];
+      if (sub === "list") {
+        const doc = resolveDoc(rest[1] ?? fail("figure list <doc>"), true);
+        const figs = figuresIn(fs.readFileSync(doc.file, "utf8"));
+        if (!figs.length) return console.log(`${doc.id} has no figures.`);
+        figs.forEach((f, i) => console.log(f.diagram ? `Figure ${i + 1}\t${f.id}\tdiagram or chart` : `Figure ${i + 1}\t${f.id}\t[^${f.source}]${f.adapted ? "\tadapted" : ""}\t${f.original}`));
+        return;
+      }
+      if (sub !== "add") fail('figure add <source-id> --image N --caption "…" --into <doc> [--section "Heading" | --after "text"] [--adapted] · figure list <doc>');
+      const s = loadSource(rest[1] ?? "") ?? fail(`no source “${rest[1] ?? ""}” (simplesaurus source list)`);
+      // As for a citation: the source must have been read in full.
+      if (!s.verified || flag("receipt")) {
+        const bad = checkReceipt(s, flag("receipt"));
+        if (bad) fail(bad);
+      }
+      if (!s.images?.length) fail(`${s.id} has no images on record (only web pages added with this version of simplesaurus do: add it again)`);
+      const pick = flag("image") ?? fail(`figure add needs --image N: the number of an ⟦image N⟧ marker in ${s.id}`);
+      const image = /^\d+$/.test(pick) ? s.images[Number(pick) - 1] : s.images.find((i) => i.url === pick);
+      if (!image) fail(`${s.id} has no image “${pick}”: it has ${s.images.length}, numbered as the ⟦image N⟧ markers in its text`);
+      const caption = flag("caption") ?? fail('figure add needs --caption "what the figure shows" (a title, like a sentence without a full stop)');
+      // The image is published from the Internet Archive, so it must be public.
+      const check = await checkPublic(image.url);
+      if (check.verdict === "blocked") fail(`can't use this image: ${check.reason} Figures only use the Internet Archive's copy, never a local one, so images from non-public sources can't be figures.`);
+      if (check.verdict === "confirm" && !has("confirm-public")) fail(`${check.reason} Ask the user; only if they say it may be made public, run again with --confirm-public.`);
+      const doc = resolveDoc(flag("into") ?? fail("figure add needs --into <doc>"), true);
+      process.stderr.write("Finding or making the Internet Archive's copy of the image…\n");
+      const archived = await archivedImage(image.url);
+      let md = fs.readFileSync(doc.file, "utf8");
+      const { key, isNew, entry } = ensureEntry(md, s);
+      md = setEntry(md, key, entry);
+      const id = flag("id") ?? figureId(caption, figuresIn(md).map((f) => f.id));
+      if (figuresIn(md).some((f) => f.id === id)) fail(`${doc.id} already has a figure “${id}”`);
+      const block = figureMarkdown({ id, source: key, adapted: has("adapted"), original: image.url }, archived, caption, entryTitle(md, key));
+      if (flag("section")) md = writeSection(md, flag("section")!, block, "append");
+      else if (flag("after")) md = insertAfterParagraph(md, flag("after")!, block);
+      else md = appendBlock(md, block);
+      if (!s.docs?.includes(doc.id)) s.docs = [...(s.docs ?? []), doc.id];
+      saveSource({ ...s, verified: true });
+      const saved = save(doc, md);
+      const n = figuresIn(normalise(md)).findIndex((f) => f.id === id) + 1;
+      if (isNew) process.stderr.write(`Added a bibliography entry [^${key}]: ${entry}\n`);
+      process.stderr.write(`Added Figure ${n} (${id}) to ${saved}. Refer to it in the text as [[fig:${id}]]; it becomes “Figure ${n}” and stays numbered.\n`);
+      console.log(id);
+      return;
+    }
+
+    case "replace": {
+      const doc = resolveDoc(rest[0], true);
+      const old = flag("old") ?? fail('replace needs --old "exact text" --new "new text"');
+      const next = flag("new") ?? fail('replace needs --new "new text" (use --new "" to delete)');
+      const id = save(doc, replaceText(fs.readFileSync(doc.file, "utf8"), old, next));
+      process.stderr.write(`Replaced “${old}” in ${id}\n`);
+      return console.log(id);
+    }
+
+    case "layout": {
+      const doc = resolveDoc(rest[0], true);
+      const md = fs.readFileSync(doc.file, "utf8");
+      const TAG = /<!--\s*simplesaurus:layout\s+([\w-]+)\s*-->/;
+      const want = rest[1];
+      if (!want) return console.log(TAG.exec(md)?.[1] ?? "page");
+      const ok = ["page", "full", "a4", "a4-landscape", "a4-book"];
+      if (!ok.includes(want)) fail(`layouts: ${ok.join(", ")}`);
+      const without = md.replace(new RegExp(TAG.source + "\\s*", "g"), "");
+      const id = save(doc, want === "page" ? without : `${without.trimEnd()}\n\n<!-- simplesaurus:layout ${want} -->\n`);
+      return console.log(id);
+    }
+
+    case "pages": {
+      // The app's page layout of the document (it records one each time it
+      // lays the document out on screen): where each page starts.
+      const doc = resolveDoc(rest[0], true);
+      const mapFile = path.join(library(), ".simplesaurus-pages", `${doc.id.replace(/\//g, "__")}.json`);
+      type PageMap = { hash: string; layout: string; pages: number; measured: string; breaks: { page: number; kind: string; part?: number; text: string; within?: string; section: string; emptyAtEndOfPreviousPage: number }[] };
+      const read = (): PageMap | null => {
+        try {
+          return JSON.parse(fs.readFileSync(mapFile, "utf8"));
+        } catch {
+          return null;
+        }
+      };
+      const md = () => fs.readFileSync(doc.file, "utf8");
+      const layoutTag = /<!--\s*simplesaurus:layout\s+([\w-]+)\s*-->/.exec(md())?.[1] ?? "page";
+      if (layoutTag === "page" || layoutTag === "full")
+        return console.log(`${doc.id} has the “${layoutTag}” layout, which has no pages. Choose a page layout first: simplesaurus layout ${doc.id} a4 (or a4-landscape, a4-book).`);
+      // The app lays the document out again after a change (as when the
+      // layout was just set): wait a little for the map to catch up.
+      let map = read();
+      for (let i = 0; i < 40 && (!map || map.hash !== diagramHash(md())); i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        map = read();
+      }
+      if (!map || map.hash !== diagramHash(md())) {
+        fail(`${map ? "the page layout on record is for an older version of" : "Simplesaurus hasn't laid out"} ${doc.id}. Page breaks are measured by the app on screen: run simplesaurus open ${doc.id}, then simplesaurus pages ${doc.id} again.`);
+      }
+      // Where each page starts in the file: the line holding its first text.
+      const lines = md().split("\n");
+      const plain = (t: string) => t.replace(/[*_`~\[\]\\]/g, "");
+      const lineOf = (text: string, from: number, row = false) => {
+        // A table row: a "|" line holding its first two cells.
+        const probes = (row ? text.split(" | ").slice(0, 2) : [text]).map((p) => plain(p).slice(0, 40).trim()).filter(Boolean);
+        if (!probes.length) return 0;
+        for (let i = from; i < lines.length; i++) {
+          const l = plain(lines[i]);
+          if (row && !lines[i].trimStart().startsWith("|")) continue;
+          if (probes.every((p) => l.includes(p))) return i + 1;
+        }
+        return 0;
+      };
+      if (has("json")) return console.log(JSON.stringify(map, null, 1));
+      console.log(`${doc.id}: ${map.pages} page${map.pages === 1 ? "" : "s"} in the ${map.layout} layout (measured by the app, ${map.measured.slice(11, 16)} UTC).`);
+      console.log("Page 1 starts at the top.");
+      let from = 0;
+      for (const b of map.breaks) {
+        const at = lineOf(b.text, from, b.kind === "table-row");
+        if (at) from = at - 1;
+        const what =
+          b.kind === "table-row" ? `table row ${b.part} of “${b.within}…” (the table continues)`
+          : b.kind === "list-item" ? `list item ${b.part} (the list continues)`
+          : b.kind === "code-line" ? `line ${b.part} of a code block or diagram (it continues)`
+          : b.kind === "heading" ? "the heading"
+          : b.kind;
+        const gap = b.emptyAtEndOfPreviousPage > 120 ? `; page ${b.page - 1} ends ${b.emptyAtEndOfPreviousPage} px (about ${Math.round(b.emptyAtEndOfPreviousPage / 22)} lines) early` : "";
+        console.log(`Page ${b.page} starts${at ? ` at line ${at}` : ""} with ${what}: “${b.text.slice(0, 70)}”${b.section ? ` (in “${b.section}”)` : ""}${gap}`);
+      }
+      return;
+    }
+
+    case "outline":
+      return console.log(outline(fs.readFileSync(resolveDoc(rest[0], true).file, "utf8")) || "(no headings)");
+
+    case "section": {
+      const doc = resolveDoc(rest[0], true);
+      const name = rest[1] ?? fail('section needs a heading: simplesaurus section <doc> "Heading"');
+      const md = fs.readFileSync(doc.file, "utf8");
+      if (has("create")) {
+        const text = input();
+        const id = save(doc, createSection(md, name, text, flag("after"), flag("level") ? Number(flag("level")) : undefined));
+        process.stderr.write(`Added the section “${name}”${flag("after") ? ` after “${findHeading(md, flag("after")!).text}”` : " at the end"} in ${id}\n`);
+        return console.log(id);
+      }
+      if (!has("write") && !has("append")) return void process.stdout.write(readSection(md, name));
+      const text = input();
+      if (!text.trim()) fail("nothing to write into the section (stdin or --file)");
+      const id = save(doc, writeSection(md, name, text, has("append") ? "append" : "replace"));
+      process.stderr.write(`${has("append") ? "Added to" : "Rewrote"} “${findHeading(md, name).text}” in ${id}\n`);
+      return console.log(id);
+    }
+
+    case "check": {
+      const doc = resolveDoc(rest[0], true);
+      const md = fs.readFileSync(doc.file, "utf8");
+      const templates = listDocs(true).map((t) => fs.readFileSync(t.file, "utf8"));
+      const problems = checkDocument(md, doc.id.startsWith("Templates/") ? [] : templates, (both) => {
+        const [kind, ...src] = both.split("\n");
+        const source = src.join("\n");
+        return diagramWarnings(kind as DiagramKind, source);
+      });
+      if (!problems.length) return console.log(`OK: ${doc.id} has no problems.`);
+      for (const p of problems) console.log(`- ${p.kind}: ${p.detail}`);
+      process.exit(1);
+    }
+
+    case "attachments": {
+      const doc = resolveDoc(rest[0], true);
+      const md = fs.readFileSync(doc.file, "utf8");
+      const list = parseAttachments(/<!--\s*simplesaurus:attachments\n?([\s\S]*?)\n?-->/.exec(md)?.[1] ?? "").sort((a, b) => Number(b.brief) - Number(a.brief));
+      if (!list.length) return console.log(`${doc.id} has no attachments.`);
+      const lib = library();
+      for (const a of list) {
+        const file = path.join(lib, a.path);
+        const exists = fs.existsSync(file);
+        console.log(`${a.brief ? "Assignment brief: " : ""}${a.label}  (${a.path}${exists ? "" : ", missing on this computer"})`);
+        if (!has("read")) continue;
+        let text = "";
+        try {
+          text = fs.readFileSync(`${file}.txt`, "utf8");
+        } catch {
+          text = /\.(txt|md|markdown|csv)$/i.test(a.path) && exists ? fs.readFileSync(file, "utf8") : "";
+        }
+        console.log(text.trim() ? `\n${text.trim()}\n` : "\n(No text kept for this file: open the document in the app once, or read the file itself.)\n");
+      }
+      return;
+    }
+
+    case "not-claim": {
+      const doc = resolveDoc(rest[0], true);
+      const text = rest[1] ?? fail('not-claim needs the text of a flagged sentence: simplesaurus not-claim <doc> "text"');
+      let r;
+      try {
+        r = markNotClaim(fs.readFileSync(doc.file, "utf8"), text);
+      } catch (e) {
+        fail((e as Error).message);
+      }
+      const id = save(doc, r!.md);
+      process.stderr.write(`Not a claim: “${r!.sentence}”\n`);
+      return console.log(id);
+    }
+
+    case "archive": {
+      const url = rest[0];
+      if (!url || !/^https?:\/\//.test(url)) fail("archive needs a web address (https://…)");
+      const doc = resolveDoc(flag("into") ?? fail("archive needs --into <doc>"), true);
+      // A copy in the archive is public and effectively permanent.
+      const check = await checkPublic(url);
+      if (check.verdict === "blocked") fail(`not archived: ${check.reason}`);
+      if (check.verdict === "confirm" && !has("confirm-public"))
+        fail(`not archived: ${check.reason} Ask the user; only if they say it may be made public, run again with --confirm-public.`);
+      const res = await archiveCopy(url);
+      save(doc, setArchive(fs.readFileSync(doc.file, "utf8"), url, res.url));
+      console.log(res.url);
+      process.stderr.write(res.fresh ? "Archived just now\n" : "The archive returned its latest existing copy\n");
+      return;
+    }
+
+    case "note": {
+      const doc = resolveDoc(rest[0], true);
+      const on = flag("on") ?? fail('note needs --on "exact text in the document"');
+      const text = flag("text") ?? fail('note needs --text "the note"');
+      return console.log(save(doc, addNote(fs.readFileSync(doc.file, "utf8"), on, text)));
+    }
+
+    case "suggest": {
+      const doc = resolveDoc(rest[0], true);
+      const md = fs.readFileSync(doc.file, "utf8");
+      let next: string;
+      if (flag("replace") !== undefined) next = suggestEdit(md, flag("replace")!, flag("with") ?? fail("--replace needs --with"));
+      else if (flag("delete")) next = suggestEdit(md, flag("delete")!, "");
+      else if (flag("after")) next = suggestInsert(md, flag("after")!, flag("insert") ?? fail("--after needs --insert"));
+      else fail('suggest needs --replace "old" --with "new", --delete "text", or --after "text" --insert "new"');
+      return console.log(save(doc, next));
+    }
+
+    case "archived":
+      for (const [o, c] of archiveMap(fs.readFileSync(resolveDoc(rest[0]).file, "utf8"))) console.log(`${o}\t${c}`);
+      return;
+
+    default:
+      fail(`unknown command “${cmd}” (simplesaurus help)`);
+  }
+}
+
+main().catch((e) => fail(e instanceof Error ? e.message : String(e)));

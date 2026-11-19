@@ -1,0 +1,237 @@
+//! Keeping a shared document open while its owner is away.
+//!
+//! A kept room remembers the document: every change that passes through it
+//! (Yjs updates, already relayed to everyone) is stored, and compacted into
+//! one with yrs, the Rust port of Yjs. When someone joins and asks for the
+//! document (Yjs sync step 1), the room answers with it, so people can work
+//! with the owner's app closed. Kept rooms are saved to disk with their
+//! links, so they survive the server restarting.
+//!
+//! Someone let in once gets a pass their browser remembers; with it they
+//! rejoin without a new code, since the owner may not be there to enter one.
+
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::Role;
+
+/// A kept room's document and passes.
+#[derive(Default)]
+pub struct Kept {
+    /// Updates not yet compacted (the first is the compacted document).
+    pub updates: Vec<Vec<u8>>,
+    pub passes: HashSet<String>,
+    pub dirty: bool,
+}
+
+// ------------------------------------------------- the message framing (lib0)
+
+pub fn read_var_uint(b: &[u8], pos: &mut usize) -> Option<u64> {
+    let mut n: u64 = 0;
+    let mut shift = 0;
+    loop {
+        let byte = *b.get(*pos)?;
+        *pos += 1;
+        n |= ((byte & 0x7f) as u64) << shift;
+        if byte < 0x80 {
+            return Some(n);
+        }
+        shift += 7;
+        if shift > 63 {
+            return None;
+        }
+    }
+}
+
+pub fn write_var_uint(out: &mut Vec<u8>, mut n: u64) {
+    while n >= 0x80 {
+        out.push((n as u8 & 0x7f) | 0x80);
+        n >>= 7;
+    }
+    out.push(n as u8);
+}
+
+/// A sync message: [0 (sync), kind, payload as length-prefixed bytes].
+fn sync_message(kind: u64, payload: &[u8]) -> Vec<u8> {
+    let mut out = vec![0];
+    write_var_uint(&mut out, kind);
+    write_var_uint(&mut out, payload.len() as u64);
+    out.extend_from_slice(payload);
+    out
+}
+
+/// "Send me the whole document": sync step 1 with an empty state vector.
+pub fn ask_for_everything() -> Vec<u8> {
+    sync_message(0, &[0])
+}
+
+impl Kept {
+    /// The document so far, compacted into one update.
+    pub fn document(&mut self) -> Option<Vec<u8>> {
+        if self.updates.len() > 1 {
+            if let Ok(merged) = yrs::merge_updates_v1(self.updates.iter()) {
+                self.updates = vec![merged];
+            }
+        }
+        self.updates.first().cloned()
+    }
+
+    /// A Yjs message from someone allowed to change the document: store
+    /// what it changes. Returns the reply to send back to the sender, if
+    /// any (the document, when they asked for it).
+    pub fn on_message(&mut self, msg: &[u8]) -> Option<Vec<u8>> {
+        if msg.first() != Some(&0) {
+            return None;
+        }
+        let mut pos = 1;
+        let kind = read_var_uint(msg, &mut pos)?;
+        let len = read_var_uint(msg, &mut pos)? as usize;
+        let payload = msg.get(pos..pos + len)?;
+        match kind {
+            // Step 1: they ask for what they're missing; answer with step 2.
+            0 => {
+                let doc = self.document()?;
+                let diff = yrs::diff_updates_v1(&doc, payload).unwrap_or(doc);
+                Some(sync_message(1, &diff))
+            }
+            // Step 2 or an update: a change to keep.
+            1 | 2 => {
+                if yrs::merge_updates_v1([payload]).is_ok() {
+                    self.updates.push(payload.to_vec());
+                    self.dirty = true;
+                    // Compact now and then, not on every keystroke.
+                    if self.updates.len() > 200 {
+                        self.document();
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// A pass for someone just let in.
+    pub fn new_pass(&mut self) -> String {
+        let mut b = [0u8; 16];
+        rand::thread_rng().fill_bytes(&mut b);
+        let p: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        self.passes.insert(p.clone());
+        self.dirty = true;
+        p
+    }
+}
+
+// ------------------------------------------------------------- on disk
+
+#[derive(Serialize, Deserialize)]
+pub struct Saved {
+    pub key: String,
+    pub title: String,
+    pub tokens: HashMap<String, Role>,
+    pub verify: Vec<Role>,
+    pub passes: Vec<String>,
+}
+
+fn name_for(key: &str) -> String {
+    // FNV-1a: a stable file name for a room key (which may hold anything).
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in key.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
+pub fn save(dir: &Path, meta: &Saved, document: Option<&[u8]>) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let base = dir.join(name_for(&meta.key));
+    // Written beside, then moved into place: a crash never leaves half a file.
+    let tmp = base.with_extension("tmp");
+    fs::write(&tmp, document.unwrap_or_default())?;
+    fs::rename(&tmp, base.with_extension("ydoc"))?;
+    fs::write(&tmp, serde_json::to_vec_pretty(meta).unwrap())?;
+    fs::rename(&tmp, base.with_extension("json"))
+}
+
+pub fn remove(dir: &Path, key: &str) {
+    let base = dir.join(name_for(key));
+    let _ = fs::remove_file(base.with_extension("json"));
+    let _ = fs::remove_file(base.with_extension("ydoc"));
+}
+
+/// Every kept room saved in `dir`, with its document.
+pub fn load(dir: &Path) -> Vec<(Saved, Vec<u8>)> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter_map(|p: PathBuf| {
+            let meta: Saved = serde_json::from_slice(&fs::read(&p).ok()?).ok()?;
+            let doc = fs::read(p.with_extension("ydoc")).unwrap_or_default();
+            Some((meta, doc))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, GetString, ReadTxn, StateVector, Text, Transact, Update};
+
+    fn update_from(doc: &Doc, sv: &StateVector) -> Vec<u8> {
+        doc.transact().encode_state_as_update_v1(sv)
+    }
+
+    #[test]
+    fn var_uints_round_trip() {
+        for n in [0u64, 1, 127, 128, 300, 1 << 20, u32::MAX as u64] {
+            let mut b = Vec::new();
+            write_var_uint(&mut b, n);
+            let mut pos = 0;
+            assert_eq!(read_var_uint(&b, &mut pos), Some(n));
+            assert_eq!(pos, b.len());
+        }
+    }
+
+    #[test]
+    fn a_kept_room_gives_the_document_to_someone_who_joins_later() {
+        // The owner's document, typed in two goes.
+        let owner = Doc::new();
+        let text = owner.get_or_insert_text("t");
+        let mut kept = Kept::default();
+        let empty = StateVector::default();
+        text.insert(&mut owner.transact_mut(), 0, "Hello");
+        kept.on_message(&sync_message(2, &update_from(&owner, &empty)));
+        let sv = owner.transact().state_vector();
+        text.insert(&mut owner.transact_mut(), 5, ", world");
+        kept.on_message(&sync_message(2, &update_from(&owner, &sv)));
+        // The owner leaves; someone joins and asks for everything.
+        let reply = kept.on_message(&ask_for_everything()).expect("an answer");
+        let mut pos = 1;
+        assert_eq!(read_var_uint(&reply, &mut pos), Some(1), "sync step 2");
+        let len = read_var_uint(&reply, &mut pos).unwrap() as usize;
+        let joiner = Doc::new();
+        let jt = joiner.get_or_insert_text("t");
+        joiner.transact_mut().apply_update(Update::decode_v1(&reply[pos..pos + len]).unwrap()).unwrap();
+        assert_eq!(jt.get_string(&joiner.transact()), "Hello, world");
+        assert_eq!(kept.updates.len(), 1, "compacted");
+    }
+
+    #[test]
+    fn rooms_survive_on_disk() {
+        let dir = std::env::temp_dir().join(format!("simplesaurus-kept-{}", std::process::id()));
+        let meta = Saved { key: "a\u{0}doc.md".into(), title: "T".into(), tokens: HashMap::new(), verify: vec![Role::Edit], passes: vec!["p".into()] };
+        save(&dir, &meta, Some(&[1, 2, 3])).unwrap();
+        let back = load(&dir);
+        assert_eq!(back.len(), 1);
+        assert_eq!((back[0].0.key.as_str(), back[0].1.as_slice()), ("a\u{0}doc.md", &[1u8, 2, 3][..]));
+        remove(&dir, "a\u{0}doc.md");
+        assert!(load(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

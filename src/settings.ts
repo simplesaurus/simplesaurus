@@ -1,0 +1,525 @@
+// Preferences, stored by the backend in ~/.config/simplesaurus/config.json.
+
+import { invoke } from "@tauri-apps/api/core";
+import { localAiSection, syncLocalAi } from "./local-ai-settings";
+import { open } from "@tauri-apps/plugin-dialog";
+import { STYLES, type CitationStyle } from "./citestyle";
+
+export interface Settings {
+  theme: "system" | "light" | "dark";
+  docFont: "sans" | "serif";
+  /** Text size in documents, as a multiple of the default. */
+  fontScale: number;
+  /** Spelling, grammar and style checking (Harper, on this machine). */
+  grammar: boolean;
+  /** Suggest the rest of a word while typing (word-completion.ts). */
+  wordCompletion: boolean;
+  dialect: "british" | "american" | "australian" | "canadian";
+  /** Words added with "Add to dictionary". */
+  dictionary: string[];
+  /** How the home page orders documents. */
+  sortBy: "edited" | "opened" | "created";
+  /** When each document was last opened (id -> ms). */
+  opened: Record<string, number>;
+  useCitoid: boolean;
+  citationStyle: CitationStyle;
+  /** Your name, as people you share a document with see it. */
+  shareName: string;
+  /** Keep a version history of the library (git, in .simplesaurus/history.git). */
+  history: boolean;
+  /** A git remote the history syncs with ("" for none). */
+  historyRemote: string;
+  /** A Simplesaurus Server to share through, and this member's access key. */
+  serverUrl: string;
+  serverKey: string;
+  /** Local AI tools (local-ai-settings.ts): each needs its model downloaded. */
+  aiTextPrediction: boolean;
+  aiCitationPrediction: boolean;
+  aiSourceEvaluator: boolean;
+  /** The source evaluator uses the 7B model rather than the 1.5B. */
+  aiEvaluatorAccurate: boolean;
+}
+
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false };
+
+export let settings: Settings = { ...DEFAULTS };
+
+export async function loadSettings() {
+  try {
+    settings = { ...DEFAULTS, ...(await invoke<Partial<Settings>>("get_settings")) };
+    // The tools' models load once the app has settled.
+    setTimeout(() => syncLocalAi(settings), 4000);
+  } catch {
+    settings = { ...DEFAULTS };
+  }
+  applySettings();
+}
+
+/** Remember that a document was opened (for "Last opened" ordering).
+ *  `from` is its previous id when a save renamed it. */
+export async function recordOpened(id: string, from?: string) {
+  const opened = { ...settings.opened };
+  if (from && from !== id) {
+    opened[id] = opened[from] ?? Date.now();
+    delete opened[from];
+  } else opened[id] = Date.now();
+  await update({ opened });
+}
+
+export async function setSortBy(sortBy: Settings["sortBy"]) {
+  await update({ sortBy });
+}
+
+export async function setDictionary(words: string[]) {
+  await update({ dictionary: [...new Set(words.map((w) => w.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)) });
+}
+
+export async function addToDictionary(word: string) {
+  if (!settings.dictionary.includes(word)) await update({ dictionary: [...settings.dictionary, word] });
+}
+
+export async function update(patch: Partial<Settings>) {
+  settings = { ...settings, ...patch };
+  if (Object.keys(patch).some((k) => k.startsWith("ai"))) syncLocalAi(settings);
+  applySettings();
+  await invoke("save_settings", { settings });
+}
+
+function applySettings() {
+  const root = document.documentElement;
+  if (settings.theme === "system") delete root.dataset.theme;
+  else root.dataset.theme = settings.theme;
+  root.dataset.docFont = settings.docFont;
+  document.documentElement.style.setProperty("--font-scale", String(settings.fontScale));
+  // Open documents redraw their citations.
+  window.dispatchEvent(new CustomEvent("simplesaurus:settings"));
+}
+
+/** The sharing server: its address, this member's access key, and Check. */
+function serverBox(): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "sync-box";
+  const url = document.createElement("input");
+  url.placeholder = "https://simplesaurus.example.nz";
+  url.value = settings.serverUrl;
+  url.spellcheck = false;
+  const key = document.createElement("input");
+  key.type = "password";
+  key.placeholder = "Access key (plk_…)";
+  key.value = settings.serverKey;
+  key.autocomplete = "off";
+  const check = document.createElement("button");
+  check.className = "text-button";
+  check.textContent = "Check";
+  const status = document.createElement("div");
+  status.className = "sync-status";
+  status.textContent = settings.serverUrl ? "" : "Not set: sharing works on this network only.";
+  const save = () => update({ serverUrl: url.value.trim().replace(/\/+$/, ""), serverKey: key.value.trim() });
+  url.addEventListener("change", () => void save());
+  key.addEventListener("change", () => void save());
+  check.addEventListener("click", async () => {
+    await save();
+    if (!settings.serverUrl) return void (status.textContent = "Not set: sharing works on this network only.");
+    status.textContent = "Checking…";
+    try {
+      const name = await invoke<string>("server_check", { url: settings.serverUrl, key: settings.serverKey });
+      status.textContent = `Connected as ${name}. Share now makes links that work from any network.`;
+    } catch (e) {
+      status.textContent = String(e);
+    }
+  });
+  const line = document.createElement("div");
+  line.className = "sync-line";
+  line.append(key, check);
+  box.append(url, line, status);
+  return box;
+}
+
+/** The history's remote: its address, Sync now, and how the last sync went. */
+function syncBox(): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "sync-box";
+  const url = document.createElement("input");
+  url.placeholder = "git@github.com:you/notes.git";
+  url.value = settings.historyRemote;
+  url.spellcheck = false;
+  const now = document.createElement("button");
+  now.className = "text-button";
+  now.textContent = "Sync now";
+  const status = document.createElement("div");
+  status.className = "sync-status";
+  const save = async () => {
+    const v = url.value.trim();
+    if (v === settings.historyRemote) return;
+    try {
+      await invoke("history_set_remote", { url: v });
+      await update({ historyRemote: v });
+      status.textContent = v ? "Saved. It syncs a minute after changes, and every five minutes." : "Not syncing.";
+    } catch (e) {
+      status.textContent = String(e);
+    }
+  };
+  url.addEventListener("change", () => void save());
+  now.addEventListener("click", async () => {
+    await save();
+    if (!settings.historyRemote) return void (status.textContent = "Add a remote first.");
+    now.disabled = true;
+    status.textContent = "Syncing…";
+    try {
+      const r = await invoke<{ result: string; changed: string[]; with_suggestions: string[] }>("history_sync");
+      status.textContent = syncSummary(r);
+    } catch (e) {
+      status.textContent = String(e);
+    }
+    now.disabled = false;
+  });
+  const line = document.createElement("div");
+  line.className = "sync-line";
+  line.append(url, now);
+  box.append(line, status);
+  // With a sharing server, it can be the remote too: backup and the same
+  // library on every computer, signed in with the server's access key.
+  if (settings.serverUrl && settings.serverKey) {
+    const use = document.createElement("button");
+    use.className = "text-button";
+    use.textContent = "Use the sharing server";
+    use.title = `Back up and sync the library on ${settings.serverUrl}`;
+    use.addEventListener("click", () => {
+      url.value = `${settings.serverUrl}/git/library.git`;
+      now.click();
+    });
+    box.insertBefore(use, status);
+  }
+  return box;
+}
+
+/** "Brought in 2 documents; 1 has suggestions", for a sync's outcome. */
+export function syncSummary(r: { result: string; changed: string[]; with_suggestions: string[] }): string {
+  const n = r.changed.length;
+  const docs = `${n} document${n === 1 ? "" : "s"}`;
+  const sugg = r.with_suggestions.length ? `; ${r.with_suggestions.length === 1 ? "one was" : `${r.with_suggestions.length} were`} edited on both computers, so the other computer's changes are shown as suggestions` : "";
+  switch (r.result) {
+    case "pushed":
+      return "Synced: this computer's changes are on the remote.";
+    case "pulled":
+      return n ? `Synced: brought in ${docs} from another computer.` : "Synced.";
+    case "merged":
+      return `Synced: merged ${docs} from another computer${sugg}.`;
+    case "busy":
+      return "A document was being edited; it will sync in a moment.";
+    default:
+      return "Up to date.";
+  }
+}
+
+/** An on/off switch for one setting. */
+function toggle(key: "grammar" | "useCitoid" | "history" | "wordCompletion"): HTMLElement {
+  const label = document.createElement("label");
+  label.className = "switch";
+  label.innerHTML = `<input type="checkbox"><span></span>`;
+  const box = label.querySelector("input")!;
+  box.checked = settings[key];
+  box.addEventListener("change", () => update({ [key]: box.checked } as Partial<Settings>));
+  return label;
+}
+
+/** A segmented control for one setting. */
+function choice<K extends keyof Settings>(key: K, options: [Settings[K], string][]): HTMLElement {
+  const group = document.createElement("div");
+  group.className = "segmented";
+  group.setAttribute("role", "radiogroup");
+  for (const [value, label] of options) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.setAttribute("role", "radio");
+    const sync = () => b.setAttribute("aria-checked", String(settings[key] === value));
+    sync();
+    b.addEventListener("click", async () => {
+      await update({ [key]: value } as Partial<Settings>);
+      group.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", "false"));
+      sync();
+    });
+    group.append(b);
+  }
+  return group;
+}
+
+function row(title: string, detail: string | null, control: HTMLElement): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "setting";
+  const text = document.createElement("div");
+  const t = document.createElement("div");
+  t.className = "setting-title";
+  t.textContent = title;
+  text.append(t);
+  if (detail) {
+    const d = document.createElement("div");
+    d.className = "setting-detail";
+    d.textContent = detail;
+    text.append(d);
+  }
+  el.append(text, control);
+  return el;
+}
+
+/** The settings window. `onLibraryChanged` runs after the folder moves. */
+export async function openSettings(onLibraryChanged: () => void) {
+  if (document.querySelector(".settings-dialog")) return;
+  const path = await invoke<string>("library_path");
+
+  const overlay = document.createElement("div");
+  overlay.className = "dialog-overlay";
+  const dialog = document.createElement("div");
+  dialog.className = "dialog settings-dialog";
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-label", "Settings");
+
+  const head = document.createElement("header");
+  head.className = "settings-head";
+  head.innerHTML = `<h2>Settings</h2>`;
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "icon-button";
+  closeBtn.title = "Close";
+  closeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`;
+  head.append(closeBtn);
+
+  const section = (name: string) => {
+    const h = document.createElement("h3");
+    h.className = "settings-section";
+    h.textContent = name;
+    return h;
+  };
+
+  const folder = document.createElement("div");
+  folder.className = "folder-picker";
+  const code = document.createElement("code");
+  code.textContent = path;
+  code.title = path;
+  const change = document.createElement("button");
+  change.className = "secondary";
+  change.textContent = "Change…";
+  change.addEventListener("click", async () => {
+    const picked = await open({ directory: true, defaultPath: path, title: "Choose where Simplesaurus keeps your Markdown files" });
+    if (typeof picked !== "string") return;
+    code.textContent = await invoke<string>("set_library_path", { path: picked });
+    onLibraryChanged();
+  });
+  folder.append(code, change);
+
+  // Claude: connect (check the simplesaurus command, install the skill), or
+  // copy the skill for Claude on the web and other tools.
+  const claude = document.createElement("div");
+  claude.className = "claude-connect";
+  const connect = document.createElement("button");
+  connect.className = "secondary";
+  connect.textContent = "Connect to Claude";
+  const copySkill = document.createElement("button");
+  copySkill.className = "secondary";
+  copySkill.textContent = "Copy skill";
+  const status = document.createElement("p");
+  status.className = "claude-status";
+  claude.append(connect, copySkill, status);
+  connect.addEventListener("click", async () => {
+    connect.disabled = true;
+    status.className = "claude-status";
+    status.textContent = "Checking the simplesaurus command…";
+    try {
+      const r = await invoke<{ command: string; detail: string; same_library: boolean; skill_path: string; skill: string }>("connect_claude", { library: code.textContent ?? path });
+      if (r.command === "missing") {
+        status.classList.add("bad");
+        status.textContent = `Claude can't use Simplesaurus yet: the simplesaurus command doesn't run (${r.detail}).`;
+      } else {
+        const cmd = r.command === "installed" ? "Installed the simplesaurus command" : "The simplesaurus command works";
+        const lib = r.same_library ? "and uses this library" : `but uses a different library (${r.detail}); set the same folder here or in its config`;
+        const skill = { installed: "installed the skill", updated: "updated the skill (the old one is kept as SKILL.md.bak)", current: "the skill is up to date" }[r.skill] ?? r.skill;
+        status.classList.toggle("bad", !r.same_library);
+        status.classList.toggle("good", r.same_library);
+        status.textContent = `${cmd} ${lib}; ${skill} at ${r.skill_path}. Claude Code can now write documents here: ask it for a report or notes.`;
+      }
+    } catch (e) {
+      status.classList.add("bad");
+      status.textContent = String(e);
+    } finally {
+      connect.disabled = false;
+    }
+  });
+  copySkill.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(await invoke<string>("skill_text"));
+    status.className = "claude-status good";
+    status.textContent = "Skill copied: paste it into a Claude project's instructions or save it as a SKILL.md for another agent.";
+  });
+
+  // Your dictionary: words never marked as misspelt; add or remove them here.
+  const dict = document.createElement("div");
+  dict.className = "dictionary-editor";
+  const drawDict = () => {
+    dict.replaceChildren();
+    const list = document.createElement("div");
+    list.className = "dictionary-words";
+    for (const w of settings.dictionary) {
+      const chip = document.createElement("span");
+      chip.className = "dictionary-word";
+      chip.textContent = w;
+      const x = document.createElement("button");
+      x.title = `Remove “${w}”`;
+      x.textContent = "✕";
+      x.addEventListener("click", async () => {
+        await setDictionary(settings.dictionary.filter((d) => d !== w));
+        drawDict();
+      });
+      chip.append(x);
+      list.append(chip);
+    }
+    if (!settings.dictionary.length) list.textContent = "No words yet. Right-click an underlined word, or use its card, to add it.";
+    const add = document.createElement("input");
+    add.placeholder = "Add a word…";
+    add.spellcheck = false;
+    add.addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter" || !add.value.trim()) return;
+      await setDictionary([...settings.dictionary, ...add.value.split(/[\s,]+/)]);
+      drawDict();
+      (dict.querySelector("input") as HTMLInputElement | null)?.focus();
+    });
+    dict.append(list, add);
+  };
+  drawDict();
+
+  const citoid = document.createElement("label");
+  citoid.className = "switch";
+  citoid.innerHTML = `<input type="checkbox"><span></span>`;
+  const box = citoid.querySelector("input")!;
+  box.checked = settings.useCitoid;
+  box.addEventListener("change", () => update({ useCitoid: box.checked }));
+
+  const style = document.createElement("select");
+  style.className = "settings-select";
+  for (const s of STYLES) {
+    const o = document.createElement("option");
+    o.value = s.id;
+    o.textContent = `${s.name} — ${s.example}`;
+    style.append(o);
+  }
+  style.value = settings.citationStyle;
+  style.addEventListener("change", () => update({ citationStyle: style.value as CitationStyle }));
+
+  // Your name, as people you share with see it (and on history versions).
+  const nameBox = document.createElement("input");
+  nameBox.className = "settings-input";
+  nameBox.placeholder = "Your name";
+  nameBox.value = settings.shareName;
+  nameBox.addEventListener("change", () => void update({ shareName: nameBox.value.trim() }));
+
+  // One section at a time, chosen from the list on the left.
+  const sections: { id: string; name: string; intro: string; rows: HTMLElement[] }[] = [
+    {
+      id: "general",
+      name: "General",
+      intro: "Where your documents live, and how Simplesaurus looks.",
+      rows: [
+        row("Documents folder", "Every document is a .md file here. Templates live in its Templates folder.", folder),
+        row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
+        row("Document font", null, choice("docFont", [["sans", "Sans"], ["serif", "Serif"]])),
+        row("Text size", "For every document. Page layout is set per document, from its top bar.", choice("fontScale", [[0.875, "Small"], [1, "Default"], [1.125, "Large"], [1.25, "Larger"]])),
+      ],
+    },
+    {
+      id: "writing",
+      name: "Writing",
+      intro: "Spelling, grammar and word completion, all on this computer.",
+      rows: [
+        row("Check spelling and grammar", "Underlines problems as you write. Runs on this computer (Harper); nothing is sent anywhere.", toggle("grammar")),
+        row("Complete words as you type", "Shows the rest of a word in grey; press Tab to take it. Words come from this document, your library and the dictionary.", toggle("wordCompletion")),
+        row("English", null, choice("dialect", [["british", "British"], ["american", "American"], ["australian", "Australian"], ["canadian", "Canadian"]])),
+        row("Dictionary", "Words never marked as misspelt: names, product terms, identifiers. Remove one with ✕; add several at once, separated by spaces.", dict),
+      ],
+    },
+    {
+      id: "citations",
+      name: "Citations",
+      intro: "How sources are looked up and how citations read.",
+      rows: [
+        row("Citation style", "How citations read in the editor and in exports. Files keep only the footnote marker. Hover a citation to switch between (Smith, 2024) and Smith (2024).", style),
+        row("Look up URLs with Citoid", "Sends cited URLs to Wikipedia's citation service for authors, dates and titles. When off, Simplesaurus reads only the page itself.", citoid),
+      ],
+    },
+    {
+      id: "history",
+      name: "History & sync",
+      intro: "Earlier versions of every document, and keeping the library backed up and the same on every computer.",
+      rows: [
+        row("Keep version history", "Saves a version of each document a minute after you stop typing and when you close it, on this computer (in the library's hidden .simplesaurus folder). See them with Version history in a document's ⋮ menu.", toggle("history")),
+        row("Sync with", "A git remote: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. Backs up the library and keeps it the same on every computer that syncs with it; changes made offline are merged when back online, and where two computers changed the same lines, you get suggestions to accept or reject. Uses this computer's git sign-in (an SSH key, or gh auth login).", syncBox()),
+      ],
+    },
+    {
+      id: "sharing",
+      name: "Sharing",
+      intro: "Working on a document with other people, in their browsers.",
+      rows: [
+        row("Your name", "As people you share with see it, beside your cursor; and on the versions in a document's history.", nameBox),
+        row("Sharing server", "A Simplesaurus Server (your own, or one you were given a key for). With one set, Share makes links that work from any network and can keep documents open while you're away; without, sharing works on this network only.", serverBox()),
+      ],
+    },
+    {
+      id: "local-ai",
+      name: "Local AI",
+      intro: "Writing tools that run small language models on this computer. Download a tool's model to use it; turn any of them off at any time.",
+      rows: [localAiSection(settings, update)],
+    },
+    {
+      id: "claude",
+      name: "Claude",
+      intro: "Let Claude write documents in your library.",
+      rows: [row("Let Claude write here", "Claude makes documents with the simplesaurus command and the Simplesaurus skill. Connect checks the command works (installing it if needed) and installs the skill for Claude Code. Copy the skill to use it elsewhere.", claude)],
+    },
+  ];
+  const nav = document.createElement("nav");
+  nav.className = "settings-nav";
+  nav.setAttribute("aria-label", "Settings sections");
+  const pane = document.createElement("div");
+  pane.className = "settings-pane";
+  const show = (id: string) => {
+    const sec = sections.find((x) => x.id === id) ?? sections[0];
+    nav.querySelectorAll("button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.id === sec.id)));
+    const title = document.createElement("h3");
+    title.className = "settings-pane-title";
+    title.textContent = sec.name;
+    const intro = document.createElement("p");
+    intro.className = "settings-pane-intro";
+    intro.textContent = sec.intro;
+    pane.replaceChildren(title, intro, ...sec.rows);
+    pane.scrollTop = 0;
+    try {
+      localStorage.setItem("simplesaurus-settings-section", sec.id);
+    } catch {
+      /* no storage */
+    }
+  };
+  for (const sec of sections) {
+    const b = document.createElement("button");
+    b.textContent = sec.name;
+    b.dataset.id = sec.id;
+    b.addEventListener("click", () => show(sec.id));
+    nav.append(b);
+  }
+  let first = "general";
+  try {
+    first = localStorage.getItem("simplesaurus-settings-section") ?? first;
+  } catch {
+    /* no storage */
+  }
+  show(first);
+  const body = document.createElement("div");
+  body.className = "settings-body";
+  body.append(nav, pane);
+  void section;
+
+  dialog.append(head, body);
+  overlay.append(dialog);
+  const close = () => overlay.remove();
+  closeBtn.addEventListener("click", close);
+  overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
+  overlay.addEventListener("keydown", (e) => e.key === "Escape" && close());
+  document.body.append(overlay);
+  closeBtn.focus();
+}

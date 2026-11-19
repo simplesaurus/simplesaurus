@@ -1,0 +1,113 @@
+// Selected text looks as if it had been run over with a yellow highlighter:
+// one stroke per line, translucent ink with uneven rounded ends. A browser
+// selection can only be a flat colour, so the native one is made
+// transparent in documents (style.css) and the strokes are drawn by this
+// plugin. They sit *behind* the text, as ink on paper does: in a widget at
+// the start of the document (which ProseMirror leaves alone), positioned
+// with z-index -1 inside the page, whose own stacking context keeps them
+// above the page's white. No blending, so text keeps its exact colour on
+// every engine (WebKitGTK drew a blended layer over the text, greying it).
+
+import { $prose } from "@milkdown/kit/utils";
+import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
+import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
+import { pageZoom } from "./page-zoom";
+
+const MAX_TEXT_NODES = 4000;
+
+/** Rectangles of the selected text (not of whole selected elements). */
+function textRects(range: Range): DOMRect[] {
+  const root = range.commonAncestorContainer;
+  const out: DOMRect[] = [];
+  const add = (node: Text, start: number, end: number) => {
+    if (end <= start || !node.data.slice(start, end).trim()) return;
+    const r = document.createRange();
+    r.setStart(node, start);
+    r.setEnd(node, end);
+    for (const rect of r.getClientRects()) if (rect.width > 0.5 && rect.height > 0) out.push(rect);
+  };
+  if (root.nodeType === Node.TEXT_NODE) {
+    add(root as Text, range.startOffset, range.endOffset);
+    return out;
+  }
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n = 0;
+  for (let node = walker.nextNode() as Text | null; node && n < MAX_TEXT_NODES; node = walker.nextNode() as Text | null, n++) {
+    if (!range.intersectsNode(node)) continue;
+    // CodeMirror (code blocks) draws its own selection.
+    if (node.parentElement?.closest(".cm-editor, .simplesaurus-meta, .selection-ink")) continue;
+    add(node, node === range.startContainer ? range.startOffset : 0, node === range.endContainer ? range.endOffset : node.length);
+  }
+  return out;
+}
+
+/** One rectangle per line: pieces whose middles are level are joined. */
+export function lines(rects: { left: number; right: number; top: number; bottom: number }[]) {
+  const sorted = [...rects].sort((a, b) => a.top + a.bottom - (b.top + b.bottom) || a.left - b.left);
+  const out: { left: number; right: number; top: number; bottom: number }[] = [];
+  for (const r of sorted) {
+    const mid = (r.top + r.bottom) / 2;
+    const line = out.find((l) => mid > l.top && mid < l.bottom && Math.abs((l.top + l.bottom) / 2 - mid) < 6);
+    if (line) {
+      line.left = Math.min(line.left, r.left);
+      line.right = Math.max(line.right, r.right);
+      line.top = Math.min(line.top, r.top);
+      line.bottom = Math.max(line.bottom, r.bottom);
+    } else out.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+  }
+  return out;
+}
+
+export const selectionInk = $prose(() => {
+  const layer = document.createElement("div");
+  layer.className = "selection-ink";
+  layer.setAttribute("aria-hidden", "true");
+  layer.contentEditable = "false";
+  return new Plugin({
+    key: new PluginKey("selection-ink"),
+    props: {
+      decorations: (state) =>
+        DecorationSet.create(state.doc, [Decoration.widget(0, layer, { side: -1, key: "selection-ink", ignoreSelection: true })]),
+    },
+    view(view) {
+      let frame = 0;
+      const draw = () => {
+        frame = 0;
+        if (view.isDestroyed) return;
+        const sel = document.getSelection();
+        const range = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+        if (!range || !view.dom.contains(range.commonAncestorContainer)) return void layer.replaceChildren();
+        const box = view.dom.getBoundingClientRect();
+        const strokes = lines(textRects(range)).map((l, i) => {
+          const s = document.createElement("div");
+          s.className = `selection-stroke v${i % 3}`;
+          const pad = Math.min(4, (l.bottom - l.top) * 0.18);
+          // On-screen sizes are scaled with the pages; the layer isn't.
+          const z = pageZoom;
+          s.style.left = `${(l.left - box.left) / z - view.dom.clientLeft - pad}px`;
+          s.style.top = `${(l.top - box.top) / z - view.dom.clientTop}px`;
+          s.style.width = `${(l.right - l.left) / z + 2 * pad}px`;
+          s.style.height = `${(l.bottom - l.top) / z}px`;
+          return s;
+        });
+        layer.replaceChildren(...strokes);
+      };
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(draw);
+      };
+      const resize = new ResizeObserver(schedule);
+      resize.observe(view.dom);
+      document.addEventListener("selectionchange", schedule);
+      window.addEventListener("resize", schedule);
+      return {
+        update: schedule,
+        destroy() {
+          cancelAnimationFrame(frame);
+          resize.disconnect();
+          document.removeEventListener("selectionchange", schedule);
+          window.removeEventListener("resize", schedule);
+        },
+      };
+    },
+  });
+});
