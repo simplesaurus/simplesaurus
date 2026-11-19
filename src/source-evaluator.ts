@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { htmlToText } from "./extract";
 import { sourceIdentity } from "./citestyle";
 import { settings, update } from "./settings";
+import { el } from "./ui";
 
 /** Can a check run? The evaluator turns itself on when its model is here
  *  (pressing the button is asking for it); otherwise, why not. */
@@ -102,12 +103,6 @@ const VERDICT = {
   much: { head: "Much of this reads like AI-generated text", tone: "bad" },
 } as const;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 /** The check's button and its result, for the citation window and the
  *  source panel. `url()` is the source's address when pressed. */

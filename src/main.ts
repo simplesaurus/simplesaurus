@@ -1,4 +1,5 @@
 // First: in a browser that opened a share link, it stands in for the backend.
+import { toast, showMenu, confirm, closeAllOverlays } from "./ui";
 import { guestToken } from "./guest-shim";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -45,7 +46,7 @@ import { closeSourcePanel } from "./source-panel";
 import { openHistoryPanel, closeHistoryPanel } from "./history-panel";
 import { makeDraggable } from "./card-drag";
 import { showTrash, BIN_ICON, type TrashItem } from "./trash-view";
-import { folderTabs, currentFolder, setCurrentFolder, inFolder, NEW, confirmDialog, renameInPlace, name as folderName } from "./folder-tabs";
+import { folderTabs, currentFolder, setCurrentFolder, inFolder, NEW, renameInPlace, name as folderName } from "./folder-tabs";
 import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
 
 // Every part sets fill="none": the formatting bar fills its icons.
@@ -155,52 +156,6 @@ function edited(ms: number): string {
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const sameYear = d.getFullYear() === now.getFullYear();
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
-}
-
-function toast(text: string) {
-  document.querySelector(".toast")?.remove();
-  const t = h("div", { class: "toast", textContent: text });
-  t.setAttribute("role", "status");
-  document.body.append(t);
-  setTimeout(() => t.remove(), 2600);
-}
-
-let openMenu: HTMLElement | null = null;
-function closeMenu() {
-  openMenu?.remove();
-  openMenu = null;
-}
-document.addEventListener("click", closeMenu);
-document.addEventListener("keydown", (e) => e.key === "Escape" && closeMenu());
-
-type MenuItem = { label: string; danger?: boolean; disabled?: boolean; run: () => void } | "sep";
-
-/** A menu under `anchor`, or at a point (where the mouse was right-clicked). */
-function showMenu(anchor: HTMLElement | { x: number; y: number }, items: MenuItem[]) {
-  closeMenu();
-  const menu = h("div", { class: "menu" });
-  menu.setAttribute("role", "menu");
-  for (const it of items) {
-    if (it === "sep") {
-      menu.append(h("div", { class: "menu-sep" }));
-      continue;
-    }
-    const row = h("button", { class: `menu-item${it.danger ? " danger" : ""}`, textContent: it.label, disabled: !!it.disabled });
-    row.setAttribute("role", "menuitem");
-    row.addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeMenu();
-      it.run();
-    });
-    menu.append(row);
-  }
-  document.body.append(menu);
-  const r = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : { top: anchor.y, bottom: anchor.y, left: anchor.x };
-  const top = r.bottom + 4 + menu.offsetHeight > window.innerHeight ? r.top - menu.offsetHeight - 4 : r.bottom + 4;
-  menu.style.top = `${Math.max(8, top)}px`;
-  menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8))}px`;
-  openMenu = menu;
-  menu.querySelector<HTMLButtonElement>("button")?.focus();
 }
 
 const guideButton = () => {
@@ -324,7 +279,7 @@ async function renameFolder(folder: string, anchor: HTMLElement) {
 
 async function deleteFolder(folder: string, count: number) {
   const what = count ? `${folderName(folder)} and the ${count === 1 ? "document" : `${count} documents`} in it` : folderName(folder);
-  const ok = await confirmDialog(`Delete ${folderName(folder)}?`, `${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`, "Delete folder");
+  const ok = await confirm({ title: `Delete ${folderName(folder)}?`, body: [`${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder" });
   if (!ok) return;
   try {
     await invoke("delete_folder", { path: folder });
@@ -610,7 +565,8 @@ async function closeEditor() {
   currentId = null;
   statusEl = null;
   titleEl = null;
-  document.querySelectorAll(".suggest-popup, .dialog-overlay").forEach((p) => p.remove());
+  document.querySelectorAll(".suggest-popup").forEach((p) => p.remove());
+  closeAllOverlays();
   closeSourcePanel();
   closeAttachments();
 }
@@ -1224,7 +1180,6 @@ void getCurrentWindow().onCloseRequested(async (event) => {
   if (hosting) await closeEditor();
 });
 
-window.addEventListener("simplesaurus:toast", (e) => toast((e as CustomEvent<string>).detail));
 
 // A new citation style redraws the open document's citations.
 window.addEventListener("simplesaurus:settings", () => {

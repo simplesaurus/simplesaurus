@@ -8,6 +8,7 @@ import { prosemirrorToYDoc } from "y-prosemirror";
 import * as Y from "yjs";
 import { ShareConnection, colourFor, type Control, type Person, type Role } from "./collab";
 import { settings, update } from "./settings";
+import { el, confirm, openOverlay, closeAllOverlays } from "./ui";
 
 type Links = { address?: string; port?: number; host: string; view: string; suggest: string; edit: string; host_socket?: string; kept?: boolean };
 
@@ -41,12 +42,6 @@ export const viaServer = () => !!(settings.serverUrl && settings.serverKey);
 const ROLE_NAME: Record<Role, string> = { host: "Host", edit: "Can edit", suggest: "Can suggest", view: "Can view" };
 const ROLE_VERB: Record<Role, string> = { host: "host", edit: "edit", suggest: "suggest edits", view: "view" };
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 export const initials = (name: string) =>
   name
@@ -196,18 +191,9 @@ export function openShareDialog(opts: {
   start: (keep: boolean) => Promise<HostShare>;
   stop: () => Promise<boolean | void>;
 }) {
-  document.querySelector(".share-dialog-overlay")?.remove();
-  const overlay = el("div", "dialog-overlay share-dialog-overlay");
+  closeAllOverlays("share-dialog-overlay");
   const dialog = el("div", "dialog share-dialog");
-  overlay.append(dialog);
-  const close = () => {
-    unsubscribe?.();
-    overlay.remove();
-    document.removeEventListener("keydown", onKey);
-  };
-  const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-  document.addEventListener("keydown", onKey);
-  overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
+  const close = openOverlay(dialog, { cls: "share-dialog-overlay", onClose: () => unsubscribe?.() });
   let unsubscribe: (() => void) | null = null;
 
   const draw = (share: HostShare | null) => {
@@ -336,7 +322,6 @@ export function openShareDialog(opts: {
     dialog.append(people, actions);
   };
   draw(opts.current);
-  document.body.append(overlay);
 }
 
 // ----------------------------------------------------------------- guest
@@ -433,42 +418,15 @@ export function joinScreen(app: HTMLElement, token: string, open: (s: GuestSessi
 /** Before something that ends sharing while people are in the document:
  *  "Sam and Kim are still here…". Resolves true to go ahead. */
 export function confirmEndSharing(people: Person[], action: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const overlay = el("div", "dialog-overlay share-dialog-overlay");
-    const dialog = el("div", "dialog share-dialog share-confirm");
-    dialog.setAttribute("role", "alertdialog");
-    const names = people.map((p) => p.name);
-    const who =
-      names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.slice(0, 2).join(", ")} and ${names.length - 2} other${names.length > 3 ? "s" : ""}`;
-    const list = el("div", "share-confirm-people");
-    list.append(avatars(people.slice(0, 6).map((p) => ({ name: p.name, colour: colourFor(p.id * 7), title: `${p.name} · ${ROLE_NAME[p.role]}` }))));
-    const done = (go: boolean) => {
-      overlay.remove();
-      document.removeEventListener("keydown", onKey, true);
-      resolve(go);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        done(false);
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    overlay.addEventListener("mousedown", (e) => e.target === overlay && done(false));
-    const keep = el("button", "primary", "Keep sharing");
-    const end = el("button", "danger", "Stop sharing");
-    keep.addEventListener("click", () => done(false));
-    end.addEventListener("click", () => done(true));
-    const actions = el("div", "dialog-actions");
-    actions.append(end, keep);
-    dialog.append(
-      el("h2", undefined, `${who} ${names.length === 1 ? "is" : "are"} still in this document`),
-      list,
-      el("p", "share-lead", `${action === "stop sharing" ? "If you stop sharing," : `If you ${action}, sharing stops and`} ${names.length === 1 ? "they" : "everyone"} will be disconnected. Their changes so far are saved.`),
-      actions,
-    );
-    overlay.append(dialog);
-    document.body.append(overlay);
-    keep.focus();
+  const names = people.map((p) => p.name);
+  const who =
+    names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.slice(0, 2).join(", ")} and ${names.length - 2} other${names.length > 3 ? "s" : ""}`;
+  const list = el("div", "share-confirm-people");
+  list.append(avatars(people.slice(0, 6).map((p) => ({ name: p.name, colour: colourFor(p.id * 7), title: `${p.name} · ${ROLE_NAME[p.role]}` }))));
+  return confirm({
+    title: `${who} ${names.length === 1 ? "is" : "are"} still in this document`,
+    body: [list, `${action === "stop sharing" ? "If you stop sharing," : `If you ${action}, sharing stops and`} ${names.length === 1 ? "they" : "everyone"} will be disconnected. Their changes so far are saved.`],
+    ok: "Stop sharing",
+    cancel: "Keep sharing",
   });
 }

@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { STYLES, isAuthorDate, type CitationStyle } from "./citestyle";
 import { PRESETS, buildDocument, type PaperSpec, type PresetId } from "./print";
+import { toast, openOverlay, fromHtml } from "./ui";
 
 export { PRESETS };
 
@@ -68,7 +69,6 @@ const FORMATS: { id: ExportFormat; name: string; hint: string; ext: string; mime
 ];
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const toast = (text: string) => window.dispatchEvent(new CustomEvent("simplesaurus:toast", { detail: text }));
 
 export function openExportDialog(src: ExportSource, defaults: { style: CitationStyle }) {
   let remembered: Partial<ExportOptions> = {};
@@ -81,9 +81,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   if (!PRESETS.some((p) => p.id === o.preset)) o.preset = "simplesaurus";
   if (!src.paged) o.pageBreaks = false;
 
-  const overlay = document.createElement("div");
-  overlay.className = "dialog-overlay";
-  overlay.innerHTML = `
+  const dialog = fromHtml(`
     <div class="dialog export-dialog" role="dialog" aria-label="Export">
       <header class="dialog-head"><h2>Export</h2></header>
       <div class="export-body">
@@ -121,8 +119,9 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
         <button class="ghost print" hidden>Print…</button>
         <button class="primary go">Save as…</button>
       </footer>
-    </div>`;
-  const $ = <T extends HTMLElement>(sel: string) => overlay.querySelector<T>(sel)!;
+    </div>`);
+  const $ = <T extends HTMLElement>(sel: string) => dialog.querySelector<T>(sel)!;
+  let close = () => {};
   const pre = $(".export-preview");
   const frame = $<HTMLIFrameElement>(".export-frame");
   const size = $(".export-size");
@@ -160,7 +159,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     const sheet = (d.querySelector<HTMLElement>(".page")?.offsetWidth ?? d.body.offsetWidth) + 32;
     d.documentElement.style.zoom = String(Math.min(1, frame.clientWidth / sheet));
   });
-  overlay.querySelectorAll<HTMLInputElement>("input[name=format]").forEach((r) => (r.checked = r.value === o.format));
+  dialog.querySelectorAll<HTMLInputElement>("input[name=format]").forEach((r) => (r.checked = r.value === o.format));
     styleSel.value = o.style;
     sugSel.value = o.suggestions;
     breaks.checked = o.pageBreaks;
@@ -172,7 +171,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     $(".export-presets").hidden = o.format !== "html" && o.format !== "pdf";
     $(".export-paper").hidden = o.format !== "pdf";
     paperSel.value = o.paper;
-    overlay.querySelectorAll<HTMLElement>(".export-preset").forEach((b) => b.classList.toggle("chosen", b.dataset.preset === o.preset));
+    dialog.querySelectorAll<HTMLElement>(".export-preset").forEach((b) => b.classList.toggle("chosen", b.dataset.preset === o.preset));
     const text = output();
     const rendered = o.format === "html" || o.format === "pdf";
     // Markdown is shown as the raw text that will be written; HTML and PDF
@@ -196,13 +195,13 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     }
   };
 
-  overlay.querySelectorAll<HTMLInputElement>("input[name=format]").forEach((r) =>
+  dialog.querySelectorAll<HTMLInputElement>("input[name=format]").forEach((r) =>
     r.addEventListener("change", () => {
       o.format = r.value as ExportFormat;
       refresh();
     }),
   );
-  overlay.querySelectorAll<HTMLElement>(".export-preset").forEach((b) =>
+  dialog.querySelectorAll<HTMLElement>(".export-preset").forEach((b) =>
     b.addEventListener("click", () => {
       o.preset = b.dataset.preset as PresetId;
       refresh();
@@ -258,11 +257,8 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     }
   });
 
-  const close = () => overlay.remove();
-  $(".cancel").addEventListener("click", close);
-  overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
-  overlay.addEventListener("keydown", (e) => e.key === "Escape" && close());
-  document.body.append(overlay);
+  $(".cancel").addEventListener("click", () => close());
+  close = openOverlay(dialog);
   refresh();
-  (overlay.querySelector<HTMLInputElement>("input[name=format]:checked") ?? go).focus();
+  (dialog.querySelector<HTMLInputElement>("input[name=format]:checked") ?? go).focus();
 }

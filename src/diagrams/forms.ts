@@ -3,17 +3,12 @@
 // back on every change, so the text format (and the file) stays the same.
 
 import type { DiagramKind } from "./render";
+import { el } from "../ui";
 
 type Change = (src: string) => void;
 
 // ---------------------------------------------------------------- helpers
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
-}
 
 function input(value: string, placeholder: string, onInput: (v: string) => void, cls = "f-input"): HTMLInputElement {
   const i = el("input", cls);

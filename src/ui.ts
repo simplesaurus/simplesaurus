@@ -1,0 +1,156 @@
+// The small pieces every part of the interface is built from: elements,
+// the toast, menus and dialogs. One copy of each, so they look and behave
+// the same everywhere (see STYLE.md).
+
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+/** One element from a static template (only for markup written here, never
+ *  for text from documents or the web). */
+export function fromHtml(html: string): HTMLElement {
+  const t = document.createElement("template");
+  t.innerHTML = html.trim();
+  return t.content.firstElementChild as HTMLElement;
+}
+
+/** A one-line message at the bottom left that goes away by itself. */
+export function toast(text: string) {
+  document.querySelector(".toast")?.remove();
+  const t = el("div", "toast", text);
+  t.setAttribute("role", "status");
+  document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+/** An error from the backend as a sentence: "Error: x" → "x". */
+export const errorText = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error: /, "");
+
+/** Run an action; if it fails, say so in a toast instead of failing silently. */
+export async function attempt<T>(what: string, run: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await run();
+  } catch (e) {
+    toast(`${what}: ${errorText(e)}`);
+    return undefined;
+  }
+}
+
+// ------------------------------------------------------------------- menus
+
+/** `disabled` as text says why, as the item's tooltip. */
+export type MenuItem = { label: string; run: () => void; danger?: boolean; disabled?: boolean | string; hint?: string } | "sep";
+
+let closeOpenMenu: (() => void) | null = null;
+export const closeMenu = () => closeOpenMenu?.();
+
+/** A menu under a button, or at a point (where the mouse was right-clicked).
+ *  Clicking an item doesn't take focus from the editor. */
+export function showMenu(at: HTMLElement | { x: number; y: number }, items: MenuItem[], cls = "") {
+  closeMenu();
+  const menu = el("div", `menu ${cls}`.trim());
+  menu.setAttribute("role", "menu");
+  for (const it of items) {
+    if (it === "sep") {
+      menu.append(el("div", "menu-sep"));
+      continue;
+    }
+    const b = el("button", `menu-item${it.danger ? " danger" : ""}`);
+    b.setAttribute("role", "menuitem");
+    b.append(el("span", undefined, it.label));
+    if (it.hint) b.append(el("small", undefined, it.hint));
+    if (it.disabled) {
+      b.disabled = true;
+      if (typeof it.disabled === "string") b.title = it.disabled;
+    }
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      close();
+      it.run();
+    });
+    menu.append(b);
+  }
+  const outside = (e: MouseEvent) => !menu.contains(e.target as Node) && close();
+  const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
+  const close = () => {
+    menu.remove();
+    document.removeEventListener("mousedown", outside, true);
+    document.removeEventListener("keydown", esc, true);
+    if (closeOpenMenu === close) closeOpenMenu = null;
+  };
+  closeOpenMenu = close;
+  document.addEventListener("mousedown", outside, true);
+  document.addEventListener("keydown", esc, true);
+  document.body.append(menu);
+  const anchored = at instanceof HTMLElement;
+  const r = anchored ? at.getBoundingClientRect() : { top: at.y, bottom: at.y, left: at.x };
+  const below = r.bottom + 4 + menu.offsetHeight <= window.innerHeight;
+  const top = below ? r.bottom + (anchored ? 4 : 0) : r.top - menu.offsetHeight - (anchored ? 4 : 0);
+  menu.style.top = `${Math.max(8, top)}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  // From a button, the keyboard carries on into the menu.
+  if (anchored) menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+}
+
+// ----------------------------------------------------------------- dialogs
+
+/** Show `dialog` over the app. Escape or a click outside it closes it
+ *  (unless `modal`); `onClose` runs however it closes. Returns `close`. */
+export function openOverlay(dialog: HTMLElement, opts: { onClose?: () => void; modal?: boolean; cls?: string } = {}) {
+  const overlay = el("div", `dialog-overlay ${opts.cls ?? ""}`.trim());
+  let open = true;
+  const close = () => {
+    if (!open) return;
+    open = false;
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+    opts.onClose?.();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    // Only the topmost dialog answers Escape.
+    if (e.key !== "Escape" || opts.modal || document.querySelector(".dialog-overlay:last-of-type") !== overlay) return;
+    e.stopPropagation();
+    close();
+  };
+  if (!opts.modal) overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
+  document.addEventListener("keydown", onKey, true);
+  (overlay as HTMLElement & { closeOverlay?: () => void }).closeOverlay = close;
+  overlay.append(dialog);
+  document.body.append(overlay);
+  return close;
+}
+
+/** Close the open dialogs (those whose overlay has class `cls`, or all),
+ *  running each one's own clean-up. */
+export function closeAllOverlays(cls = "") {
+  for (const o of document.querySelectorAll<HTMLElement & { closeOverlay?: () => void }>(`.dialog-overlay${cls ? `.${cls}` : ""}`)) {
+    if (o.closeOverlay) o.closeOverlay();
+    else o.remove();
+  }
+}
+
+/** "Delete 2026 and its 4 documents?": resolves true to go ahead. The safe
+ *  choice is the highlighted one, so Enter never destroys anything. */
+export function confirm(o: { title: string; body?: (Node | string)[]; ok: string; cancel?: string; cls?: string }): Promise<boolean> {
+  return new Promise((resolve) => {
+    let answer = false;
+    const dialog = el("div", `dialog confirm-dialog ${o.cls ?? ""}`.trim());
+    dialog.setAttribute("role", "alertdialog");
+    const cancel = el("button", "primary", o.cancel ?? "Cancel");
+    const go = el("button", "danger", o.ok);
+    const actions = el("div", "dialog-actions");
+    actions.append(go, cancel);
+    dialog.append(el("h2", undefined, o.title), ...(o.body ?? []).map((b) => (typeof b === "string" ? el("p", "confirm-text", b) : b)), actions);
+    const close = openOverlay(dialog, { onClose: () => resolve(answer) });
+    cancel.addEventListener("click", close);
+    go.addEventListener("click", () => {
+      answer = true;
+      close();
+    });
+    cancel.focus();
+  });
+}

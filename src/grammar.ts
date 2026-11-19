@@ -8,6 +8,7 @@
 // Problems are underlined (red: correctness, blue: clarity); resting on one
 // opens a card with the explanation, fixes, Ignore and Add to dictionary.
 
+import { toast } from "./ui";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
@@ -242,7 +243,7 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
               view.dom.spellcheck = true;
               if (!warned) {
                 warned = true;
-                window.dispatchEvent(new CustomEvent("simplesaurus:toast", { detail: "Spelling and grammar checking couldn't start, so the system spell checker is used instead." }));
+                toast("Spelling and grammar checking couldn't start, so the system spell checker is used instead.");
               }
               ready = null;
             } finally {

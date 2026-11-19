@@ -13,7 +13,8 @@ import { Plugin, PluginKey, TextSelection, type EditorState } from "@milkdown/ki
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from "@milkdown/kit/prose/tables";
 import { addColAfterCommand, addColBeforeCommand, addRowAfterCommand, addRowBeforeCommand } from "@milkdown/kit/preset/gfm";
-import { reviewItems, showContextMenu as menu } from "./context-menu";
+import { reviewItems } from "./context-menu";
+import { showMenu } from "./ui";
 
 type Align = "left" | "center" | "right";
 
@@ -103,7 +104,7 @@ export const tableTools = $prose(
             f();
             view.focus();
           };
-          menu(e.clientX, e.clientY, [
+          showMenu({ x: e.clientX, y: e.clientY }, [
             ...reviewItems(view),
             "sep",
             { label: "Insert row above", run: run(() => call(addRowBeforeCommand.key)), disabled: header ? "The header row stays at the top" : undefined },

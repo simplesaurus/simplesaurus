@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Settings } from "./settings";
+import { el } from "./ui";
 
 export interface ModelStatus {
   id: string;
@@ -40,12 +41,6 @@ export const hasModel = (id: string) => models.some((m) => m.id === id && m.down
 /** Which model each tool uses. */
 export const TOOL_MODEL = { text: "qwen-0.5b", claims: "qwen-1.5b", evaluator: "qwen-1.5b", evaluatorAccurate: "qwen-7b" } as const;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 function switchFor(on: boolean, change: (on: boolean) => void): { label: HTMLLabelElement; box: HTMLInputElement } {
   const label = el("label", "switch");

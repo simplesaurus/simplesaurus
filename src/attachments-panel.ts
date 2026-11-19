@@ -6,13 +6,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { onAttachmentsChange, readAttachments, setAttachments, type Attachment } from "./attachments";
+import { el } from "./ui";
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 const WIDTH_KEY = "simplesaurus:attach-width";
 const OPEN_KEY = "simplesaurus:attach-open";

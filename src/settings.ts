@@ -1,5 +1,6 @@
 // Preferences, stored by the backend in ~/.config/simplesaurus/config.json.
 
+import { openOverlay } from "./ui";
 import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -267,8 +268,6 @@ export async function openSettings(onLibraryChanged: () => void) {
   if (document.querySelector(".settings-dialog")) return;
   const path = await invoke<string>("library_path");
 
-  const overlay = document.createElement("div");
-  overlay.className = "dialog-overlay";
   const dialog = document.createElement("div");
   dialog.className = "dialog settings-dialog";
   dialog.setAttribute("role", "dialog");
@@ -515,11 +514,7 @@ export async function openSettings(onLibraryChanged: () => void) {
   void section;
 
   dialog.append(head, body);
-  overlay.append(dialog);
-  const close = () => overlay.remove();
+  const close = openOverlay(dialog);
   closeBtn.addEventListener("click", close);
-  overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
-  overlay.addEventListener("keydown", (e) => e.key === "Escape" && close());
-  document.body.append(overlay);
   closeBtn.focus();
 }

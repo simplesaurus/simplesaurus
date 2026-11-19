@@ -1,6 +1,7 @@
 // The diagram editor: pick a kind, fill in a form (or type the source),
 // see the art live.
 
+import { openOverlay, fromHtml } from "../ui";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -22,9 +23,7 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
   const sources = new Map<DiagramKind, string>(KINDS.map((k) => [k.kind, k.example]));
   if (link) sources.set(link.kind, link.source);
 
-  const overlay = document.createElement("div");
-  overlay.className = "dialog-overlay";
-  overlay.innerHTML = `
+  const dialog = fromHtml(`
     <div class="dialog" role="dialog" aria-label="Diagram">
       <header class="dialog-head">
         <div class="kind-tabs" role="tablist"></div>
@@ -55,8 +54,8 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
         <button class="ghost cancel">Cancel</button>
         <button class="primary apply"></button>
       </footer>
-    </div>`;
-  const $ = <T extends HTMLElement>(sel: string) => overlay.querySelector<T>(sel)!;
+    </div>`);
+  const $ = <T extends HTMLElement>(sel: string) => dialog.querySelector<T>(sel)!;
   const tabs = $(".kind-tabs");
   const help = $(".dialog-help");
   const src = $<HTMLTextAreaElement>(".diagram-src");
@@ -116,14 +115,14 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
       refresh();
     });
   const showMode = () => {
-    overlay.querySelectorAll<HTMLButtonElement>(".mode-switch button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
+    dialog.querySelectorAll<HTMLButtonElement>(".mode-switch button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
     form.hidden = mode !== "form";
     src.hidden = mode !== "text";
     // The syntax summary only matters when typing the text.
     help.hidden = mode !== "text";
     if (mode === "form") buildForm();
   };
-  overlay.querySelectorAll<HTMLButtonElement>(".mode-switch button").forEach((b) =>
+  dialog.querySelectorAll<HTMLButtonElement>(".mode-switch button").forEach((b) =>
     b.addEventListener("click", () => {
       mode = b.dataset.mode as "form" | "text";
       try {
@@ -153,10 +152,7 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
     tabs.append(b);
   }
 
-  const close = () => {
-    overlay.remove();
-    view.focus();
-  };
+  let close = () => {};
   const captionIn = $<HTMLInputElement>(".diagram-caption");
   const existing = link ? diagramFigure(view.state.doc, link.block) : null;
   captionIn.value = existing ? existing.caption.replace(/\.$/, "") : "";
@@ -178,15 +174,13 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
       refresh();
     }
   });
-  overlay.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") close();
+  dialog.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) commit();
   });
-  overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
-  $(".cancel").addEventListener("click", close);
+  $(".cancel").addEventListener("click", () => close());
   apply.addEventListener("click", commit);
 
-  document.body.append(overlay);
+  close = openOverlay(dialog, { onClose: () => view.focus() });
   selectKind(kind);
   if (mode === "text") {
     src.focus();

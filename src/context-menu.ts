@@ -10,58 +10,7 @@ import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { addNote, suggestReplace } from "./review/plugin";
 import { wordAt } from "./review/model";
-
-export type MenuItem = { label: string; run: () => void; disabled?: string; danger?: boolean; hint?: string } | "sep";
-
-const toast = (text: string) => window.dispatchEvent(new CustomEvent("simplesaurus:toast", { detail: text }));
-
-export function showContextMenu(x: number, y: number, items: MenuItem[]) {
-  document.querySelector(".context-menu")?.remove();
-  const box = document.createElement("div");
-  box.className = "menu context-menu";
-  box.setAttribute("role", "menu");
-  for (const it of items) {
-    if (it === "sep") {
-      const sep = document.createElement("div");
-      sep.className = "menu-sep";
-      box.append(sep);
-      continue;
-    }
-    const b = document.createElement("button");
-    b.className = `menu-item${it.danger ? " danger" : ""}`;
-    b.setAttribute("role", "menuitem");
-    const label = document.createElement("span");
-    label.textContent = it.label;
-    b.append(label);
-    if (it.hint) {
-      const k = document.createElement("small");
-      k.textContent = it.hint;
-      b.append(k);
-    }
-    if (it.disabled) {
-      b.disabled = true;
-      b.title = it.disabled;
-    }
-    b.addEventListener("mousedown", (e) => e.preventDefault());
-    b.addEventListener("click", () => {
-      close();
-      it.run();
-    });
-    box.append(b);
-  }
-  const close = () => {
-    box.remove();
-    document.removeEventListener("mousedown", outside, true);
-    document.removeEventListener("keydown", esc, true);
-  };
-  const outside = (e: MouseEvent) => !box.contains(e.target as Node) && close();
-  const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
-  document.addEventListener("mousedown", outside, true);
-  document.addEventListener("keydown", esc, true);
-  document.body.append(box);
-  box.style.left = `${Math.max(8, Math.min(x, window.innerWidth - box.offsetWidth - 8))}px`;
-  box.style.top = `${Math.max(8, Math.min(y, window.innerHeight - box.offsetHeight - 8))}px`;
-}
+import { toast, showMenu, type MenuItem } from "./ui";
 
 /** The selection, or the word at the cursor, within one paragraph. */
 function targetRange(view: EditorView): { from: number; to: number } | null {
@@ -179,7 +128,7 @@ export const contextMenu = $prose(
             };
             // On an underlined word: its fixes, Add to dictionary, Ignore.
             const spelling = spellingMenu(target);
-            showContextMenu(e.clientX, e.clientY, [
+            showMenu({ x: e.clientX, y: e.clientY }, [
               ...(spelling?.length ? [...spelling, "sep" as const] : []),
               { label: "Cut", hint: "Ctrl+X", run: exec("cut"), disabled: hasSelection ? undefined : "Nothing selected" },
               { label: "Copy", hint: "Ctrl+C", run: exec("copy"), disabled: hasSelection ? undefined : "Nothing selected" },

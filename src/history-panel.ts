@@ -3,6 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { closeSourcePanel } from "./source-panel";
+import { el } from "./ui";
 
 export interface Version {
   id: string;
@@ -13,12 +14,6 @@ export interface Version {
   agent: boolean;
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 /** Lines that read as text: hidden comments (diagram sources, guidance,
  *  review markers' bodies) aren't what a person compares. */

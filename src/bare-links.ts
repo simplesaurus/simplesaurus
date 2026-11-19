@@ -8,6 +8,7 @@ import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { invoke } from "@tauri-apps/api/core";
 import { settings } from "./settings";
+import { toast } from "./ui";
 
 export interface BareLink { from: number; to: number; url: string; href: string }
 
@@ -65,7 +66,6 @@ export function makeAllLinks(view: EditorView) {
   view.dispatch(tr);
 }
 
-const toast = (text: string) => window.dispatchEvent(new CustomEvent("simplesaurus:toast", { detail: text }));
 
 export const bareLinks = $prose(
   () =>

@@ -9,15 +9,10 @@ import { analyze, applyCitation, citationNodes, entryFields, entryFor, freeKey, 
 import { inText, isAuthorDate, sourceInfo, STYLES } from "./citestyle";
 import { settings } from "./settings";
 import { evaluatorBox } from "./source-evaluator";
+import { el, openOverlay, closeAllOverlays } from "./ui";
 
 type CodeFile = { text: string; file_name: string; path: string; web: string | null; host_kind: string; host_name: string; owner: string; commit: string; date: string; dirty: boolean; unpushed: boolean };
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const today = () => {
@@ -37,7 +32,7 @@ export function lineLink(f: Pick<CodeFile, "web" | "host_kind" | "commit" | "pat
 /** Open the citation window. `label`: edit that citation; otherwise add one
  *  at the selection (with `url`, looked up straight away). */
 export function openCiteDialog(view: EditorView, opts: { label?: string; url?: string } = {}) {
-  document.querySelector(".cite-dialog-overlay")?.remove();
+  closeAllOverlays("cite-dialog-overlay");
   const editing = opts.label ? analyze(view.state.doc).defs.get(opts.label) : undefined;
   const insertAt = editing ? undefined : { from: view.state.selection.from, to: view.state.selection.to };
   // A citation belongs in the text, never in a title or heading (it would
@@ -45,16 +40,9 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   const inHeading = !editing && view.state.selection.$from.parent.type.name === "heading";
   const schema = view.state.schema;
 
-  const overlay = el("div", "dialog-overlay cite-dialog-overlay");
   const dialog = el("div", "dialog cite-dialog");
   dialog.setAttribute("role", "dialog");
-  overlay.append(dialog);
-  const close = () => {
-    overlay.remove();
-    view.focus();
-  };
-  overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
-  overlay.addEventListener("keydown", (e) => e.key === "Escape" && close());
+  let close = () => {};
 
   // ------------------------------------------------------------- the fields
   const f = {
@@ -314,7 +302,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   // --------------------------------------------------------------- layout
   const go = el("button", "primary", editing ? "Save" : "Insert citation");
   const cancel = el("button", "ghost", "Cancel");
-  cancel.addEventListener("click", close);
+  cancel.addEventListener("click", () => close());
   go.addEventListener("click", () => {
     if (duplicate && insertAt) {
       applyCitation(view, { label: duplicate, nodes: [], insert: insertAt });
@@ -339,7 +327,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   // Settings → Local AI → Source evaluator: is this source AI-written?
   const evaluator = !document.documentElement.classList.contains("guest") ? [evaluatorBox(() => (/^10\./.test(f.url.value.trim()) ? `https://doi.org/${f.url.value.trim()}` : f.url.value))] : [];
   dialog.append(head, ...(editing ? [] : [sourceBox]), details, preview, ...evaluator, foot);
-  document.body.append(overlay);
+  close = openOverlay(dialog, { cls: "cite-dialog-overlay", onClose: () => view.focus() });
 
   if (editing) {
     f.key.value = opts.label!;

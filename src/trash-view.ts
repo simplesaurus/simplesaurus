@@ -4,7 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { thumbnail } from "./thumb";
-import { confirmDialog } from "./folder-tabs";
+import { el, confirm } from "./ui";
 
 export interface TrashItem {
   name: string;
@@ -19,12 +19,6 @@ export interface TrashItem {
 export const BIN_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l1 12.5h9L17.5 7M10 10.5v6M14 10.5v6"/></svg>`;
 const FOLDER_ICON = `<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3.5 6.5a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/></svg>`;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 const when = (ms: number) => {
   const d = new Date(ms);
@@ -49,7 +43,7 @@ export async function showTrash(box: HTMLElement, back: () => void, toast: (t: s
   const empty = el("button", "text-button danger-text", "Empty trash");
   empty.hidden = !items.length;
   empty.addEventListener("click", async () => {
-    const ok = await confirmDialog("Empty the trash?", `The ${items.length === 1 ? "item" : `${items.length} items`} in the trash will be deleted for good. This can't be undone.`, "Delete for good");
+    const ok = await confirm({ title: "Empty the trash?", body: [`The ${items.length === 1 ? "item" : `${items.length} items`} in the trash will be deleted for good. This can't be undone.`], ok: "Delete for good" });
     if (!ok) return;
     await invoke("empty_trash").catch((e) => toast(String(e)));
     toast("Trash emptied");
@@ -80,7 +74,7 @@ export async function showTrash(box: HTMLElement, back: () => void, toast: (t: s
     });
     const purge = el("button", "text-button danger-text", "Delete for good");
     purge.addEventListener("click", async () => {
-      const ok = await confirmDialog(`Delete ${i.title} for good?`, i.folder && i.documents ? `The folder and the ${i.documents === 1 ? "document" : `${i.documents} documents`} in it will be gone. This can't be undone.` : "It will be gone. This can't be undone.", "Delete for good");
+      const ok = await confirm({ title: `Delete ${i.title} for good?`, body: [i.folder && i.documents ? `The folder and the ${i.documents === 1 ? "document" : `${i.documents} documents`} in it will be gone. This can't be undone.` : "It will be gone. This can't be undone."], ok: "Delete for good" });
       if (!ok) return;
       await invoke("purge_trash", { name: i.name }).catch((e) => toast(String(e)));
       void showTrash(box, back, toast);

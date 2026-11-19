@@ -20,12 +20,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { openExternal } from "./cite-preview";
 import { archivedCopy, setArchive } from "./archive-store";
 import { confirmArchive } from "./archive-confirm";
+import { toast } from "./ui";
 
 const ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="4.5" rx="1"/><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M10 12.5h4"/></svg>`;
 const OPEN_DELAY = 450;
 const SWITCH_DELAY = 150;
 
-const toast = (text: string) => window.dispatchEvent(new CustomEvent("simplesaurus:toast", { detail: text }));
 
 export interface LinkRange { from: number; to: number; mark: Mark; text: string }
 

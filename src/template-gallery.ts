@@ -7,6 +7,7 @@
 // italic paragraph says what it is for ("Use for … Not for …").
 
 import { thumbnail } from "./thumb";
+import { el, openOverlay } from "./ui";
 
 export interface TemplateDoc {
   id: string;
@@ -61,28 +62,14 @@ export function stripTemplates<T extends TemplateDoc>(all: T[], count = 4): T[] 
   return [...all].sort((a, b) => rank(b) - rank(a)).slice(0, count);
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 /** Every template, grouped, with a search box. */
 export function openTemplateGallery(all: TemplateDoc[], use: (id: string) => void, edit: (id: string) => void) {
-  document.querySelector(".gallery-overlay")?.remove();
-  const overlay = el("div", "dialog-overlay gallery-overlay");
+  if (document.querySelector(".template-gallery")) return;
   const dialog = el("div", "dialog template-gallery");
   dialog.setAttribute("role", "dialog");
   dialog.setAttribute("aria-label", "Templates");
-  overlay.append(dialog);
-  const close = () => {
-    overlay.remove();
-    document.removeEventListener("keydown", onKey);
-  };
-  const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-  document.addEventListener("keydown", onKey);
-  overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
+  const close = openOverlay(dialog, { cls: "gallery-overlay" });
 
   const head = el("div", "gallery-head");
   const title = el("h2", undefined, "Templates");
@@ -138,6 +125,5 @@ export function openTemplateGallery(all: TemplateDoc[], use: (id: string) => voi
   };
   search.addEventListener("input", draw);
   draw();
-  document.body.append(overlay);
   search.focus();
 }

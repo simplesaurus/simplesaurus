@@ -1,4 +1,5 @@
 import { dropTargets } from "./card-drag";
+import { el } from "./ui";
 
 // Folders on the home page, as tabs along the top of the document list, the
 // way tabs stick up from folders in a filing cabinet:
@@ -41,12 +42,6 @@ export function childrenOf(folders: string[], parent: string): string[] {
 
 export const name = (folder: string) => folder.slice(folder.lastIndexOf("/") + 1);
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 /** The rows of tabs for `current`, given every folder in the library. */
 export function folderTabs(opts: {
@@ -143,38 +138,6 @@ export function folderTabs(opts: {
     box.append(row);
   });
   return box;
-}
-
-/** "Delete 2026 and its 4 documents?": an in-app confirmation. Resolves true to go ahead. */
-export function confirmDialog(title: string, text: string, ok: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const overlay = el("div", "dialog-overlay");
-    const dialog = el("div", "dialog share-dialog share-confirm");
-    dialog.setAttribute("role", "alertdialog");
-    const done = (go: boolean) => {
-      overlay.remove();
-      document.removeEventListener("keydown", onKey, true);
-      resolve(go);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        done(false);
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    overlay.addEventListener("mousedown", (e) => e.target === overlay && done(false));
-    const cancel = el("button", "primary", "Cancel");
-    const go = el("button", "danger", ok);
-    cancel.addEventListener("click", () => done(false));
-    go.addEventListener("click", () => done(true));
-    const actions = el("div", "dialog-actions");
-    actions.append(go, cancel);
-    dialog.append(el("h2", undefined, title), el("p", "share-lead", text), actions);
-    overlay.append(dialog);
-    document.body.append(overlay);
-    cancel.focus();
-  });
 }
 
 /** Ask for a folder's new name in place of its tab's label. */

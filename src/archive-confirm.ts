@@ -3,6 +3,7 @@
 // share link), then the person confirms with the exact address in view. A
 // copy in the archive is public and effectively permanent.
 
+import { el, openOverlay } from "./ui";
 import { invoke } from "@tauri-apps/api/core";
 
 export interface PublicCheck {
@@ -15,10 +16,8 @@ export interface PublicCheck {
 export async function confirmArchive(url: string): Promise<{ consent: boolean } | null> {
   const check = await invoke<PublicCheck>("check_public", { url });
   return new Promise((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.className = "dialog-overlay";
-    const dialog = document.createElement("div");
-    dialog.className = `dialog archive-confirm ${check.verdict}`;
+    let answer: { consent: boolean } | null = null;
+    const dialog = el("div", `dialog archive-confirm ${check.verdict}`);
     dialog.setAttribute("role", "dialog");
     const title = { ok: "Archive this page publicly?", confirm: "This link may be private", blocked: "This link can't be archived" }[check.verdict];
     const lead = {
@@ -26,43 +25,20 @@ export async function confirmArchive(url: string): Promise<{ consent: boolean } 
       confirm: "Anyone with the link can open it, but it's probably not meant to be public. Archiving publishes a copy anyone can find, and it can't easily be removed.",
       blocked: "It doesn't look like a public page, so Simplesaurus won't send it to the Internet Archive.",
     }[check.verdict];
-    const h2 = document.createElement("h2");
-    h2.textContent = title;
-    const p = document.createElement("p");
-    p.className = "dialog-help";
-    p.textContent = lead;
-    const addr = document.createElement("code");
-    addr.className = "archive-url";
-    addr.textContent = url;
-    const why = document.createElement("p");
-    why.className = "archive-reason";
-    why.textContent = check.reason;
-    const foot = document.createElement("footer");
-    foot.className = "dialog-foot";
-    const spacer = document.createElement("span");
-    spacer.className = "spacer";
-    const cancel = document.createElement("button");
-    cancel.className = "ghost";
-    cancel.textContent = check.verdict === "blocked" ? "OK" : "Cancel";
-    foot.append(spacer, cancel);
-    let go: HTMLButtonElement | null = null;
+    const foot = el("footer", "dialog-foot");
+    const cancel = el("button", "ghost", check.verdict === "blocked" ? "OK" : "Cancel");
+    foot.append(el("span", "spacer"), cancel);
+    dialog.append(el("h2", undefined, title), el("p", "dialog-help", lead), el("code", "archive-url", url), el("p", "archive-reason", check.reason), foot);
+    const close = openOverlay(dialog, { onClose: () => resolve(answer) });
+    cancel.addEventListener("click", close);
     if (check.verdict !== "blocked") {
-      go = document.createElement("button");
-      go.className = check.verdict === "confirm" ? "primary danger" : "primary";
-      go.textContent = check.verdict === "confirm" ? "Archive publicly anyway" : "Archive publicly";
+      const go = el("button", check.verdict === "confirm" ? "primary danger" : "primary", check.verdict === "confirm" ? "Archive publicly anyway" : "Archive publicly");
+      go.addEventListener("click", () => {
+        answer = { consent: check.verdict === "confirm" };
+        close();
+      });
       foot.append(go);
     }
-    dialog.append(h2, p, addr, why, foot);
-    overlay.append(dialog);
-    const done = (v: { consent: boolean } | null) => {
-      overlay.remove();
-      resolve(v);
-    };
-    cancel.addEventListener("click", () => done(null));
-    go?.addEventListener("click", () => done({ consent: check.verdict === "confirm" }));
-    overlay.addEventListener("mousedown", (e) => e.target === overlay && done(null));
-    overlay.addEventListener("keydown", (e) => e.key === "Escape" && done(null));
-    document.body.append(overlay);
     cancel.focus();
   });
 }

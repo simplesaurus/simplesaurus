@@ -12,18 +12,16 @@ import { NARRATIVE } from "./review/model";
 import { confirmArchive } from "./archive-confirm";
 import { figureComment, figureId, rawArchived } from "./figures";
 import { figuresOf } from "./figure-plugin";
+import { toast, openOverlay, fromHtml } from "./ui";
 
 interface PageImage { url: string; alt: string }
 interface LinkImages { is_image: boolean; title: string; images: PageImage[] }
 
-const toast = (text: string) => window.dispatchEvent(new CustomEvent("simplesaurus:toast", { detail: text }));
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** Open the dialog; the figure goes after the block holding `at`. */
 export function openFigureDialog(view: EditorView, link = "", at = view.state.selection.from) {
-  const overlay = document.createElement("div");
-  overlay.className = "dialog-overlay";
-  overlay.innerHTML = `
+  const dialog = fromHtml(`
     <div class="dialog figure-dialog" role="dialog" aria-label="Add figure">
       <header class="dialog-head"><h2>Add figure</h2></header>
       <p class="dialog-help">Paste the address of an image, or of the page it's on. The figure uses the Internet Archive's copy of the image, so it keeps working and can't change; images from pages that aren't public can't be used.</p>
@@ -45,8 +43,9 @@ export function openFigureDialog(view: EditorView, link = "", at = view.state.se
         <button class="ghost cancel">Cancel</button>
         <button class="primary apply" disabled>Add figure</button>
       </footer>
-    </div>`;
-  const $ = <T extends HTMLElement>(sel: string) => overlay.querySelector<T>(sel)!;
+    </div>`);
+  const $ = <T extends HTMLElement>(sel: string) => dialog.querySelector<T>(sel)!;
+  let close = () => {};
   const linkIn = $<HTMLInputElement>(".figure-link");
   const grid = $(".figure-images");
   const captionIn = $<HTMLInputElement>(".figure-caption-input");
@@ -130,15 +129,12 @@ export function openFigureDialog(view: EditorView, link = "", at = view.state.se
     return b;
   };
 
-  const close = () => overlay.remove();
   $(".figure-find").addEventListener("click", () => void find());
   linkIn.addEventListener("keydown", (e) => e.key === "Enter" && void find());
   linkIn.addEventListener("paste", () => setTimeout(() => void find()));
   for (const el of [captionIn, pageIn]) el.addEventListener("input", sync);
   sourceSel.addEventListener("change", sync);
-  $(".cancel").addEventListener("click", close);
-  overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
-  overlay.addEventListener("keydown", (e) => e.key === "Escape" && close());
+  $(".cancel").addEventListener("click", () => close());
 
   apply.addEventListener("click", async () => {
     if (!chosen) return;
@@ -164,7 +160,7 @@ export function openFigureDialog(view: EditorView, link = "", at = view.state.se
     insertFigure(view, at, { image: image.url, archived, caption, source, page, pageTitle, adapted: adapted.checked });
   });
 
-  document.body.append(overlay);
+  close = openOverlay(dialog);
   if (link) {
     linkIn.value = link;
     void find();

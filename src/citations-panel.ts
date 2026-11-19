@@ -17,13 +17,8 @@ import { isChecking, setChecking } from "./claims-check";
  *  list can be closed and opened again while it runs. */
 const run = { active: false, stop: false, done: 0, total: 0, current: "" as string, failed: new Map<string, string>() };
 import { archivedCopy } from "./archive-store";
+import { el } from "./ui";
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 /** Told when the document changes (so the list keeps up). */
 const watchers = new Set<() => void>();
