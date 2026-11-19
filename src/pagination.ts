@@ -295,6 +295,9 @@ interface CodeBlockView {
   simplesaurusKept?: boolean;
 }
 
+/** How long typing must stop before the pages are measured again (ms). */
+const TYPING_PAUSE = 250;
+
 /** Blocks that can break across pages between their children. */
 const SPLITTABLE = new Set(["table", "bullet_list", "ordered_list"]);
 
@@ -754,6 +757,7 @@ export const pagination = $prose(
         let width = -1;
         let heightOnly: number[] = [];
         let settled = false;
+        let pauseTimer = 0;
         const fresh = (whole = true) => {
           heightOnly = [];
           settled = false;
@@ -819,7 +823,14 @@ export const pagination = $prose(
                 : { from, to };
             }
             sync();
-            fresh(false);
+            // After a pause in typing, not between keystrokes: what was typed
+            // is drawn first, and the page breaks (moved along with the
+            // text meanwhile) catch up when the typing stops.
+            heightOnly = [];
+            settled = false;
+            clearTimeout(checkTimer);
+            clearTimeout(pauseTimer);
+            pauseTimer = window.setTimeout(() => measure(false), TYPING_PAUSE);
           },
           destroy: () => {
             unshift();
@@ -833,6 +844,7 @@ export const pagination = $prose(
             if (host) host.style.transform = host.style.transformOrigin = host.style.width = host.style.marginBottom = "";
             window.removeEventListener("simplesaurus:settings", onSettings);
             clearTimeout(checkTimer);
+            clearTimeout(pauseTimer);
             NARROW.removeEventListener("change", onNarrow);
             cancelAnimationFrame(frame);
             applyLayout(null);
