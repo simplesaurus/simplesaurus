@@ -255,7 +255,8 @@ export function wordCompletion(options: () => { enabled: boolean; phrases: boole
                     const pos = phraseSpot(v.state);
                     if (pos === null) return;
                     const n = ++asked;
-                    const context = v.state.doc.textBetween(Math.max(0, pos - 1500), pos, "\n", " ");
+                    // (The model reads the last few hundred characters: local_ai CONTEXT_CHARS.)
+                    const context = v.state.doc.textBetween(Math.max(0, pos - 800), pos, "\n", " ");
                     let rest = await invoke<string>("ai_complete", { context, maxTokens: 6 }).catch(() => "");
                     // Still where it was asked, and nothing else asked since.
                     if (n !== asked || v.isDestroyed || v.state.doc !== doc || v.state.selection.head !== pos || key.getState(v.state)) return;

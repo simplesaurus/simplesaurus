@@ -71,6 +71,10 @@ pub fn models_dir() -> Result<PathBuf, String> {
 struct Loaded {
     model: qwen2::ModelWeights,
     tokenizer: Tokenizer,
+    /// The tokens the model's KV cache holds, when text prediction left it:
+    /// the next prediction reads only what's new since (anything else that
+    /// uses the model clears it).
+    fed: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -257,7 +261,7 @@ fn model(state: &LocalAi, id: &str) -> Result<Arc<Mutex<Loaded>>, String> {
     let content = gguf_file::Content::read(&mut f).map_err(|e| format!("{} can't be read ({e}); delete and download it again.", m.name))?;
     let model = qwen2::ModelWeights::from_gguf(content, &mut f, &Device::Cpu).map_err(|e| e.to_string())?;
     let tokenizer = Tokenizer::from_file(dir.join("tokenizer.json")).map_err(|e| e.to_string())?;
-    let l = Arc::new(Mutex::new(Loaded { model, tokenizer }));
+    let l = Arc::new(Mutex::new(Loaded { model, tokenizer, fed: Vec::new() }));
     lock(&state.loaded).insert(m.id, l.clone());
     Ok(l)
 }
@@ -271,7 +275,7 @@ pub async fn ai_warm(state: tauri::State<'_, LocalAi>, id: String) -> Result<(),
     if !models_dir()?.join(m.file).is_file() {
         return Ok(());
     }
-    tokio::task::block_in_place(|| model(state, &id).map(|_| ()))
+    tokio::task::block_in_place(|| in_background(|| model(state, &id).map(|_| ())))
 }
 
 /// Free a model's memory (no tool that's on uses it any more).
@@ -280,11 +284,41 @@ pub fn ai_unload(state: tauri::State<'_, LocalAi>, id: String) {
     lock(&state.loaded).remove(id.as_str());
 }
 
+/// Leave the window a core: the model's threads (candle's) are one fewer
+/// than the computer's cores. Called once, before any model is used.
+pub fn share_cores() {
+    if std::env::var_os("RAYON_NUM_THREADS").is_none() {
+        let cores = num_cpus::get_physical().max(1);
+        std::env::set_var("RAYON_NUM_THREADS", (cores - 1).max(1).to_string());
+    }
+}
+
+/// Model work on a thread of its own at low priority, so the window (and
+/// typing) comes first; candle's worker threads are started from it the
+/// first time, and inherit the priority.
+fn in_background<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            #[cfg(target_os = "linux")]
+            // SAFETY: setpriority on this thread's own id; no memory involved.
+            unsafe {
+                libc::setpriority(libc::PRIO_PROCESS, libc::syscall(libc::SYS_gettid) as libc::id_t, 10);
+            }
+            f()
+        })
+        .join()
+        .unwrap_or_else(|p| std::panic::resume_unwind(p))
+    })
+}
+
 fn encode(t: &Tokenizer, text: &str) -> Result<Vec<u32>, String> {
     Ok(t.encode(text, false).map_err(|e| e.to_string())?.get_ids().to_vec())
 }
 
 // ------------------------------------------------------------ text prediction
+
+/// How much of the text before the cursor text prediction reads.
+const CONTEXT_CHARS: usize = 400;
 
 /// How sure the model must be of a word to show it: the first word most.
 const FIRST_MIN: f32 = 0.12;
@@ -296,24 +330,41 @@ const NEXT_MIN: f32 = 0.08;
 pub fn complete(state: &LocalAi, context: &str, max_tokens: usize, id: u64) -> Result<String, String> {
     let l = model(state, "qwen-0.5b")?;
     let mut l = lock(&l);
-    let Loaded { model, tokenizer } = &mut *l;
-    // The last ~1500 characters are plenty, and keep it quick.
-    let start = context.char_indices().rev().nth(1500).map(|(i, _)| i).unwrap_or(0);
+    let Loaded { model, tokenizer, fed } = &mut *l;
+    // The last few hundred characters: plenty for the next few words, and
+    // reading is most of the work (on a laptop's processor, seconds for each
+    // thousand characters). They start at a line's start where there is
+    // one, so that while typing the text read begins in the same place each
+    // time and what was read last time is reused.
+    let cut = context.char_indices().rev().nth(CONTEXT_CHARS).map(|(i, _)| i).unwrap_or(0);
+    let start = if cut == 0 { 0 } else { context[cut..].find('\n').map(|i| cut + i + 1).filter(|&i| i < context.len()).unwrap_or(cut) };
     let mut ids = encode(tokenizer, &context[start..])?;
     if ids.is_empty() {
         return Ok(String::new());
     }
-    model.clear_kv_cache();
+    // What the cache already holds of this text; at least one token is read.
+    let same = fed.iter().zip(&ids).take_while(|(a, b)| a == b).count().min(ids.len() - 1);
+    model.truncate_kv_cache(same).map_err(|e| e.to_string())?;
+    fed.truncate(same);
     let mut out: Vec<u32> = Vec::new();
-    let mut pos = 0;
-    let mut input = ids.clone();
+    let mut pos = same;
+    let mut input = ids[same..].to_vec();
     for _ in 0..max_tokens {
         if state.latest_completion.load(Ordering::Relaxed) != id {
             return Ok(String::new());
         }
         let x = Tensor::new(input.as_slice(), &Device::Cpu).and_then(|t| t.unsqueeze(0)).map_err(|e| e.to_string())?;
-        let logits = model.forward(&x, pos).and_then(|t| t.squeeze(0)).and_then(|t| t.to_dtype(DType::F32)).map_err(|e| e.to_string())?;
+        let logits = model.forward(&x, pos).and_then(|t| t.squeeze(0)).and_then(|t| t.to_dtype(DType::F32));
+        let logits = match logits {
+            Ok(l) => l,
+            Err(e) => {
+                fed.clear();
+                model.clear_kv_cache();
+                return Err(e.to_string());
+            }
+        };
         pos += input.len();
+        fed.extend_from_slice(&input);
         let probs = candle_nn::ops::softmax(&logits, 0).map_err(|e| e.to_string())?;
         let next = probs.argmax(0).and_then(|t| t.to_scalar::<u32>()).map_err(|e| e.to_string())?;
         let p = probs.get(next as usize).and_then(|t| t.to_scalar::<f32>()).map_err(|e| e.to_string())?;
@@ -341,7 +392,7 @@ pub async fn ai_complete(state: tauri::State<'_, LocalAi>, context: String, max_
     let id = state.latest_completion.fetch_add(1, Ordering::Relaxed) + 1;
     let state: &LocalAi = &state;
     // The model is synchronous: run it off the async threads.
-    tokio::task::block_in_place(|| complete(state, &context, max_tokens.unwrap_or(6).min(16), id))
+    tokio::task::block_in_place(|| in_background(|| complete(state, &context, max_tokens.unwrap_or(6).min(16), id)))
 }
 
 // -------------------------------------------------------- citation prediction
@@ -351,7 +402,8 @@ pub async fn ai_complete(state: tauri::State<'_, LocalAi>, context: String, max_
 pub fn claims(state: &LocalAi, sentences: &[String]) -> Result<Vec<f32>, String> {
     let l = model(state, "qwen-1.5b")?;
     let mut l = lock(&l);
-    let Loaded { model, tokenizer } = &mut *l;
+    let Loaded { model, tokenizer, fed } = &mut *l;
+    fed.clear();
     let yes = tokenizer.token_to_id("Yes").ok_or("tokenizer has no Yes")?;
     let no = tokenizer.token_to_id("No").ok_or("tokenizer has no No")?;
     let mut out = Vec::with_capacity(sentences.len());
@@ -375,7 +427,7 @@ pub fn claims(state: &LocalAi, sentences: &[String]) -> Result<Vec<f32>, String>
 #[tauri::command]
 pub async fn ai_claims(state: tauri::State<'_, LocalAi>, sentences: Vec<String>) -> Result<Vec<f32>, String> {
     let state: &LocalAi = &state;
-    tokio::task::block_in_place(|| claims(state, &sentences))
+    tokio::task::block_in_place(|| in_background(|| claims(state, &sentences)))
 }
 
 // ------------------------------------------------------------ source evaluator
@@ -408,6 +460,7 @@ fn discrepancy(l: &mut Loaded, text: &str) -> Result<(f32, f32, usize), String> 
     }
     let e = |e: candle_core::Error| e.to_string();
     l.model.clear_kv_cache();
+    l.fed.clear();
     let input = Tensor::new(ids.as_slice(), &Device::Cpu).and_then(|t| t.unsqueeze(0)).map_err(e)?;
     let logits = l.model.forward_all(&input, 0).and_then(|t| t.squeeze(0)).and_then(|t| t.to_dtype(DType::F32)).map_err(e)?;
     let logits = logits.narrow(0, 0, ids.len() - 1).map_err(e)?;
@@ -491,7 +544,7 @@ pub fn evaluate(state: &LocalAi, text: &str, accurate: bool) -> Result<Evaluatio
 #[tauri::command]
 pub async fn ai_evaluate(state: tauri::State<'_, LocalAi>, text: String, accurate: Option<bool>) -> Result<Evaluation, String> {
     let state: &LocalAi = &state;
-    tokio::task::block_in_place(|| evaluate(state, &text, accurate.unwrap_or(false)))
+    tokio::task::block_in_place(|| in_background(|| evaluate(state, &text, accurate.unwrap_or(false))))
 }
 
 #[cfg(test)]
@@ -511,6 +564,34 @@ mod tests {
         assert_eq!(verdict(-1.5), "human");
         assert_eq!(verdict(0.4), "some");
         assert_eq!(verdict(2.2), "much");
+    }
+
+    /// A prediction that reuses what the last one read gives the same words
+    /// as one read from scratch (needs the 0.5B model downloaded).
+    #[test]
+    #[ignore]
+    fn reused_reading_predicts_the_same() {
+        let state = LocalAi::default();
+        let fresh = |text: &str| {
+            let l = model(&state, "qwen-0.5b").unwrap();
+            let mut l = lock(&l);
+            l.model.clear_kv_cache();
+            l.fed.clear();
+            drop(l);
+            let id = state.latest_completion.load(Ordering::Relaxed);
+            complete(&state, text, 6, id).unwrap()
+        };
+        let reuse = |text: &str| complete(&state, text, 6, state.latest_completion.load(Ordering::Relaxed)).unwrap();
+        let base = "Data masking replaces sensitive values with realistic but fictional ones. ".repeat(20);
+        let texts = [format!("{base}It is used"), format!("{base}It is used to protect"), format!("{base}Masking is"), format!("{base}It is used to protect personal")];
+        let t = std::time::Instant::now();
+        let expected: Vec<String> = texts.iter().map(|x| fresh(x)).collect();
+        let from_scratch = t.elapsed();
+        reuse(&texts[0]);
+        let t = std::time::Instant::now();
+        let got: Vec<String> = texts.iter().map(|x| reuse(x)).collect();
+        eprintln!("from scratch {from_scratch:?}, reusing {:?}: {got:?}", t.elapsed());
+        assert_eq!(got, expected);
     }
 
     /// Pausing a download and resuming it gives the whole file (network).

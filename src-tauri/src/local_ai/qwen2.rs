@@ -303,6 +303,10 @@ impl ModelWeights {
             Ok(mask.clone())
         } else {
             let mask = candle_transformers::utils::build_causal_mask(seq_len, index_pos, device)?;
+            // One per length of text: kept for the few in use, not forever.
+            if self.masks.len() >= 16 {
+                self.masks.clear();
+            }
             self.masks.insert((seq_len, kv_len), mask.clone());
             Ok(mask)
         }
@@ -316,6 +320,18 @@ impl ModelWeights {
         for layer in self.layers.iter_mut() {
             layer.kv_cache = None;
         }
+    }
+
+    /// Keep the first `n` positions of the KV cache (the text a new request
+    /// shares with the last one) and forget the rest.
+    pub fn truncate_kv_cache(&mut self, n: usize) -> Result<()> {
+        for layer in self.layers.iter_mut() {
+            layer.kv_cache = match (&layer.kv_cache, n) {
+                (_, 0) | (None, _) => None,
+                (Some((k, v)), n) => Some((k.narrow(2, 0, n)?, v.narrow(2, 0, n)?)),
+            };
+        }
+        Ok(())
     }
 
     pub fn forward(&mut self, x: &Tensor, index_pos: usize) -> Result<Tensor> {

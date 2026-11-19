@@ -167,6 +167,7 @@ fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: S
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    local_ai::share_cores();
     tauri::Builder::default()
         .manage(share::Share::default())
         .manage(local_ai::LocalAi::default())

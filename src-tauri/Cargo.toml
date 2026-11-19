@@ -23,6 +23,7 @@ base64 = "0.22"
 candle-core = "0.11.1"
 candle-nn = "0.11.1"
 candle-transformers = "0.11.1"
+num_cpus = "1"
 tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 tracing = "0.1"
 serde_json = "1"
@@ -48,6 +49,8 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0"
 gtk = "0.18"
+# Model threads at low priority (local_ai/).
+libc = "0.2"
 
 # Dependencies optimised even in `tauri dev`: the local AI models (candle's
 # matrix code) are tens of times slower unoptimised. Simplesaurus's own code
