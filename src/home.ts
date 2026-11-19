@@ -57,7 +57,7 @@ const guideButton = () => {
   return b;
 };
 
-export const settingsButton = () => iconButton(ICON.gear, "Settings", () => openSettings(() => void nav.home()));
+export const settingsButton = () => iconButton(ICON.gear, "Settings", () => void openSettings());
 
 // --------------------------------------------------------------------- home
 

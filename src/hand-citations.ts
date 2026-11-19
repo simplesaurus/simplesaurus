@@ -114,14 +114,23 @@ export function linkCitation(view: EditorView, h: HandCitation, label: string) {
   view.dispatch(view.state.tr.replaceWith(from, h.to, ref).scrollIntoView());
 }
 
-const key = new PluginKey("hand-citations");
+/** The plugin's state: citations left as text ("Leave as text"), for as long as this document is open. */
+const key = new PluginKey<Set<string>>("hand-citations");
 
 export const handCitations = $prose(
   () =>
     new Plugin({
       key,
+      state: {
+        init: () => new Set<string>(),
+        apply: (tr, ignored) => {
+          const text = tr.getMeta(key) as string | undefined;
+          return text ? new Set(ignored).add(text) : ignored;
+        },
+      },
       props: {
         decorations(state) {
+          const ignored = key.getState(state)!;
           const found = findHandCitations(state.doc).filter((h) => !ignored.has(h.text));
           if (!found.length) return null;
           return DecorationSet.create(
@@ -168,8 +177,7 @@ export const handCitations = $prose(
           ignore.addEventListener("mousedown", (e) => e.preventDefault());
           ignore.addEventListener("click", () => {
             hide();
-            ignored.add(h.text);
-            view.dispatch(view.state.tr.setMeta(key, true));
+            view.dispatch(view.state.tr.setMeta(key, h.text));
           });
           actions.append(ignore);
           card.append(actions);
@@ -189,6 +197,9 @@ export const handCitations = $prose(
         view.dom.addEventListener("click", onClick);
         const onDown = (e: MouseEvent) => !card.contains(e.target as Node) && !(e.target as HTMLElement).closest?.(".hand-cite") && hide();
         document.addEventListener("mousedown", onDown);
+        // The card goes when the document scrolls under it.
+        const scroller = view.dom.closest(".editor-root");
+        scroller?.addEventListener("scroll", hide, { passive: true });
         return {
           update(v, prev) {
             if (v.state.doc !== prev.doc) hide();
@@ -196,6 +207,7 @@ export const handCitations = $prose(
           destroy() {
             view.dom.removeEventListener("click", onClick);
             document.removeEventListener("mousedown", onDown);
+            scroller?.removeEventListener("scroll", hide);
             card.remove();
           },
         };
@@ -203,5 +215,3 @@ export const handCitations = $prose(
     }),
 );
 
-/** "Leave as text", for this session. */
-const ignored = new Set<string>();

@@ -234,7 +234,8 @@ export function claimsCheck(onCite: (view: EditorView) => void) {
           const onDocDown = (e: MouseEvent) => !card.contains(e.target as Node) && !(e.target as HTMLElement).closest?.(".claim-flag") && hide();
           document.addEventListener("mousedown", onDocDown);
           const onScroll = () => hide();
-          view.dom.closest(".editor-scroll, .editor-body")?.addEventListener("scroll", onScroll, { passive: true });
+          const scroller = view.dom.closest(".editor-root");
+          scroller?.addEventListener("scroll", onScroll, { passive: true });
 
           // The local model, a few sentences at a time while the check is on.
           let asking = false;
@@ -328,7 +329,7 @@ export function claimsCheck(onCite: (view: EditorView) => void) {
             destroy() {
               view.dom.removeEventListener("click", onClick);
               document.removeEventListener("mousedown", onDocDown);
-              view.dom.closest(".editor-scroll, .editor-body")?.removeEventListener("scroll", onScroll);
+              scroller?.removeEventListener("scroll", onScroll);
               card.remove();
               bar.remove();
             },

@@ -426,6 +426,8 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
               document.removeEventListener("pointerup", onTap);
               view.dom.removeEventListener("mouseout", onOut);
               window.removeEventListener("simplesaurus:settings", onSettings);
+              scroller?.removeEventListener("scroll", place);
+              window.removeEventListener("resize", place);
               menuFor = null;
               scroller?.removeEventListener("scroll", place);
               window.removeEventListener("resize", place);

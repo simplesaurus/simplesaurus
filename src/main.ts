@@ -27,7 +27,7 @@ import { diagrams } from "./diagrams/plugin";
 import { cleanMarkdown, metaToEnd } from "./format/meta";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
-import { syncSummary, addToDictionary, loadSettings, openSettings, recordOpened, settings } from "./settings";
+import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings } from "./settings";
 import { grammar } from "./grammar";
 import guide from "./docs/guide.md?raw";
 import { reviewSchema, stripReview } from "./review/model";
@@ -78,6 +78,9 @@ function queued<A extends unknown[]>(run: (...a: A) => Promise<void>) {
 const showHome = queued(showHomeNow);
 const openEditor = queued(openEditorNow);
 setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide() });
+onLibraryMoved(() => void showHome());
+/** The open document's Export window (Ctrl+Shift+E). */
+let openExportNow: (() => void) | null = null;
 
 /** Leave the open document (asking first if people are in it) for the home page. */
 async function showHomeNow() {
@@ -328,6 +331,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
       { style: settings.citationStyle },
     );
   const exportBtn = toolButton(ICON.export, "Export", "Export as Markdown, HTML or PDF (Ctrl+Shift+E)", openExport);
+  openExportNow = openExport;
 
   // Version history: earlier versions of this document, and Restore.
   const showHistory = async () => {
@@ -698,13 +702,13 @@ document.addEventListener("keydown", (e) => {
     noteAtCursor();
   } else if (mod && e.shiftKey && e.key.toLowerCase() === "e" && crepe) {
     e.preventDefault();
-    document.querySelector<HTMLButtonElement>(".doc-bar .tool-button[title^='Export']")?.click();
+    openExportNow?.();
   } else if (e.key === "F1") {
     e.preventDefault();
     void openGuide();
   } else if (mod && e.key === ",") {
     e.preventDefault();
-    void openSettings(() => void showHome());
+    void openSettings();
   }
 });
 

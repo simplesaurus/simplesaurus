@@ -4,6 +4,7 @@
 // sign with the passages that scored highest, never as a verdict. Results
 // are remembered on this computer, per source.
 
+import { openSettings } from "./settings";
 import { invoke } from "@tauri-apps/api/core";
 import { htmlToText } from "./extract";
 import { sourceIdentity } from "./citestyle";
@@ -22,14 +23,7 @@ export async function evaluatorReady(): Promise<true | string> {
 }
 
 /** Settings, open on Local AI (to download the evaluator's model). */
-export function openLocalAiSettings() {
-  try {
-    localStorage.setItem("simplesaurus-settings-section", "local-ai");
-  } catch {
-    /* opens where it was */
-  }
-  document.querySelector<HTMLButtonElement>("button[title='Settings']")?.click();
-}
+export const openLocalAiSettings = () => void openSettings("local-ai");
 
 /** "Not ready" as a message with the way to fix it. */
 export function notReady(message: string): HTMLElement {

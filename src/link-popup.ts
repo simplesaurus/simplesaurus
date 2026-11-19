@@ -71,8 +71,11 @@ export function removeLink(view: EditorView, range: LinkRange) {
 }
 
 /** The text + address editor. */
+/** Closes the open link editor (with its clean-up), if one is open. */
+let closeLinkEditor = () => {};
+
 function openLinkEditor(view: EditorView, range: LinkRange, anchor: DOMRect) {
-  document.querySelector(".link-editor")?.remove();
+  closeLinkEditor();
   const box = document.createElement("div");
   box.className = "cite-card link-editor";
   box.setAttribute("role", "dialog");
@@ -104,8 +107,10 @@ function openLinkEditor(view: EditorView, range: LinkRange, anchor: DOMRect) {
   const close = () => {
     box.remove();
     document.removeEventListener("mousedown", outside, true);
-    view.focus();
+    closeLinkEditor = () => {};
+    if (!view.isDestroyed) view.focus();
   };
+  closeLinkEditor = close;
   const save = () => {
     const url = href.value.trim();
     if (!url) return href.focus();
@@ -269,7 +274,7 @@ export const linkPopup = $prose(
             clearTimeout(timer);
             view.dom.removeEventListener("mouseover", onOver);
             view.dom.removeEventListener("mouseout", onOut);
-            document.querySelector(".link-editor")?.remove();
+            closeLinkEditor();
           },
         };
       },

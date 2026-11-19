@@ -263,8 +263,12 @@ function row(title: string, detail: string | null, control: HTMLElement): HTMLEl
   return el;
 }
 
-/** The settings window. `onLibraryChanged` runs after the folder moves. */
-export async function openSettings(onLibraryChanged: () => void) {
+/** What to do once the library folder has moved (main.ts: show the home page). */
+let libraryMoved = () => {};
+export const onLibraryMoved = (f: () => void) => void (libraryMoved = f);
+
+/** The settings window, on `section` (or where it was last left). */
+export async function openSettings(section?: string) {
   if (document.querySelector(".settings-dialog")) return;
   const path = await invoke<string>("library_path");
 
@@ -282,13 +286,6 @@ export async function openSettings(onLibraryChanged: () => void) {
   closeBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`;
   head.append(closeBtn);
 
-  const section = (name: string) => {
-    const h = document.createElement("h3");
-    h.className = "settings-section";
-    h.textContent = name;
-    return h;
-  };
-
   const folder = document.createElement("div");
   folder.className = "folder-picker";
   const code = document.createElement("code");
@@ -301,7 +298,7 @@ export async function openSettings(onLibraryChanged: () => void) {
     const picked = await open({ directory: true, defaultPath: path, title: "Choose where Simplesaurus keeps your Markdown files" });
     if (typeof picked !== "string") return;
     code.textContent = await invoke<string>("set_library_path", { path: picked });
-    onLibraryChanged();
+    libraryMoved();
   });
   folder.append(code, change);
 
@@ -383,13 +380,6 @@ export async function openSettings(onLibraryChanged: () => void) {
   };
   drawDict();
 
-  const citoid = document.createElement("label");
-  citoid.className = "switch";
-  citoid.innerHTML = `<input type="checkbox"><span></span>`;
-  const box = citoid.querySelector("input")!;
-  box.checked = settings.useCitoid;
-  box.addEventListener("change", () => update({ useCitoid: box.checked }));
-
   const style = document.createElement("select");
   style.className = "settings-select";
   for (const s of STYLES) {
@@ -438,7 +428,7 @@ export async function openSettings(onLibraryChanged: () => void) {
       intro: "How sources are looked up and how citations read.",
       rows: [
         row("Citation style", "How citations read in the editor and in exports. Files keep only the footnote marker. Hover a citation to switch between (Smith, 2024) and Smith (2024).", style),
-        row("Look up URLs with Citoid", "Sends cited URLs to Wikipedia's citation service for authors, dates and titles. When off, Simplesaurus reads only the page itself.", citoid),
+        row("Look up URLs with Citoid", "Sends cited URLs to Wikipedia's citation service for authors, dates and titles. When off, Simplesaurus reads only the page itself.", toggle("useCitoid")),
       ],
     },
     {
@@ -503,7 +493,7 @@ export async function openSettings(onLibraryChanged: () => void) {
   }
   let first = "general";
   try {
-    first = localStorage.getItem("simplesaurus-settings-section") ?? first;
+    first = section ?? localStorage.getItem("simplesaurus-settings-section") ?? first;
   } catch {
     /* no storage */
   }
@@ -511,7 +501,6 @@ export async function openSettings(onLibraryChanged: () => void) {
   const body = document.createElement("div");
   body.className = "settings-body";
   body.append(nav, pane);
-  void section;
 
   dialog.append(head, body);
   const close = openOverlay(dialog);
