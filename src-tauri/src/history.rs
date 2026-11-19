@@ -58,14 +58,14 @@ pub fn open(root: &Path) -> Result<Repository, String> {
 
 /// A document's title from its text (its first heading), for messages.
 fn title(root: &Path, path: &str) -> String {
-    fs::read_to_string(root.join(path)).ok().and_then(|t| crate::title_of(&t)).unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned())
+    fs::read_to_string(root.join(path)).ok().and_then(|t| crate::library::title_of(&t)).unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned())
 }
 
 fn old_title(repo: &Repository, tree: &git2::Tree, path: &str) -> String {
     tree.get_path(Path::new(path))
         .ok()
         .and_then(|e| repo.find_blob(e.id()).ok())
-        .and_then(|b| crate::title_of(&String::from_utf8_lossy(b.content())))
+        .and_then(|b| crate::library::title_of(&String::from_utf8_lossy(b.content())))
         .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned())
 }
 

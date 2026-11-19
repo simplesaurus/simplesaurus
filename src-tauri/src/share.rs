@@ -166,7 +166,7 @@ impl Site for AppSite {
     fn api(&self, room: String, cmd: String, args: serde_json::Value) -> BoxFuture<Result<serde_json::Value, (StatusCode, String)>> {
         Box::pin(async move {
             if cmd == "read_attachment" {
-                let library = crate::library_dir().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+                let library = crate::library::library_dir().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
                 return guest_attachment(&library, &room, args);
             }
             guest_api(&cmd, args).await

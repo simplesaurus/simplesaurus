@@ -96,7 +96,7 @@ pub fn list(root: &Path) -> Vec<Item> {
             let entry = index.get(&name).cloned().unwrap_or(Entry { original: rest.to_owned(), deleted: stamp.parse::<u64>().unwrap_or(0) * 1000 });
             let text = if folder { String::new() } else { fs::read_to_string(&path).unwrap_or_default() };
             let leaf = entry.original.rsplit('/').next().unwrap_or(&entry.original).to_owned();
-            let title = if folder { leaf } else { crate::title_of(&text).unwrap_or_else(|| leaf.trim_end_matches(".md").to_owned()) };
+            let title = if folder { leaf } else { crate::library::title_of(&text).unwrap_or_else(|| leaf.trim_end_matches(".md").to_owned()) };
             Some(Item { name, original: entry.original, folder, deleted: entry.deleted, title, head: text.chars().take(1500).collect(), documents: if folder { count_docs(&path) } else { 0 } })
         })
         .collect();
@@ -126,7 +126,7 @@ pub fn restore(root: &Path, name: &str) -> Result<String, String> {
     let _ = stamp;
     let (parent, leaf) = original.rsplit_once('/').map(|(p, l)| (p.to_owned(), l.to_owned())).unwrap_or((String::new(), original.clone()));
     // A folder it lived in that can't be made any more goes to the top.
-    let parent = if crate::valid_folder(&parent) || parent == "Templates" { parent } else { String::new() };
+    let parent = if crate::library::valid_folder(&parent) || parent == "Templates" { parent } else { String::new() };
     let dir = root.join(&parent);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let target = if from.is_dir() {
@@ -138,7 +138,7 @@ pub fn restore(root: &Path, name: &str) -> Result<String, String> {
         }
         t
     } else {
-        crate::free_name(&dir, leaf.trim_end_matches(".md"), None)
+        crate::library::free_name(&dir, leaf.trim_end_matches(".md"), None)
     };
     fs::rename(&from, dir.join(&target)).map_err(|e| e.to_string())?;
     index.remove(name);
