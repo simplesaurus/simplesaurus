@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { analyze, applyCitation, citationNodes, entryFields, entryFor, freeKey, keyForUrl, isUrl, type Citation } from "./references";
-import { inText, isAuthorDate, sourceInfo, STYLES } from "./citestyle";
+import { inText, isAuthorDate, sourceInfo, STYLES, dayMonthYear } from "./citestyle";
 import { settings } from "./settings";
 import { evaluatorBox } from "./source-evaluator";
 import { el, openOverlay, closeAllOverlays } from "./ui";
@@ -14,11 +14,6 @@ import { el, openOverlay, closeAllOverlays } from "./ui";
 type CodeFile = { text: string; file_name: string; path: string; web: string | null; host_kind: string; host_name: string; owner: string; commit: string; date: string; dirty: boolean; unpushed: boolean };
 
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const today = () => {
-  const d = new Date();
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
-};
 
 /** The link to lines `a`–`b` of a file at a commit, as its host writes them. */
 export function lineLink(f: Pick<CodeFile, "web" | "host_kind" | "commit" | "path">, a: number, b: number): string {
@@ -59,7 +54,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   f.year.placeholder = "2024, or blank for n.d.";
   f.site.placeholder = "Website, journal or publisher";
   f.url.placeholder = "https://… or 10.xxxx/…";
-  f.accessed.placeholder = today();
+  f.accessed.placeholder = dayMonthYear();
   f.key.spellcheck = f.url.spellcheck = false;
   const raw = el("textarea", "cite-raw");
   raw.rows = 4;

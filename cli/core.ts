@@ -11,7 +11,7 @@ import { claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/cl
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, stripMeta as stripSources } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
-import { sourceIdentity, inText, isAuthorDate, referenceAuthors, repositoryOwner, siteName, sourceInfos, type CitationStyle } from "../src/citestyle";
+import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
 
 // ------------------------------------------------------------- naming
 
@@ -23,11 +23,12 @@ export function titleOf(md: string): string | null {
   return (h1 || first) || null;
 }
 
-/** Same rule as the app: lowercase letters and digits joined by "-". */
+/** Same rule as the app (slugify in lib.rs, Rust's is_alphanumeric):
+ *  lowercase letters and digits joined by "-". */
 export function slugify(title: string): string {
   let slug = "";
   for (const c of title) {
-    if (/[\p{L}\p{N}]/u.test(c)) slug += c.toLowerCase();
+    if (/[\p{Alphabetic}\p{N}]/u.test(c)) slug += c.toLowerCase();
     else if (slug && !slug.endsWith("-")) slug += "-";
   }
   slug = [...slug.replace(/-+$/, "")].slice(0, 60).join("");
@@ -266,37 +267,10 @@ export function insertAfterParagraph(md: string, anchor: string, block: string):
 
 // ------------------------------------------------------------ citations
 
-export interface Citation {
-  title?: string;
-  authors: string[];
-  container?: string;
-  publisher?: string;
-  date?: string;
-  url: string;
-  doi?: string;
-  /** What kind of record, for internal ones: "Jira issue", "Confluence page". */
-  kind?: string;
-}
+export type { Citation };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const today = (d = new Date()) => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
-
-/** A bibliography entry in the app's format:
- *  Author (Year). *Title*. Site. <url> (accessed D Mon YYYY) */
-export function entryText(c: Citation, accessed = today()): string {
-  const year = c.date?.match(/\d{4}/)?.[0];
-  const who = referenceAuthors(c.authors) || c.publisher || repositoryOwner(c.url) || c.container || "";
-  const title = c.title ? `*${c.title.replace(/\*/g, "\\*")}*${c.kind ? ` [${c.kind}]` : ""}. ` : "";
-  // No author: the title takes its place, as in APA ("*Title*. (2026). Site.").
-  const titleFirst = !who && !!title;
-  let out = titleFirst ? title : who ? `${who} ` : "";
-  out += year ? `(${year}). ` : who || titleFirst ? "(n.d.). " : "";
-  if (!titleFirst) out += title;
-  const site = c.container && c.container !== who ? c.container : c.publisher && c.publisher !== who ? c.publisher : !who ? siteName(c.url) : "";
-  if (site) out += `${site}. `;
-  out += `<${c.doi ? `https://doi.org/${c.doi}` : c.url}> (accessed ${accessed})`;
-  return out;
-}
+/** A bibliography entry in the app's format, accessed on `accessed`. */
+export const entryText = (c: Citation, accessed = dayMonthYear()) => entryMarkdown({ ...c, accessed });
 
 /** Bibliography entries in the document: key -> entry text. */
 export function entries(md: string): Map<string, string> {
@@ -307,35 +281,19 @@ export function entries(md: string): Map<string, string> {
 
 /** The key of the entry that already cites `source` (a URL or DOI), if any. */
 export function citedKey(md: string, source: string): string | null {
-  const norm = sourceIdentity;
-  const want = norm(source);
   for (const [key, text] of entries(md)) {
-    for (const m of text.matchAll(/<([^>]+)>|(https?:\/\/\S+|10\.\d{4,}\/\S+)/g)) {
-      if (norm((m[1] ?? m[2]).replace(/[).,;]+$/, "")) === want) return key;
-    }
+    const urls = [...text.matchAll(/<([^>]+)>|(https?:\/\/\S+|10\.\d{4,}\/\S+)/g)].map((m) => (m[1] ?? m[2]).replace(/[).,;]+$/, ""));
+    if (citesAddress(urls, source)) return key;
   }
   return null;
 }
 
-export function keyForUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    const host = u.hostname.replace(/^www\./, "").split(".").slice(0, -1).join("-");
-    const slug = u.pathname.split("/").filter(Boolean).pop()?.replace(/\.\w+$/, "") ?? "";
-    return slug && slug.length <= 24 ? `${host}-${slug}` : host;
-  } catch {
-    return url.startsWith("10.") ? "doi" : "ref";
-  }
-}
+export { keyForUrl };
 
 /** A key not yet used in the document: base, base-2, … */
 export function freeKey(md: string, base: string): string {
-  const clean = base.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 40) || "ref";
   const used = new Set([...md.matchAll(/\[\^([^\]\s]+)\]/g)].map((m) => m[1]));
-  for (let n = 1; ; n++) {
-    const key = n === 1 ? clean : `${clean}-${n}`;
-    if (!used.has(key)) return key;
-  }
+  return freeKeyAmong((k) => used.has(k), base);
 }
 
 /** Add (or replace) bibliography entry `key`. */

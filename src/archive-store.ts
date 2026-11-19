@@ -10,6 +10,7 @@
 // In the editor: a small archive icon after each archived link, which opens
 // the archived copy. Exports leave the block out.
 
+import { monthName } from "./citestyle";
 import { archiveBlock, parseArchive } from "./format/meta";
 import { findMeta, replaceMeta } from "./meta-blocks";
 import { $prose } from "@milkdown/kit/utils";
@@ -49,12 +50,10 @@ export function removeArchive(view: EditorView, url: string) {
   view.dispatch(replaceMeta(view.state.tr, "archive", archiveBlock(next)));
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /** "web.archive.org/web/20261116044838/…" -> "16 Nov 2026" */
 export function archiveDate(copy: string): string | null {
   const m = /\/web\/(\d{4})(\d{2})(\d{2})/.exec(copy);
-  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : null;
+  return m ? `${Number(m[3])} ${monthName(Number(m[2]) - 1)} ${m[1]}` : null;
 }
 
 /** "https://www.example.com/a/b/" -> "example.com/a/b" */

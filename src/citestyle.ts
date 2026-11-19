@@ -217,3 +217,90 @@ export function sourceIdentity(address: string): string {
   }
   return a.toLowerCase();
 }
+
+// --------------------------------------------------- reference list entries
+// One source's entry, written the same way by the app (as editor nodes) and
+// the `simplesaurus` command (as Markdown):
+//   Author (Year). *Title*. Site. <url> (accessed D Mon YYYY)
+
+export interface Citation {
+  title?: string;
+  authors: string[];
+  container?: string;
+  publisher?: string;
+  date?: string;
+  url: string;
+  doi?: string;
+  /** What kind of record, for internal ones: "Jira issue", "Confluence page". */
+  kind?: string;
+  /** Where the details came from (the app's lookups). */
+  source?: "citoid" | "page" | "none";
+  /** "Accessed" date as written ("18 Nov 2026"); today if unset. */
+  accessed?: string;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A date as entries write it: "18 Nov 2026". */
+export const dayMonthYear = (d = new Date()) => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+export const monthName = (m: number) => MONTHS[m];
+
+/** An entry's pieces in order: plain text, the title (italic) and the link. */
+export type EntryPart = { text: string; title?: true; href?: string };
+
+export function entryParts(c: Citation): EntryPart[] {
+  const out: EntryPart[] = [];
+  const add = (text: string, extra: Omit<EntryPart, "text"> = {}) => text && out.push({ text, ...extra });
+  const year = c.date?.match(/\d{4}/)?.[0];
+  const who = referenceAuthors(c.authors) || c.publisher || repositoryOwner(c.url) || c.container || "";
+  const title = () => {
+    add(c.title!, { title: true });
+    add(`${c.kind ? ` [${c.kind}]` : ""}. `);
+  };
+  // No author: the title takes its place, as in APA ("*Title*. (2026). Site.").
+  const titleFirst = !who && !!c.title;
+  if (titleFirst) title();
+  if (who) add(`${who} `);
+  add(year ? `(${year}). ` : who || titleFirst ? "(n.d.). " : "");
+  if (c.title && !titleFirst) title();
+  const site = c.container && c.container !== who ? c.container : c.publisher && c.publisher !== who ? c.publisher : !who ? siteName(c.url) : "";
+  if (site) add(`${site}. `);
+  const href = c.doi ? `https://doi.org/${c.doi}` : c.url;
+  if (href) {
+    add(href, { href });
+    add(` (accessed ${c.accessed?.trim() || dayMonthYear()})`);
+  }
+  return out;
+}
+
+/** The entry as Markdown, as it is kept in the file. */
+export const entryMarkdown = (c: Citation) =>
+  entryParts(c)
+    .map((p) => (p.title ? `*${p.text.replace(/\*/g, "\\*")}*` : p.href ? `<${p.href}>` : p.text))
+    .join("");
+
+/** Does an entry that links `urls` cite `address`? Archived copies don't count. */
+export const citesAddress = (urls: string[], address: string) =>
+  !!address.trim() && urls.some((u) => !u.includes("web.archive.org") && sourceIdentity(u) === sourceIdentity(address));
+
+// --------------------------------------------------------------------- keys
+
+/** A footnote key's base from a source's address: "valkey-docs", "doi". */
+export function keyForUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "").split(".").slice(0, -1).join("-");
+    const slug = u.pathname.split("/").filter(Boolean).pop()?.replace(/\.\w+$/, "") ?? "";
+    return slug && slug.length <= 24 ? `${host}-${slug}` : host;
+  } catch {
+    return url.startsWith("10.") ? "doi" : "ref";
+  }
+}
+
+/** A key not yet `used`: base, base-2, base-3… */
+export function freeKeyAmong(used: (key: string) => boolean, base: string): string {
+  const clean = base.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 40) || "ref";
+  for (let n = 1; ; n++) {
+    const key = n === 1 ? clean : `${clean}-${n}`;
+    if (!used(key)) return key;
+  }
+}

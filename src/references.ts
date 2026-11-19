@@ -19,7 +19,7 @@ import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/
 import { Fragment, Slice, type Node as PMNode, type Schema } from "@milkdown/kit/prose/model";
 import { suggest, textBeforeCursor, type SuggestItem } from "./suggest";
 import { settings } from "./settings";
-import { sourceIdentity, inText, isAuthorDate, referenceAuthors, repositoryOwner, siteName, sourceInfos, type CitationStyle, type SourceInfo } from "./citestyle";
+import { inText, isAuthorDate, sourceInfos, type CitationStyle, type SourceInfo, entryParts, citesAddress, freeKeyAmong, keyForUrl, type Citation } from "./citestyle";
 import { FIGREF, NARRATIVE, mapTextblocks } from "./review/model";
 import { figuresOf } from "./figure-plugin";
 import { citePreview } from "./cite-preview";
@@ -61,75 +61,20 @@ export function analyze(doc: PMNode): Analysis {
 /** A key not yet used by any entry or citation: base, base-2, base-3... */
 export function freeKey(state: EditorState, base: string): string {
   const { defs, order } = analyze(state.doc);
-  const clean = base.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 40) || "ref";
-  for (let n = 1; ; n++) {
-    const key = n === 1 ? clean : `${clean}-${n}`;
-    if (!defs.has(key) && !order.has(key)) return key;
-  }
+  return freeKeyAmong((k) => defs.has(k) || order.has(k), base);
 }
 
-export function keyForUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    const host = u.hostname.replace(/^www\./, "").split(".").slice(0, -1).join("-");
-    const slug = u.pathname.split("/").filter(Boolean).pop()?.replace(/\.\w+$/, "") ?? "";
-    return slug && slug.length <= 24 ? `${host}-${slug}` : host;
-  } catch {
-    return url.startsWith("10.") ? "doi" : "ref";
-  }
-}
+export { keyForUrl, type Citation };
 
 export const isUrl = (s: string) => /^(https?:\/\/\S+|10\.\d{4,}\/\S+)$/i.test(s.trim());
 
 // ---------------------------------------------------------------- citations
 
-export interface Citation {
-  title?: string;
-  authors: string[];
-  container?: string;
-  publisher?: string;
-  date?: string;
-  url: string;
-  doi?: string;
-  source: "citoid" | "page" | "none";
-  /** "Accessed" date as written ("18 Nov 2026"); today if unset. */
-  accessed?: string;
-}
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const today = () => {
-  const d = new Date();
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
-};
-
-const authorList = referenceAuthors;
-
-/** An APA-like entry as inline nodes: Author (Year). *Title*. Site. URL (accessed …) */
+/** An entry as inline nodes: Author (Year). *Title*. Site. URL (accessed …) */
 export function citationNodes(schema: Schema, c: Citation): PMNode[] {
-  const out: PMNode[] = [];
-  const text = (t: string, marks: readonly any[] = []) => t && out.push(schema.text(t, marks));
   const em = schema.marks.emphasis;
   const link = schema.marks.link;
-  const year = c.date?.match(/\d{4}/)?.[0];
-  const who = authorList(c.authors) || c.publisher || repositoryOwner(c.url) || c.container || "";
-  // No author: the title takes its place, as in APA ("*Title*. (2026). Site.").
-  const titleFirst = !who && !!c.title;
-  if (titleFirst) {
-    text(c.title!, em ? [em.create()] : []);
-    text(". ");
-  }
-  if (who) text(`${who} `);
-  text(year ? `(${year}). ` : who || titleFirst ? "(n.d.). " : "");
-  if (c.title && !titleFirst) {
-    text(c.title, em ? [em.create()] : []);
-    text(". ");
-  }
-  const site = c.container && c.container !== who ? c.container : c.publisher && c.publisher !== who ? c.publisher : !who ? siteName(c.url) : "";
-  if (site) text(`${site}. `);
-  const href = c.doi ? `https://doi.org/${c.doi}` : c.url;
-  text(href, link ? [link.create({ href })] : []);
-  if (href) text(` (accessed ${c.accessed?.trim() || today()})`);
-  return out;
+  return entryParts(c).map((p) => schema.text(p.text, p.title && em ? [em.create()] : p.href && link ? [link.create({ href: p.href })] : []));
 }
 
 /** The fields of an entry written as citationNodes writes them, for the
@@ -489,8 +434,6 @@ const picker = suggest({
 /** The key of the entry for `address` already in the document, if any: a
  *  source is listed once, however many times it's cited. */
 export function entryFor(doc: PMNode, address: string): string | null {
-  if (!address.trim()) return null;
-  const want = sourceIdentity(address);
   for (const [label, { node }] of analyze(doc).defs) {
     const found: string[] = [];
     node.descendants((n) => {
@@ -499,7 +442,7 @@ export function entryFor(doc: PMNode, address: string): string | null {
       if (n.isText) for (const m of n.text!.matchAll(/https?:\/\/[^\s<>]+|10\.\d{4,}\/[^\s<>]+/g)) found.push(m[0]);
       return true;
     });
-    if (found.some((u) => !u.includes("web.archive.org") && sourceIdentity(u) === want)) return label;
+    if (citesAddress(found, address)) return label;
   }
   return null;
 }

@@ -121,6 +121,9 @@ describe("naming, as the app does it", () => {
   it("titles, slugs and free names", () => {
     expect(titleOf("intro\n\n# Spike: Redis\n")).toBe("Spike: Redis");
     expect(slugify("Spike: Redis vs. Valkey!")).toBe("spike-redis-vs-valkey");
+    // As Rust's is_alphanumeric: vowel signs stay, a virama splits.
+    expect(slugify("हिन्दी नोट्स")).toBe("हिन-दी-नोट-स");
+    expect(slugify("Ⓐ test")).toBe("ⓐ-test");
     expect(freeName(new Set(["a.md", "a-2.md"]), "a")).toBe("a-3.md");
     expect(freeName(new Set(["a.md"]), "a", "a.md")).toBe("a.md");
     expect(keyForUrl("https://valkey.io/docs")).toBe("valkey-docs");
