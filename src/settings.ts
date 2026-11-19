@@ -56,6 +56,7 @@ export let settings: Settings = { ...DEFAULTS };
 export let aiSupported = true;
 
 export async function loadSettings() {
+  watchOrgSync();
   try {
     const [saved, supported] = await Promise.all([invoke<Partial<Settings>>("get_settings"), invoke<boolean>("ai_supported").catch(() => false)]);
     settings = { ...DEFAULTS, ...saved };
@@ -117,10 +118,13 @@ export async function refreshOrg(): Promise<OrgInfo> {
   return org;
 }
 
-void listen<{ Ok?: { result: string }; Err?: string }>("org-synced", (e) => {
-  orgStatus = { result: e.payload.Ok?.result ?? "error", at: Date.now(), error: e.payload.Err };
-  window.dispatchEvent(new CustomEvent("simplesaurus:org-sync"));
-});
+/** Note how the organisation's folder syncs (started by loadSettings, in the app). */
+function watchOrgSync() {
+  void listen<{ Ok?: { result: string }; Err?: string }>("org-synced", (e) => {
+    orgStatus = { result: e.payload.Ok?.result ?? "error", at: Date.now(), error: e.payload.Err };
+    window.dispatchEvent(new CustomEvent("simplesaurus:org-sync"));
+  });
+}
 
 export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
@@ -193,7 +197,7 @@ function orgBox(redraw: () => void): HTMLElement {
   const box = el("div", "sync-box");
   const org = settings.org;
   if (!org) {
-    box.append(el("div", "sync-status", "Not connected. Once you are, the organisation's shared folder appears in your library, and stays in step with everyone else's."));
+    box.append(el("div", "sync-status", "Not connected. Once you are, the organisation's shared folder appears in your library and syncs with everyone else's."));
     return box;
   }
   const status = el("div", "sync-status", orgSyncText());
@@ -506,9 +510,9 @@ function buildSettings(section?: string) {
     {
       id: "general",
       name: "General",
-      intro: "Where your documents live, and how Simplesaurus looks.",
+      intro: "Your documents folder, and how Simplesaurus looks.",
       rows: () => [
-        row("Documents folder", "Every document is a .md file here. Templates live in its Templates folder.", folder),
+        row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
         row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
         row("Document font", null, choice("docFont", [["sans", "Sans"], ["serif", "Serif"]])),
         row("Text size", "For every document. Page layout is set per document, from its top bar.", choice("fontScale", [[0.875, "Small"], [1, "Default"], [1.125, "Large"], [1.25, "Larger"]])),
@@ -540,7 +544,7 @@ function buildSettings(section?: string) {
       intro: "Earlier versions of every document, and keeping the library backed up and the same on every computer.",
       rows: () => [
         row("Keep version history", "Saves a version of each document a minute after you stop typing and when you close it, on this computer (in the library's hidden .simplesaurus folder). See them with Version history in a document's ⋮ menu.", toggle("history")),
-        row("Sync with", "A git remote: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. Backs up the library and keeps it the same on every computer that syncs with it; changes made offline are merged when back online, and where two computers changed the same lines, you get suggestions to accept or reject. Uses this computer's git sign-in (an SSH key, or gh auth login).", syncBox()),
+        row("Sync with", "A git remote: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. Backs up the library and keeps it the same on every computer that syncs with it. Changes made offline are merged when back online. Where two computers changed the same lines, you get suggestions to accept or reject. Uses this computer's git sign-in (an SSH key, or gh auth login).", syncBox()),
       ],
     },
     {
@@ -552,7 +556,7 @@ function buildSettings(section?: string) {
     {
       id: "organisation",
       name: "Organisation",
-      intro: "Working together through a Simplesaurus Server: your organisation's shared folder is in everyone's library, kept in step, and edited live when two people have a document open. It works offline too; changes sync when you're back.",
+      intro: "Working together through a Simplesaurus Server: your organisation's shared folder is in everyone's library, kept in sync, and edited live when two people have a document open. It works offline too; changes sync when you're back.",
       rows: () => {
         // Connecting or disconnecting redraws what's known of the organisation.
         const holder = el("div");
