@@ -171,6 +171,7 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
   const ignored = new Set<string>();
   const ignoreKey = (text: string, i: Issue) => `${i.kind}|${i.message}|${text.slice(i.start, i.end)}`;
 
+  let drawn: { doc: PMNode; version: number; set: DecorationSet | null } | null = null;
   const issuesFor = (text: string) =>
     (cache.get(text) ?? []).filter((i) => !ignored.has(ignoreKey(text, i)));
 
@@ -185,6 +186,10 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
         props: {
           decorations(state) {
             if (!options().enabled) return null;
+            // The same text and the same results: the same underlines (the
+            // cursor moving, a selection), without going over the document again.
+            const version = key.getState(state)!.version;
+            if (drawn && drawn.doc === state.doc && drawn.version === version) return drawn.set;
             const decos: Decoration[] = [];
             const blocks = checkableBlocks(state.doc);
             const names = namesIn(blocks.map((b) => b.text));
@@ -201,7 +206,8 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
                 );
               }
             }
-            return decos.length ? DecorationSet.create(state.doc, decos) : null;
+            drawn = { doc: state.doc, version, set: decos.length ? DecorationSet.create(state.doc, decos) : null };
+            return drawn.set;
           },
         },
         view(view: EditorView) {

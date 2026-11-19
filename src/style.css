@@ -1695,7 +1695,7 @@ html.guest .window-controls { display: none; }
 
 /* ----------------------------------------------------- folders, as tabs */
 .folder-tabs { margin: 4px 0 16px; }
-.folder-row { display: flex; align-items: flex-end; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
+.folder-row { display: flex; align-items: flex-end; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
 /* A deeper row sits inside the tab chosen above it, like a folder in a folder. */
 .folder-row + .folder-row { background: var(--surface); padding-top: 6px; }
 .folder-tab { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 6px 14px 5px; margin-bottom: -1px; font-size: 13.5px; color: var(--muted); background: var(--hover); border: 1px solid var(--border); border-bottom-color: transparent; border-radius: 9px 9px 0 0; max-width: 220px; }
