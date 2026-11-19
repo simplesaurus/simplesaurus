@@ -106,6 +106,14 @@ pub fn set_remote_at(h: &Hist, url: &str) -> Result<(), String> {
     }
 }
 
+/// A file's text as the remote last had it (after the last sync).
+pub fn remote_text(h: &Hist, path: &str) -> Result<Option<String>, String> {
+    let repo = history::open_at(h)?;
+    let Ok(remote) = repo.find_reference(REMOTE_REF).and_then(|r| r.peel_to_commit()) else { return Ok(None) };
+    let tree = remote.tree().map_err(|e| e.to_string())?;
+    Ok(blob(&repo, &tree, path).map(|b| String::from_utf8_lossy(&b).into_owned()))
+}
+
 /// A file's bytes in a version.
 fn blob(repo: &Repository, tree: &Tree, path: &str) -> Option<Vec<u8>> {
     let e = tree.get_path(Path::new(path)).ok()?;

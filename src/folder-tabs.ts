@@ -57,6 +57,9 @@ export function folderTabs(opts: {
   peek: (folder: string) => void;
   /** Rename or delete a folder (from its tab's menu). */
   menu: (folder: string, anchor: HTMLElement) => void;
+  /** The organisation's shared folder, if there is one, and its organisation:
+   *  marked as shared, and with no menu (its name is the organisation's). */
+  shared?: { folder: string; organisation: string };
 }): HTMLElement {
   const { folders, current } = opts;
   dropTargets.drop = opts.drop;
@@ -78,7 +81,9 @@ export function folderTabs(opts: {
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(active));
       b.append(el("span", "folder-tab-name", label), el("span", "folder-tab-count", String(opts.counts(folder))));
-      b.title = all ? (folder ? `Everything in ${folder}, including its folders` : "Every document, in every folder") : folder === NEW ? "Documents not in a folder yet: new documents start here" : folder;
+      const shared = !all && folder === opts.shared?.folder;
+      if (shared) b.classList.add("shared");
+      b.title = shared ? `Shared with everyone in ${opts.shared!.organisation}` : all ? (folder ? `Everything in ${folder}, including its folders` : "Every document, in every folder") : folder === NEW ? "Documents not in a folder yet: new documents start here" : folder;
       b.addEventListener("click", () => opts.choose(folder));
       // A card dragged here (card-drag.ts): dropped, it moves into this
       // folder ("All of 2026": into 2026 itself; New: out of every folder).
@@ -87,7 +92,7 @@ export function folderTabs(opts: {
       b.dataset.folder = folder;
       b.dataset.droppable = String(!(all && !folder));
       b.dataset.spring = String(!all && !active && folder !== NEW);
-      if (!all && folder !== NEW) {
+      if (!all && folder !== NEW && !shared) {
         b.addEventListener("contextmenu", (e) => {
           e.preventDefault();
           opts.menu(folder, b);

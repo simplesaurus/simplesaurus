@@ -20,7 +20,7 @@ export type Person = { id: number; name: string; role: Role; admitted: boolean }
 
 export type Control =
   | { type: "waiting"; code: string }
-  | { type: "admitted"; role: Role; title: string; id: number; pass?: string | null; kept?: boolean; session?: string }
+  | { type: "admitted"; role: Role; title: string; id: number; pass?: string | null; kept?: boolean; session?: string; seed?: boolean }
   | { type: "full" }
   | { type: "removed" }
   | { type: "ended" }

@@ -130,6 +130,7 @@ export async function newDocument(template: string | null, asTemplate = false) {
 }
 
 export async function trash(id: string, what: string) {
+  if (inShared(id) && !(await everyoneAgrees("trash", homeDocs.find((d) => d.id === id)?.title ?? "this document"))) return;
   await invoke("delete_doc", { id });
   toast(`${what} moved to the trash`);
   void nav.home();
@@ -248,7 +249,24 @@ async function deleteFolder(folder: string, count: number) {
 }
 
 /** Move a document to another folder, then show the list again. */
+/** Moving a document into or out of the organisation's shared folder, or
+ *  trashing one in it, changes it for everyone there: asked first. */
+async function everyoneAgrees(action: "into" | "out" | "trash", title: string): Promise<boolean> {
+  const org = settings.org;
+  if (!org) return true;
+  const say = {
+    into: { title: `Share “${title}” with ${org.organisation}?`, body: `Everyone in ${org.organisation} will have it in their “${org.folder}” folder, and can work on it.`, ok: "Share it" },
+    out: { title: `Take “${title}” out of ${org.organisation}'s folder?`, body: `It stays with you, but leaves everyone else's “${org.folder}” folder.`, ok: "Take it out" },
+    trash: { title: `Move “${title}” to the trash for everyone?`, body: `It leaves everyone's “${org.folder}” folder. It stays in the folder's history.`, ok: "Move to trash" },
+  }[action];
+  return confirm({ title: say.title, body: [say.body], ok: say.ok });
+}
+
+const inShared = (path: string) => !!settings.org && (path === settings.org.folder || path.startsWith(`${settings.org.folder}/`));
+
 async function moveTo(id: string, folder: string) {
+  const title = homeDocs.find((d) => d.id === id)?.title ?? "this document";
+  if (inShared(id) !== inShared(folder) && !(await everyoneAgrees(inShared(folder) ? "into" : "out", title))) return;
   try {
     await invoke("move_doc", { id, folder });
     toast(folder ? `Moved to ${folder}` : "Moved out of its folder");
@@ -318,6 +336,9 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
   return card;
 }
 
+/** The documents the home page last listed (for their titles). */
+let homeDocs: DocSummary[] = [];
+
 /** Draw the home page: new documents, templates, folders, documents. */
 export async function renderHome(app: HTMLElement) {
   const [docs, templates, folders] = await Promise.all([
@@ -325,6 +346,7 @@ export async function renderHome(app: HTMLElement) {
     invoke<DocSummary[]>("list_docs", { templates: true }),
     invoke<string[]>("list_folders").catch(() => [] as string[]),
   ]);
+  homeDocs = docs;
   const inTrash = (await invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[])).length;
   // The chosen folder, unless it has gone (renamed or removed outside).
   if (currentFolder() && currentFolder() !== NEW && !folders.includes(currentFolder())) setCurrentFolder("");
@@ -365,6 +387,7 @@ export async function renderHome(app: HTMLElement) {
       folderTabs({
         folders,
         current: folder,
+        shared: settings.org ? { folder: settings.org.folder, organisation: settings.org.organisation } : undefined,
         counts: (f) => docs.filter((d) => inFolder(d.id, f)).length,
         choose: (f) => {
           setCurrentFolder(f);

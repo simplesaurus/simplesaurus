@@ -207,6 +207,42 @@ fn org_leave() -> Result<(), String> {
     history::set_org_folder(&root, None)
 }
 
+/// The server's admin API (Settings → Organisation → Administer), with
+/// this member's key: only paths under /api/admin/.
+#[tauri::command]
+async fn server_admin(method: String, path: String, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    if !path.starts_with("/api/admin/") || path.contains("..") {
+        return Err("not an admin request".into());
+    }
+    let method = match method.as_str() {
+        "GET" => reqwest::Method::GET,
+        "POST" => reqwest::Method::POST,
+        "PATCH" => reqwest::Method::PATCH,
+        "DELETE" => reqwest::Method::DELETE,
+        _ => return Err("not an admin request".into()),
+    };
+    let (url, key) = server()?;
+    server_call(method, &path, body, &url, &key).await
+}
+
+/// A document in the organisation's folder (`path`: inside the folder),
+/// open in this app: the server's address for its room, where everyone with
+/// it open edits together.
+#[tauri::command]
+async fn org_live(path: String) -> Result<serde_json::Value, String> {
+    let (url, key) = server()?;
+    server_call(reqwest::Method::POST, "/api/org/live", Some(serde_json::json!({ "path": path })), &url, &key).await
+}
+
+/// A document in the organisation's folder as it was when last synced with
+/// the server (None: not there then): what offline edits are merged from.
+#[tauri::command(async)]
+fn org_base(path: String) -> Result<Option<String>, String> {
+    let root = library_dir()?;
+    let org = history::Hist::org(&root).ok_or("This library isn't in an organisation.")?;
+    sync::remote_text(&org, &path)
+}
+
 /// Sync the organisation's folder now.
 #[tauri::command]
 async fn org_sync() -> Result<sync::Outcome, String> {
@@ -334,6 +370,9 @@ pub fn run() {
             org_join,
             org_leave,
             org_sync,
+            server_admin,
+            org_live,
+            org_base,
             history_set_remote,
             history_versions,
             history_read,

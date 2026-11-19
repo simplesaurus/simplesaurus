@@ -34,7 +34,11 @@ try {
 }
 
 /** Sharing through a sharing server (Settings), rather than this network. */
-export const viaServer = () => !!(settings.serverUrl && settings.serverKey);
+/** Share links go through a server only when it serves the page they open.
+ *  Simplesaurus Server no longer does (it works with the app alone: the
+ *  organisation's folder replaces links across networks), so Share works on
+ *  this network. A web client on the server would turn this back on. */
+export const viaServer = () => false;
 
 const ROLE_NAME: Record<Role, string> = { host: "Host", edit: "Can edit", suggest: "Can suggest", view: "Can view" };
 const ROLE_VERB: Record<Role, string> = { host: "host", edit: "edit", suggest: "suggest edits", view: "view" };

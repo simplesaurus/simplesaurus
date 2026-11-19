@@ -29,7 +29,8 @@ import { splitForOpening } from "./format/opening";
 import { fillIn } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
-import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings } from "./settings";
+import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg } from "./settings";
+import { joinOrgDocument } from "./org-live";
 import { grammar } from "./grammar";
 import guide from "./docs/guide.md?raw";
 import { reviewSchema, stripReview } from "./review/model";
@@ -161,9 +162,30 @@ function flush(): Promise<void> {
  *  otherwise keep its screen, and everything it holds, in memory). */
 let whileOpen: (() => void)[] = [];
 
+/** The open document's room in the organisation's folder (org-live.ts). */
+let orgLive: ShareConnection | null = null;
+
+/** What a document allows: a guest's role; in the organisation's folder,
+ *  the member's role there (edit: as their own); otherwise all of it. */
+function roleFor(id: string, guest: GuestSession | null): "host" | "edit" | "suggest" | "view" {
+  if (guest) return guest.role;
+  if (settings.org && inOrgFolder(id)) return settings.org.role === "edit" ? "host" : settings.org.role;
+  return "host";
+}
+
 async function closeEditor() {
   await flush();
   for (const stop of whileOpen.splice(0)) stop();
+  if (orgLive) {
+    const live = orgLive;
+    orgLive = null;
+    try {
+      crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
+    } catch {
+      /* not connected */
+    }
+    live.close();
+  }
   // A closed document's last state goes into the history.
   if (currentId) void invoke("history_commit").catch(() => null);
   // Closing a shared document ends the sharing; guests are told. A kept
@@ -228,7 +250,7 @@ export async function openGuide() {
  *  once. It changes nothing else in the app: openEditorNow takes it on. */
 function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | null; title: string }) {
   const { builtIn, guest } = o;
-  const role = guest?.role ?? "host";
+  const role = roleFor(id, guest);
   const readOnly = builtIn || role === "view";
   const isTemplate = id.startsWith("Templates/");
 
@@ -498,7 +520,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   if (!(await mayEndSharing("open another document"))) return;
   await closeEditor();
   guest = joined ?? null;
-  const role = guest?.role ?? "host";
+  const role = roleFor(id, guest);
   readOnly = !!builtIn || role === "view";
   // The screen first (made ahead if the pointer rested on the card), then
   // the document read into it.
@@ -681,9 +703,15 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     if (role === "suggest") setSuggesting(editorView(), true);
     await new Promise((r) => setTimeout(r));
   }
+  // In the organisation's folder: edited live with whoever else has it
+  // open, and in Suggesting mode for a member who suggests.
+  if (!guest && !builtIn && currentId && inOrgFolder(currentId)) {
+    if (role === "suggest") setSuggesting(editorView(), true);
+    await joinOrgRoom(currentId, markdown, bindCollab, showPresence);
+  }
   // A document kept open on a server while this app was away: back in,
   // with everyone's changes since.
-  if (!guest && !builtIn && currentId && viaServer()) {
+  if (!guest && !builtIn && currentId && viaServer() && !inOrgFolder(currentId)) {
     const left = await keptBaseline(currentId);
     if (left !== null) await rejoinKept(currentId, markdown, left);
   }
@@ -726,6 +754,40 @@ function replaceText(text: string) {
     const doc = docFromFile(ctx, text);
     view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content));
   });
+}
+
+/** Join the room of document `id` in the organisation's folder: the room's
+ *  document (everyone's changes) becomes the document. Edits made here while
+ *  offline (the file differs from what the server last had) are merged in;
+ *  where they clash with someone's, theirs show as suggestions. Offline: the
+ *  copy here is edited, and syncs when the server is back. */
+async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnection) => void, presence: (c: ShareConnection) => void) {
+  const inner = id.slice(settings.org!.folder.length + 1);
+  let conn: ShareConnection;
+  try {
+    conn = await joinOrgDocument(inner, editorView().state.doc, () => {
+      if (orgLive !== conn) return;
+      orgLive = null;
+      crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
+      toast("Live editing stopped. Your copy keeps everything, and syncs with everyone's.");
+    });
+  } catch {
+    setStatus("Offline: editing your copy");
+    return;
+  }
+  if (currentId !== id) return conn.close();
+  orgLive = conn;
+  bind(conn);
+  presence(conn);
+  await new Promise((r) => setTimeout(r, 50));
+  const shared = currentText();
+  if (shared === fileText) return;
+  const base = await invoke<string | null>("org_base", { path: inner }).catch(() => null);
+  if (base !== null && fileText !== base) {
+    const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours: fileText, theirs: shared });
+    replaceText(m.text);
+    toast(m.conflicts ? "Your changes made offline were merged with everyone's; where they met someone else's, theirs are shown as suggestions." : "Your changes made offline were merged with everyone's.");
+  }
 }
 
 /** Rejoin a kept document: the server's copy (everyone's changes) becomes
@@ -914,6 +976,14 @@ if (guestToken) {
 
 /** After main.ts has drawn the home page. */
 export async function start() {
+  // The organisation, as the server has it now (a role may have changed).
+  if (settings.serverUrl && settings.serverKey) {
+    const before = JSON.stringify(settings.org);
+    void refreshOrg().then(
+      (org) => (JSON.stringify(org) !== before && !crepe ? void showHome() : undefined),
+      () => {},
+    );
+  }
   // A document requested (`simplesaurus open`) before the window was ready.
   const id = await invoke<string | null>("take_open_request").catch(() => null);
   if (id) await openEditor(id);

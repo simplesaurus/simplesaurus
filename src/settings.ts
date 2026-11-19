@@ -1,6 +1,7 @@
 // Preferences, stored by the backend in ~/.config/simplesaurus/config.json.
 
-import { openOverlay } from "./ui";
+import { confirm, el, onPress, openOverlay } from "./ui";
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -30,9 +31,11 @@ export interface Settings {
   history: boolean;
   /** A git remote the history syncs with ("" for none). */
   historyRemote: string;
-  /** A Simplesaurus Server to share through, and this member's access key. */
+  /** A Simplesaurus Server, and this member's access key. */
   serverUrl: string;
   serverKey: string;
+  /** The organisation on that server, as it last told us (null: none). */
+  org: OrgInfo | null;
   /** Local AI tools (local-ai-settings.ts): each needs its model downloaded. */
   aiTextPrediction: boolean;
   aiCitationPrediction: boolean;
@@ -44,7 +47,7 @@ export interface Settings {
   countReferences: boolean;
 }
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false };
 
 export let settings: Settings = { ...DEFAULTS };
 
@@ -89,6 +92,36 @@ export async function addToDictionary(word: string) {
   if (!settings.dictionary.includes(word)) await update({ dictionary: [...settings.dictionary, word] });
 }
 
+/** The member's organisation: its shared folder's name in the library, and
+ *  what they may do there and on the server. */
+export interface OrgInfo {
+  organisation: string;
+  folder: string;
+  role: "edit" | "suggest" | "view";
+  org_admin: boolean;
+  server_admin: boolean;
+}
+
+/** How the organisation's folder last synced (not kept between runs). */
+export let orgStatus: { result: string; at: number; error?: string } | null = null;
+
+/** The organisation's folder, if this library has one, and whether `id` is in it. */
+export const inOrgFolder = (id: string) => !!settings.org && id.startsWith(`${settings.org.folder}/`);
+
+/** Join (or rejoin) the server's organisation: its folder in the library,
+ *  and the member's role, which an admin may have changed. Offline, what we
+ *  knew stands. */
+export async function refreshOrg(): Promise<OrgInfo> {
+  const org = await invoke<OrgInfo>("org_join");
+  await update({ org });
+  return org;
+}
+
+void listen<{ Ok?: { result: string }; Err?: string }>("org-synced", (e) => {
+  orgStatus = { result: e.payload.Ok?.result ?? "error", at: Date.now(), error: e.payload.Err };
+  window.dispatchEvent(new CustomEvent("simplesaurus:org-sync"));
+});
+
 export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
   if (Object.keys(patch).some((k) => k.startsWith("ai"))) syncLocalAi(settings);
@@ -106,44 +139,97 @@ function applySettings() {
   window.dispatchEvent(new CustomEvent("simplesaurus:settings"));
 }
 
-/** The sharing server: its address, this member's access key, and Check. */
-function serverBox(): HTMLElement {
-  const box = document.createElement("div");
-  box.className = "sync-box";
-  const url = document.createElement("input");
+/** The server: its address, this member's access key, and Connect. */
+function serverBox(redraw: () => void): HTMLElement {
+  const box = el("div", "sync-box");
+  const url = el("input");
   url.placeholder = "https://simplesaurus.example.nz";
   url.value = settings.serverUrl;
   url.spellcheck = false;
-  const key = document.createElement("input");
+  const key = el("input");
   key.type = "password";
   key.placeholder = "Access key (plk_…)";
   key.value = settings.serverKey;
   key.autocomplete = "off";
-  const check = document.createElement("button");
-  check.className = "text-button";
-  check.textContent = "Check";
-  const status = document.createElement("div");
-  status.className = "sync-status";
-  status.textContent = settings.serverUrl ? "" : "Not set: sharing works on this network only.";
+  const connect = el("button", "secondary", settings.org ? "Connect again" : "Connect");
+  const status = el("div", "sync-status", settings.serverUrl ? "" : "Ask your organisation's admin for the address and your access key.");
   const save = () => update({ serverUrl: url.value.trim().replace(/\/+$/, ""), serverKey: key.value.trim() });
   url.addEventListener("change", () => void save());
   key.addEventListener("change", () => void save());
-  check.addEventListener("click", async () => {
+  onPress(connect, async () => {
     await save();
-    if (!settings.serverUrl) return void (status.textContent = "Not set: sharing works on this network only.");
-    status.textContent = "Checking…";
+    if (!settings.serverUrl || !settings.serverKey) return void (status.textContent = "Enter the address and your access key.");
+    status.textContent = "Connecting…";
     try {
-      const me = await invoke<{ name: string; organisation: string }>("server_check", { url: settings.serverUrl, key: settings.serverKey });
-      const org = await invoke<{ folder: string }>("org_join");
-      status.textContent = `Connected as ${me.name}, in ${me.organisation}. Its shared folder is “${org.folder}” in your library.`;
+      await invoke("server_check", { url: settings.serverUrl, key: settings.serverKey });
+      const org = await refreshOrg();
+      status.textContent = `Connected. ${org.organisation}'s documents are in the “${org.folder}” folder.`;
+      void invoke("org_sync").catch(() => {});
+      redraw();
     } catch (e) {
       status.textContent = String(e);
     }
   });
-  const line = document.createElement("div");
-  line.className = "sync-line";
-  line.append(key, check);
+  const line = el("div", "sync-line");
+  line.append(key, connect);
   box.append(url, line, status);
+  return box;
+}
+
+const ROLE_TEXT = { edit: "You can edit its documents.", suggest: "Your changes to its documents are suggestions.", view: "You can read its documents but not change them." };
+
+/** "Synced 2 minutes ago", "Offline: changes are waiting", … */
+function orgSyncText(): string {
+  if (!orgStatus) return "Syncs every minute and after each change.";
+  const ago = Math.round((Date.now() - orgStatus.at) / 60000);
+  const when = ago < 1 ? "just now" : `${ago} minute${ago === 1 ? "" : "s"} ago`;
+  if (orgStatus.result === "offline") return `Offline ${when}: your changes wait on this computer and sync when the server is back.`;
+  if (orgStatus.result === "error") return `Didn't sync ${when}: ${orgStatus.error ?? "the server refused"}.`;
+  return `Synced ${when}.`;
+}
+
+/** The organisation: who you are in it, its folder, how it syncs, and leaving. */
+function orgBox(redraw: () => void): HTMLElement {
+  const box = el("div", "sync-box");
+  const org = settings.org;
+  if (!org) {
+    box.append(el("div", "sync-status", "Not connected. Once you are, the organisation's shared folder appears in your library, and stays in step with everyone else's."));
+    return box;
+  }
+  const status = el("div", "sync-status", orgSyncText());
+  const onSync = () => (status.isConnected ? (status.textContent = orgSyncText()) : window.removeEventListener("simplesaurus:org-sync", onSync));
+  window.addEventListener("simplesaurus:org-sync", onSync);
+  const now = el("button", "text-button", "Sync now");
+  onPress(now, async () => {
+    status.textContent = "Syncing…";
+    await invoke("org_sync").catch((e) => (orgStatus = { result: "error", at: Date.now(), error: String(e) }));
+    status.textContent = orgSyncText();
+  });
+  const leave = el("button", "ghost", "Disconnect");
+  onPress(leave, async () => {
+    const ok = await confirm({
+      title: `Disconnect from ${org.organisation}?`,
+      body: [`Its documents stay in “${org.folder}” as your own, but stop syncing with everyone else's.`],
+      ok: "Disconnect",
+    });
+    if (!ok) return;
+    await invoke("org_leave");
+    await update({ org: null, serverKey: "" });
+    redraw();
+  });
+  const actions = el("div", "sync-line");
+  actions.append(now, leave);
+  if (org.org_admin || org.server_admin) {
+    const admin = el("button", "secondary", "Administer…");
+    onPress(admin, async () => (await import("./admin")).openAdmin());
+    actions.prepend(admin);
+  }
+  box.append(
+    el("div", "org-name", `${org.organisation} · “${org.folder}” folder`),
+    el("div", "sync-status", ROLE_TEXT[org.role] + (org.server_admin ? " You administer this server." : org.org_admin ? " You administer this organisation." : "")),
+    status,
+    actions,
+  );
   return box;
 }
 
@@ -194,7 +280,7 @@ function syncBox(): HTMLElement {
   if (settings.serverUrl && settings.serverKey) {
     const use = document.createElement("button");
     use.className = "text-button";
-    use.textContent = "Use the sharing server";
+    use.textContent = "Use the server";
     use.title = `Back up and sync the library on ${settings.serverUrl}`;
     use.addEventListener("click", () => {
       url.value = `${settings.serverUrl}/git/library.git`;
@@ -219,6 +305,8 @@ export function syncSummary(r: { result: string; changed: string[]; with_suggest
       return `Synced: merged ${docs} from another computer${sugg}.`;
     case "busy":
       return "A document was being edited; it will sync in a moment.";
+    case "offline":
+      return "Offline: your changes wait on this computer and sync when the remote is back.";
     default:
       return "Up to date.";
   }
@@ -458,11 +546,20 @@ function buildSettings(section?: string) {
     {
       id: "sharing",
       name: "Sharing",
-      intro: "Working on a document with other people, in their browsers.",
-      rows: () => [
-        row("Your name", "As people you share with see it, beside your cursor; and on the versions in a document's history.", nameBox),
-        row("Sharing server", "A Simplesaurus Server (your own, or one you were given a key for). With one set, Share makes links that work from any network and can keep documents open while you're away; without, sharing works on this network only.", serverBox()),
-      ],
+      intro: "Working on a document with people on this network, in their browsers.",
+      rows: () => [row("Your name", "As people you work with see it, beside your cursor; and on the versions in a document's history.", nameBox)],
+    },
+    {
+      id: "organisation",
+      name: "Organisation",
+      intro: "Working together through a Simplesaurus Server: your organisation's shared folder is in everyone's library, kept in step, and edited live when two people have a document open. It works offline too; changes sync when you're back.",
+      rows: () => {
+        // Connecting or disconnecting redraws what's known of the organisation.
+        const holder = el("div");
+        const redraw = () => holder.replaceChildren(orgBox(redraw));
+        redraw();
+        return [row("Server", "Its address, and the access key your admin gave you.", serverBox(redraw)), row("Your organisation", null, holder)];
+      },
     },
     {
       id: "local-ai",
