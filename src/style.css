@@ -23,9 +23,31 @@
   --font-sans: "Arimo", "Liberation Sans", "Helvetica Neue", Arial, system-ui, sans-serif;
   --font-serif: "Charter", "Source Serif 4", "Iowan Old Style", "Noto Serif", Georgia, serif;
   --font-mono: "DejaVu Sans Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+  /* Feature colours: review marks, highlights, code, grammar, the window. */
+  --window-edge: rgb(0 0 0 / 0.18);
+  --suggest: #137333;
+  --note-bg: #fde9b3;
+  --note-active: #fbd56b;
+  --frame: 10px;
+  --frame-shadow: 0 3px 9px 1px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.18);
+  --frame-shadow-backdrop: 0 2px 6px 1px rgb(0 0 0 / 0.18), 0 0 0 1px rgb(0 0 0 / 0.14);
+  --frame-edge: rgb(0 0 0 / 0.12);
+  --suggest-del: #c5221f;
+  --code-bg: #f6f8fa;
+  --issue-red: #d93025;
+  --issue-blue: #1a73e8;
+  --ink: 255 214 0;
+  --ink-strong: 0.55;
+  --ink-soft: 0.32;
+  --stroke-ink: 255 214 0;
+  --stroke-ink-strong: 0.75;
+  --stroke-ink-soft: 0.5;
   color-scheme: light;
 }
 
+/* Dark: following the system (no theme chosen), or chosen in Settings. The
+   two blocks must stay identical; CSS can't share one block between a media
+   query and a selector. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --app-bg: #1e1f22;
@@ -46,6 +68,23 @@
     --danger: #f28b82;
     --shadow-page: 0 1px 3px rgb(0 0 0 / 0.5);
     --shadow-pop: 0 4px 16px rgb(0 0 0 / 0.5);
+    --window-edge: rgb(255 255 255 / 0.1);
+    --suggest: #81c995;
+    --note-bg: rgb(253 214 99 / 0.22);
+    --note-active: rgb(253 214 99 / 0.45);
+    --frame-shadow: 0 3px 9px 1px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(0 0 0 / 0.7);
+    --frame-shadow-backdrop: 0 2px 6px 1px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.55);
+    --frame-edge: rgb(255 255 255 / 0.08);
+    --suggest-del: #f28b82;
+    --code-bg: #1b1c1f;
+    --issue-red: #f28b82;
+    --issue-blue: #8ab4f8;
+    --ink: 255 200 40;
+    --ink-strong: 0.38;
+    --ink-soft: 0.2;
+    --stroke-ink: 190 145 0;
+    --stroke-ink-strong: 0.6;
+    --stroke-ink-soft: 0.42;
     color-scheme: dark;
   }
 }
@@ -68,6 +107,23 @@
   --danger: #f28b82;
   --shadow-page: 0 1px 3px rgb(0 0 0 / 0.5);
   --shadow-pop: 0 4px 16px rgb(0 0 0 / 0.5);
+  --window-edge: rgb(255 255 255 / 0.1);
+  --suggest: #81c995;
+  --note-bg: rgb(253 214 99 / 0.22);
+  --note-active: rgb(253 214 99 / 0.45);
+  --frame-shadow: 0 3px 9px 1px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(0 0 0 / 0.7);
+  --frame-shadow-backdrop: 0 2px 6px 1px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.55);
+  --frame-edge: rgb(255 255 255 / 0.08);
+  --suggest-del: #f28b82;
+  --code-bg: #1b1c1f;
+  --issue-red: #f28b82;
+  --issue-blue: #8ab4f8;
+  --ink: 255 200 40;
+  --ink-strong: 0.38;
+  --ink-soft: 0.2;
+  --stroke-ink: 190 145 0;
+  --stroke-ink-strong: 0.6;
+  --stroke-ink-soft: 0.42;
   color-scheme: dark;
 }
 
@@ -594,9 +650,6 @@ html, body { background: transparent; }
   isolation: isolate;
   clip-path: inset(0 round 12px);
 }
-:root { --window-edge: rgb(0 0 0 / 0.18); }
-:root[data-theme="dark"], :root:not([data-theme="light"]) { --window-edge: rgb(255 255 255 / 0.1); }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --window-edge: rgb(0 0 0 / 0.18); } }
 :root[data-maximized="true"] #app { border-radius: 0; border: 0; clip-path: none; }
 .home { min-height: 100%; }
 .editor-page { height: 100%; }
@@ -630,11 +683,6 @@ html, body { background: transparent; }
 
 /* --------------------------------------------------- suggestions & notes */
 
-:root { --suggest: #137333; --note-bg: #fde9b3; --note-active: #fbd56b; }
-:root[data-theme="dark"] { --suggest: #81c995; --note-bg: rgb(253 214 99 / 0.22); --note-active: rgb(253 214 99 / 0.45); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --suggest: #81c995; --note-bg: rgb(253 214 99 / 0.22); --note-active: rgb(253 214 99 / 0.45); }
-}
 
 .milkdown ins.suggest-add { color: var(--suggest); text-decoration: underline; text-decoration-color: var(--suggest); text-underline-offset: 2px; }
 .milkdown del.suggest-del { color: var(--suggest); text-decoration: line-through; text-decoration-color: var(--suggest); }
@@ -962,24 +1010,6 @@ body:has(.dialog-overlay) .editor-root { overflow: hidden; }
 
 /* As Firefox does on GNOME: the visible window sits inside a transparent
    margin that carries its shadow; the margin is also the resize area. */
-:root {
-  --frame: 10px;
-  --frame-shadow: 0 3px 9px 1px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.18);
-  --frame-shadow-backdrop: 0 2px 6px 1px rgb(0 0 0 / 0.18), 0 0 0 1px rgb(0 0 0 / 0.14);
-  --frame-edge: rgb(0 0 0 / 0.12);
-}
-:root[data-theme="dark"] {
-  --frame-shadow: 0 3px 9px 1px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(0 0 0 / 0.7);
-  --frame-shadow-backdrop: 0 2px 6px 1px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.55);
-  --frame-edge: rgb(255 255 255 / 0.08);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --frame-shadow: 0 3px 9px 1px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(0 0 0 / 0.7);
-    --frame-shadow-backdrop: 0 2px 6px 1px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.55);
-    --frame-edge: rgb(255 255 255 / 0.08);
-  }
-}
 #app {
   position: fixed;
   inset: var(--frame);
@@ -1030,9 +1060,6 @@ body::before {
 .milkdown .review-margin .rcard-cancel:hover { background: var(--accent-soft); }
 
 /* Suggested deletions in red, additions in green. */
-:root { --suggest-del: #c5221f; }
-:root[data-theme="dark"] { --suggest-del: #f28b82; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --suggest-del: #f28b82; } }
 .milkdown del.suggest-del { color: var(--suggest-del); text-decoration-color: var(--suggest-del); }
 .milkdown del.review-active, .milkdown .review-active del { background: rgb(197 34 31 / 0.1); }
 
@@ -1049,24 +1076,8 @@ body::before {
 }
 @keyframes mark-exit-in { from { opacity: 0; } }
 
-/* Code blocks (and diagrams) get the same tint as inline code, so it's clear
-   where they start and end. */
-.milkdown .milkdown-code-block {
-  background: var(--crepe-color-inline-area);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 6px 16px 14px;
-}
-.milkdown .milkdown-code-block .cm-editor,
-.milkdown .milkdown-code-block .cm-gutters,
-.milkdown .milkdown-code-block .cm-panel { background: transparent; }
-.milkdown .milkdown-code-block.selected { outline: 2px solid var(--accent-soft-strong); outline-offset: 1px; }
-
 /* Code blocks (and diagrams) get their own soft tint and edge, so it's clear
    where they start and end. */
-:root { --code-bg: #f6f8fa; }
-:root[data-theme="dark"] { --code-bg: #1b1c1f; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --code-bg: #1b1c1f; } }
 .milkdown .milkdown-code-block {
   background: var(--code-bg);
   border: 1px solid var(--border);
@@ -1076,6 +1087,7 @@ body::before {
 .milkdown .milkdown-code-block .cm-editor,
 .milkdown .milkdown-code-block .cm-gutters,
 .milkdown .milkdown-code-block .cm-panel { background: transparent; }
+.milkdown .milkdown-code-block.selected { outline: 2px solid var(--accent-soft-strong); outline-offset: 1px; }
 
 /* Diagrams are drawings, not code: no syntax colouring. */
 .milkdown .diagram-block .cm-line,
@@ -1271,9 +1283,6 @@ body::before {
 
 /* ------------------------------------------------- spelling and grammar */
 
-:root { --issue-red: #d93025; --issue-blue: #1a73e8; }
-:root[data-theme="dark"] { --issue-red: #f28b82; --issue-blue: #8ab4f8; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --issue-red: #f28b82; --issue-blue: #8ab4f8; } }
 .milkdown .grammar-issue {
   text-decoration-line: underline;
   text-decoration-style: wavy;
@@ -1313,11 +1322,6 @@ body::before {
    uneven ends. Each wrapped line gets its own stroke. The negative margin and
    equal padding let the ink run past the words without moving them. Used for
    notes and for your own highlights (<mark>). */
-:root { --ink: 255 214 0; --ink-strong: 0.55; --ink-soft: 0.32; }
-:root[data-theme="dark"] { --ink: 255 200 40; --ink-strong: 0.38; --ink-soft: 0.2; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --ink: 255 200 40; --ink-strong: 0.38; --ink-soft: 0.2; }
-}
 .milkdown span.note,
 .milkdown mark.highlight,
 .milkdown code:has(> mark.highlight) {
@@ -1376,17 +1380,13 @@ body::before {
   background-image:
     linear-gradient(100deg, rgb(var(--ink) / 0.15) 0%, rgb(var(--ink) / var(--ink-strong)) 1.5%, rgb(var(--ink) / var(--ink-soft)) 6%, rgb(var(--ink) / var(--ink-soft)) 93%, rgb(var(--ink) / var(--ink-strong)) 98%, rgb(var(--ink) / 0.2) 100%),
     linear-gradient(181deg, rgb(var(--ink) / 0) 0%, rgb(var(--ink) / 0.2) 14%, rgb(var(--ink) / 0) 32%, rgb(var(--ink) / 0) 72%, rgb(var(--ink) / 0.16) 90%, rgb(var(--ink) / 0) 100%);
-  --ink-strong: 0.75;
-  --ink-soft: 0.5;
+  --ink: var(--stroke-ink);
+  --ink-strong: var(--stroke-ink-strong);
+  --ink-soft: var(--stroke-ink-soft);
 }
 /* Strokes differ a little from line to line, as by hand. */
 .selection-stroke.v1 { border-radius: 0.35em 0.6em 0.3em 0.65em / 0.45em 0.5em 0.4em 0.55em; transform: rotate(-0.25deg); }
 .selection-stroke.v2 { border-radius: 0.6em 0.4em 0.5em 0.25em / 0.55em 0.3em 0.5em 0.45em; transform: rotate(0.2deg) translateY(0.5px); }
-/* On a dark page: a deeper amber, still behind the light text. */
-:root[data-theme="dark"] .selection-stroke { --ink: 190 145 0; --ink-strong: 0.6; --ink-soft: 0.42; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .selection-stroke { --ink: 190 145 0; --ink-strong: 0.6; --ink-soft: 0.42; }
-}
 /* Inline code: a tint of the text colour rather than a light fill, so the
    selection ink (behind it) shows through. */
 .milkdown .ProseMirror code { background: color-mix(in srgb, var(--text) 7%, transparent); }
