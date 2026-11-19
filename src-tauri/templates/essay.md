@@ -20,7 +20,7 @@
 
 ## <Third point>
 
-*Optional: a third point if the argument needs it. Delete if two carry it.*
+*Optional: a third point if the argument needs it. Delete if two are enough.*
 
 ## Counter-argument
 

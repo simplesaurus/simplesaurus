@@ -12,7 +12,7 @@
 
 ## Scope and method
 
-*Exactly what was reviewed (commit, files, tickets) and what was not; how (reading, running tests, tools).*
+*What was reviewed (commit, files, tickets) and what was not; how (reading, running tests, tools).*
 
 ## How it works
 

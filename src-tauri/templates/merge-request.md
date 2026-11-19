@@ -26,7 +26,7 @@
 
 ## Decisions
 
-*Optional: the choices a reviewer might question. For each, in bold, what you chose, then why, the alternative you turned down and what it would have cost. Give the numbers that decided it. Delete this section when the change holds no real choices.*
+*Optional: the choices a reviewer might question. For each, in bold, what you chose, then why, the alternative you turned down and what it would have cost. Give the numbers that decided it. Delete this section when there are none.*
 
 ## How it was tested
 

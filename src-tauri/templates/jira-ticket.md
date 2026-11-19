@@ -18,7 +18,7 @@
 
 ## Example
 
-*Optional: the input and the output, verbatim. Real strings, real configuration, real log lines and error messages, never paraphrased. An example beats any explanation of one.*
+*Optional: the input and the output, verbatim. Real strings, real configuration, real log lines and error messages, never paraphrased.*
 
 ## Terminology
 
@@ -26,11 +26,11 @@
 
 ## Cause
 
-*What is actually wrong, found by reading the code, in one short paragraph. Name the cause, not the symptom someone saw. Required for a bug, expected for a task; delete it for a story or an epic.*
+*What is wrong, found by reading the code, in one short paragraph. Name the cause, not the symptom someone saw. Required for a bug, expected for a task; delete it for a story or an epic.*
 
 ## Options
 
-*Optional: only when a real choice survived a design discussion. The cost of each, and the one you prefer. Never a menu written for the occasion: if there's a choice nobody has made, settle it before filing.*
+*Optional: only when a design discussion left a real choice open. The cost of each, and the one you prefer. Do not invent options for the ticket: settle an open choice before filing.*
 
 ## Unknowns
 

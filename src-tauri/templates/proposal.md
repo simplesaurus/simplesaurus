@@ -20,7 +20,7 @@
 
 ## Proposal
 
-*The design. Start with a paragraph a non-specialist can follow, then the detail: components, data, interfaces, the order things happen. A diagram of how the parts connect usually earns its place. Explain why each significant choice was made.*
+*The design. Start with a paragraph a non-specialist can follow, then the detail: components, data, interfaces, the order things happen. A diagram of how the parts connect usually helps. Explain why each significant choice was made.*
 
 ## Alternatives considered
 

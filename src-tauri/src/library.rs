@@ -70,6 +70,14 @@ const OLD_TEMPLATES: &[(&str, &str, Option<&str>)] = &[
     ("meeting-notes.md", include_str!("../templates/old/meeting-notes.md"), None),
     ("spike-report.md", include_str!("../templates/old/spike-report.md"), None),
     ("status-report.md", include_str!("../templates/old/status-report.md"), None),
+    // Before the plain-English pass (unopus), 20 November 2026.
+    ("decision-record.md", include_str!("../templates/old/decision-record-2.md"), None),
+    ("essay.md", include_str!("../templates/old/essay.md"), None),
+    ("jira-ticket.md", include_str!("../templates/old/jira-ticket.md"), None),
+    ("merge-request.md", include_str!("../templates/old/merge-request.md"), None),
+    ("proposal.md", include_str!("../templates/old/proposal.md"), None),
+    ("reflection.md", include_str!("../templates/old/reflection.md"), None),
+    ("review.md", include_str!("../templates/old/review.md"), None),
 ];
 
 /// Bring a library's templates up to date with this version's built-ins.
@@ -729,6 +737,21 @@ mod template_tests {
         update_templates(&d).unwrap();
         assert!(!d.join("essay.md").exists());
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn every_old_version_left_unedited_becomes_the_current_one() {
+        for (i, (name, old, renamed)) in OLD_TEMPLATES.iter().enumerate() {
+            let d = dir(&format!("each-old-{i}"));
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join(name), old).unwrap();
+            fs::write(d.join(".builtin"), format!("{name}\n")).unwrap();
+            update_templates(&d).unwrap();
+            let now = fs::read_to_string(d.join(renamed.unwrap_or(name))).unwrap();
+            let current = STARTER_TEMPLATES.iter().find(|(n, _)| n == &renamed.unwrap_or(name)).unwrap().1;
+            assert_eq!(now, current, "{name}");
+            fs::remove_dir_all(&d).unwrap();
+        }
     }
 
     #[test]

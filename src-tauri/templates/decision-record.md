@@ -12,7 +12,7 @@
 
 ## Context
 
-*The situation and the forces at play, stated neutrally: constraints, requirements, what prompted the decision now. Cite evidence.*
+*The situation, stated neutrally: constraints, requirements, what prompted the decision now. Cite evidence.*
 
 ## Decision drivers
 

@@ -20,7 +20,7 @@
 
 ## Analysis
 
-*Why things went as they did, drawing on theory, course material or published work (cited). This is the heart of the reflection.*
+*Why things went as they did, drawing on theory, course material or published work (cited). This is the most important section.*
 
 ## Conclusion
 
