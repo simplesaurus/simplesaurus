@@ -19,9 +19,9 @@
   --danger: #c5221f;
   --shadow-page: 0 1px 3px rgb(60 64 67 / 0.15), 0 1px 1px rgb(60 64 67 / 0.08);
   --shadow-pop: 0 2px 6px 2px rgb(60 64 67 / 0.15), 0 1px 2px rgb(60 64 67 / 0.3);
-  --font-ui: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, Roboto, sans-serif;
-  --font-sans: "Arimo Variable", "Arimo", "Liberation Sans", "Helvetica Neue", Arial, system-ui, sans-serif;
-  --font-serif: "Source Serif 4 Variable", "Charter", "Source Serif 4", "Iowan Old Style", "Noto Serif", Georgia, serif;
+  --font-ui: "Inter Variable", system-ui, sans-serif;
+  --font-sans: "Arimo Variable", sans-serif;
+  --font-serif: "Source Serif 4 Variable", serif;
   --font-mono: "DejaVu Sans Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
   /* Feature colours: review marks, highlights, code, grammar, the window. */
   --window-edge: rgb(0 0 0 / 0.18);
@@ -369,6 +369,12 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 /* The home page's frame in index.html, drawn before the app's code runs;
    a guest's share link has no home page. */
 .guest-link .launch-frame { display: none; }
+.launch-logo { width: 26px; height: 26px; border-radius: 6px; background: var(--accent); }
+/* (Room for what the frame leaves out: the bar's buttons, the template
+   names, the folder tabs.) */
+.launch-bar-end { width: 228px; }
+.launch-frame .template-strip { min-height: 234px; }
+.launch-frame .folder-row { height: 42px; }
 
 /* Loading placeholders (STYLE.md: Loading): grey bars where content is coming. */
 .placeholder { display: flex; flex-direction: column; gap: 14px; }

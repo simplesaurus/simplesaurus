@@ -77,8 +77,9 @@ Rules:
   for documents; `@fontsource-variable` packages, imported in main.ts), so
   they're the same on every computer and nothing is looked up among the
   computer's own fonts: in WebKitGTK each font named but not installed
-  slowed the first frame. A new font: ship it too, or put it after the
-  shipped one in its list.
+  slowed the first frame. So each list is the shipped font, then only a
+  generic family (`sans-serif`, `serif`) for characters it hasn't got. A
+  new font: ship it too.
 - **UI:** `--font-ui` (Inter), 14px. Panels 13–13.5px, captions 12–12.5px.
 - **Section labels in panels:** 12px, uppercase, `letter-spacing: 0.04em`,
   `--muted`.

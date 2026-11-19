@@ -44,9 +44,11 @@ Things to come back to as Simplesaurus's dependencies move on.
   name but the computer hasn't got made the first frame slower, the more
   fonts installed the slower (a second on a laptop with many). So the
   interface and document fonts ship with the app (STYLE.md: Type).
-- **The first frame** is the home page as it last settled, kept in the
-  window's storage (home.ts `keepForLaunch`, shown by index.html), or a
-  plain frame the first time. It's drawn before the app's code runs.
+- **The first frame** is the home page's outline in index.html (the same
+  classes as home.ts, almost no text), drawn before the app's code runs.
+  Tried and dropped: showing a saved copy of the home page instead. Its
+  text had to be drawn before the shipped fonts were in, which made both
+  the first frame and the home page later in WebKit.
 - **Known cost:** adding each piece of a long document as it opens takes
   50–300 ms in WebKit (Crepe's components for code blocks, lists and
   tables; ProseMirror re-syncing the selection). Smaller pieces don't
