@@ -823,6 +823,9 @@ export const pagination = $prose(
           },
           destroy: () => {
             unshift();
+            // The layer outlives the editor (one for all): it mustn't keep the old page.
+            clearLineBreaks(view.dom);
+            gapLayer.remove();
             ro.disconnect();
             widthWatch.disconnect();
             setPageZoom(1);

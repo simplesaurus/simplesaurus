@@ -155,8 +155,13 @@ function flush(): Promise<void> {
   return saving;
 }
 
+/** What to stop when the open document closes (watchers that would
+ *  otherwise keep its screen, and everything it holds, in memory). */
+let whileOpen: (() => void)[] = [];
+
 async function closeEditor() {
   await flush();
+  for (const stop of whileOpen.splice(0)) stop();
   // A closed document's last state goes into the history.
   if (currentId) void invoke("history_commit").catch(() => null);
   // Closing a shared document ends the sharing; guests are told. A kept
@@ -642,10 +647,10 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   loading.remove();
   // The attachments panel as it was left for this document.
   attachCount();
-  const unwatchAttachments = onAttachmentsChange(() => (attachBtn.isConnected ? attachCount() : unwatchAttachments()));
+  // (Stopped when the document closes: each holds this document's screen.)
+  whileOpen.push(onAttachmentsChange(attachCount));
   // Counts and button states as the document and panels change.
-  const unwatchDoc = onDocChange(() => (attachBtn.isConnected ? attachCount() : unwatchDoc()));
-  const unwatchPanels = onPanelsChange(() => (attachBtn.isConnected ? attachCount() : unwatchPanels()));
+  whileOpen.push(onDocChange(attachCount), onPanelsChange(attachCount));
   if (!builtIn && currentId && wasOpen(currentId)) {
     void openAttachments(editorView(), currentId);
     attachBtn.classList.add("on");
