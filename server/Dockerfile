@@ -2,25 +2,16 @@
 #   docker build -f server/Dockerfile -t simplesaurus-server .
 #   docker run -d --name simplesaurus -p 8080:8080 -v simplesaurus-data:/data \
 #     -e SIMPLESAURUS_PUBLIC_URL=https://simplesaurus.example.nz simplesaurus-server
-#   docker exec simplesaurus simplesaurus-server add-member "Your name" --data /data
+#   docker exec simplesaurus simplesaurus-server setup "Organisation" "Your name"
 
-# 1. The web app (the page guests see).
-FROM node:24-slim AS web
-WORKDIR /src
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
-COPY . .
-RUN npx vite build
-
-# 2. The server, with the web app built in.
+# 1. The server (no web pages: only the Simplesaurus app talks to it).
 FROM rust:1-slim AS server
 WORKDIR /src
 COPY relay relay
 COPY server server
-COPY --from=web /src/dist dist
 RUN cargo build --release --manifest-path server/Cargo.toml
 
-# 3. Just the program.
+# 2. Just the program.
 FROM debian:stable-slim
 # git serves members' library backups (git http-backend).
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*

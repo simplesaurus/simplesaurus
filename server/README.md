@@ -8,14 +8,16 @@ Two jobs for its members:
 ## Run it
 
 ```sh
-cargo build --release              # needs the web app built first: npm run build (at the top)
-./target/release/simplesaurus-server add-member "Ollie" --data ./data    # prints the access key, once
+cargo build --release
+./target/release/simplesaurus-server setup "Acme" "Ollie" --data ./data     # the first organisation and its admin; prints the access key, once
 ./target/release/simplesaurus-server serve --data ./data --listen 0.0.0.0:8080 --public-url https://simplesaurus.example.nz
 ```
 
 Or with Docker: see the comments at the top of `Dockerfile`.
 
-In Simplesaurus: **Settings → Sharing server**, enter the address and the access key, and **Check**. From then on, **Share** makes links that work from any network. For backup, **Settings → Sync with → Use the sharing server**.
+In Simplesaurus: **Settings → Server**, enter the address and the access key, and **Check**.
+
+The server serves no web pages: only the Simplesaurus app talks to it.
 
 ## HTTPS and reaching it from outside
 
@@ -27,12 +29,17 @@ cloudflared tunnel --url http://localhost:8080      # quick test address
 
 For a lasting address, create a named tunnel for a hostname on your domain (Cloudflare's docs), and start the server with `--public-url https://that-hostname`.
 
-## Members
+## Organisations and members
+
+One server holds any number of organisations. Each member belongs to one, and has a role in its shared folder: **edit** (the default), **suggest** or **view**. An organisation admin manages its members; a server admin manages everything.
 
 | Command | |
 | --- | --- |
-| `simplesaurus-server add-member "Name"` | Adds a member and prints their access key (shown once; only its SHA-256 is stored) |
+| `simplesaurus-server setup "Organisation" "Name"` | The first organisation, and its first member as admin of it and of the server |
+| `simplesaurus-server add-org "Name"` | Another organisation |
+| `simplesaurus-server add-member "Name" [--org "Organisation"] [--role edit\|suggest\|view] [--admin]` | Adds a member and prints their access key (shown once; only its SHA-256 is stored). `--admin` makes them an admin of their organisation |
+| `simplesaurus-server new-key "Name"` | A new access key; the old one stops working |
 | `simplesaurus-server remove-member "Name"` | Their key stops working |
-| `simplesaurus-server members` | Lists members |
+| `simplesaurus-server members` | Lists organisations and their members |
 
-All take `--data <folder>` (or `SIMPLESAURUS_DATA`). Members can each share up to 50 documents at once; rooms whose host never connects close after two minutes.
+All take `--data <folder>` (or `SIMPLESAURUS_DATA`). A server from before organisations has its members moved into one called "Members" on first start, the first of them its admin.

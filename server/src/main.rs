@@ -8,11 +8,20 @@
 //! library). The server keeps no documents: a room ends when its host
 //! leaves.
 //!
+//! Members belong to an organisation (state.rs), whose shared folder they
+//! all have in their apps. The server serves no web pages: only the
+//! Simplesaurus app talks to it.
+//!
 //! Usage:
+//!   simplesaurus-server setup "Organisation" "Your name"   the first organisation and its admin
 //!   simplesaurus-server serve [--listen 0.0.0.0:8080] [--data ./data] [--public-url https://simplesaurus.example.nz]
-//!   simplesaurus-server add-member "Name"      prints the new member's access key (shown once)
+//!   simplesaurus-server add-org "Name"
+//!   simplesaurus-server add-member "Name" [--org "Organisation"] [--role edit|suggest|view] [--admin]
+//!   simplesaurus-server new-key "Name"          a new access key (the old one stops working)
 //!   simplesaurus-server remove-member "Name"
 //!   simplesaurus-server members
+//!
+//! Access keys are printed once and stored only as their SHA-256.
 //!
 //! HTTPS: run it behind something that provides it (Cloudflare Tunnel,
 //! Caddy, nginx); `--public-url` is the address people use.
@@ -25,86 +34,34 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use include_dir::{include_dir, Dir};
 
 mod backup;
+mod state;
+use state::{Member, Role, Store};
 use simplesaurus_relay::{BoxFuture, Relay, Site};
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-
-/// The web app (the same page the desktop app shows), built in.
-static WEB: Dir = include_dir!("$CARGO_MANIFEST_DIR/../dist");
 
 /// Rooms one member may have open at once.
 const ROOMS_PER_MEMBER: usize = 50;
 
-#[derive(Serialize, Deserialize, Clone)]
-struct Member {
-    name: String,
-    /// SHA-256 of the access key: the key itself is never stored.
-    key_sha256: String,
-    created: u64,
-}
-
-fn members_file(data: &Path) -> PathBuf {
-    data.join("members.json")
-}
-
-fn load_members(data: &Path) -> Vec<Member> {
-    std::fs::read_to_string(members_file(data)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-
-fn save_members(data: &Path, members: &[Member]) -> std::io::Result<()> {
-    std::fs::create_dir_all(data)?;
-    // Written beside, then moved into place: a crash never loses the list.
-    let file = members_file(data);
-    let tmp = file.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(members).unwrap())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-    }
-    std::fs::rename(&tmp, &file)
-}
-
-fn sha256(s: &str) -> String {
-    Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn new_key() -> String {
-    let mut b = [0u8; 24];
-    rand::thread_rng().fill_bytes(&mut b);
-    format!("plk_{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
-}
-
 // ---------------------------------------------------------------- the site
 
-struct WebSite;
+/// No web pages: a browser that opens a link is told to use the app.
+struct NoSite;
 
-impl Site for WebSite {
-    fn asset(&self, path: String) -> BoxFuture<Response> {
-        Box::pin(async move {
-            let clean = path.split('?').next().unwrap_or(&path).trim_start_matches('/');
-            let clean = if clean.is_empty() { "index.html" } else { clean };
-            match WEB.get_file(clean) {
-                Some(f) => {
-                    let mime = mime_guess::from_path(clean).first_or_octet_stream();
-                    let cache = if clean.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
-                    Response::builder().header(header::CONTENT_TYPE, mime.as_ref()).header(header::CACHE_CONTROL, cache).body(Body::from(f.contents())).unwrap()
-                }
-                None => StatusCode::NOT_FOUND.into_response(),
-            }
-        })
+const USE_THE_APP: &str = r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Simplesaurus</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f5f6f8;color:#1f2328}main{max-width:28rem;padding:2rem}</style></head>
+<body><main><h1>Open this in Simplesaurus</h1><p>This server works with the Simplesaurus app, not in a browser. Ask the person who shared it to invite you to their organisation, or to share it on their local network.</p></main></body></html>"#;
+
+impl Site for NoSite {
+    fn asset(&self, _path: String) -> BoxFuture<Response> {
+        Box::pin(async { (StatusCode::NOT_FOUND, axum::response::Html(USE_THE_APP)).into_response() })
     }
 
     fn api(&self, _room: String, cmd: String, _args: serde_json::Value) -> BoxFuture<Result<serde_json::Value, (StatusCode, String)>> {
-        // Lookups (citations from a web address, …) run on the host's
-        // computer on the local network; this server doesn't fetch pages.
         Box::pin(async move { Err((StatusCode::NOT_IMPLEMENTED, format!("{} isn't available through this server", cmd.replace('_', " ")))) })
     }
 }
@@ -115,6 +72,7 @@ impl Site for WebSite {
 struct App {
     relay: Relay,
     data: PathBuf,
+    store: Arc<Store>,
     public_url: Arc<Mutex<Option<String>>>,
 }
 
@@ -124,10 +82,8 @@ impl App {
         let auth = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("");
         // "Bearer <key>", as the app sends it.
         let key = auth.strip_prefix("Bearer ").unwrap_or("").trim();
-        let hash = sha256(key);
-        load_members(&self.data)
-            .into_iter()
-            .find(|m| !key.is_empty() && m.key_sha256 == hash)
+        self.store
+            .member_by_key(key)
             .ok_or_else(|| (StatusCode::UNAUTHORIZED, "That access key isn't one this server knows. Ask its administrator for one.").into_response())
     }
 
@@ -170,7 +126,10 @@ fn room_key(member: &Member, doc: &str) -> String {
 
 async fn me(State(app): State<App>, headers: HeaderMap) -> Response {
     match app.member(&headers) {
-        Ok(m) => Json(serde_json::json!({ "name": m.name, "server": env!("CARGO_PKG_VERSION") })).into_response(),
+        Ok(m) => {
+            let org = app.store.org(&m.org).map(|o| o.name).unwrap_or_default();
+            Json(serde_json::json!({ "name": m.name, "organisation": org, "role": m.role, "org_admin": m.org_admin, "server_admin": m.server_admin, "server": env!("CARGO_PKG_VERSION") })).into_response()
+        }
         Err(r) => r,
     }
 }
@@ -223,7 +182,7 @@ fn router(app: App) -> Router {
         .route("/git/{*path}", axum::routing::any(git).layer(axum::extract::DefaultBodyLimit::max(backup::MAX_PUSH)))
         .route("/healthz", get(|| async { "ok" }))
         .with_state(app.clone());
-    api.merge(app.relay.router(Arc::new(WebSite)))
+    api.merge(app.relay.router(Arc::new(NoSite)))
 }
 
 // ---------------------------------------------------------------- commands
@@ -232,99 +191,144 @@ fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
+/// The access key, with where it goes.
+fn show_key(name: &str, key: &str) {
+    println!("{name}'s access key (shown only now; enter it in Simplesaurus → Settings → Server):\n\n  {key}\n");
+}
+
+fn open_store(data: &std::path::Path) -> Store {
+    Store::open(data).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1)
+    })
+}
+
+/// Run a command's result: print it, or the error and exit 1.
+fn done(r: Result<(), String>) {
+    if let Err(e) = r {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = PathBuf::from(arg(&args, "--data").or_else(|| std::env::var("SIMPLESAURUS_DATA").ok()).unwrap_or_else(|| "data".into()));
+    let name = || args.get(1).filter(|n| !n.starts_with("--")).cloned();
     match args.first().map(String::as_str) {
-        Some("add-member") => {
-            let Some(name) = args.get(1).filter(|n| !n.starts_with("--")) else { return eprintln!("add-member needs a name: simplesaurus-server add-member \"Ollie\"") };
-            let mut members = load_members(&data);
-            if members.iter().any(|m| &m.name == name) {
-                return eprintln!("There is already a member called {name}. Remove them first to give a new key.");
-            }
-            let key = new_key();
-            let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-            members.push(Member { name: name.clone(), key_sha256: sha256(&key), created });
-            save_members(&data, &members).expect("couldn't save the members file");
-            println!("Added {name}. Their access key (shown only now; enter it in Simplesaurus → Settings → Sharing server):\n\n  {key}\n");
-        }
-        Some("remove-member") => {
-            let Some(name) = args.get(1) else { return eprintln!("remove-member needs a name") };
-            let mut members = load_members(&data);
-            let before = members.len();
-            members.retain(|m| &m.name != name);
-            save_members(&data, &members).expect("couldn't save the members file");
-            println!("{}", if members.len() < before { format!("Removed {name}: their key no longer works.") } else { format!("No member called {name}.") });
-        }
+        Some("setup") => done((|| {
+            let (Some(org), Some(person)) = (name(), args.get(2).filter(|n| !n.starts_with("--"))) else {
+                return Err("setup needs an organisation and your name: simplesaurus-server setup \"Acme\" \"Ollie\"".into());
+            };
+            let key = open_store(&data).setup(&org, person)?;
+            println!("Set up {org}, with {person} as its admin and the server's.");
+            show_key(person, &key);
+            Ok(())
+        })()),
+        Some("add-org") => done((|| {
+            let org = open_store(&data).add_org(&name().ok_or("add-org needs a name")?)?;
+            println!("Added the organisation {}.", org.name);
+            Ok(())
+        })()),
+        Some("add-member") => done((|| {
+            let person = name().ok_or("add-member needs a name: simplesaurus-server add-member \"Sam\" --org \"Acme\"")?;
+            let store = open_store(&data);
+            // The organisation: as given, or the only one there is.
+            let org = match arg(&args, "--org") {
+                Some(o) => o,
+                None => match store.orgs().as_slice() {
+                    [only] => only.id.clone(),
+                    [] => return Err("Set the server up first: simplesaurus-server setup \"Organisation\" \"Your name\"".into()),
+                    _ => return Err("Which organisation? Add --org \"Name\".".into()),
+                },
+            };
+            let role = arg(&args, "--role").map(|r| Role::parse(&r)).transpose()?.unwrap_or_default();
+            let admin = args.iter().any(|a| a == "--admin");
+            let key = store.add_member(&person, &org, role, admin, false)?;
+            println!("Added {person}.");
+            show_key(&person, &key);
+            Ok(())
+        })()),
+        Some("new-key") => done((|| {
+            let person = name().ok_or("new-key needs a name")?;
+            let key = open_store(&data).new_member_key(&person)?;
+            println!("{person}'s old key no longer works.");
+            show_key(&person, &key);
+            Ok(())
+        })()),
+        Some("remove-member") => done((|| {
+            let person = name().ok_or("remove-member needs a name")?;
+            open_store(&data).remove_member(&person)?;
+            println!("Removed {person}: their key no longer works.");
+            Ok(())
+        })()),
         Some("members") => {
-            for m in load_members(&data) {
-                println!("{}", m.name);
+            let store = open_store(&data);
+            for o in store.orgs() {
+                println!("{}", o.name);
+                for m in store.members(Some(&o.id)) {
+                    let roles = [m.server_admin.then_some("server admin"), m.org_admin.then_some("admin")].into_iter().flatten().collect::<Vec<_>>();
+                    println!("  {}  ({}{}{})", m.name, m.role.as_str(), if roles.is_empty() { "" } else { ", " }, roles.join(", "));
+                }
             }
         }
-        Some("serve") | None => {
-            let listen = arg(&args, "--listen").or_else(|| std::env::var("SIMPLESAURUS_LISTEN").ok()).unwrap_or_else(|| "0.0.0.0:8080".into());
-            let public_url = arg(&args, "--public-url").or_else(|| std::env::var("SIMPLESAURUS_PUBLIC_URL").ok());
-            if load_members(&data).is_empty() {
-                eprintln!("No members yet: add one with  simplesaurus-server add-member \"Your name\" --data {}", data.display());
-            }
-            let app = App { relay: Relay::default(), data: data.clone(), public_url: Arc::new(Mutex::new(public_url)) };
-            // Kept documents: loaded now, saved every few seconds.
-            app.relay.keep_in(data.join("rooms"));
-            let saver = app.relay.clone();
-            tokio::spawn(async move {
-                loop {
-                    tokio::time::sleep(Duration::from_secs(3)).await;
-                    saver.save_kept();
-                }
-            });
-            // Rooms whose host never connected close after two minutes.
-            let relay = app.relay.clone();
-            tokio::spawn(async move {
-                loop {
-                    tokio::time::sleep(Duration::from_secs(30)).await;
-                    relay.reap(Duration::from_secs(120));
-                }
-            });
-            let final_save = app.relay.clone();
-            let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("couldn't listen on {listen}: {e}"));
-            println!("Simplesaurus Server {} listening on {listen}", env!("CARGO_PKG_VERSION"));
-            axum::serve(listener, router(app))
-                .with_graceful_shutdown(async {
-                    // Ctrl+C, or a stop from Docker or systemd (SIGTERM).
-                    #[cfg(unix)]
-                    {
-                        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signals");
-                        tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
-                    }
-                    #[cfg(not(unix))]
-                    let _ = tokio::signal::ctrl_c().await;
-                })
-                .await
-                .unwrap();
-            final_save.save_kept();
-        }
-        Some(other) => eprintln!("Unknown command {other}. Commands: serve, add-member, remove-member, members"),
+        Some("serve") | None => serve(&args, data).await,
+        Some(other) => eprintln!("Unknown command {other}. Commands: setup, serve, add-org, add-member, new-key, remove-member, members"),
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keys_are_long_random_and_stored_only_as_hashes() {
-        let (a, b) = (new_key(), new_key());
-        assert!(a.starts_with("plk_") && a.len() == 52 && a != b);
-        let dir = std::env::temp_dir().join(format!("simplesaurus-server-{}", std::process::id()));
-        save_members(&dir, &[Member { name: "A".into(), key_sha256: sha256(&a), created: 0 }]).unwrap();
-        let text = std::fs::read_to_string(members_file(&dir)).unwrap();
-        assert!(!text.contains(&a) && text.contains(&sha256(&a)));
-        std::fs::remove_dir_all(&dir).unwrap();
+async fn serve(args: &[String], data: PathBuf) {
+    let listen = arg(args, "--listen").or_else(|| std::env::var("SIMPLESAURUS_LISTEN").ok()).unwrap_or_else(|| "0.0.0.0:8080".into());
+    let public_url = arg(args, "--public-url").or_else(|| std::env::var("SIMPLESAURUS_PUBLIC_URL").ok());
+    let store = Arc::new(open_store(&data));
+    if store.orgs().is_empty() {
+        eprintln!("Not set up yet: simplesaurus-server setup \"Organisation\" \"Your name\" --data {}", data.display());
     }
-
-    #[test]
-    fn the_web_app_is_built_in() {
-        assert!(WEB.get_file("index.html").is_some(), "build the web app first: npm run build");
-    }
+    let app = App { relay: Relay::default(), data: data.clone(), store: store.clone(), public_url: Arc::new(Mutex::new(public_url)) };
+    // Kept documents: loaded now, saved every few seconds.
+    app.relay.keep_in(data.join("rooms"));
+    let saver = app.relay.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            saver.save_kept();
+        }
+    });
+    // When members were last seen: saved once a minute.
+    let seen = store.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            seen.save_seen();
+        }
+    });
+    // Rooms whose host never connected close after two minutes.
+    let relay = app.relay.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            relay.reap(Duration::from_secs(120));
+        }
+    });
+    let final_save = app.relay.clone();
+    let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("couldn't listen on {listen}: {e}"));
+    println!("Simplesaurus Server {} listening on {listen}", env!("CARGO_PKG_VERSION"));
+    axum::serve(listener, router(app))
+        .with_graceful_shutdown(async {
+            // Ctrl+C, or a stop from Docker or systemd (SIGTERM).
+            #[cfg(unix)]
+            {
+                let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signals");
+                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
+            }
+            #[cfg(not(unix))]
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+        .unwrap();
+    final_save.save_kept();
+    store.save_seen();
 }
+
+// The state's own tests are in state.rs.
