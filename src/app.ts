@@ -210,27 +210,56 @@ export async function openGuide() {
   await openEditor("", { markdown: guide });
 }
 
-async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
-  if (!(await mayEndSharing("open another document"))) return;
-  await closeEditor();
-  guest = joined ?? null;
+// A document's screen built ahead, while the pointer rests on its card: one
+// at a time, for the last card rested on.
+let prepared: { key: string; screen: DocScreen } | null = null;
+const screenKey = (id: string, builtIn: boolean) => (builtIn ? "guide" : `doc:${id}`);
+
+/** Build the screen for document `id` ahead of opening it (`title` from its
+ *  card; `builtIn`: the guide). A few milliseconds; nothing is read. */
+export function prepare(id: string, title: string, builtIn = false) {
+  const key = screenKey(id, builtIn);
+  if (prepared?.key === key || crepe) return;
+  prepared = { key, screen: docScreen(id, title, builtIn, null) };
+}
+
+/** The screen built ahead for this document, if there is one (once only). */
+function takePrepared(id: string, builtIn: boolean, guest: GuestSession | null): DocScreen | null {
+  const p = prepared;
+  prepared = null;
+  return p && !guest && p.key === screenKey(id, builtIn) ? p.screen : null;
+}
+
+/** A document's screen: the bar and its buttons, the page with placeholder
+ *  lines where the text will be, the corner buttons. Built before the
+ *  document is read, and ahead of time when the pointer rests on its card
+ *  (prepare), so opening it shows at once. Its buttons find the open
+ *  document (crepe, currentId) when they're used. */
+interface DocScreen {
+  page: HTMLElement;
+  root: HTMLElement;
+  loading: HTMLElement;
+  titleEl: HTMLElement;
+  statusEl: HTMLElement;
+  wordsBtn: HTMLButtonElement;
+  attachBtn: HTMLButtonElement;
+  attachCount: () => void;
+  bindCollab: (conn: ShareConnection) => void;
+  showPresence: (conn: ShareConnection) => void;
+  openExport: () => void;
+}
+
+function docScreen(id: string, title: string, builtIn: boolean, guest: GuestSession | null): DocScreen {
   const role = guest?.role ?? "host";
-  readOnly = !!builtIn || role === "view";
-  // A guest's document arrives from the host (through the shared document).
-  const markdown = builtIn ? builtIn.markdown : guest ? "" : await invoke<string>("read_doc", { id });
-  diskText = builtIn || guest ? null : markdown;
-  // No id: nothing is saved (flush needs one). Guests never save: the host does.
-  currentId = builtIn || guest ? null : id;
-  if (!builtIn && !guest) void recordOpened(id);
+  const readOnly = builtIn || role === "view";
   const isTemplate = id.startsWith("Templates/");
 
   const back = iconButton(ICON.back, "Back to documents", () => void showHome());
   const home = h("button", { class: "doc-home", title: "Back to documents", html: ICON.logo });
   home.addEventListener("click", () => void showHome());
-  titleEl = h("div", { class: "doc-name", textContent: guest ? guest.title : titleOf(markdown) });
-  statusEl = h("span", { class: "status", textContent: builtIn ? "Read only" : isTemplate ? "Editing a template" : "" });
+  const titleEl = h("div", { class: "doc-name", textContent: title });
+  const statusEl = h("span", { class: "status", textContent: builtIn ? "Read only" : isTemplate ? "Editing a template" : "" });
   const wordsBtn = h("button", { class: "word-count", title: "Word count: what it includes (Ctrl+Shift+C)" });
-  openWordCount = () => wordsBtn.click();
 
   // Who else is in the document (shared documents).
   const presence = h("div", { class: "presence" });
@@ -239,7 +268,6 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     conn.awareness.on("change", draw);
     draw();
   };
-  presenceFor = showPresence;
   const bindCollab = (conn: ShareConnection) =>
     crepe!.editor.action((ctx) => ctx.get(collabServiceCtx).bindDoc(conn.doc).setAwareness(conn.awareness).connect());
 
@@ -339,7 +367,6 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
       { style: settings.citationStyle },
     );
   const exportBtn = toolButton(ICON.export, "Export", "Export as Markdown, HTML or PDF (Ctrl+Shift+E)", openExport);
-  openExportNow = openExport;
 
   // Version history: earlier versions of this document, and Restore.
   const showHistory = async () => {
@@ -431,8 +458,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   // The text's place on the page until the editor has drawn it.
   const loading = placeholder("doc-placeholder", [55, 100, 96, 98, 64, 0, 100, 97, 92, 99, 45]);
   root.append(loading);
-  app.replaceChildren(
-    h(
+  const page = h(
       "div",
       { class: "editor-page" },
       h(
@@ -465,8 +491,36 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
       // The document, with attachments on its left and a source or the
       // citations list on its right; corner buttons open them.
       h("div", { class: "editor-body" }, h("div", { class: "editor-center" }, root, ...(builtIn ? [] : [attachBtn, citesBtn]))),
-    ),
   );
+  return { page, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, openExport };
+}
+
+
+/** Open document `id` (`builtIn`: the guide; `joined`: a shared document,
+ *  as a guest). `title`, when known (from its card), shows before the file
+ *  has been read. */
+async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession, title?: string) {
+  if (!(await mayEndSharing("open another document"))) return;
+  await closeEditor();
+  guest = joined ?? null;
+  const role = guest?.role ?? "host";
+  readOnly = !!builtIn || role === "view";
+  // The screen first (usually built already: see prepare), then the document.
+  const screen = takePrepared(id, !!builtIn, guest) ?? docScreen(id, guest?.title ?? title ?? "", !!builtIn, guest);
+  const { root, loading, wordsBtn, attachBtn, attachCount, bindCollab, showPresence } = screen;
+  titleEl = screen.titleEl;
+  statusEl = screen.statusEl;
+  openWordCount = () => wordsBtn.click();
+  openExportNow = screen.openExport;
+  presenceFor = showPresence;
+  app.replaceChildren(screen.page);
+  // A guest's document arrives from the host (through the shared document).
+  const markdown = builtIn ? builtIn.markdown : guest ? "" : await invoke<string>("read_doc", { id });
+  if (!guest) titleEl.textContent = titleOf(markdown);
+  diskText = builtIn || guest ? null : markdown;
+  // No id: nothing is saved (flush needs one). Guests never save: the host does.
+  currentId = builtIn || guest ? null : id;
+  if (!builtIn && !guest) void recordOpened(id);
 
   crepe = new Crepe({
     root,
