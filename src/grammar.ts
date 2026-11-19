@@ -16,6 +16,7 @@ import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { Dialect, LocalLinter, WorkerLinter, type Linter } from "harper.js";
 import { binary } from "harper.js/binary";
 import { DEL } from "./review/model";
+import { descend, perBlock } from "./per-block";
 
 export interface Issue {
   start: number;
@@ -123,7 +124,18 @@ export function isLikelyName(text: string, start: number, end: number, names: Se
   return names.has(word);
 }
 
-const sentenceStart = (text: string, at: number) => /(^|[.!?:;]["'”’)\]]*)\s*[-*•(\["'“‘]*\s*$/.test(text.slice(0, at));
+/** Whether a word at `at` starts a sentence: only punctuation, quotes,
+ *  brackets, bullets and spaces since the last full stop (or the start).
+ *  Only that stretch is looked at, so this costs the same anywhere in a
+ *  long paragraph. */
+const SENTENCE_START = /(^|[.!?:;]["'”’)\]]*)\s*[-*•(\["'“‘]*\s*$/;
+const BETWEEN = /[\s\-*•(\["'“‘”’)\]]/;
+const sentenceStart = (text: string, at: number) => {
+  let i = at;
+  while (i > 0 && BETWEEN.test(text[i - 1])) i--;
+  // One character before that stretch: punctuation that ends a sentence, or a word.
+  return SENTENCE_START.test(text.slice(Math.max(0, i - 1), at));
+};
 
 /** Capitalised words that appear in mid-sentence: names the document uses. */
 export function namesIn(texts: string[]): Set<string> {
@@ -135,17 +147,18 @@ export function namesIn(texts: string[]): Set<string> {
 }
 
 /** Blocks worth checking, with the position their text starts at. */
-export function checkableBlocks(doc: PMNode): { pos: number; text: string; skipped: [number, number][] }[] {
-  const out: { pos: number; text: string; skipped: [number, number][] }[] = [];
-  doc.descendants((node, pos) => {
-    if (node.type.spec.code || node.type.name === "footnote_definition") return false;
-    if (!node.isTextblock) return true;
-    const { text, skipped } = checkable(node);
-    if (/\p{L}/u.test(text)) out.push({ pos: pos + 1, text, skipped });
-    return false;
-  });
-  return out;
-}
+type Block = { pos: number; text: string; skipped: [number, number][] };
+export const checkableBlocks: (doc: PMNode) => Block[] = perBlock<Block>(
+  (top, at, out) =>
+    descend(top, at, (node, pos) => {
+      if (node.type.spec.code || node.type.name === "footnote_definition") return false;
+      if (!node.isTextblock) return true;
+      const { text, skipped } = checkable(node);
+      if (/\p{L}/u.test(text)) out.push({ pos: pos + 1, text, skipped });
+      return false;
+    }),
+  (b, by) => ({ ...b, pos: b.pos + by }),
+);
 
 /** A spelling issue whose word could be a real word the checker doesn't
  *  know: letters, digits, apostrophes, hyphens, underscores, dots. */
@@ -163,7 +176,11 @@ export function spellingMenu(target: HTMLElement): { label: string; run: () => v
 
 // ------------------------------------------------------------------ plugin
 
-interface State { version: number }
+/** The underlines, moved along with each edit and drawn again only when
+ *  new results come in (typing doesn't redraw the document). */
+interface State { set: DecorationSet }
+/** What an underline is about, kept on its decoration. */
+interface Spec { issue: Issue; text: string }
 const key = new PluginKey<State>("grammar");
 
 export function grammar(options: () => GrammarOptions, addWord: (word: string) => void) {
@@ -171,44 +188,44 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
   const ignored = new Set<string>();
   const ignoreKey = (text: string, i: Issue) => `${i.kind}|${i.message}|${text.slice(i.start, i.end)}`;
 
-  let drawn: { doc: PMNode; version: number; set: DecorationSet | null } | null = null;
   const issuesFor = (text: string) =>
     (cache.get(text) ?? []).filter((i) => !ignored.has(ignoreKey(text, i)));
+
+  // Every underline, from the results so far. Names (capitalised words
+  // used mid-sentence anywhere) are worked out once per paragraph text.
+  const namesOf = new Map<string, Set<string>>();
+  const underlines = (doc: PMNode) => {
+    if (!options().enabled) return DecorationSet.empty;
+    const blocks = checkableBlocks(doc);
+    const names = new Set<string>();
+    for (const b of blocks) {
+      let n = namesOf.get(b.text);
+      if (!n) namesOf.set(b.text, (n = namesIn([b.text])));
+      n.forEach((w) => names.add(w));
+    }
+    if (namesOf.size > 4000) namesOf.clear();
+    const decos: Decoration[] = [];
+    for (const { pos, text, skipped } of blocks) {
+      for (const i of issuesFor(text)) {
+        if (touchesSkipped(i, skipped)) continue;
+        if (i.kind === "Spelling" && isLikelyName(text, i.start, i.end, names)) continue;
+        decos.push(Decoration.inline(pos + i.start, pos + i.end, { class: `grammar-issue ${severity(i.kind)}` }, { issue: i, text } satisfies Spec));
+      }
+    }
+    return DecorationSet.create(doc, decos);
+  };
 
   return $prose(
     () =>
       new Plugin<State>({
         key,
         state: {
-          init: () => ({ version: 0 }),
-          apply: (tr, prev) => (tr.getMeta(key) ? { version: prev.version + 1 } : prev),
+          init: () => ({ set: DecorationSet.empty }),
+          apply: (tr, prev, _old, state) =>
+            tr.getMeta(key) ? { set: underlines(state.doc) } : tr.docChanged ? { set: prev.set.map(tr.mapping, tr.doc) } : prev,
         },
         props: {
-          decorations(state) {
-            if (!options().enabled) return null;
-            // The same text and the same results: the same underlines (the
-            // cursor moving, a selection), without going over the document again.
-            const version = key.getState(state)!.version;
-            if (drawn && drawn.doc === state.doc && drawn.version === version) return drawn.set;
-            const decos: Decoration[] = [];
-            const blocks = checkableBlocks(state.doc);
-            const names = namesIn(blocks.map((b) => b.text));
-            for (const { pos, text, skipped } of blocks) {
-              for (const i of issuesFor(text)) {
-                if (touchesSkipped(i, skipped)) continue;
-                if (severity(i.kind) === "correctness" && i.kind === "Spelling" && isLikelyName(text, i.start, i.end, names)) continue;
-                decos.push(
-                  Decoration.inline(pos + i.start, pos + i.end, {
-                    class: `grammar-issue ${severity(i.kind)}`,
-                    "data-issue": JSON.stringify(i),
-                    "data-block": String(pos),
-                  }),
-                );
-              }
-            }
-            drawn = { doc: state.doc, version, set: decos.length ? DecorationSet.create(state.doc, decos) : null };
-            return drawn.set;
-          },
+          decorations: (state) => (options().enabled ? key.getState(state)!.set : null),
         },
         view(view: EditorView) {
           let timer = 0;
@@ -284,22 +301,31 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
 
           // What can be done about an underlined issue: shared by the card
           // and the right-click menu.
+          // The underline under `el`, where it is now.
+          const underlineAt = (el: HTMLElement) => {
+            let at: number;
+            try {
+              at = view.posAtDOM(el, 0);
+            } catch {
+              return null;
+            }
+            const d = key.getState(view.state)!.set.find(at, at + 1).find((d) => d.from <= at && d.to > at);
+            return d ? { from: d.from, to: d.to, ...(d.spec as Spec) } : null;
+          };
           const actionsFor = (el: HTMLElement) => {
-            const issue = JSON.parse(el.dataset.issue!) as Issue;
-            const blockPos = Number(el.dataset.block);
-            const block = checkableBlocks(view.state.doc).find((b) => b.pos === blockPos);
-            if (!block) return null;
-            const word = block.text.slice(issue.start, issue.end);
+            const u = underlineAt(el);
+            if (!u) return null;
+            const { issue } = u;
+            const word = u.text.slice(issue.start, issue.end);
             const apply = (text: string) => {
               hide();
-              const from = blockPos + issue.start;
-              const to = blockPos + issue.end;
+              const { from, to } = underlineAt(el) ?? u;
               if (view.state.doc.textBetween(from, to) !== word) return; // text moved on
               view.dispatch(text ? view.state.tr.insertText(text, from, to) : view.state.tr.delete(from, to));
               view.focus();
             };
             const ignore = () => {
-              ignored.add(ignoreKey(block.text, issue));
+              ignored.add(ignoreKey(u.text, issue));
               refresh();
             };
             // Any word-like spelling issue can be added: names, identifiers (utf8, jsonb).
