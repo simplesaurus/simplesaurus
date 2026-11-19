@@ -475,7 +475,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
             "div",
             { class: "doc-heading-sub" },
             isTemplate ? h("span", { class: "badge", textContent: "Template" }) : null,
-            guest ? h("span", { class: "role-badge", textContent: { edit: "Can edit", suggest: "Suggesting", view: "Viewing" }[guest.role] }) : null,
+            // A guest's role, or a member's in the organisation's folder (other than editing).
+            role !== "host" ? h("span", { class: "role-badge", textContent: { edit: "Can edit", suggest: "Suggesting", view: "Viewing" }[role] }) : null,
             statusEl,
             wordsBtn,
           ),
