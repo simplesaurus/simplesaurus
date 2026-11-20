@@ -7,9 +7,9 @@
 //   Report     a consulting or agency report (McKinsey Global Institute,
 //              BIT/UKRI): a cover, strong coloured section heads, a footer
 //              with the title and page number
-//   Book       a printed book or ebook: a 6 × 9 in page with facing pages,
-//              justified hyphenated text, indented paragraphs, a chapter
-//              opening, centred small-caps section heads, running heads
+//   Book       a novel: a 6 × 9 in page with facing pages, a title page,
+//              each chapter on a new page with a drop cap, justified
+//              hyphenated text, indented paragraphs, italic running heads
 //   Compact    a dense technical reference: small type, tinted table heads,
 //              a header and footer on every page
 //
@@ -43,7 +43,7 @@ interface Preset {
   /** Margins in mm: top, bottom, inner (left on right-hand pages), outer. */
   margins: [number, number, number, number];
   /** "cover": the title (and the details under it) on a page of its own. */
-  opening: "cover" | "title-page" | "inline";
+  opening: "cover" | "title-page" | "inline" | "book";
   /** Header and footer, with {title} {section} {page} {pages} {date};
    *  "|" separates left, centre and right. Book pages use verso/recto. */
   head?: string;
@@ -54,6 +54,9 @@ interface Preset {
   plainFirst?: boolean;
   /** References start on a new page. */
   referencesOnNewPage?: boolean;
+  /** Each level-2 heading starts a new page, as a chapter does, with no
+   *  running head on its first page. */
+  chapters?: boolean;
   css: string;
 }
 
@@ -197,46 +200,57 @@ export const PRESETS: Preset[] = [
   {
     id: "book",
     name: "Book",
-    hint: "A printed book or ebook: a 6 × 9 in page, justified text, indented paragraphs, a chapter opening.",
+    hint: "A novel: a title page, chapters on new pages with a drop cap, justified text with indented paragraphs.",
     // Top, bottom, inner (the binding: a little more), outer.
-    margins: [17, 21, 19, 15],
-    opening: "inline",
-    // The book's title on left-hand pages, the section on right-hand ones,
-    // the page number at the outer edge.
-    versoHead: "{page}|{title}|",
-    rectoHead: "|{section}|{page}",
-    plainFirst: true,
+    margins: [18, 20, 19, 15],
+    opening: "book",
+    chapters: true,
+    // The book's title on left-hand pages, the chapter on right-hand ones;
+    // the page number centred at the foot.
+    versoHead: "|{title}|",
+    rectoHead: "|{section}|",
+    foot: "|{page}|",
     css: `
-  :root { --font: ${SERIF_BOOK}; --size: 10.5pt; --leading: 1.4; --text: #1a1a1a; --muted: #555; --link: #1a1a1a; --rule: #bbb; --code-bg: transparent; --para-gap: 0; --measure: 560px; }
+  :root { --font: ${SERIF_BOOK}; --size: 11pt; --leading: 1.38; --text: #1a1a1a; --muted: #444; --link: #1a1a1a; --rule: #bbb; --code-bg: transparent; --para-gap: 0; --measure: 540px; }
   body { hyphens: auto; -webkit-hyphens: auto; }
   p, li { text-align: justify; }
   .footnotes, .footnotes p, td, th, p.figure-caption { hyphens: manual; text-align: left; }
-  /* The chapter opening: the title centred a third of the way down, the
-     subtitle in italic under it, the first line of the text in small caps. */
-  h1 { font-size: 20pt; font-weight: 400; line-height: 1.2; text-align: center; margin: 5em 0 0.4em; }
-  h1 + p { font-style: italic; text-align: center; color: var(--muted); margin: 0 0 2.6em; }
-  h1 + p + p::first-line, .web-opening + p::first-line { font-variant: small-caps; letter-spacing: 0.05em; }
-  h2 { font-size: 10.5pt; font-weight: 400; font-variant: small-caps; letter-spacing: 0.1em; text-transform: lowercase; text-align: center; margin: 2em 0 1em; }
-  h3 { font-size: 10.5pt; font-weight: 400; font-style: italic; margin: 1.4em 0 0.4em; }
-  h4 { font-size: 10.5pt; font-weight: 400; font-style: italic; margin: 1em 0 0.2em; }
-  /* Paragraphs: indented, no space between; not after a heading or a break. */
-  p { text-indent: 1.2em; }
-  h1 + p, h2 + p, h3 + p, h4 + p, hr + p, li p, td p, th p, blockquote p, .footnotes p, p.figure-caption, pre + p, table + p, ul + p, ol + p, blockquote + p, figure + p { text-indent: 0; }
-  /* A section break: three spaced asterisks. */
-  hr { border: 0; margin: 1.1em 0; text-align: center; line-height: 1; overflow: visible; }
-  hr::after { content: "* * *"; color: #444; }
+  /* The title page: the title a third of the way down, the subtitle or
+     author under it in italic. */
+  h1 { font-size: 24pt; font-weight: 400; line-height: 1.2; text-align: center; letter-spacing: 0.02em; margin: 0 0 0.8em; }
+  .page-body.opening { display: flex; flex-direction: column; justify-content: flex-start; padding-top: 28%; text-align: center; }
+  .page-body.opening p { font-style: italic; font-size: 12pt; text-align: center; text-indent: 0; margin: 0.3em 0; color: var(--muted); }
+  /* A chapter: sunk a quarter of the way down its page, centred, with a
+     short rule under it; its first letter dropped, its first words in small caps. */
+  h2 { font-size: 15pt; font-weight: 400; line-height: 1.25; text-align: center; margin: 0 0 2.2em; padding-top: 22%; }
+  h2::after { content: ""; display: block; width: 2.2em; margin: 0.7em auto 0; border-top: 0.6pt solid #555; }
+  .page-body > h2:not(:first-child) { padding-top: 0; margin-top: 2.4em; }
+  /* A story without chapters: its first paragraph opens the same way. */
+  :is(.opening-page, .blank-page) + .page > .page-body > p:first-child { text-indent: 0; }
+  h2 + p::first-letter, .web-opening + p::first-letter, :is(.opening-page, .blank-page) + .page > .page-body > p:first-child::first-letter { float: left; font-size: 2.8em; line-height: 0.8; padding: 0.07em 0.06em 0 0; }
+  h2 + p::first-line, .web-opening + p::first-line, :is(.opening-page, .blank-page) + .page > .page-body > p:first-child::first-line { font-variant: small-caps; letter-spacing: 0.04em; }
+  h3 { font-size: 11pt; font-weight: 400; font-style: italic; text-align: center; margin: 1.6em 0 0.6em; }
+  h4 { font-size: 11pt; font-weight: 400; font-style: italic; margin: 1em 0 0.2em; }
+  /* Paragraphs: indented, no space between; not at the start of a chapter or scene. */
+  p { text-indent: 1.1em; }
+  h1 + p, h2 + p, h3 + p, h4 + p, hr + p, li p, td p, th p, blockquote p, .footnotes p, p.figure-caption, pre + p, table + p, ul + p, ol + p, blockquote + p, figure + p, .web-opening + p { text-indent: 0; }
+  /* A scene break: three spaced asterisks. */
+  hr { border: 0; margin: 1.2em 0; text-align: center; line-height: 1; overflow: visible; }
+  hr::after { content: "* * *"; color: #444; }
   ul, ol { margin: 0.5em 0; }
   a { text-decoration: none; }
   pre { font-size: 8pt; padding: 0.4em 0; margin: 0.8em 0; text-align: left; }
   :not(pre) > code { background: none; padding: 0; font-size: 0.9em; }
   table { border-top: 0.75pt solid #1a1a1a; border-bottom: 0.75pt solid #1a1a1a; margin: 0.9em auto; font-size: 9.5pt; }
   th { border-bottom: 0.5pt solid #1a1a1a; font-weight: 400; font-style: italic; }
-  blockquote { margin: 0.8em 1.6em; font-size: 9.75pt; }
+  blockquote { margin: 0.8em 1.6em; font-style: italic; }
   p.figure-caption { font-size: 9pt; text-align: center; }
-  p.figure-caption > em:first-child { font-style: normal; font-variant: small-caps; letter-spacing: 0.05em; }
+  p.figure-caption > em:first-child { font-style: normal; }
   .footnotes { font-size: 9pt; }
-  .footnotes h2 { font-size: 10.5pt; }
-  .page-head { font-size: 8.5pt; font-variant: small-caps; letter-spacing: 0.1em; text-transform: lowercase; color: #333; }
+  .footnotes h2 { font-size: 13pt; }
+  .page-head, .page-foot { font-size: 8.5pt; color: #333; }
+  .page-head { font-style: italic; }
+  .page-head b { font-weight: 400; }
 `,
   },
   {
@@ -306,6 +320,7 @@ export function buildDocument(md: string, o: PrintOptions): string {
         rectoHead: preset.rectoHead ?? "",
         plainFirst: !!preset.plainFirst,
         refsNewPage: !!preset.referencesOnNewPage,
+        chapters: !!preset.chapters,
         authorDate: o.authorDate,
       })
     : "";
@@ -364,6 +379,13 @@ function webCss(p: Preset): string {
   if (p.opening === "title-page")
     return common + `
   .web-opening { text-align: center; padding: 1.2em 0 1.6em; border-bottom: 1px solid var(--rule); }
+`;
+  if (p.opening === "book")
+    return common + `
+  .web-opening { text-align: center; padding: 2.4em 0 1em; }
+  .web-opening p { font-style: italic; text-align: center; }
+  /* On a screen a chapter is set off by space, not a new page. */
+  h2 { padding-top: 0; margin-top: 3.6em; }
 `;
   if (p.opening === "cover")
     return common + `
@@ -495,9 +517,13 @@ const PAGINATE = String.raw`window.addEventListener("load", () => {
   if (cfg.opening !== "inline" && queue[0] && queue[0].tagName === "H1") {
     newPage("opening-page");
     body.append(queue.shift());
-    while (queue[0] && queue[0].tagName === "P" && queue[0].textContent.length < 320 && body.children.length < 4) body.append(queue.shift());
+    // A book's title page takes a subtitle and an author, not the first lines of the story.
+    const short = cfg.opening === "book" ? 160 : 320;
+    while (queue[0] && queue[0].tagName === "P" && queue[0].textContent.length < short && body.children.length < (cfg.opening === "book" ? 3 : 4)) body.append(queue.shift());
     // An APA paper repeats its title at the top of the first page of text.
     if (cfg.opening === "title-page") queue.unshift(body.firstElementChild.cloneNode(true));
+    // A book: the title page's back is blank, so the text starts on a right-hand page.
+    if (cfg.opening === "book" && cfg.paper.mirrored) newPage("blank-page");
     newPage();
   } else newPage();
 
@@ -628,6 +654,12 @@ const PAGINATE = String.raw`window.addEventListener("load", () => {
     const el = queue.shift();
     if (el.classList.contains("page-break")) { if (body.children.length) newPage(); continue; }
     if (el.tagName === "H2") section = el.textContent.trim();
+    // A chapter starts a new page (and its first page has no running head).
+    if (cfg.chapters && el.tagName === "H2") {
+      if (body.children.length) newPage();
+      body.parentElement.classList.add("chapter-page");
+      body.parentElement._parts.sec = section;
+    }
     // The references start a new page in styles that want it.
     if (cfg.refsNewPage && el === refsFirst && body.children.length) newPage();
     body.append(el);
@@ -659,6 +691,8 @@ const PAGINATE = String.raw`window.addEventListener("load", () => {
     // A cover has no running heads; with plainFirst, neither has page one.
     if (opening && cfg.opening === "cover") return;
     if (!opening && i === 0 && cfg.plainFirst) return;
+    // A book: nothing on the title page or its blank back; a chapter's first page has only its number.
+    if (cfg.opening === "book" && (opening || page.classList.contains("blank-page"))) return;
     const head = cfg.versoHead && cfg.rectoHead ? (p.right ? cfg.rectoHead : cfg.versoHead) : cfg.head;
     const add = (tpl, cls, edge) => {
       if (!tpl) return;
@@ -670,7 +704,9 @@ const PAGINATE = String.raw`window.addEventListener("load", () => {
       page.append(d);
     };
     // The section a page continues, for running heads: its first heading, or the last one before it.
-    add(head.replace("{section}", esc(p.sec)), "page-head", "top:" + Math.max(7, mt * 0.42) + "mm");
+    // A book: the title where there's no chapter, and none on the first page of text.
+    const firstText = cfg.opening === "book" && /opening-page|blank-page/.test(pages[i - 1]?.className ?? "");
+    if (!page.classList.contains("chapter-page") && !firstText) add(head.replace("{section}", esc(p.sec || (cfg.opening === "book" ? cfg.title : ""))), "page-head", "top:" + Math.max(7, mt * 0.42) + "mm");
     add(cfg.foot.replace("{section}", esc(p.sec)), "page-foot", "bottom:" + Math.max(6, mb * 0.38) + "mm");
   });
   src.remove();
