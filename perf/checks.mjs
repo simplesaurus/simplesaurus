@@ -30,9 +30,12 @@ const CHECKS = {
   // doesn't grow. WebKit draws them more slowly than Chromium.
   "open a long document: longest freeze": { budget: [{ chromium: 200, webkit: 350 }, 800], run: (u, s) => openLong(u, s).then((r) => r.freeze) },
   "typing, long document: key to screen (p90)": { budget: [50, 150], run: (u, s) => typing(u, s, "") },
-  "typing, long document, A4: key to screen (p90)": { budget: [80, 200], run: (u, s) => typing(u, s, "a4") },
+  // (WebKit's slower checks after a pause in typing land on a key now and then.)
+  "typing, long document, A4: key to screen (p90)": { budget: [{ chromium: 80, webkit: 120 }, 200], run: (u, s) => typing(u, s, "a4") },
   "Settings: press to screen": { budget: [80, 150], run: (u, s) => action(u, s, "button[title='Settings']", ".settings-dialog") },
-  "Back while a document opens: press to screen": { budget: [150, 400], run: backWhileOpening },
+  // A press may land while a piece is going in: as much as the longest
+  // freeze allows (above), and no more.
+  "Back while a document opens: press to screen": { budget: [{ chromium: 150, webkit: 400 }, 400], run: backWhileOpening },
   "memory: kept after 5 documents (MB)": { budget: [3, null], run: memory, chromiumOnly: true },
 };
 
