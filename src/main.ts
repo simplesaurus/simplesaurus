@@ -51,6 +51,10 @@ let loading: Promise<typeof import("./app")> | null = null;
 const EDITOR_STEPS = [
   () => import("@milkdown/kit/prose/view"),
   () => import("@milkdown/kit/core"),
+  // Crepe's heaviest parts first, through its own entry points: code blocks
+  // (CodeMirror) and maths (KaTeX); then the rest of Crepe.
+  () => import("@milkdown/crepe/feature/code-mirror"),
+  () => import("@milkdown/crepe/feature/latex"),
   () => import("@milkdown/crepe"),
   () => import("yjs"),
 ];

@@ -21,8 +21,12 @@ const LIBRARIES: [string, RegExp][] = [
   // doesn't bring the editor's Markdown with it.)
   ["micromark", /^(micromark|decode-named|character-entities|character-reference|devlop)/],
   ["markdown", /^(remark-|mdast-|unified|unist-|vfile|markdown-table|zwitch|longest-streak|ccount|bail|trough|is-plain-obj|extend)/],
+  // Crepe apart from Milkdown's core: they load as separate steps (main.ts).
+  // (Not its components: Milkdown's kit has them too, and the two parts
+  // would need each other.)
+  ["crepe", /^@milkdown\/crepe$/],
   ["milkdown", /^@milkdown\//],
-  ["yjs", /^(yjs|y-|lib0)/],
+  ["yjs", /^(yjs|y-|lib0|@milkdown\/plugin-collab)/],
 ];
 
 export default defineConfig({
@@ -43,6 +47,9 @@ export default defineConfig({
           // Styles stay with what imports them (main.ts: all of them, at
           // launch), not with their library's code.
           if (/\.css($|\?)/.test(id)) return undefined;
+          // Crepe's feature entry points are steps of their own (main.ts):
+          // in Crepe's file, loading one would run all of Crepe.
+          if (/@milkdown\/crepe\/lib\/esm\/feature\//.test(id)) return undefined;
           const pkg = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(id)?.[1];
           if (!pkg) return undefined;
           for (const [chunk, test] of LIBRARIES) if (test.test(pkg)) return chunk;
@@ -51,6 +58,24 @@ export default defineConfig({
       },
     },
   },
+  plugins: [
+    {
+      // Parts of the code that import each other in a circle run in the
+      // wrong order ("… is not a function" at launch): stop the build.
+      name: "no-circular-parts",
+      generateBundle(_options: unknown, bundle: Record<string, { type: string; imports?: string[] }>) {
+        const imports = new Map(Object.entries(bundle).filter(([, c]) => c.type === "chunk").map(([name, c]) => [name, c.imports ?? []]));
+        const seen = new Set<string>();
+        const visit = (name: string, path: string[]) => {
+          if (path.includes(name)) throw new Error(`The build's parts import each other in a circle: ${[...path, name].join(" → ")} (vite.config.ts LIBRARIES)`);
+          if (seen.has(name)) return;
+          for (const next of imports.get(name) ?? []) visit(next, [...path, name]);
+          seen.add(name);
+        };
+        for (const name of imports.keys()) visit(name, []);
+      },
+    },
+  ],
   // Workers have no page: a package with a version that uses one (the
   // "browser" export condition) is given its plain version instead. The
   // thumbnails' Markdown (thumb-worker.ts) decodes &amp; and such with

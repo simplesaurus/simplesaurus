@@ -33,6 +33,11 @@ const CHECKS = {
   // (WebKit's slower checks after a pause in typing land on a key now and then.)
   "typing, long document, A4: key to screen (p90)": { budget: [{ chromium: 80, webkit: 120 }, 200], run: (u, s) => typing(u, s, "a4") },
   "Settings: press to screen": { budget: [80, 150], run: (u, s) => action(u, s, "button[title='Settings']", ".settings-dialog") },
+  // A press waits for whatever the window is doing when it comes: after
+  // launch, the editor's code loading (main.ts EDITOR_STEPS) and the card
+  // pictures. The longest the window can't answer, in the 4 s after the
+  // home page shows.
+  "after launch: longest the window can't answer": { budget: [{ chromium: 100, webkit: 150 }, 400], run: stallsAfterLaunch },
   // A press may land while a piece is going in: as much as the longest
   // freeze allows (above), and no more.
   "Back while a document opens: press to screen": { budget: [{ chromium: 150, webkit: 400 }, 400], run: backWhileOpening },
@@ -89,12 +94,12 @@ async function typing(url, s, layout) {
   return { value: quantile(times, 0.9), errors };
 }
 
-async function action(url, s, button, shows) {
+/** Press `button` (after resting on it) `after` ms from the home page
+ *  showing (default: once launching is over), until `shows` is drawn. */
+async function action(url, s, button, shows, after = 2500 * s.cpu) {
   const { page, context, errors } = await appPage(s.browser, url, { docs: someDocs(12), cpu: s.cpu });
   await until(page, ".home:not(.launch-frame) .doc-title");
-  // Once launching is over (the editor's code loads after the home page
-  // shows; a press in that moment waits for it: MAINTENANCE.md).
-  await page.waitForTimeout(2500 * s.cpu);
+  await page.waitForTimeout(Math.max(0, after - 200));
   const b = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, button);
   await page.mouse.move(b.x, b.y);
   await page.waitForTimeout(200); // resting on it, as a person would
@@ -102,6 +107,30 @@ async function action(url, s, button, shows) {
   await page.mouse.down();
   await page.mouse.up();
   const value = await drawn();
+  await context.close();
+  return { value, errors };
+}
+
+async function stallsAfterLaunch(url, s) {
+  const { page, context, errors } = await appPage(s.browser, url, {
+    docs: someDocs(30),
+    cpu: s.cpu,
+    // A ticker that should run every 16 ms: its gaps, once the home page shows.
+    init: () => {
+      window.__gaps = [];
+      let last = performance.now();
+      const tick = () => {
+        const now = performance.now();
+        if (now - last > 50 && document.querySelector(".home:not(.launch-frame)")) window.__gaps.push(now - last);
+        last = now;
+        setTimeout(tick, 16);
+      };
+      setTimeout(tick, 16);
+    },
+  });
+  await until(page, ".home:not(.launch-frame) .doc-title");
+  await page.waitForTimeout(4000 * Math.min(s.cpu, 2));
+  const value = await page.evaluate(() => Math.max(0, ...window.__gaps));
   await context.close();
   return { value, errors };
 }
