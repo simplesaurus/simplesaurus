@@ -7,8 +7,9 @@
 //   Report     a consulting or agency report (McKinsey Global Institute,
 //              BIT/UKRI): a cover, strong coloured section heads, a footer
 //              with the title and page number
-//   Book       a Tufte-style book page: Palatino, italic heads, letter-spaced
-//              small-caps running heads, generous margins
+//   Book       a printed book or ebook: a 6 × 9 in page with facing pages,
+//              justified hyphenated text, indented paragraphs, a chapter
+//              opening, centred small-caps section heads, running heads
 //   Compact    a dense technical reference: small type, tinted table heads,
 //              a header and footer on every page
 //
@@ -196,36 +197,46 @@ export const PRESETS: Preset[] = [
   {
     id: "book",
     name: "Book",
-    hint: "Book page (Tufte-style): Palatino, italic heads, small-caps running heads.",
-    margins: [24, 26, 26, 34],
+    hint: "A printed book or ebook: a 6 × 9 in page, justified text, indented paragraphs, a chapter opening.",
+    // Top, bottom, inner (the binding: a little more), outer.
+    margins: [17, 21, 19, 15],
     opening: "inline",
-    versoHead: "{page}   {title}||",
-    rectoHead: "||{section}   {page}",
+    // The book's title on left-hand pages, the section on right-hand ones,
+    // the page number at the outer edge.
+    versoHead: "{page}|{title}|",
+    rectoHead: "|{section}|{page}",
     plainFirst: true,
     css: `
-  :root { --font: ${SERIF_BOOK}; --size: 11pt; --leading: 1.45; --text: #151515; --muted: #555; --link: #151515; --rule: #bbb; --code-bg: transparent; --para-gap: 0; --measure: 600px; }
+  :root { --font: ${SERIF_BOOK}; --size: 10.5pt; --leading: 1.4; --text: #1a1a1a; --muted: #555; --link: #1a1a1a; --rule: #bbb; --code-bg: transparent; --para-gap: 0; --measure: 560px; }
   body { hyphens: auto; -webkit-hyphens: auto; }
-  .footnotes { hyphens: manual; }
-  h1 { font-size: 22pt; font-weight: 400; font-style: italic; line-height: 1.15; margin: 0 0 0.3em; }
-  h1 + p { font-style: italic; color: var(--muted); margin-bottom: 1.4em; }
-  h2 { font-size: 15pt; font-weight: 400; font-style: italic; margin: 1.6em 0 0.6em; }
-  h3 { font-size: 12pt; font-weight: 400; font-style: italic; margin: 1.2em 0 0.4em; }
-  h4 { font-size: 11pt; font-weight: 400; font-variant: small-caps; letter-spacing: 0.04em; margin: 1em 0 0.3em; }
-  /* Ragged right, as Tufte's own books and handouts: justified lines open
-     wide gaps around unbreakable code. */
-  p { text-indent: 1.5em; }
-  h1 + p, h2 + p, h3 + p, h4 + p, li p, td p, th p, blockquote p, .footnotes p, p.figure-caption, pre + p, table + p, ul + p, ol + p, blockquote + p { text-indent: 0; }
-  ul, ol { margin: 0.6em 0; }
-  a { text-decoration-color: #aaa; }
-  pre { font-size: 8.5pt; padding: 0.5em 0; margin: 0.8em 0; border-top: 0.5pt solid var(--rule); border-bottom: 0.5pt solid var(--rule); }
-  :not(pre) > code { background: none; padding: 0; }
-  table { border-top: 1pt solid #151515; border-bottom: 1pt solid #151515; margin: 0.8em 0; }
-  th { border-bottom: 0.5pt solid #151515; font-weight: 400; font-style: italic; }
-  blockquote { margin: 0.8em 2em; font-size: 10pt; }
-  p.figure-caption { font-style: italic; text-align: left; }
-  p.figure-caption > em:first-child { font-style: normal; font-weight: 400; font-variant: small-caps; letter-spacing: 0.04em; }
-  .footnotes h2 { font-size: 13pt; }
-  .page-head { font-size: 9pt; font-variant: small-caps; letter-spacing: 0.12em; text-transform: lowercase; color: #333; }
+  p, li { text-align: justify; }
+  .footnotes, .footnotes p, td, th, p.figure-caption { hyphens: manual; text-align: left; }
+  /* The chapter opening: the title centred a third of the way down, the
+     subtitle in italic under it, the first line of the text in small caps. */
+  h1 { font-size: 20pt; font-weight: 400; line-height: 1.2; text-align: center; margin: 5em 0 0.4em; }
+  h1 + p { font-style: italic; text-align: center; color: var(--muted); margin: 0 0 2.6em; }
+  h1 + p + p::first-line, .web-opening + p::first-line { font-variant: small-caps; letter-spacing: 0.05em; }
+  h2 { font-size: 10.5pt; font-weight: 400; font-variant: small-caps; letter-spacing: 0.1em; text-transform: lowercase; text-align: center; margin: 2em 0 1em; }
+  h3 { font-size: 10.5pt; font-weight: 400; font-style: italic; margin: 1.4em 0 0.4em; }
+  h4 { font-size: 10.5pt; font-weight: 400; font-style: italic; margin: 1em 0 0.2em; }
+  /* Paragraphs: indented, no space between; not after a heading or a break. */
+  p { text-indent: 1.2em; }
+  h1 + p, h2 + p, h3 + p, h4 + p, hr + p, li p, td p, th p, blockquote p, .footnotes p, p.figure-caption, pre + p, table + p, ul + p, ol + p, blockquote + p, figure + p { text-indent: 0; }
+  /* A section break: three spaced asterisks. */
+  hr { border: 0; margin: 1.1em 0; text-align: center; line-height: 1; overflow: visible; }
+  hr::after { content: "* * *"; color: #444; }
+  ul, ol { margin: 0.5em 0; }
+  a { text-decoration: none; }
+  pre { font-size: 8pt; padding: 0.4em 0; margin: 0.8em 0; text-align: left; }
+  :not(pre) > code { background: none; padding: 0; font-size: 0.9em; }
+  table { border-top: 0.75pt solid #1a1a1a; border-bottom: 0.75pt solid #1a1a1a; margin: 0.9em auto; font-size: 9.5pt; }
+  th { border-bottom: 0.5pt solid #1a1a1a; font-weight: 400; font-style: italic; }
+  blockquote { margin: 0.8em 1.6em; font-size: 9.75pt; }
+  p.figure-caption { font-size: 9pt; text-align: center; }
+  p.figure-caption > em:first-child { font-style: normal; font-variant: small-caps; letter-spacing: 0.05em; }
+  .footnotes { font-size: 9pt; }
+  .footnotes h2 { font-size: 10.5pt; }
+  .page-head { font-size: 8.5pt; font-variant: small-caps; letter-spacing: 0.1em; text-transform: lowercase; color: #333; }
 `,
   },
   {

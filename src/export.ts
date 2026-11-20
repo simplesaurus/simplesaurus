@@ -34,7 +34,7 @@ export interface ExportOptions {
   embedImages: boolean;
 }
 
-export type Paper = "document" | "a4" | "a4-landscape" | "a4-book" | "letter";
+export type Paper = "document" | "a4" | "a4-landscape" | "a4-book" | "letter" | "trade" | "a5";
 /** A document's page layouts as paper ("page" and "full" have none). */
 type DocLayout = "page" | "full" | "a4" | "a4-landscape" | "a4-book";
 
@@ -44,12 +44,15 @@ const PAPERS: (PaperSpec & { id: Exclude<Paper, "document"> })[] = [
   // Facing pages, as a book is printed: the inner and outer margins swap.
   { id: "a4-book", name: "A4 book (facing pages)", width: 210, height: 297, mirrored: true },
   { id: "letter", name: "US Letter", width: 215.9, height: 279.4 },
+  // Book sizes: a trade book, and the smaller A5, both as facing pages.
+  { id: "trade", name: "Book page, 6 × 9 in (facing pages)", width: 152.4, height: 228.6, mirrored: true },
+  { id: "a5", name: "A5 (facing pages)", width: 148, height: 210, mirrored: true },
 ];
 
 /** The paper for an export: the chosen one, or the document's layout
- *  (A4 portrait for a document without pages). */
-function paperFor(paper: Paper, layout: DocLayout): PaperSpec {
-  const id = paper === "document" ? (layout === "page" || layout === "full" ? "a4" : layout) : paper;
+ *  (A4 portrait for a document without pages; the Book style's own page). */
+function paperFor(paper: Paper, layout: DocLayout, preset?: PresetId): PaperSpec {
+  const id = paper === "document" ? (preset === "book" ? "trade" : layout === "page" || layout === "full" ? "a4" : layout) : paper;
   return PAPERS.find((p) => p.id === id) ?? PAPERS[0];
 }
 
@@ -186,6 +189,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   const size = $(".export-size");
   const styleSel = $<HTMLSelectElement>(".export-style-select");
   const paperSel = $<HTMLSelectElement>(".export-paper-select");
+  const asDocument = paperSel.options[0].textContent ?? "";
   const sugSel = $<HTMLSelectElement>(".export-suggestions-select");
   const breaks = $<HTMLInputElement>(".export-breaks-input");
   const copyBtn = $<HTMLButtonElement>(".copy");
@@ -210,7 +214,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     if (o.format === "markdown") return images && o.embedImages ? embedImages(md, images.data) : md;
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown.
-    const page = buildDocument(md, { title: src.title, preset: o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf" });
+    const page = buildDocument(md, { title: src.title, preset: o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf" });
     // HTML and PDF have their images in them: there's nowhere else to find them.
     return images ? embedImagesInHtml(page, images.data) : page;
   };
@@ -238,6 +242,8 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     $(".export-presets").hidden = o.format !== "html" && o.format !== "pdf";
     $(".export-paper").hidden = o.format !== "pdf";
     paperSel.value = o.paper;
+    // "As the document" follows the style when it has a page of its own.
+    paperSel.options[0].textContent = o.preset === "book" ? "As the style: a 6 × 9 in book page" : asDocument;
     // Markdown with images from this computer: say they're only linked, and
     // what writing them into the text would add.
     const n = linked.length;
@@ -305,7 +311,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     const f = FORMATS.find((x) => x.id === o.format)!;
     const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
     if (o.format === "pdf") {
-      const paper = paperFor(o.paper, src.layout);
+      const paper = paperFor(o.paper, src.layout, o.preset);
       const built = buildDocument(src.markdown(effective()), { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false });
       const html = images ? embedImagesInHtml(built, images.data) : built;
       go.disabled = true;
