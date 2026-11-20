@@ -215,16 +215,18 @@ pub fn live_bounds(app: tauri::AppHandle, x: f64, y: f64, width: f64, height: f6
 pub fn live_hide(app: tauri::AppHandle, close: bool) {
     use tauri::Manager;
     if let Some(v) = app.get_webview("live") {
+        // Hidden first, also when closing: on Linux the view was moved into
+        // our own layer over the editor (place), and closing it alone can
+        // leave it on screen with no way left to reach it.
+        #[cfg(target_os = "linux")]
+        let _ = v.with_webview(|wv| {
+            use gtk::prelude::*;
+            wv.inner().hide();
+        });
+        #[cfg(not(target_os = "linux"))]
+        let _ = v.hide();
         if close {
             let _ = v.close();
-        } else {
-            #[cfg(target_os = "linux")]
-            let _ = v.with_webview(|wv| {
-                use gtk::prelude::*;
-                wv.inner().hide();
-            });
-            #[cfg(not(target_os = "linux"))]
-            let _ = v.hide();
         }
     }
 }

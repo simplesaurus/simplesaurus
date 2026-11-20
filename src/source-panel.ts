@@ -223,7 +223,10 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
     view.replaceChildren(holder);
     try {
       await invoke("live_open", { url: target, ...area() });
-      if (covered()) void invoke("live_hide", { close: false });
+      // Opening takes a moment: if the panel closed or another view was
+      // chosen meanwhile, the page mustn't appear over what's there now.
+      if (panel !== p) void invoke("live_hide", { close: true });
+      else if (mode !== "live" || covered()) void invoke("live_hide", { close: false });
     } catch {
       // Not on this system: the copy instead.
       liveTab.hidden = true;
