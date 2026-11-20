@@ -6,7 +6,7 @@
 //! Deleted files are moved to `.trash/` rather than removed.
 
 use crate::config::{read_config, update_config};
-use crate::{trash, watch};
+use crate::{images, trash, watch};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -342,8 +342,20 @@ pub fn move_doc(id: String, folder: String) -> Result<String, String> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let name = from.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
     let new_name = free_name(&dir, name.trim_end_matches(".md"), None);
-    fs::rename(&from, dir.join(&new_name)).map_err(|e| e.to_string())?;
-    Ok(if folder.is_empty() { new_name } else { format!("{folder}/{new_name}") })
+    let to_id = if folder.is_empty() { new_name.clone() } else { format!("{folder}/{new_name}") };
+    if folder == folder_of(&id).trim_end_matches('/') {
+        return Ok(id);
+    }
+    // Its images from this computer go with it (images.rs).
+    let text = fs::read_to_string(&from).map_err(|e| e.to_string())?;
+    let (moved, old) = images::carry(&root, &id, &to_id, &text);
+    let to = dir.join(&new_name);
+    fs::rename(&from, &to).map_err(|e| e.to_string())?;
+    if moved != text {
+        write_atomic(&to, moved)?;
+    }
+    images::tidy(&root, &old);
+    Ok(to_id)
 }
 
 fn today() -> String {

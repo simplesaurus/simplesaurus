@@ -10,6 +10,7 @@ import path from "node:path";
 import ignore from "ignore";
 import { KINDS, diagramWarnings, type DiagramKind } from "../src/diagrams/render";
 import { jiraText } from "./jira";
+import { carryImages, tidyImages } from "./images";
 import { checkAddress, checkPublic, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
 import { diagramCaption, entryTitle, figureId, figureMarkdown, figuresIn, rawArchived } from "../src/figures";
@@ -698,8 +699,14 @@ async function main() {
       if (!validFolder(to)) fail(`not a folder name Simplesaurus allows: ${to}`);
       const dir = path.join(library(), to);
       fs.mkdirSync(dir, { recursive: true });
+      if (path.resolve(dir) === path.resolve(path.dirname(doc.file))) return console.log(doc.id);
       const name = freeName(new Set<string>(fs.readdirSync(dir)), path.basename(doc.file, ".md"));
+      // Its images from this computer go with it.
+      const text = fs.readFileSync(doc.file, "utf8");
+      const moved = carryImages(library(), path.dirname(doc.file), dir, text);
       fs.renameSync(doc.file, path.join(dir, name));
+      if (moved.text !== text) fs.writeFileSync(path.join(dir, name), moved.text);
+      tidyImages(library(), moved.old);
       noteAgentWrite((to ? `${to}/` : "") + name);
       return console.log((to ? `${to}/` : "") + name);
     }

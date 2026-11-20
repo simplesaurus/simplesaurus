@@ -108,6 +108,81 @@ pub fn resolve(library: &Path, doc: &str, src: &str) -> Result<PathBuf, String> 
     Ok(library.join(parts.join("/")))
 }
 
+// ------------------------------------------------- moving with the document
+
+/// An image link in a document: Markdown `![alt](src …)` or HTML
+/// `<img … src="…">`; the address is group 2.
+fn links() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r#"(!\[[^\]]*\]\(\s*<?|<img\b[^>]*?\bsrc=")([^)\s>"]+)"#).unwrap())
+}
+
+/// Bring the images of document `from` (text `text`) to where it is moving,
+/// `to`: each local image is copied into `images/` in the new folder. Returns
+/// the text with any link that had to change rewritten, and the old images
+/// (for [`tidy`] once the document has moved).
+pub fn carry(library: &Path, from: &str, to: &str, text: &str) -> (String, Vec<PathBuf>) {
+    let mut old = Vec::new();
+    let dir = library.join(folder_of(to)).join(DIR);
+    let out = links().replace_all(text, |c: &regex::Captures| {
+        let (lead, src) = (&c[1], &c[2]);
+        let keep = || format!("{lead}{src}");
+        let Ok(path) = resolve(library, from, src) else { return keep() };
+        let Ok(bytes) = std::fs::read(&path) else { return keep() };
+        let Some(file) = path.file_name().and_then(|f| f.to_str()) else { return keep() };
+        // The same name, unless a different image already has it there.
+        let target = dir.join(file);
+        let file = match std::fs::read(&target) {
+            Ok(there) if there == bytes => file.to_owned(),
+            Ok(_) => {
+                let (stem, ext) = file.rsplit_once('.').unwrap_or((file, "png"));
+                match save(library, to, &bytes, ext, stem) {
+                    Ok(link) => link.trim_start_matches(&format!("{DIR}/")).to_owned(),
+                    Err(_) => return keep(),
+                }
+            }
+            Err(_) => {
+                if std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(&path, &target)).is_err() {
+                    return keep();
+                }
+                file.to_owned()
+            }
+        };
+        if path != dir.join(&file) {
+            old.push(path);
+        }
+        let link = format!("{DIR}/{}", file.replace(' ', "%20"));
+        // A link that already reads that way stays exactly as written.
+        if resolve(library, to, src).is_ok_and(|p| p == dir.join(&file)) { keep() } else { format!("{lead}{link}") }
+    });
+    (out.into_owned(), old)
+}
+
+/// Remove images left behind by a move that nothing else uses: no document
+/// in their folder, and none in the trash (restoring it finds its images).
+/// Only images in an `images` folder; other files are the person's own.
+pub fn tidy(library: &Path, old: &[PathBuf]) {
+    let texts = |dir: &Path| -> Vec<String> {
+        std::fs::read_dir(dir)
+            .map(|d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "md")).filter_map(|e| std::fs::read_to_string(e.path()).ok()).collect())
+            .unwrap_or_default()
+    };
+    let trashed = texts(&library.join(".trash"));
+    for path in old {
+        let (Some(images), Some(name)) = (path.parent(), path.file_name().and_then(|f| f.to_str())) else { continue };
+        if images.file_name().is_none_or(|n| n != DIR) || !path.starts_with(library) {
+            continue;
+        }
+        let names = [name.to_owned(), name.replace(' ', "%20")];
+        let used = |t: &String| names.iter().any(|n| t.contains(n.as_str()));
+        if texts(images.parent().unwrap_or(library)).iter().any(used) || trashed.iter().any(used) {
+            continue;
+        }
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir(images); // only if now empty
+    }
+}
+
 /// Is this folder only images (an `images` folder with no documents)? The
 /// home page doesn't list those as folders.
 pub fn only_images(dir: &Path) -> bool {
@@ -163,6 +238,60 @@ mod tests {
         assert!(save(&lib, "notes.md", b"j", "jpeg", "").unwrap().starts_with("images/image-"));
         assert!(save(&lib, "notes.md", b"x", "exe", "x").is_err());
         assert!(save(&lib, "notes.md", b"", "png", "x").is_err());
+        std::fs::remove_dir_all(&lib).unwrap();
+    }
+
+    #[test]
+    fn images_move_with_their_document() {
+        let lib = dir("carry");
+        let w = |p: &str, b: &[u8]| {
+            let p = lib.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b).unwrap();
+        };
+        w("a/images/red-1.png", b"red");
+        w("a/images/shared-2.png", b"shared");
+        w("a/pics/my shot.jpg", b"shot");
+        w("b/images/red-1.png", b"a different red");
+        let text = "![Red](images/red-1.png) ![S](images/shared-2.png \"t\") <img src=\"pics/my%20shot.jpg\"> ![Web](https://x.org/a.png) ![Gone](images/none.png)";
+        // Another document in a/ still uses shared-2.png.
+        w("a/other.md", b"![S](images/shared-2.png)");
+        w("a/report.md", text.as_bytes());
+
+        let (out, old) = carry(&lib, "a/report.md", "b/report.md", text);
+        // red-1.png clashed with a different image in b/: a new name.
+        let red = regex::Regex::new(r"\(images/(red-[0-9a-f-]+\.png)\)").unwrap().captures(&out).unwrap()[1].to_owned();
+        assert_ne!(red, "red-1.png");
+        assert_eq!(std::fs::read(lib.join("b/images").join(&red)).unwrap(), b"red");
+        assert_eq!(std::fs::read(lib.join("b/images/red-1.png")).unwrap(), b"a different red");
+        // Same name free: the link is unchanged, the title kept.
+        assert!(out.contains("![S](images/shared-2.png \"t\")"), "{out}");
+        assert!(lib.join("b/images/shared-2.png").is_file());
+        // Not under images/: copied in, link rewritten.
+        assert!(out.contains("<img src=\"images/my%20shot.jpg\">"), "{out}");
+        assert!(lib.join("b/images/my shot.jpg").is_file());
+        // Web and missing images stay as written.
+        assert!(out.contains("(https://x.org/a.png)") && out.contains("(images/none.png)"));
+
+        std::fs::rename(lib.join("a/report.md"), lib.join("b/report.md")).unwrap();
+        tidy(&lib, &old);
+        assert!(!lib.join("a/images/red-1.png").exists(), "unused: removed");
+        assert!(lib.join("a/images/shared-2.png").exists(), "still used by other.md");
+        assert!(lib.join("a/pics/my shot.jpg").exists(), "not in an images folder: left alone");
+        std::fs::remove_dir_all(&lib).unwrap();
+    }
+
+    #[test]
+    fn an_image_a_trashed_document_uses_is_kept() {
+        let lib = dir("tidy");
+        std::fs::create_dir_all(lib.join("a/images")).unwrap();
+        std::fs::create_dir_all(lib.join(".trash")).unwrap();
+        std::fs::write(lib.join("a/images/x-1.png"), b"x").unwrap();
+        std::fs::write(lib.join("a/images/y-2.png"), b"y").unwrap();
+        std::fs::write(lib.join(".trash/1700000000-a-old.md"), "![X](images/x-1.png)").unwrap();
+        tidy(&lib, &[lib.join("a/images/x-1.png"), lib.join("a/images/y-2.png")]);
+        assert!(lib.join("a/images/x-1.png").exists());
+        assert!(!lib.join("a/images/y-2.png").exists());
         std::fs::remove_dir_all(&lib).unwrap();
     }
 

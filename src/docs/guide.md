@@ -195,6 +195,7 @@ By default the count includes your text and in-text citations and leaves out the
 - **Types and size:** PNG, JPG, GIF, WebP, SVG, AVIF and BMP, up to 25 MB.
 - **Description.** An image is described by its file name, or "Pasted image". Right-click it and choose **Describe image…** to say what it shows. Screen readers, exports and agents read the description.
 - **Syncing.** The images sync and are kept in version history with the documents. In your organisation's shared folder (section 17), they reach everyone. An image whose file hasn't arrived yet shows its description in a dashed box.
+- **Moving a document** to another folder takes its images along, into that folder's `images` folder. The old copy is removed unless another document in the old folder, or one in the trash, still uses it. If the new folder already has a different image with the same name, the moved one gets a new name and the link is updated. `simplesaurus move` does the same.
 - An `images` folder with no documents in it isn't listed as a folder on the home page.
 - **Exporting.** HTML and PDF exports contain the images. A Markdown export links to them, and says so: the images show only where the `images` folder goes with the file. **Embed images in the text** writes them into the Markdown instead, and shows how much text that adds (about a third more than the images' size).
 
