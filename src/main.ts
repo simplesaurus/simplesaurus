@@ -42,7 +42,28 @@ const fontsReady = () =>
 
 let loaded = false;
 let loading: Promise<typeof import("./app")> | null = null;
-const app = () => (loading ??= import("./app").then((a) => ((loaded = true), a)));
+
+/** The editor's code a step at a time, with a pause after each in which a
+ *  press waiting meanwhile is answered: a browser compiles and runs each
+ *  step's code in one go, and all of it at once held the window up for a
+ *  third of a second after launch (longer on a slow computer). The steps
+ *  name only the app's own dependencies; the last is the app. */
+const EDITOR_STEPS = [
+  () => import("@milkdown/kit/prose/view"),
+  () => import("@milkdown/kit/core"),
+  () => import("@milkdown/crepe"),
+  () => import("yjs"),
+];
+const app = () =>
+  (loading ??= (async () => {
+    for (const step of EDITOR_STEPS) {
+      await step();
+      await new Promise((done) => setTimeout(done));
+    }
+    const a = await import("./app");
+    loaded = true;
+    return a;
+  })());
 
 // A guest: the app (share.ts) shows the way in.
 if (guestToken) void app();

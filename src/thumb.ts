@@ -1,15 +1,11 @@
 // Page thumbnails for the home screen: the start of a document rendered as
 // a miniature sheet of paper.
 //
-// The sheet appears at once and its text is drawn a moment later, a few at
-// a time in idle moments (top of the page first), so a long list of
-// documents never holds the window up. What's drawn is remembered, so
-// coming back to the home page draws nothing again.
-
-import { micromark } from "micromark";
-import { gfm, gfmHtml } from "micromark-extension-gfm";
-import { stripMeta } from "./format/meta";
-import { stripReview } from "./review/format";
+// The sheet appears at once and its text a moment later: the Markdown work
+// is done in a worker (thumb-worker.ts), so a long list of documents never
+// holds the window up. Where there's no worker (it couldn't start), it's
+// done on the page, a few at a time in idle moments. What's drawn is
+// remembered, so coming back to the home page draws nothing again.
 
 /** More than a miniature page shows. */
 const SHOWN = 1500;
@@ -18,20 +14,50 @@ const SHOWN = 1500;
 const drawn = new Map<string, string>();
 const KEEP = 300;
 
-function html(text: string): string {
-  let out = drawn.get(text);
-  if (out === undefined) {
-    // micromark escapes raw HTML by default, so this is safe to inject.
-    // Hidden comments (writing guidance, template details) are not shown.
-    out = micromark(stripReview(stripMeta(text)).replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/\{\{date\}\}/g, "—"), {
-      extensions: [gfm()],
-      htmlExtensions: [gfmHtml()],
-    });
-    if (drawn.size >= KEEP) drawn.delete(drawn.keys().next().value!);
-  } else drawn.delete(text);
-  drawn.set(text, out);
-  return out;
+function remember(text: string, html: string) {
+  drawn.delete(text);
+  if (drawn.size >= KEEP) drawn.delete(drawn.keys().next().value!);
+  drawn.set(text, html);
 }
+
+// --------------------------------------------------------------- the worker
+
+/** Thumbnails waiting for their HTML from the worker, by text. */
+const waiting = new Map<string, HTMLElement[]>();
+let worker: Worker | null | undefined;
+function getWorker(): Worker | null {
+  if (worker !== undefined) return worker;
+  try {
+    worker = new Worker(new URL("./thumb-worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (e: MessageEvent<{ text: string; html: string }>) => {
+      const { text, html } = e.data;
+      remember(text, html);
+      for (const inner of waiting.get(text) ?? []) inner.innerHTML = html;
+      waiting.delete(text);
+    };
+    // Broken (or refused): the rest on the page.
+    worker.onerror = () => {
+      worker?.terminate();
+      worker = null;
+      for (const [text, inners] of waiting) for (const inner of inners) queue.push({ inner, text, tries: 0 });
+      waiting.clear();
+      schedule();
+    };
+  } catch {
+    worker = null;
+  }
+  return worker;
+}
+
+// ------------------------------------------------- on the page, if need be
+
+let convert: ((text: string) => string) | null = null;
+const html = async (text: string) => {
+  convert ??= (await import("./thumb-html")).thumbHtml;
+  const out = convert(text);
+  remember(text, out);
+  return out;
+};
 
 // Thumbnails waiting to be drawn, in the order they were made.
 const queue: { inner: HTMLElement; text: string; tries: number }[] = [];
@@ -39,12 +65,12 @@ let scheduled = false;
 const idle = (f: (deadline: { timeRemaining(): number }) => void) =>
   "requestIdleCallback" in window ? requestIdleCallback(f, { timeout: 300 }) : setTimeout(() => f({ timeRemaining: () => 8 }), 16);
 
-function drawSome(deadline: { timeRemaining(): number }) {
+async function drawSome(deadline: { timeRemaining(): number }) {
   scheduled = false;
   const notYet: typeof queue = [];
   while (queue.length && deadline.timeRemaining() > 2) {
     const t = queue.shift()!;
-    if (t.inner.isConnected) t.inner.innerHTML = html(t.text);
+    if (t.inner.isConnected) t.inner.innerHTML = await html(t.text);
     // Not on the page yet: try again shortly; still not: it's gone.
     else if (++t.tries < 5) notYet.push(t);
   }
@@ -67,8 +93,16 @@ export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
   const end = markdown.indexOf("\n", SHOWN);
   const text = end < 0 ? markdown : markdown.slice(0, end);
   const known = drawn.get(text);
+  const w = known === undefined ? getWorker() : null;
   if (known !== undefined) inner.innerHTML = known;
-  else {
+  else if (w) {
+    const others = waiting.get(text);
+    if (others) others.push(inner);
+    else {
+      waiting.set(text, [inner]);
+      w.postMessage(text);
+    }
+  } else {
     queue.push({ inner, text, tries: 0 });
     schedule();
   }
