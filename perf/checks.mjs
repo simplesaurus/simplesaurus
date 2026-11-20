@@ -29,7 +29,7 @@ const CHECKS = {
   // components for code, lists and tables): a known cost, here so it
   // doesn't grow. WebKit draws them more slowly than Chromium.
   "open a long document: longest freeze": { budget: [{ chromium: 200, webkit: 350 }, 800], run: (u, s) => openLong(u, s).then((r) => r.freeze) },
-  "typing, long document: key to screen (p90)": { budget: [50, 150], run: (u, s) => typing(u, s, "") },
+  "typing, long document: key to screen (p90)": { budget: [{ chromium: 50, webkit: 80 }, 150], run: (u, s) => typing(u, s, "") },
   // (WebKit's slower checks after a pause in typing land on a key now and then.)
   "typing, long document, A4: key to screen (p90)": { budget: [{ chromium: 80, webkit: 120 }, 200], run: (u, s) => typing(u, s, "a4") },
   "Settings: press to screen": { budget: [80, 150], run: (u, s) => action(u, s, "button[title='Settings']", ".settings-dialog") },
