@@ -49,6 +49,10 @@ Things to come back to as Simplesaurus's dependencies move on.
   Tried and dropped: showing a saved copy of the home page instead. Its
   text had to be drawn before the shipped fonts were in, which made both
   the first frame and the home page later in WebKit.
+- **Known cost:** for a moment after the home page shows, the editor's
+  code is loaded and run in one go (about 200 ms on a fast computer, 0.8 s on
+  a slow one); a press then waits for it. Splitting the editor's code (Crepe
+  features loaded when first used) would shorten it.
 - **Known cost:** adding each piece of a long document as it opens takes
   50–300 ms in WebKit (Crepe's components for code blocks, lists and
   tables; ProseMirror re-syncing the selection). Smaller pieces don't

@@ -92,7 +92,9 @@ async function typing(url, s, layout) {
 async function action(url, s, button, shows) {
   const { page, context, errors } = await appPage(s.browser, url, { docs: someDocs(12), cpu: s.cpu });
   await until(page, ".home:not(.launch-frame) .doc-title");
-  await page.waitForTimeout(1000);
+  // Once launching is over (the editor's code loads after the home page
+  // shows; a press in that moment waits for it: MAINTENANCE.md).
+  await page.waitForTimeout(2500 * s.cpu);
   const b = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, button);
   await page.mouse.move(b.x, b.y);
   await page.waitForTimeout(200); // resting on it, as a person would
