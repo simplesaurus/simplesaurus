@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { STYLES, isAuthorDate, type CitationStyle } from "./citestyle";
 import { PRESETS, buildDocument, type PaperSpec, type PresetId } from "./print";
 import { toast, openOverlay, fromHtml, onPress } from "./ui";
+import { isLocal } from "./local-images";
 
 export { PRESETS };
 
@@ -28,6 +29,9 @@ export interface ExportOptions {
   preset: PresetId;
   /** PDF: the paper. "document" follows the document's page layout. */
   paper: Paper;
+  /** Markdown: images from this computer written into the text (base64),
+   *  so the file works on its own. HTML and PDF always have them. */
+  embedImages: boolean;
 }
 
 export type Paper = "document" | "a4" | "a4-landscape" | "a4-book" | "letter";
@@ -58,6 +62,58 @@ export interface ExportSource {
   markdown(o: ExportOptions): string;
   /** The file as Simplesaurus saves it. */
   file(): string;
+  /** The document's id in the library (its images are beside it). */
+  doc?: string;
+}
+
+// ------------------------------------------------- images from this computer
+
+/** An image in Markdown: ![alt](src "title"), its address in group 2. */
+const IMAGE = /(!\[[^\]]*\]\(\s*<?)([^)\s>]+)(>?(?:\s+"[^"]*")?\s*\))/g;
+
+/** The local images (links beside the document) in `md`, each once. */
+export const localImages = (md: string) => [...new Set([...md.matchAll(IMAGE)].map((m) => m[2]).filter(isLocal))];
+
+/** `md` with each local image whose data is in `data` written in place. */
+export const embedImages = (md: string, data: Map<string, string>) => md.replace(IMAGE, (all, a: string, src: string, b: string) => (data.has(src) ? `${a}${data.get(src)}${b}` : all));
+
+/** An HTML page with each local image's data in its <img> tag (after the
+ *  Markdown is turned into HTML, which drops data addresses from links). */
+export const embedImagesInHtml = (html: string, data: Map<string, string>) =>
+  html.replace(/(<img\b[^>]*?\bsrc=")([^"]+)(")/g, (all, a: string, src: string, b: string) => {
+    const key = [src, decodeURI(src)].find((k) => data.has(k));
+    return key ? `${a}${data.get(key)}${b}` : all;
+  });
+
+/** The text base64 adds for images of `bytes` bytes ("data:image/png;base64," included). */
+export const embeddedSize = (bytes: number, count: number) => Math.ceil(bytes / 3) * 4 + count * 30;
+
+/** 1.4 MB, 820 KB. */
+export const sizeText = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+
+/** Read each local image of document `doc` as a data address; sizes in bytes. */
+async function readImages(doc: string, srcs: string[]): Promise<{ data: Map<string, string>; bytes: number; missing: number }> {
+  const data = new Map<string, string>();
+  let bytes = 0;
+  let missing = 0;
+  for (const src of srcs) {
+    try {
+      const buf = await invoke<ArrayBuffer>("image_read", { doc, src });
+      bytes += buf.byteLength;
+      const ext = (/\.([a-z0-9]+)$/i.exec(src)?.[1] ?? "png").toLowerCase();
+      const type = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+      const url = await new Promise<string>((done, fail) => {
+        const r = new FileReader();
+        r.onload = () => done(String(r.result));
+        r.onerror = () => fail(r.error);
+        r.readAsDataURL(new Blob([buf], { type }));
+      });
+      data.set(src, url);
+    } catch {
+      missing++;
+    }
+  }
+  return { data, bytes, missing };
 }
 
 const FORMATS: { id: ExportFormat; name: string; hint: string; ext: string; mime: string }[] = [
@@ -76,7 +132,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   } catch {
     /* no stored choice */
   }
-  const o: ExportOptions = { format: "markdown", style: defaults.style, suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", ...remembered, paper: "document" };
+  const o: ExportOptions = { format: "markdown", style: defaults.style, suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...remembered, paper: "document" };
   if (!PRESETS.some((p) => p.id === o.preset)) o.preset = "simplesaurus";
   if (!src.paged) o.pageBreaks = false;
 
@@ -103,6 +159,10 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
             </select>
           </label>
           <label class="check export-breaks"><input type="checkbox" class="export-breaks-input"> Page breaks <small>(A4 layout: an empty line in Markdown, a new page in HTML and PDF)</small></label>
+          <div class="export-images" hidden>
+            <p class="export-images-warning"></p>
+            <label class="check"><input type="checkbox" class="export-embed-input"><span>Embed images in the text<small class="export-embed-size"></small></span></label>
+          </div>
         </div>
         <div class="export-preview-wrap">
           <div class="export-preview-head"><span class="export-preview-title">Preview</span><span class="export-size"></span></div>
@@ -138,13 +198,21 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
    *  fit the document's own paper, so a different paper drops them. */
   const effective = (): ExportOptions =>
     o.format === "pdf" && o.paper !== "document" && o.paper !== src.layout ? { ...o, pageBreaks: false } : o;
+  // Images from this computer: read once, then written into HTML and PDF,
+  // and into Markdown when asked.
+  const linked = src.doc ? localImages(src.markdown(effective())) : [];
+  let images: Awaited<ReturnType<typeof readImages>> | null = null;
+  // Saving and copying wait for them.
+  let reading: Promise<void> = Promise.resolve();
   const output = (): string => {
     if (o.format === "simplesaurus") return src.file();
     const md = src.markdown(effective());
-    if (o.format === "markdown") return md;
+    if (o.format === "markdown") return images && o.embedImages ? embedImages(md, images.data) : md;
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown.
-    return buildDocument(md, { title: src.title, preset: o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf" });
+    const page = buildDocument(md, { title: src.title, preset: o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf" });
+    // HTML and PDF have their images in them: there's nowhere else to find them.
+    return images ? embedImagesInHtml(page, images.data) : page;
   };
 
   const refresh = () => {
@@ -170,6 +238,15 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     $(".export-presets").hidden = o.format !== "html" && o.format !== "pdf";
     $(".export-paper").hidden = o.format !== "pdf";
     paperSel.value = o.paper;
+    // Markdown with images from this computer: say they're only linked, and
+    // what writing them into the text would add.
+    const n = linked.length;
+    $(".export-images").hidden = o.format !== "markdown" || !n;
+    $(".export-images-warning").textContent = `This document has ${n === 1 ? "an image" : `${n} images`} from this computer. As links, ${n === 1 ? "it shows" : "they show"} only where the images folder goes with the file.`;
+    $<HTMLInputElement>(".export-embed-input").checked = o.embedImages;
+    $(".export-embed-size").textContent = !images
+      ? "(working out the size…)"
+      : `(adds about ${sizeText(embeddedSize(images.bytes, images.data.size))} of text${images.missing ? `; ${images.missing} couldn't be read and stay${images.missing === 1 ? "s" : ""} a link` : ""})`;
     dialog.querySelectorAll<HTMLElement>(".export-preset").forEach((b) => b.classList.toggle("chosen", b.dataset.preset === o.preset));
     const text = output();
     const rendered = o.format === "html" || o.format === "pdf";
@@ -210,8 +287,10 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   styleSel.addEventListener("change", () => ((o.style = styleSel.value as CitationStyle), refresh()));
   sugSel.addEventListener("change", () => ((o.suggestions = sugSel.value as ExportOptions["suggestions"]), refresh()));
   breaks.addEventListener("change", () => ((o.pageBreaks = breaks.checked), refresh()));
+  $<HTMLInputElement>(".export-embed-input").addEventListener("change", (e) => ((o.embedImages = (e.target as HTMLInputElement).checked), refresh()));
 
   copyBtn.addEventListener("click", async () => {
+    await reading;
     await navigator.clipboard.writeText(output());
     toast(o.format === "html" ? "HTML copied" : "Markdown copied");
   });
@@ -222,11 +301,13 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   };
   printBtn.addEventListener("click", print);
   onPress(go, async () => {
+    await reading;
     const f = FORMATS.find((x) => x.id === o.format)!;
     const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
     if (o.format === "pdf") {
       const paper = paperFor(o.paper, src.layout);
-      const html = buildDocument(src.markdown(effective()), { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false });
+      const built = buildDocument(src.markdown(effective()), { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false });
+      const html = images ? embedImagesInHtml(built, images.data) : built;
       go.disabled = true;
       go.textContent = "Making the PDF…";
       try {
@@ -258,5 +339,11 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   $(".cancel").addEventListener("click", () => close());
   close = openOverlay(dialog);
   refresh();
+  if (src.doc && linked.length) {
+    reading = readImages(src.doc, linked).then((r) => {
+      images = r;
+      if (dialog.isConnected) refresh();
+    });
+  }
   (dialog.querySelector<HTMLInputElement>("input[name=format]:checked") ?? go).focus();
 }

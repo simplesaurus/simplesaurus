@@ -196,6 +196,7 @@ By default the count includes your text and in-text citations and leaves out the
 - **Description.** An image is described by its file name, or "Pasted image". Right-click it and choose **Describe image…** to say what it shows. Screen readers, exports and agents read the description.
 - **Syncing.** The images sync and are kept in version history with the documents. In your organisation's shared folder (section 17), they reach everyone. An image whose file hasn't arrived yet shows its description in a dashed box.
 - An `images` folder with no documents in it isn't listed as a folder on the home page.
+- **Exporting.** HTML and PDF exports contain the images. A Markdown export links to them, and says so: the images show only where the `images` folder goes with the file. **Embed images in the text** writes them into the Markdown instead, and shows how much text that adds (about a third more than the images' size).
 
 ## 5. Find and replace
 
@@ -455,7 +456,7 @@ The layout button in the top bar sets the document's layout. The file stores it 
 
 ## 14. Exporting
 
-**Export** in the top bar, **⋮ → Export…** or **Ctrl+Shift+E** opens the Export window. Options are on the left. The right shows a preview of the export: the file's text for Markdown, with long lines wrapped, or the page for HTML and PDF. Your last choices are remembered.
+**Export** in the top bar, **⋮ → Export…** or **Ctrl+Shift+E** opens the Export window. Options are on the left. The right shows a preview of the export: the file's text for Markdown, with long lines wrapped, or the page for HTML and PDF. Your last choices are remembered. Images from this computer are in HTML and PDF exports, and linked or embedded in Markdown (section 4.6).
 
 | Format | What you get |
 | --- | --- |

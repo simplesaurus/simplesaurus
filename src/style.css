@@ -2109,3 +2109,8 @@ body.has-overlay .trash-bin { display: none; }
 .milkdown .ProseMirror img { max-width: 100%; height: auto; }
 /* A local image whose file isn't here (not synced yet, or moved): its description shows. */
 .milkdown .ProseMirror img.image-missing { min-width: 120px; min-height: 48px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: 6px; color: var(--muted); font-size: 13px; }
+
+/* Export: images from this computer in Markdown (export.ts). */
+.export-images { border-radius: 8px; background: var(--accent-soft); padding: 10px 12px; font-size: 13px; }
+.export-images p { margin: 0 0 6px; }
+.export-images small { display: block; color: var(--muted); }

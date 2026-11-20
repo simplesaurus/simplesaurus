@@ -377,6 +377,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         layout: layoutOf(editorView().state.doc).layout,
         markdown: exportMarkdown,
         file: currentText,
+        doc: currentId ?? undefined,
       },
       { style: settings.citationStyle },
     );
