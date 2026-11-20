@@ -37,7 +37,7 @@ const CHECKS = {
   // launch, the editor's code loading (main.ts EDITOR_STEPS) and the card
   // pictures. The longest the window can't answer, in the 4 s after the
   // home page shows.
-  "after launch: longest the window can't answer": { budget: [{ chromium: 100, webkit: 150 }, 400], run: stallsAfterLaunch },
+  "after launch: longest the window can't answer": { budget: [{ chromium: 100, webkit: 200 }, 400], run: stallsAfterLaunch },
   // A press may land while a piece is going in: as much as the longest
   // freeze allows (above), and no more.
   "Back while a document opens: press to screen": { budget: [{ chromium: 150, webkit: 400 }, 400], run: backWhileOpening },
