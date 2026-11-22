@@ -37,6 +37,7 @@ rand = "0.8"
 futures-util = "0.3.34"
 git2 = { version = "0.21.0", default-features = false }
 simplesaurus-relay = { version = "0.1.0", path = "../relay" }
+tauri-plugin-updater = "2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
@@ -45,6 +46,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0"
 gtk = "0.18"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2"
 
 # Dependencies optimised even in `tauri dev` (the local AI models, which
 # needed it most, are now in ai/). Simplesaurus's own code stays quick to

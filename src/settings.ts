@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
 import { open } from "@tauri-apps/plugin-dialog";
 import { STYLES, type CitationStyle } from "./citestyle";
+import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
 
 export interface Settings {
   theme: "system" | "light" | "dark";
@@ -45,9 +46,11 @@ export interface Settings {
   /** What the word count includes besides the writer's own text (word-count.ts). */
   countCitations: boolean;
   countReferences: boolean;
+  /** Look for a newer version once a day (updates.ts). */
+  autoUpdate: boolean;
 }
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true };
 
 export let settings: Settings = { ...DEFAULTS };
 
@@ -323,7 +326,7 @@ export function syncSummary(r: { result: string; changed: string[]; with_suggest
 }
 
 /** An on/off switch for one setting. */
-function toggle(key: "grammar" | "useCitoid" | "history" | "wordCompletion"): HTMLElement {
+function toggle(key: "grammar" | "useCitoid" | "history" | "wordCompletion" | "autoUpdate"): HTMLElement {
   const label = document.createElement("label");
   label.className = "switch";
   label.innerHTML = `<input type="checkbox"><span></span>`;
@@ -352,6 +355,40 @@ function choice<K extends keyof Settings>(key: K, options: [Settings[K], string]
     group.append(b);
   }
   return group;
+}
+
+/** Settings → Updates: the version, Check now, and checking by itself. A copy
+ *  built without an update address says it doesn't update itself. */
+function updatesBox(): HTMLElement {
+  const box = el("div");
+  const status = el("p", "setting-detail update-status");
+  const check = el("button", "secondary", "Check now");
+  const version = el("div", "update-version");
+  version.append(status, check);
+  box.append(row("Version", null, version));
+  status.textContent = "…";
+  void updateStatus().then((s) => {
+    if (!s.enabled) {
+      status.textContent = `${s.version}. This copy doesn't update itself: it's a development build or was built from source. Get new versions where you got this one.`;
+      check.hidden = true;
+      return;
+    }
+    status.textContent = s.version;
+    box.append(row("Check for updates by itself", "Once a day, after Simplesaurus opens. It asks before installing anything.", toggle("autoUpdate")));
+    onPress(check, async () => {
+      status.textContent = `${s.version}: checking…`;
+      try {
+        const found = await checkForUpdate();
+        if (found) {
+          status.textContent = `${s.version}. Version ${found.version} is available.`;
+          showUpdateNotice(found);
+        } else status.textContent = `${s.version}, the latest version.`;
+      } catch (e) {
+        status.textContent = `${s.version}. ${e}`;
+      }
+    });
+  });
+  return box;
 }
 
 function row(title: string, detail: string | null, control: HTMLElement): HTMLElement {
@@ -576,6 +613,12 @@ function buildSettings(section?: string) {
       name: "Local AI",
       intro: "Writing tools that run small language models on this computer. Download a tool's model to use it; turn any of them off at any time.",
       rows: () => [localAiSection(settings, update)],
+    },
+    {
+      id: "updates",
+      name: "Updates",
+      intro: "New versions of Simplesaurus, downloaded and installed from here.",
+      rows: () => [updatesBox()],
     },
     {
       id: "claude",

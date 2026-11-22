@@ -22,6 +22,7 @@ mod source_view;
 mod figures;
 mod public_check;
 mod tree;
+mod updates;
 mod watch;
 
 use config::read_config;
@@ -309,6 +310,8 @@ pub fn run() {
         .manage(local_ai::LocalAi::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
         .on_page_load(|_, p| {
             if matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
                 launch_log::mark("page-loaded");
@@ -352,6 +355,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             launch_log::launch_mark,
+            updates::update_status,
+            updates::update_check,
+            updates::update_install,
+            updates::update_restart,
             library::take_open_request,
             save_export,
             library::save_page_map,

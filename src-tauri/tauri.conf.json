@@ -55,5 +55,11 @@
       "deb": { "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai" } },
       "appimage": { "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai" } }
     }
+  },
+  "plugins": {
+    "updater": {
+      "requireSignedVersion": true,
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdGRUYxQTZEOTM4NjY5MjMKUldRamFZYVRiUnJ2ZjFtWE1LSDZHYnp6NmRtVTNNcnJ3dmVOUStpRXFwRWs2TXJoeTdpeWh1NysK"
+    }
   }
 }

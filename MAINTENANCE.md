@@ -21,6 +21,15 @@ Things to come back to as Simplesaurus's dependencies move on.
 
 **The Linux workaround.** On Linux, Tauri (through wry) packs a child webview into the window's vertical box, under the editor, instead of where it's asked. `linux::place` in `source_view.rs` rearranges the window the first time: the editor goes into a `gtk::Overlay` with a `gtk::Fixed` layer over it, and the live view is placed on that layer. If a newer wry places child webviews correctly by itself (look for "GtkFixed" in `wry/src/webkitgtk/mod.rs`, `add_to_container`), that workaround can go.
 
+## Updates and the release key
+
+Installed copies update from the address built into them at release time
+(RELEASING.md). The release signing key is `~/.tauri/simplesaurus-updater.key`:
+back it up; without it, installed copies can never update again. Before
+releasing on a new Tauri version, run the local update test in RELEASING.md:
+it caught the old version's AppImage runtime staying alive after a restart
+(fixed in `updates.rs`, `close_on_restart`).
+
 ## Other pins and checks
 
 - **`yrs` (relay/)** must speak the same Yjs update format as the `yjs` npm package the app uses. After updating either, run `cargo test` in `relay/` (the keep tests decode real Yjs updates) and the keep-it-open check in the guide's sharing section.

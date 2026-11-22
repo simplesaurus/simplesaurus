@@ -2124,3 +2124,10 @@ body.has-overlay .trash-bin { display: none; }
 .export-images { border-radius: 8px; background: var(--accent-soft); padding: 10px 12px; font-size: 13px; }
 .export-images p { margin: 0 0 6px; }
 .export-images small { display: block; color: var(--muted); }
+
+/* A newer version (updates.ts). */
+.update-notice { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(340px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 10px; background: var(--surface, var(--bg)); color: var(--text); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); border: 1px solid var(--border, rgba(127, 127, 127, 0.25)); font-size: 13px; }
+.update-notice p { margin: 0 0 10px; }
+.update-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.update-version { display: flex; align-items: center; gap: 12px; }
+.update-version .update-status { margin: 0; }

@@ -569,6 +569,8 @@ Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the 
 | Organisation | Server, Your organisation | The server's address and your access key; your organisation, role and how the shared folder syncs (section 17) |
 | Local AI | Text prediction, Citation prediction, Source evaluator | Download the model, then on or off (section 19) |
 | Local AI | Source evaluator: use the larger model | On, off (needs the 4.7 GB model) |
+| Updates | Check now | Looks for a newer version. If there is one, **Update** downloads and installs it, and **Restart** opens it. A copy built without an update address (a development build, or one built from source) doesn't update itself and says so here. |
+| Updates | Check for updates by itself | On (once a day, after Simplesaurus opens; it asks before installing anything), off |
 | Claude | Connect to Claude | Checks that the `simplesaurus` command runs as an agent runs it and sees this library. Installs the command in `~/.local/bin` if missing (needs Node.js). Installs the Simplesaurus skill in `~/.claude/skills/simplesaurus/`, keeping a different older copy as `SKILL.md.bak`. |
 | Claude | Copy skill | Copies the skill's text, for a Claude project or another agent |
 

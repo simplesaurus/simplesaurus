@@ -50,6 +50,7 @@ import { figurePlugin } from "./figure-plugin";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
 import { openExportDialog } from "./export";
+import { onBeforeRestart } from "./updates";
 import { openHistoryPanel } from "./history-panel";
 import { closeAllPanels, onPanelsChange } from "./side-panel";
 
@@ -1039,6 +1040,8 @@ if (guestToken) {
 
 /** After main.ts has drawn the home page. */
 export async function start() {
+  // Updating restarts the app: the open document is saved first.
+  onBeforeRestart(flush);
   // The organisation, as the server has it now (a role may have changed).
   if (settings.serverUrl && settings.serverKey) {
     const before = JSON.stringify(settings.org);

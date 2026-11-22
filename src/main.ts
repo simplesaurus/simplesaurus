@@ -63,5 +63,7 @@ else {
     .then(nextPaint)
     .then(() => launchStep("home-drawn"))
     .then(app)
-    .then((a) => (launchStep("editor-code", true), a.start()));
+    .then((a) => (launchStep("editor-code", true), a.start()))
+    // Once launching is over: a newer version? (at most once a day)
+    .then(() => setTimeout(() => void import("./updates").then((u) => u.checkAfterLaunch()), 4000));
 }
