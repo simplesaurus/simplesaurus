@@ -131,16 +131,19 @@ fn token() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// A Yjs message that changes the document (sync step 2 or update). From a
-/// view-only guest these are dropped.
-pub fn changes_document(msg: &[u8]) -> bool {
-    matches!(msg, [0, 1, ..] | [0, 2, ..])
-}
-
-/// Messages a peer may send on to the room, by role.
+/// Messages a peer may send on to the room, by role. The message type and
+/// the sync kind are read as numbers, as every Yjs reader reads them, so a
+/// longer spelling of a number is the same number here too.
 pub fn allowed(role: Role, msg: &[u8]) -> bool {
-    match msg.first() {
-        Some(0) => role != Role::View || !changes_document(msg),
+    let mut pos = 0;
+    match keep::read_var_uint(msg, &mut pos) {
+        // Sync: step 1 asks for the document and changes nothing; step 2
+        // and updates change it, so a view-only peer may send only step 1.
+        Some(0) => match keep::read_var_uint(msg, &mut pos) {
+            Some(0) => true,
+            Some(1 | 2) => role != Role::View,
+            _ => false,
+        },
         Some(1) => true, // awareness: cursors and names
         _ => false,
     }
@@ -608,6 +611,19 @@ mod tests {
         assert!(!allowed(Role::View, &step2));
         assert!(!allowed(Role::View, &update));
         assert!(allowed(Role::View, &awareness));
+        // The same kinds in a longer spelling of the number, which every
+        // reader takes as 1 or 2.
+        let step2_long = [0u8, 0x81, 0x00, 3, 1, 2, 3];
+        let update_long = [0u8, 0x82, 0x80, 0x00, 3, 1, 2, 3];
+        let type_long = [0x80u8, 0x00, 2, 3, 1, 2, 3];
+        assert!(!allowed(Role::View, &step2_long));
+        assert!(!allowed(Role::View, &update_long));
+        assert!(!allowed(Role::View, &type_long));
+        // A kind no one knows, or one that doesn't parse, is refused too.
+        assert!(!allowed(Role::View, &[0u8, 9, 0]));
+        assert!(!allowed(Role::View, &[0u8, 0x80]));
+        assert!(!allowed(Role::View, &[0u8]));
+        assert!(allowed(Role::Edit, &update_long));
         for r in [Role::Edit, Role::Suggest, Role::Host] {
             assert!(allowed(r, &update) && allowed(r, &step2));
         }
