@@ -336,7 +336,7 @@ export function buildDocument(md: string, o: PrintOptions): string {
 <main class="doc" id="pl-src">
 ${body}
 </main>
-${paged ? `<script type="application/json" id="pl-cfg">${cfg.replace(/</g, "\\u003c")}</script>\n<script>${PAGINATE}</script>` : `<script>${SORT_REFERENCES}${WEB_OPENING}</script>`}
+${paged ? `<script type="application/json" id="pl-cfg">${cfg.replace(/</g, "\\u003c")}</script>\n<script>${PAGINATE}</script>` : `<script>${SORT_REFERENCES}${WEB_OPENING}${WEB_FIT}</script>`}
 </body>
 </html>
 `;
@@ -353,6 +353,30 @@ export function sanitize(html: string): string {
     .replace(/\s(on[a-z]+|formaction|srcdoc)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
     .replace(/\s(href|src|xlink:href|action)\s*=\s*(["']?)\s*(javascript|vbscript|data:text\/html)[^"'>\s]*\2/gi, "");
 }
+
+/** A web page's wide blocks: a diagram scaled down to the text's width
+ *  (its lines must not break), again when the window is resized; code
+ *  scrolls sideways (webCss), as it does in the editor. */
+const WEB_FIT = String.raw`
+(() => {
+  const diagrams = [...document.querySelectorAll("pre")].filter((pre) => /[┌┐└┘│─╭╮╰╯]/.test(pre.textContent));
+  const fit = () => {
+    for (const pre of diagrams) {
+      pre.style.fontSize = "";
+      const cs = getComputedStyle(pre);
+      const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      const base = parseFloat(cs.fontSize);
+      let size = base;
+      for (let i = 0; i < 6 && pre.scrollWidth > pre.clientWidth + 1 && size > base * 0.3; i++) {
+        size = Math.max(base * 0.3, size * ((pre.clientWidth - pad) / (pre.scrollWidth - pad)) * 0.99);
+        pre.style.fontSize = size + "px";
+      }
+    }
+  };
+  fit();
+  let timer = 0;
+  window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(fit, 100); });
+})();`;
 
 /** A web page's opening: the title and the short lines under it (date,
  *  status, author), gathered as the PDF's opening page gathers them. */
@@ -372,6 +396,7 @@ const WEB_OPENING = String.raw`
  *  rather than a sheet of paper. */
 function webCss(p: Preset): string {
   const common = `
+  pre { overflow-x: auto; }
   .web-opening { margin: 0 0 2.4em; }
   .web-opening h1 { margin: 0 0 0.4em; }
   .web-opening p { text-indent: 0; margin: 0.2em 0; color: var(--muted); }
