@@ -497,6 +497,121 @@ mod tests {
         std::fs::remove_dir_all(&data).unwrap();
     }
 
+    type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+    /// The next message on a socket: text as JSON, a binary one as
+    /// `{"binary": true}`, the socket closing as `{"closed": true}`.
+    async fn next_msg(ws: &mut Ws) -> serde_json::Value {
+        use futures_util::StreamExt;
+        use tokio_tungstenite::tungstenite::Message;
+        loop {
+            match tokio::time::timeout(Duration::from_secs(10), ws.next()).await.expect("no message in 10 s") {
+                Some(Ok(Message::Text(t))) => return serde_json::from_str(&t).unwrap(),
+                Some(Ok(Message::Binary(_))) => return serde_json::json!({ "binary": true }),
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return serde_json::json!({ "closed": true }),
+                Some(Ok(_)) => {}
+            }
+        }
+    }
+
+    /// A host's room on a relay served on a free port: the relay, the
+    /// address of each link's socket by role.
+    async fn host_room() -> (Relay, impl Fn(&str) -> String) {
+        let relay = Relay::default();
+        let tokens = relay.open("notes.md", "Notes");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = relay.router(Arc::new(NoSite));
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let socket = move |role: &str| {
+            let tok = match role {
+                "host" => &tokens.host,
+                "edit" => &tokens.edit,
+                "suggest" => &tokens.suggest,
+                _ => &tokens.view,
+            };
+            format!("ws://{addr}/s/{tok}/ws?name={role}")
+        };
+        (relay, socket)
+    }
+
+    async fn connect(url: &str) -> Ws {
+        tokio_tungstenite::connect_async(url).await.unwrap().0
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_guest_on_a_link_that_needs_a_code_sees_and_changes_nothing_until_let_in() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message;
+        let (_relay, socket) = host_room().await;
+        let update = || Message::Binary(sync_msg(2, b"change").into());
+        let mut host = connect(&socket("host")).await;
+        assert_eq!(next_msg(&mut host).await["type"], "admitted");
+        assert_eq!(next_msg(&mut host).await["type"], "peers");
+
+        // A guest on the edit link waits, with a code; the host hears only
+        // that the people in the room changed (no one new is in).
+        let mut early = connect(&socket("edit")).await;
+        let waiting = next_msg(&mut early).await;
+        assert_eq!(waiting["type"], "waiting", "{waiting}");
+        assert_eq!(next_msg(&mut host).await, serde_json::json!({ "type": "peers", "people": [] }));
+        // A change sent while waiting goes nowhere: the next thing the host
+        // hears is the guest leaving.
+        early.send(update()).await.unwrap();
+        early.close(None).await.unwrap();
+        assert_eq!(next_msg(&mut host).await["type"], "peers", "a waiting guest's change reached the host");
+
+        let mut guest = connect(&socket("edit")).await;
+        let code = next_msg(&mut guest).await["code"].as_str().unwrap().to_owned();
+        assert_eq!(next_msg(&mut host).await["type"], "peers");
+        // The host's change doesn't reach a guest still waiting.
+        host.send(update()).await.unwrap();
+        // A wrong code lets no one in.
+        let wrong = if code == "10" { "11" } else { "10" };
+        host.send(Message::Text(serde_json::json!({ "type": "admit", "code": wrong }).to_string().into())).await.unwrap();
+        let r = next_msg(&mut host).await;
+        assert_eq!((r["type"].as_str(), r["ok"].as_bool()), (Some("admit-result"), Some(false)), "{r}");
+        assert_eq!(next_msg(&mut host).await["type"], "peers");
+        // The right one does: the guest's next message is that they're in.
+        host.send(Message::Text(serde_json::json!({ "type": "admit", "code": code }).to_string().into())).await.unwrap();
+        let r = next_msg(&mut host).await;
+        assert_eq!((r["type"].as_str(), r["ok"].as_bool(), r["role"].as_str()), (Some("admit-result"), Some(true), Some("edit")), "{r}");
+        let people = next_msg(&mut host).await;
+        assert_eq!(people["people"].as_array().map(Vec::len), Some(1), "{people}");
+        let admitted = next_msg(&mut guest).await;
+        assert_eq!(admitted["type"], "admitted", "the host's change reached a waiting guest: {admitted}");
+        // Now changes go both ways.
+        host.send(update()).await.unwrap();
+        assert_eq!(next_msg(&mut guest).await, serde_json::json!({ "binary": true }));
+        guest.send(update()).await.unwrap();
+        assert_eq!(next_msg(&mut host).await, serde_json::json!({ "binary": true }));
+
+        // Removed: told so, and the socket closes.
+        host.send(Message::Text(serde_json::json!({ "type": "remove", "id": admitted["id"] }).to_string().into())).await.unwrap();
+        assert_eq!(next_msg(&mut guest).await["type"], "removed");
+        assert_eq!(next_msg(&mut guest).await, serde_json::json!({ "closed": true }));
+        assert_eq!(next_msg(&mut host).await["people"], serde_json::json!([]));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_full_document_turns_the_next_guest_away() {
+        let (relay, socket) = host_room().await;
+        let mut host = connect(&socket("host")).await;
+        assert_eq!(next_msg(&mut host).await["type"], "admitted");
+        // View links let people in at once.
+        let mut guests = Vec::new();
+        for _ in 1..simplesaurus_relay::MAX_PEOPLE {
+            let mut g = connect(&socket("view")).await;
+            assert_eq!(next_msg(&mut g).await["type"], "admitted");
+            guests.push(g);
+        }
+        assert_eq!(relay.people("notes.md"), simplesaurus_relay::MAX_PEOPLE);
+        let mut one_more = connect(&socket("view")).await;
+        assert_eq!(next_msg(&mut one_more).await, serde_json::json!({ "type": "full" }));
+        assert_eq!(next_msg(&mut one_more).await, serde_json::json!({ "closed": true }));
+        assert_eq!(relay.people("notes.md"), simplesaurus_relay::MAX_PEOPLE);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn an_organisation_shares_one_folder_by_role() {
         let (addr, data, [ollie, vic, gus]) = server("org-git").await;
