@@ -311,6 +311,46 @@ mod live {
 
 /// Follow redirects, but never to this computer or the local network by
 /// address (a public page mustn't be able to bounce a lookup inward).
+/// The client for a guest's lookups (share.rs): it connects only to public
+/// addresses, at every hop. Its DNS answers drop private addresses, so a
+/// redirect to a name on the local network, or a name that answers
+/// differently than when it was checked, finds nothing to connect to.
+/// `names` answers for host names instead of DNS (tests).
+pub fn guest_client(user_agent: &str, timeout: Duration, names: &[(&str, IpAddr)]) -> reqwest::Client {
+    let names = names.iter().map(|(n, ip)| (n.to_ascii_lowercase(), *ip)).collect();
+    reqwest::Client::builder()
+        .redirect(redirects_public_only())
+        .dns_resolver(std::sync::Arc::new(PublicOnly { names }))
+        .user_agent(user_agent)
+        .timeout(timeout)
+        .build()
+        .expect("http client")
+}
+
+/// DNS that answers only with public addresses (`guest_client`).
+struct PublicOnly {
+    names: Vec<(String, IpAddr)>,
+}
+
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_ascii_lowercase();
+        let given: Vec<IpAddr> = self.names.iter().filter(|(n, _)| *n == host).map(|(_, ip)| *ip).collect();
+        Box::pin(async move {
+            let found: Vec<std::net::SocketAddr> = if given.is_empty() {
+                tokio::net::lookup_host((host.as_str(), 0)).await?.collect()
+            } else {
+                given.into_iter().map(|ip| std::net::SocketAddr::new(ip, 0)).collect()
+            };
+            let public: Vec<_> = found.into_iter().filter(|a| !is_private(a.ip())).collect();
+            if public.is_empty() {
+                return Err(format!("{host} isn't a public address.").into());
+            }
+            Ok(Box::new(public.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
 pub fn redirects_public_only() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
         let url = attempt.url();

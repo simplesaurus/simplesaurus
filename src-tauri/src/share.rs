@@ -247,8 +247,10 @@ async fn guest_api(cmd: &str, args: serde_json::Value) -> Result<serde_json::Val
         public_only(&url).await.map_err(|e| (StatusCode::FORBIDDEN, e))?;
     }
     let out = match cmd {
-        "cite_url" => crate::cite::cite_url(s("url"), args.get("useCitoid").and_then(|v| v.as_bool()).unwrap_or(true)).await.map(|c| serde_json::to_value(c).unwrap()),
-        "link_images" => crate::figures::link_images(s("url")).await.map(|c| serde_json::to_value(c).unwrap()),
+        // Public addresses only, at every hop: the client's DNS drops
+        // private answers (a redirect, or a name that answers differently now).
+        "cite_url" => crate::cite::cite_url_for_guest(s("url"), args.get("useCitoid").and_then(|v| v.as_bool()).unwrap_or(true)).await.map(|c| serde_json::to_value(c).unwrap()),
+        "link_images" => crate::figures::link_images_for_guest(&s("url"), &[]).await.map(|c| serde_json::to_value(c).unwrap()),
         _ => unreachable!(),
     };
     out.map_err(|e| (StatusCode::BAD_REQUEST, e))
@@ -317,6 +319,49 @@ mod tests {
         for u in ["http://127.0.0.1:8080/", "http://localhost/admin", "http://192.168.1.1/", "http://10.0.0.5/x", "http://[::1]/", "file:///etc/passwd", "http://169.254.169.254/latest/meta-data/"] {
             assert!(public_only(u).await.is_err(), "{u}");
         }
+    }
+
+    /// A page on this computer that redirects to `to` (a request for "/") or
+    /// says "secret" (any other).
+    async fn local_page(to: String) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let first = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or_default().to_owned();
+                let reply = if first.starts_with("GET / ") {
+                    format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 35\r\nConnection: close\r\n\r\n<html><title>secret</title></html>\n".to_owned()
+                };
+                let _ = s.write_all(reply.as_bytes()).await;
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn guests_cannot_reach_internal_addresses_through_a_name() {
+        let local: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+        // A name that answers with this computer's address: asked directly
+        // (a DNS answer that changed since the check), or reached through a
+        // redirect from a page (here the first hop, which `public_only` has
+        // already passed).
+        let port = local_page(String::new()).await;
+        let names = [("inside.example", local)];
+        let direct = crate::figures::link_images_for_guest(&format!("http://inside.example:{port}/secret"), &names).await;
+        assert!(direct.is_err(), "{:?}", direct.map(|l| l.title));
+        let to = local_page(String::new()).await;
+        let from = local_page(format!("http://inside.example:{to}/secret")).await;
+        let redirected = crate::figures::link_images_for_guest(&format!("http://127.0.0.1:{from}/"), &names).await;
+        assert!(redirected.is_err(), "{:?}", redirected.map(|l| l.title));
+        // The redirect check alone lets it through (the page is really there).
+        let plain = reqwest::Client::builder().redirect(crate::public_check::redirects_public_only()).resolve("inside.example", std::net::SocketAddr::new(local, 0)).build().unwrap();
+        let page = plain.get(format!("http://127.0.0.1:{from}/")).send().await.unwrap().text().await.unwrap();
+        assert!(page.contains("secret"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

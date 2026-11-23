@@ -43,12 +43,12 @@ fn s(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-async fn from_citoid(url: &str) -> Option<Citation> {
+async fn from_citoid(client: &reqwest::Client, url: &str) -> Option<Citation> {
     let endpoint = format!(
         "https://en.wikipedia.org/api/rest_v1/data/citation/mediawiki/{}",
         urlencoding::encode(url)
     );
-    let resp = client().get(endpoint).send().await.ok()?;
+    let resp = client.get(endpoint).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
@@ -170,8 +170,8 @@ pub fn from_html(url: &str, html: &str) -> Citation {
     }
 }
 
-async fn from_page(url: &str) -> Option<Citation> {
-    let resp = client().get(url).send().await.ok()?;
+async fn from_page(client: &reqwest::Client, url: &str) -> Option<Citation> {
+    let resp = client.get(url).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
@@ -224,6 +224,15 @@ async fn internal(url: &str) -> Option<Citation> {
 
 #[tauri::command]
 pub async fn cite_url(url: String, use_citoid: bool) -> Result<Citation, String> {
+    cite_with(&client(), url, use_citoid).await
+}
+
+/// `cite_url` for a guest of a shared document: public addresses only.
+pub async fn cite_url_for_guest(url: String, use_citoid: bool) -> Result<Citation, String> {
+    cite_with(&crate::public_check::guest_client(USER_AGENT, Duration::from_secs(12), &[]), url, use_citoid).await
+}
+
+async fn cite_with(client: &reqwest::Client, url: String, use_citoid: bool) -> Result<Citation, String> {
     let url = url.trim().to_owned();
     let is_doi = url.starts_with("10.") && url.contains('/');
     if !(url.starts_with("http://") || url.starts_with("https://") || is_doi) {
@@ -241,13 +250,13 @@ pub async fn cite_url(url: String, use_citoid: bool) -> Result<Citation, String>
     // pages. DOIs are public identifiers.
     let public = is_doi || crate::public_check::check(&url).await.verdict == crate::public_check::Verdict::Ok;
     if use_citoid && public {
-        if let Some(c) = from_citoid(&url).await {
+        if let Some(c) = from_citoid(client, &url).await {
             return Ok(c);
         }
     }
     // Without Citoid, a DOI can still be read from its resolver page.
     let url = if is_doi { format!("https://doi.org/{url}") } else { url };
-    if let Some(c) = from_page(&url).await {
+    if let Some(c) = from_page(client, &url).await {
         return Ok(c);
     }
     Ok(Citation { url, source: "none", ..Default::default() })

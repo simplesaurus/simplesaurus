@@ -89,13 +89,26 @@ pub fn images_in(html: &str, base: &Url) -> Vec<PageImage> {
 
 #[tauri::command]
 pub async fn link_images(url: String) -> Result<LinkImages, String> {
-    let base = Url::parse(url.trim()).map_err(|_| "That isn't a web address.".to_string())?;
     let client = reqwest::Client::builder()
         .redirect(crate::public_check::redirects_public_only())
-        .timeout(Duration::from_secs(20))
-        .user_agent("Simplesaurus/0.1 (markdown editor)")
+        .timeout(TIMEOUT)
+        .user_agent(USER_AGENT)
         .build()
         .map_err(|e| e.to_string())?;
+    images_at(&client, &url).await
+}
+
+const TIMEOUT: Duration = Duration::from_secs(20);
+const USER_AGENT: &str = "Simplesaurus/0.1 (markdown editor)";
+
+/// `link_images` for a guest of a shared document: public addresses only
+/// (`names`: answers for host names instead of DNS, in tests).
+pub async fn link_images_for_guest(url: &str, names: &[(&str, std::net::IpAddr)]) -> Result<LinkImages, String> {
+    images_at(&crate::public_check::guest_client(USER_AGENT, TIMEOUT, names), url).await
+}
+
+async fn images_at(client: &reqwest::Client, url: &str) -> Result<LinkImages, String> {
+    let base = Url::parse(url.trim()).map_err(|_| "That isn't a web address.".to_string())?;
     let resp = client.get(base.clone()).send().await.map_err(|e| format!("Couldn't load the link: {e}"))?;
     if !resp.status().is_success() {
         return Err(format!("The link answered {}.", resp.status()));
