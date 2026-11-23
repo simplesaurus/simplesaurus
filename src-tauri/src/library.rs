@@ -746,7 +746,16 @@ pub struct Saved {
 /// the window last knew was in the file.
 #[tauri::command(async)]
 pub fn save_doc(id: String, content: String, base: Option<String>) -> Result<Saved, String> {
-    save_doc_in(&library_dir()?, &id, content, base.as_deref())
+    // The document open live: its saves are kept (sync.rs `Live`).
+    let live = crate::lock(&crate::LIVE).as_ref().is_some_and(|l| l.path == id);
+    let text = if live { Some(content.clone()) } else { None };
+    let saved = save_doc_in(&library_dir()?, &id, content, base.as_deref())?;
+    if let (Some(text), None, false) = (text, &saved.found, saved.gone) {
+        if let Some(l) = crate::lock(&crate::LIVE).as_mut() {
+            l.saved(&id, &saved.id, text.as_bytes());
+        }
+    }
+    Ok(saved)
 }
 
 fn save_doc_in(root: &Path, id: &str, content: String, base: Option<&str>) -> Result<Saved, String> {

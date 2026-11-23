@@ -41,6 +41,11 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// One at a time: commits and syncs of the library's history.
 static HISTORY: Mutex<()> = Mutex::new(());
 
+/// The document open live in the organisation's folder, if any (sync.rs
+/// `Live`): set and cleared by the window (`org_live_mark`), added to by
+/// each save. In memory only, so it never outlives the app.
+pub(crate) static LIVE: Mutex<Option<sync::Live>> = Mutex::new(None);
+
 /// Notes changes for version history (see history.rs).
 pub(crate) static COMMITTER: std::sync::LazyLock<history::Committer> = std::sync::LazyLock::new(history::Committer::new);
 
@@ -79,7 +84,28 @@ fn run_org_sync() -> Option<Result<sync::Outcome, String>> {
     let (_, key) = server().ok()?;
     let _one = lock(&HISTORY);
     let author = read_config()["shareName"].as_str().unwrap_or("").to_owned();
-    Some(sync::sync_at(&org, &author, Some(&key)))
+    let earlier = |text: &[u8]| lock(&LIVE).as_ref().is_some_and(|l| l.had(text));
+    Some(sync::sync_live(&org, &author, Some(&key), &earlier))
+}
+
+/// The document open live in the organisation's folder (`path`, its id in
+/// the library, with `text`, what the window has now), or none: so sync
+/// doesn't merge another member's earlier copy of the same room with this
+/// one (sync.rs `Live`).
+#[tauri::command(async)]
+fn org_live_mark(path: Option<String>, text: Option<String>) {
+    let mut live = lock(&LIVE);
+    match path {
+        None => *live = None,
+        Some(p) => {
+            if live.as_ref().is_none_or(|l| l.path != p) {
+                *live = Some(sync::Live::new(&p));
+            }
+            if let (Some(l), Some(t)) = (live.as_mut(), text) {
+                l.saw(t.as_bytes());
+            }
+        }
+    }
 }
 
 /// Sync the history with its remote.
@@ -431,6 +457,7 @@ pub fn run() {
             org_sync,
             server_admin,
             org_live,
+            org_live_mark,
             conflicts_list,
             conflict_get,
             conflict_clear,

@@ -8,6 +8,8 @@
 //! - both have: merge file by file. In a document (merge.rs), edits to
 //!   different places combine; where both computers changed the same lines,
 //!   this computer's text stays and the other's is shown as suggestions.
+//!   A document open live here (organisations) whose remote text is one
+//!   this app had for it in this session is left as it is: see [`Live`].
 //!   Any other file both changed (an attachment) keeps this computer's
 //!   version, and the other's is saved beside it as a copy. A file deleted
 //!   on one side but edited on the other is kept.
@@ -19,9 +21,9 @@
 use crate::history::{self, Hist};
 use crate::library::{write_atomic, Staged, DOC_WRITES};
 use crate::merge;
-use git2::{ObjectType, Repository, Signature, Tree};
+use git2::{ObjectType, Oid, Repository, Signature, Tree};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -167,21 +169,64 @@ pub fn sync(root: &Path, author: &str, key: Option<&str>) -> Result<Outcome, Str
     sync_at(&Hist::library(root), author, key)
 }
 
+/// A document open live in the organisation's folder (org-live.ts): the
+/// texts this app has had for it in this session (by git blob id). The app
+/// saves the room's text as it goes, in order, so a remote text among these
+/// is an earlier state of what the file holds now, never a newer one.
+#[derive(Debug, Default, Clone)]
+pub struct Live {
+    /// Its id in the library (it follows a new title).
+    pub path: String,
+    texts: HashSet<Oid>,
+}
+
+fn blob_id(bytes: &[u8]) -> Option<Oid> {
+    Oid::hash_object(ObjectType::Blob, bytes).ok()
+}
+
+impl Live {
+    pub fn new(path: &str) -> Live {
+        Live { path: path.to_owned(), texts: HashSet::new() }
+    }
+
+    /// This app had `text` for the document (it saved it, or joined with it).
+    pub fn saw(&mut self, text: &[u8]) {
+        self.texts.extend(blob_id(text));
+    }
+
+    /// Whether this app had `text` for the document in this session.
+    pub fn had(&self, text: &[u8]) -> bool {
+        blob_id(text).is_some_and(|id| self.texts.contains(&id))
+    }
+
+    /// Document `before` was saved with `text`, as `after` (a new title
+    /// renames it): kept if it is this document.
+    pub fn saved(&mut self, before: &str, after: &str, text: &[u8]) {
+        if self.path == before {
+            self.saw(text);
+            self.path = after.to_owned();
+        }
+    }
+}
+
 /// Sync a history now. Unreachable remote: committed here, "offline".
 pub fn sync_at(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, String> {
-    match sync_inner(h, author, key) {
+    sync_live(h, author, key, &|_| false)
+}
+
+/// Sync a history now, where `earlier` says whether a text is one this app
+/// had for the document open live (see [`Live`]): asked when the remote's
+/// text is known, so a save made while the fetch ran counts too.
+pub fn sync_live(h: &Hist, author: &str, key: Option<&str>, earlier: &dyn Fn(&[u8]) -> bool) -> Result<Outcome, String> {
+    match sync_steps(h, author, key, earlier, &|| {}) {
         Err(e) if e == OFFLINE => Ok(Outcome { result: OFFLINE.into(), ..Default::default() }),
         r => r,
     }
 }
 
-fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, String> {
-    sync_steps(h, author, key, &|| {})
-}
-
 /// The sync, with `between` run once the writes are worked out and before
 /// any is checked or made (a test edits a file there, as a save would).
-fn sync_steps(h: &Hist, author: &str, key: Option<&str>, between: &dyn Fn()) -> Result<Outcome, String> {
+fn sync_steps(h: &Hist, author: &str, key: Option<&str>, earlier: &dyn Fn(&[u8]) -> bool, between: &dyn Fn()) -> Result<Outcome, String> {
     let root = h.work.as_path();
     let push = || git(h, key, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")]);
     history::commit_at(h, author)?;
@@ -255,6 +300,13 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, between: &dyn Fn()) -> 
         let b = base_tree.as_ref().and_then(|bt| blob(&repo, bt, path));
         let result = match (&b, &o, &t) {
             _ if o == t || t == b => continue,    // the same, or only we changed it
+            // A document open live here, whose remote text is one this app
+            // had for it earlier in the session (another member's app saved
+            // the same room): the file holds a later state of it already, so
+            // it stays as it is, with no merge (two snapshots of one room
+            // would clash where someone kept typing). Not for a file that is
+            // new from the remote.
+            (_, _, Some(t)) if earlier(t) && !(o.is_none() && b.is_none()) => continue,
             _ if o == b => t,                     // only they changed it (or deleted it)
             (_, Some(_), None) => continue,       // deleted there, edited here: keep
             (_, None, Some(_)) => t,              // deleted here, edited there: keep
@@ -408,6 +460,107 @@ mod tests {
         assert_eq!(sync(&a, "A", None).unwrap().result, "up to date");
         for d in [remote, a, b] {
             fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// What an app had for a document open live: its texts, as the
+    /// question sync asks.
+    fn had(texts: &[&str]) -> impl Fn(&[u8]) -> bool {
+        let mut live = Live::new("plan.md");
+        for t in texts {
+            live.saw(t.as_bytes());
+        }
+        move |text| live.had(text)
+    }
+
+    #[test]
+    fn a_live_documents_record_keeps_its_saves_and_follows_a_new_title() {
+        let mut live = Live::new("Acme/plan.md");
+        live.saw(b"# Plan\n");
+        live.saved("Acme/other.md", "Acme/other.md", b"# Other\n");
+        live.saved("Acme/plan.md", "Acme/budget.md", b"# Budget\n");
+        live.saved("Acme/budget.md", "Acme/budget.md", b"# Budget\n\nMore.\n");
+        assert_eq!(live.path, "Acme/budget.md");
+        assert!(live.had(b"# Plan\n") && live.had(b"# Budget\n") && live.had(b"# Budget\n\nMore.\n"));
+        assert!(!live.had(b"# Other\n"), "another document's save isn't this one's");
+    }
+
+    #[test]
+    fn a_live_documents_snapshots_are_not_merged_as_a_clash() {
+        const T0: &str = "# Plan\n\nIntro.\n";
+        const XA: &str = "# Plan\n\nIntro.\n\nBudget is ten\n";
+        const XB: &str = "# Plan\n\nIntro.\n\nBudget is ten thousand.\n";
+        for live in [false, true] {
+            let (remote, a, b) = computers(if live { "live" } else { "not-live" });
+            put(&a, "plan.md", T0.as_bytes());
+            assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+            assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+            // A and B type in one room. A's sync catches "…ten", which B's
+            // app saved too when the typing paused; B's catches more.
+            put(&a, "plan.md", XA.as_bytes());
+            assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+            put(&b, "plan.md", XB.as_bytes());
+            let earlier = had(&[T0, XA, XB]);
+            let not_live = |_: &[u8]| false;
+            let m = sync_steps(&Hist::library(&b), "B", None, if live { &earlier } else { &not_live }, &|| {}).unwrap();
+            if !live {
+                // Not marked live: two snapshots of one document clash.
+                assert_eq!(m.with_suggestions, ["plan.md"], "{m:?}");
+            } else {
+                assert_eq!((m.result.as_str(), m.with_suggestions.len(), m.changed.len()), ("merged", 0, 0), "{m:?}");
+                assert_eq!(fs::read_to_string(b.join("plan.md")).unwrap(), XB, "B's file is left as it is");
+                assert!(crate::conflicts::list(&b).is_empty());
+                // A's next sync brings B's text, the newer one.
+                assert_eq!(sync(&a, "A", None).unwrap().result, "pulled");
+                assert_eq!(fs::read_to_string(a.join("plan.md")).unwrap(), XB);
+            }
+            for d in [remote, a, b] {
+                let _ = fs::remove_dir_all(d);
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_from_outside_the_room_is_still_merged_into_a_live_document() {
+        let (remote, a, b) = computers("live-foreign");
+        const T0: &str = "# Plan\n\nIntro.\n\nBudget.\n";
+        put(&a, "plan.md", T0.as_bytes());
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        // A, not in the room, changes the intro and syncs; B types live.
+        put(&a, "plan.md", b"# Plan\n\nIntro, from A.\n\nBudget.\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        const XB: &str = "# Plan\n\nIntro.\n\nBudget, typed live.\n";
+        put(&b, "plan.md", XB.as_bytes());
+        let m = sync_live(&Hist::library(&b), "B", None, &had(&[T0, XB])).unwrap();
+        assert_eq!((m.result.as_str(), m.changed.as_slice(), m.with_suggestions.len()), ("merged", &["plan.md".to_owned()][..], 0), "{m:?}");
+        assert_eq!(fs::read_to_string(b.join("plan.md")).unwrap(), "# Plan\n\nIntro, from A.\n\nBudget, typed live.\n");
+        for d in [remote, a, b] {
+            let _ = fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn a_live_document_given_a_new_title_is_not_brought_back_under_its_old_name() {
+        let (remote, a, b) = computers("live-renamed");
+        const T0: &str = "# Plan\n\nIntro.\n";
+        put(&a, "plan.md", T0.as_bytes());
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        // A syncs while the document is still "Plan"; then the title
+        // changes in the room, and B's app renames its file.
+        const XA: &str = "# Plan\n\nIntro, longer.\n";
+        put(&a, "plan.md", XA.as_bytes());
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        const XB: &str = "# Budget\n\nIntro, longer.\n";
+        fs::remove_file(b.join("plan.md")).unwrap();
+        put(&b, "budget.md", XB.as_bytes());
+        let m = sync_live(&Hist::library(&b), "B", None, &had(&[T0, XA, XB])).unwrap();
+        assert!(m.with_suggestions.is_empty() && m.changed.is_empty(), "{m:?}");
+        assert!(!b.join("plan.md").exists(), "the old name isn't brought back");
+        assert_eq!(fs::read_to_string(b.join("budget.md")).unwrap(), XB);
+        for d in [remote, a, b] {
+            let _ = fs::remove_dir_all(d);
         }
     }
 
@@ -710,7 +863,7 @@ mod tests {
         put(&b, "other.md", b"# Other\n");
         // B saves notes.md after the sync has worked out what to write.
         let saved = b"# Notes\n\nOne.\n\nTwo, saved on B.\n";
-        let m = sync_steps(&Hist::library(&b), "B", None, &|| put(&b, "notes.md", saved)).unwrap();
+        let m = sync_steps(&Hist::library(&b), "B", None, &|_| false, &|| put(&b, "notes.md", saved)).unwrap();
         assert_eq!((m.result.as_str(), m.changed.len()), ("busy", 0), "{m:?}");
         assert_eq!(fs::read(b.join("notes.md")).unwrap(), saved, "the save is not written over");
         // The next sync takes both.

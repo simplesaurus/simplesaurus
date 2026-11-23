@@ -217,6 +217,14 @@ let orgLive: ShareConnection | null = null;
 /** The document whose room in the organisation's folder is being joined. */
 let orgJoining: string | null = null;
 
+/** Tell the backend which document is open live, with its text now (or
+ *  that none is), so sync doesn't merge another member's earlier copy of
+ *  the same room with this one as if they had worked apart. In order: a
+ *  document left and the next joined must not arrive the other way round. */
+function markLive(id: string | null, text?: string) {
+  void inOrder("org-live-mark", () => invoke("org_live_mark", { path: id, text: text ?? null })).catch(() => {});
+}
+
 /** What a document allows: a guest's role; in the organisation's folder,
  *  the member's role there (edit: as their own); otherwise all of it. */
 function roleFor(id: string, guest: GuestSession | null): "host" | "edit" | "suggest" | "view" {
@@ -232,6 +240,7 @@ async function closeEditor() {
   if (orgLive) {
     const live = orgLive;
     orgLive = null;
+    markLive(null);
     try {
       crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
     } catch {
@@ -865,6 +874,7 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
       () => {
         if (orgLive !== conn) return;
         orgLive = null;
+        markLive(null);
         crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
         toast("Live editing stopped. Your copy keeps everything, and syncs with everyone's.");
       },
@@ -882,14 +892,14 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
   presence(conn);
   await new Promise((r) => setTimeout(r, 50));
   const shared = currentText();
-  if (shared === fileText) return;
-  const base = await invoke<string | null>("org_base", { path: inner }).catch(() => null);
+  const base = shared === fileText ? null : await invoke<string | null>("org_base", { path: inner }).catch(() => null);
   if (base !== null && fileText !== base) {
     const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours: fileText, theirs: shared, path: id });
     replaceText(m.text);
     if (m.conflicts) void showConflicts();
     toast(m.conflicts ? "Your changes made offline were merged with everyone's; where they overlap someone else's, theirs are shown as suggestions." : "Your changes made offline were merged with everyone's.");
   }
+  if (orgLive === conn && saves.id === id) markLive(id, currentText());
 }
 
 /** The bar for clashes waiting in the open document, if any: Resolve opens
@@ -1109,6 +1119,9 @@ if (guestToken) {
 export async function start() {
   // Updating restarts the app: the open document is saved first.
   onBeforeRestart(mayLeave);
+  // No document is open live in a window just started (one reloaded may
+  // have left the backend thinking so).
+  markLive(null);
   // The organisation, as the server has it now (a role may have changed).
   if (settings.serverUrl && settings.serverKey) {
     const before = JSON.stringify(settings.org);
