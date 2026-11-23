@@ -238,7 +238,10 @@ async function renameFolder(folder: string, anchor: HTMLElement) {
 
 async function deleteFolder(folder: string, count: number) {
   const what = count ? `${folderName(folder)} and the ${count === 1 ? "document" : `${count} documents`} in it` : folderName(folder);
-  const ok = await confirm({ title: `Delete ${folderName(folder)}?`, body: [`${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder" });
+  // In the organisation's folder it leaves everyone's: asked as such.
+  const ok = inShared(folder)
+    ? await everyoneAgrees("trash", folderName(folder))
+    : await confirm({ title: `Delete ${folderName(folder)}?`, body: [`${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder" });
   if (!ok) return;
   try {
     await invoke("delete_folder", { path: folder });

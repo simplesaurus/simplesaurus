@@ -121,6 +121,16 @@ pub fn open_at(h: &Hist) -> Result<Repository, String> {
     Ok(repo)
 }
 
+/// How many files a version holds.
+fn file_count(tree: &git2::Tree) -> usize {
+    let mut n = 0;
+    let _ = tree.walk(git2::TreeWalkMode::PreOrder, |_, e| {
+        n += usize::from(e.kind() == Some(git2::ObjectType::Blob));
+        git2::TreeWalkResult::Ok
+    });
+    n
+}
+
 /// A document's title from its text (its first heading), for messages.
 fn title(root: &Path, path: &str) -> String {
     fs::read_to_string(root.join(path)).ok().and_then(|t| crate::library::title_of(&t)).unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned())
@@ -146,6 +156,18 @@ pub fn commit(root: &Path, author: &str) -> Result<Option<String>, String> {
 
 /// Commit whatever has changed in a history's files since its last commit.
 pub fn commit_at(h: &Hist, author: &str) -> Result<Option<String>, String> {
+    // The organisation's folder gone from here (renamed, moved or deleted
+    // outside the app), or emptied at once: never committed, which would
+    // take every document out of everyone's folder at their next sync.
+    let missing = || {
+        let folder = h.prefix.trim_end_matches('/');
+        Err(format!("the organisation's folder “{folder}” is missing from the library; put it back to sync it again"))
+    };
+    let shared = !h.prefix.is_empty();
+    let had = |repo: &Repository| repo.head().ok().and_then(|c| c.peel_to_tree().ok()).map_or(0, |t| file_count(&t));
+    if shared && !h.work.is_dir() && h.git_dir.join("HEAD").exists() && Repository::open_bare(&h.git_dir).is_ok_and(|r| had(&r) > 0) {
+        return missing();
+    }
     let repo = open_at(h)?;
     let root = h.work.as_path();
     let mut index = repo.index().map_err(|e| e.to_string())?;
@@ -163,6 +185,11 @@ pub fn commit_at(h: &Hist, author: &str) -> Result<Option<String>, String> {
     // take the library from a remote, say).
     if parent.is_none() && tree.is_empty() {
         return Ok(None);
+    }
+    // The last document removed from the shared folder is a deletion; all
+    // of several at once is the folder gone.
+    if shared && tree.is_empty() && had(&repo) > 1 {
+        return missing();
     }
     // What changed, for the message.
     let old_tree = parent.as_ref().and_then(|p| p.tree().ok());

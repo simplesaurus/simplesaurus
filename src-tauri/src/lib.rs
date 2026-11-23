@@ -61,12 +61,14 @@ fn commit_library(config: &serde_json::Value, root: &std::path::Path, force: boo
         return Ok(None);
     }
     let author = config["shareName"].as_str().unwrap_or("").to_owned();
-    // The organisation's folder has its own history (history.rs).
+    // The organisation's folder has its own history (history.rs); the
+    // library's is committed even when that one can't be.
     let org = match history::Hist::org(root) {
-        Some(h) => history::commit_at(&h, &author)?,
-        None => None,
+        Some(h) => history::commit_at(&h, &author),
+        None => Ok(None),
     };
-    Ok(history::commit(root, &author)?.or(org))
+    let library = history::commit(root, &author)?;
+    Ok(library.or(org?))
 }
 
 /// Sync the organisation's shared folder with the server, if this library
@@ -469,6 +471,25 @@ mod tests {
         assert!(commit_library(&off, &root, true).unwrap().is_some(), "forced: a version kept");
         let versions = history::versions(&history::Hist::library(&root), "notes.md", 10).unwrap();
         assert_eq!(versions.len(), 1);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_library_keeps_versions_while_the_organisations_folder_is_missing() {
+        let root = std::env::temp_dir().join(format!("simplesaurus-org-missing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("Acme")).unwrap();
+        history::set_org_folder(&root, Some("Acme")).unwrap();
+        fs::write(root.join("Acme/a.md"), "# A\n").unwrap();
+        fs::write(root.join("notes.md"), "# Notes\n").unwrap();
+        let on = serde_json::json!({});
+        commit_library(&on, &root, false).unwrap();
+        fs::remove_dir_all(root.join("Acme")).unwrap();
+        fs::write(root.join("notes.md"), "# Notes\n\nMore.\n").unwrap();
+        // The shared folder's problem is reported, and the library's version is kept.
+        assert!(commit_library(&on, &root, false).is_err());
+        let versions = history::versions(&history::Hist::library(&root), "notes.md", 10).unwrap();
+        assert_eq!(versions.len(), 2);
         fs::remove_dir_all(&root).unwrap();
     }
 

@@ -355,8 +355,19 @@ pub fn rename_folder(path: String, name: String) -> Result<String, String> {
     rename_folder_in(&library_dir()?, &path, &name)
 }
 
+/// The organisation's shared folder, or a folder holding it: never renamed
+/// or deleted here, which would take it from everyone (history.rs).
+fn holds_org_folder(root: &Path, path: &str) -> bool {
+    crate::history::org_folder(root).is_some_and(|f| f == path || f.starts_with(&format!("{path}/")))
+}
+
+const ORG_FOLDER_STAYS: &str = "The organisation's folder can't be renamed or deleted here: it is everyone's.";
+
 fn rename_folder_in(root: &Path, path: &str, name: &str) -> Result<String, String> {
     let path = path.trim_matches('/').to_owned();
+    if holds_org_folder(root, &path) {
+        return Err(ORG_FOLDER_STAYS.into());
+    }
     let name = name.trim().replace('/', "-");
     let parent = path.rsplit_once('/').map(|(p, _)| p.to_owned()).unwrap_or_default();
     let to = if parent.is_empty() { name.clone() } else { format!("{parent}/{name}") };
@@ -375,11 +386,18 @@ fn rename_folder_in(root: &Path, path: &str, name: &str) -> Result<String, Strin
 /// .trash folder (never erased), like a deleted document.
 #[tauri::command(async)]
 pub fn delete_folder(path: String) -> Result<(), String> {
+    delete_folder_in(&library_dir()?, &path)
+}
+
+fn delete_folder_in(root: &Path, path: &str) -> Result<(), String> {
     let path = path.trim_matches('/').to_owned();
     if path.is_empty() || !valid_folder(&path) {
         return Err("That isn't a folder in the library.".into());
     }
-    trash::put(&library_dir()?, &path)
+    if holds_org_folder(root, &path) {
+        return Err(ORG_FOLDER_STAYS.into());
+    }
+    trash::put(root, &path)
 }
 
 /// Move a document into another folder ("" for the library itself); returns
@@ -889,6 +907,22 @@ mod folder_tests {
         assert!(d.join("Work/plan.md").exists());
         assert_eq!(rename_folder_in(&d, "Work", "Office").unwrap(), "Office");
         assert!(d.join("Office/plan-2.md").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_organisations_folder_is_neither_renamed_nor_deleted_here() {
+        let d = library("org-folder");
+        crate::history::set_org_folder(&d, Some("Acme")).unwrap();
+        fs::create_dir_all(d.join("Acme/notes")).unwrap();
+        fs::create_dir_all(d.join("Mine")).unwrap();
+        assert!(rename_folder_in(&d, "Acme", "Other").is_err());
+        assert!(delete_folder_in(&d, "Acme").is_err());
+        assert!(d.join("Acme/notes").is_dir());
+        // A folder inside it, or any other, still can be.
+        assert_eq!(rename_folder_in(&d, "Acme/notes", "minutes").unwrap(), "Acme/minutes");
+        assert_eq!(rename_folder_in(&d, "Mine", "Ours").unwrap(), "Ours");
+        assert!(delete_folder_in(&d, "Ours").is_ok());
         fs::remove_dir_all(&d).unwrap();
     }
 

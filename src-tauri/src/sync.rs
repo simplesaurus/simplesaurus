@@ -440,6 +440,46 @@ mod tests {
     }
 
     #[test]
+    fn the_organisation_folder_gone_from_here_is_not_deleted_for_everyone() {
+        let remote = dir("org-gone-remote");
+        assert!(Command::new("git").args(["init", "--bare", "-q", "-b", "main"]).arg(&remote).status().unwrap().success());
+        let url = remote.to_string_lossy().into_owned();
+        let (a, b) = (dir("org-gone-a"), dir("org-gone-b"));
+        for lib in [&a, &b] {
+            history::set_org_folder(lib, Some("Acme")).unwrap();
+            set_remote_at(&Hist::org(lib).unwrap(), &url).unwrap();
+        }
+        put(&a, "Acme/plan.md", b"# Plan\n");
+        put(&a, "Acme/notes/minutes.md", b"# Minutes\n");
+        assert_eq!(sync_at(&Hist::org(&a).unwrap(), "A", None).unwrap().result, "pushed");
+        assert_eq!(sync_at(&Hist::org(&b).unwrap(), "B", None).unwrap().result, "pulled");
+        let pushed = || Repository::open_bare(&remote).unwrap().find_reference("refs/heads/main").unwrap().peel_to_commit().unwrap().id();
+        let before = pushed();
+        // Moved out of the library in a file manager, then made again
+        // empty: neither is a deletion.
+        let away = dir("org-gone-away").join("Acme");
+        fs::rename(a.join("Acme"), &away).unwrap();
+        let r = sync_at(&Hist::org(&a).unwrap(), "A", None);
+        assert!(r.as_ref().is_err_and(|e| e.contains("Acme")), "{r:?}");
+        assert!(!a.join("Acme").exists(), "not made again, empty");
+        fs::create_dir_all(a.join("Acme")).unwrap();
+        assert!(sync_at(&Hist::org(&a).unwrap(), "A", None).is_err());
+        assert_eq!(pushed(), before, "nothing pushed");
+        assert_eq!(sync_at(&Hist::org(&b).unwrap(), "B", None).unwrap().result, "up to date");
+        assert!(b.join("Acme/plan.md").exists() && b.join("Acme/notes/minutes.md").exists());
+        // Put back, it syncs again; and documents removed one at a time go.
+        fs::remove_dir(a.join("Acme")).unwrap();
+        fs::rename(&away, a.join("Acme")).unwrap();
+        fs::remove_file(a.join("Acme/plan.md")).unwrap();
+        assert_eq!(sync_at(&Hist::org(&a).unwrap(), "A", None).unwrap().result, "pushed");
+        fs::remove_file(a.join("Acme/notes/minutes.md")).unwrap();
+        assert_eq!(sync_at(&Hist::org(&a).unwrap(), "A", None).unwrap().result, "pushed");
+        for d in [remote, a, b, away.parent().unwrap().to_path_buf()] {
+            let _ = fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
     fn an_unreachable_server_is_offline_not_a_fault() {
         let a = dir("offline");
         history::set_org_folder(&a, Some("Acme")).unwrap();
