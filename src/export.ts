@@ -170,7 +170,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
         <div class="export-preview-wrap">
           <div class="export-preview-head"><span class="export-preview-title">Preview</span><span class="export-size"></span></div>
           <pre class="export-preview" tabindex="0"></pre>
-          <iframe class="export-frame" title="Preview" sandbox="allow-same-origin allow-scripts allow-modals"></iframe>
+          <iframe class="export-frame" title="Preview" sandbox="allow-scripts allow-modals"></iframe>
         </div>
       </div>
       <footer class="dialog-foot">
@@ -221,16 +221,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
 
   const refresh = () => {
     const f = FORMATS.find((x) => x.id === o.format)!;
-    // The PDF preview's sheet at real size can be wider than the pane:
-  // scale the whole page down to fit (only the preview; printing is 1:1).
-  frame.addEventListener("load", () => {
-    const d = frame.contentDocument;
-    if (!d || o.format !== "pdf") return;
-    d.documentElement.style.zoom = "1";
-    const sheet = (d.querySelector<HTMLElement>(".page")?.offsetWidth ?? d.body.offsetWidth) + 32;
-    d.documentElement.style.zoom = String(Math.min(1, frame.clientWidth / sheet));
-  });
-  dialog.querySelectorAll<HTMLInputElement>("input[name=format]").forEach((r) => (r.checked = r.value === o.format));
+    dialog.querySelectorAll<HTMLInputElement>("input[name=format]").forEach((r) => (r.checked = r.value === o.format));
     styleSel.value = o.style;
     sugSel.value = o.suggestions;
     breaks.checked = o.pageBreaks;
@@ -300,11 +291,10 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     await navigator.clipboard.writeText(output());
     toast(o.format === "html" ? "HTML copied" : "Markdown copied");
   });
-  // The preview is the page: printing it prints what was shown.
-  const print = () => {
-    frame.contentWindow?.focus();
-    frame.contentWindow?.print();
-  };
+  // The preview is the page: printing it prints what was shown. The frame
+  // can't be reached into (no allow-same-origin), so the page prints itself
+  // when asked (PREVIEW in print.ts), as it scales its sheet to fit.
+  const print = () => frame.contentWindow?.postMessage("print", "*");
   printBtn.addEventListener("click", print);
   onPress(go, async () => {
     await reading;

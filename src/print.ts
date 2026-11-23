@@ -342,7 +342,7 @@ export function buildDocument(md: string, o: PrintOptions): string {
 ${body}
 </main>
 ${paged ? `<script type="application/json" id="pl-cfg">${cfg.replace(/</g, "\\u003c")}</script>\n<script nonce="${n}">${PAGINATE}</script>` : `<script nonce="${n}">${SORT_REFERENCES}${WEB_OPENING}${WEB_FIT}</script>`}
-</body>
+${paged && o.preview ? `<script nonce="${n}" id="pl-preview">${PREVIEW}</script>\n` : ""}</body>
 </html>
 `;
 }
@@ -390,6 +390,27 @@ function nonce(): string {
   crypto.getRandomValues(b);
   return btoa(String.fromCharCode(...b));
 }
+
+/** The PDF preview in Export runs in a frame that can't reach the window
+ *  and the window can't reach into: once laid out, the page scales its
+ *  sheet down to fit the frame (only the preview; printing is 1:1), and it
+ *  prints itself when the window sends "print". After PAGINATE, so its
+ *  load listener runs once the pages exist. */
+const PREVIEW = String.raw`
+(() => {
+  window.addEventListener("load", () => {
+    const root = document.documentElement;
+    root.style.zoom = "1";
+    const sheet = (document.querySelector(".page")?.offsetWidth ?? document.body.offsetWidth) + 32;
+    root.style.zoom = String(Math.min(1, window.innerWidth / sheet));
+  });
+  window.addEventListener("message", (e) => {
+    if (e.source !== parent || e.data !== "print") return;
+    window.focus();
+    window.print();
+  });
+})();
+`;
 
 /** A web page's wide blocks fit the text's width, as on a PDF's pages: a
  *  diagram is scaled down whole (its lines must not break); code shrinks a
