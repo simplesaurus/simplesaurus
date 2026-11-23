@@ -737,6 +737,9 @@ pub struct Saved {
     /// The file's text when it was neither `base` nor the new text: then
     /// nothing was written, and the window merges this in.
     pub found: Option<String>,
+    /// The file the window last saw isn't there any more (renamed, moved or
+    /// deleted outside the app): nothing was written.
+    pub gone: bool,
 }
 
 /// Save a document and rename its file to match its title. `base` is what
@@ -761,9 +764,14 @@ fn save_doc_in(root: &Path, id: &str, content: String, base: Option<&str>) -> Re
     let _one = crate::lock(&DOC_WRITES);
     // Changed since the window saw it (an agent, sync, a text editor): not
     // written over; the window merges what's there with its own.
+    // Gone since (renamed, moved or deleted outside the app): not made
+    // again under its old name, beside wherever it went; the window asks.
+    if base.is_some() && !old.exists() {
+        return Ok(Saved { id: id.into(), found: None, gone: true });
+    }
     if let (Some(base), Ok(found)) = (base, fs::read(&old)) {
         if found != base.as_bytes() && found != content.as_bytes() {
-            return Ok(Saved { id: id.into(), found: Some(String::from_utf8_lossy(&found).into_owned()) });
+            return Ok(Saved { id: id.into(), found: Some(String::from_utf8_lossy(&found).into_owned()), gone: false });
         }
     }
     staged.finish()?;
@@ -771,7 +779,7 @@ fn save_doc_in(root: &Path, id: &str, content: String, base: Option<&str>) -> Re
         fs::rename(&old, &new).map_err(|e| e.to_string())?;
         side_files_moved(root, id, Some(&new_id));
     }
-    Ok(Saved { id: new_id, found: None })
+    Ok(Saved { id: new_id, found: None, gone: false })
 }
 
 #[tauri::command(async)]
@@ -877,7 +885,7 @@ mod folder_tests {
         // An agent adds a line after the window last read the file.
         fs::write(d.join("plan.md"), "# Plan\n\nFirst.\n\nAn agent's line.\n").unwrap();
         let saved = save_doc_in(&d, "plan.md", "# Plan\n\nFirst. Typed.\n".into(), Some(t0)).unwrap();
-        assert_eq!(saved, Saved { id: "plan.md".into(), found: Some("# Plan\n\nFirst.\n\nAn agent's line.\n".into()) });
+        assert_eq!(saved, Saved { id: "plan.md".into(), found: Some("# Plan\n\nFirst.\n\nAn agent's line.\n".into()), gone: false });
         assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nFirst.\n\nAn agent's line.\n");
         // Nothing left behind beside it.
         assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
@@ -888,7 +896,23 @@ mod folder_tests {
         assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nFirst.\n\nAn agent's line. Typed.\n");
         let text = "# Plans\n\nRetitled.\n";
         fs::write(d.join("plan.md"), text).unwrap();
-        assert_eq!(save_doc_in(&d, "plan.md", text.into(), Some("# Plan\n")).unwrap(), Saved { id: "plans.md".into(), found: None });
+        assert_eq!(save_doc_in(&d, "plan.md", text.into(), Some("# Plan\n")).unwrap(), Saved { id: "plans.md".into(), found: None, gone: false });
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_document_gone_from_its_file_is_not_saved_back_under_its_old_name() {
+        let d = library("gone");
+        fs::write(d.join("plan.md"), "# Plan\n").unwrap();
+        // Renamed outside the app (an agent's new title) while open.
+        fs::rename(d.join("plan.md"), d.join("goals.md")).unwrap();
+        let saved = save_doc_in(&d, "plan.md", "# Plan\n\nTyped.\n".into(), Some("# Plan\n")).unwrap();
+        assert_eq!(saved, Saved { id: "plan.md".into(), found: None, gone: true });
+        assert!(!d.join("plan.md").exists(), "not made again");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "nothing left beside it");
+        // Saved with no file seen (the person chose to keep it here): written.
+        assert_eq!(save_doc_in(&d, "plan.md", "# Plan\n\nTyped.\n".into(), None).unwrap().gone, false);
+        assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nTyped.\n");
         fs::remove_dir_all(&d).unwrap();
     }
 

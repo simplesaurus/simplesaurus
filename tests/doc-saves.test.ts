@@ -285,3 +285,43 @@ describe("a save over a file that changed since the window saw it", () => {
     expect(file.text).toBe("# A\n\nAn agent's line.\n");
   });
 });
+
+describe("a document whose file has gone", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("is not saved back under its old name until the person chooses to keep it there", async () => {
+    const calls: { id: string; content: string; base: string | null }[] = [];
+    const gone: string[] = [];
+    const statuses: { text: string; failed: boolean }[] = [];
+    const saves = new DocSaves({
+      // Renamed or deleted outside the app: the backend writes nothing
+      // while the window says it last saw a file there.
+      save: async (id, content, base) => {
+        calls.push({ id, content, base });
+        return base === null ? { id, found: null } : { id, found: null, gone: true };
+      },
+      status: (text, failed = false) => statuses.push({ text, failed }),
+      gone: (id) => gone.push(id),
+    });
+    saves.open("a.md", "# A\n");
+    saves.edit("# A\n\nTyped.\n");
+    await saves.flush();
+    expect(gone).toEqual(["a.md"]);
+    expect(saves.unsaved).toBe(true);
+    expect(saves.failed).not.toBeNull();
+    expect(statuses.at(-1)?.failed).toBe(true);
+    // Typing on: nothing more is sent, now or later.
+    saves.edit("# A\n\nTyped more.\n");
+    await saves.flush();
+    await vi.advanceTimersByTimeAsync(RETRY_MS * 3);
+    expect(calls).toHaveLength(1);
+    expect(statuses.at(-1)?.failed).toBe(true);
+    // Kept here: saved with no file seen, so the backend writes it.
+    await saves.keepHere();
+    expect(calls[1]).toEqual({ id: "a.md", content: "# A\n\nTyped more.\n", base: null });
+    expect(saves.unsaved).toBe(false);
+    expect(saves.failed).toBeNull();
+    expect(gone).toEqual(["a.md"]);
+  });
+});

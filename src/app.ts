@@ -5,7 +5,7 @@ import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
 import { DocSaves } from "./doc-saves";
 import { wordCounter } from "./word-count";
-import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, confirm, type MenuItem } from "./ui";
+import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, confirm, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON } from "./icons";
 import { localImages, imageUploads, setImageDocument, insertImageFromComputer } from "./local-images";
 import { renderHome, parkHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
@@ -161,7 +161,7 @@ function titleOf(md: string): string {
 /** The open document's saves (doc-saves.ts): its id, what its file holds,
  *  and what is waiting to be saved. */
 const saves = new DocSaves({
-  save: (id, content, base) => invoke<{ id: string; found: string | null }>("save_doc", { id, content, base }),
+  save: (id, content, base) => invoke<{ id: string; found: string | null; gone?: boolean }>("save_doc", { id, content, base }),
   status: setStatus,
   renamed: (id, before) => void recordOpened(id, before),
   catchUp: () => catchUp?.(),
@@ -169,7 +169,25 @@ const saves = new DocSaves({
   failed: (why) => toast(`Couldn't save this document: ${why}. Simplesaurus keeps trying; leave it open until it says Saved.`),
   read: (id) => invoke<string>("read_doc", { id }).catch(() => null),
   outside: (id, text, base) => tookOutsideChange(id, text, base),
+  gone: () => showGoneBar(),
 });
+
+/** The bar above a document whose file was renamed, moved or deleted
+ *  outside Simplesaurus: nothing is saved until the person chooses to save
+ *  it under its old name again (or leaves it, asked first: see mayLeave). */
+function showGoneBar() {
+  document.querySelector(".gone-bar")?.remove();
+  const bar = el("div", "conflict-bar gone-bar");
+  bar.setAttribute("role", "status");
+  const keep = el("button", "secondary", "Save it here again");
+  keep.title = "Save this document under its old name, beside wherever its file went";
+  onPress(keep, async () => {
+    await saves.keepHere();
+    if (!saves.failed) bar.remove();
+  });
+  bar.append(el("span", undefined, "This document's file was renamed, moved or deleted outside Simplesaurus, so your changes aren't being saved. Look for it on the home page, or save it here again."), keep);
+  document.querySelector(".doc-bar")?.after(bar);
+}
 /** Write any pending change. */
 const flush = () => saves.flush();
 
@@ -879,7 +897,7 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
 async function showConflicts() {
   const id = saves.id;
   if (!id || !crepe || readOnly) return;
-  document.querySelector(".conflict-bar")?.remove();
+  document.querySelector(".conflict-bar:not(.gone-bar)")?.remove();
   // (Closed while the record was read: no text, and nothing cleared.)
   const rec = await clashesIn(id, () => (crepe && saves.id === id ? currentText() : null));
   if (!rec || saves.id !== id) return;

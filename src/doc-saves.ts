@@ -10,7 +10,7 @@ export type SaveHooks = {
    *  the window last knew was in it); resolves to its id afterwards (a new
    *  title renames the file), and with `found`, the file's text, when it
    *  had changed and nothing was written. */
-  save: (id: string, content: string, base: string | null) => Promise<{ id: string; found?: string | null }>;
+  save: (id: string, content: string, base: string | null) => Promise<{ id: string; found?: string | null; gone?: boolean }>;
   /** Show how saving is going in the document's bar. */
   status: (text: string, failed?: boolean) => void;
   /** The document's id changed with a save. */
@@ -23,6 +23,9 @@ export type SaveHooks = {
   text?: () => string | null;
   /** Read document `id`'s file (null: it couldn't be read). */
   read?: (id: string) => Promise<string | null>;
+  /** Document `id`'s file isn't there any more (renamed, moved or deleted
+   *  outside the app): nothing is saved until `keepHere`. */
+  gone?: (id: string) => void;
   /** Document `id`'s file holds `text`, written from outside the app over
    *  `base` (what the window last knew was in it). */
   outside?: (id: string, text: string, base: string | null) => Promise<void>;
@@ -30,6 +33,9 @@ export type SaveHooks = {
 
 /** How long after a failed save it is tried again. */
 export const RETRY_MS = 5000;
+
+/** Why nothing is saved while the document's file has gone. */
+export const GONE = "its file was renamed, moved or deleted outside Simplesaurus";
 
 const reason = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error: /, "");
 
@@ -50,6 +56,8 @@ export class DocSaves {
   private chain: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  /** The file has gone (see `gone`): nothing is saved until `keepHere`. */
+  private lost = false;
 
   constructor(private hooks: SaveHooks) {}
 
@@ -71,6 +79,7 @@ export class DocSaves {
     this.id = null;
     this.disk = null;
     this.writing = null;
+    this.lost = false;
   }
 
   /** Why the last save failed, until one succeeds. */
@@ -124,6 +133,7 @@ export class DocSaves {
   /** The document's text changed: save it after a moment. */
   edit(text: string) {
     this.pending = { session: this.session, text };
+    if (this.lost) return this.hooks.status(`Not saved: ${GONE}`, true);
     this.hooks.status("Saving…");
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), 100);
@@ -133,7 +143,27 @@ export class DocSaves {
   discard() {
     this.pending = null;
     this.failure = null;
+    this.lost = false;
     clearTimeout(this.retry);
+  }
+
+  /** The person chose to keep the document under its old name after its
+   *  file went: saved there again, written whatever is (or isn't) there. */
+  keepHere(): Promise<void> {
+    if (!this.lost) return this.chain;
+    this.lost = false;
+    this.disk = null;
+    return this.flush();
+  }
+
+  /** The file has gone: say so, and save nothing until `keepHere`. */
+  private fileGone(session: number, id: string, text: string | null) {
+    this.lost = true;
+    if (text !== null) this.pending ??= { session, text };
+    this.failure = GONE;
+    clearTimeout(this.retry);
+    this.hooks.status(`Not saved: ${GONE}`, true);
+    this.hooks.gone?.(id);
   }
 
   /** Write any pending change. Saves are chained so they never overlap.
@@ -142,7 +172,7 @@ export class DocSaves {
   flush(): Promise<void> {
     this.hooks.catchUp?.();
     clearTimeout(this.timer);
-    if (this.id === null) return this.chain;
+    if (this.id === null || this.lost) return this.chain;
     const waiting = this.pending?.session === this.session ? this.pending.text : null;
     const content = waiting ?? (this.failure !== null ? (this.hooks.text?.() ?? null) : null);
     this.pending = null;
@@ -166,6 +196,7 @@ export class DocSaves {
         try {
           const saved = await this.hooks.save(id, text, this.disk);
           if (session !== this.session) return;
+          if (saved.gone) return this.fileGone(session, id, text);
           if (saved.found != null) {
             // The file changed since the window saw it, and nothing was
             // written: what's there is merged with what's on screen (as a
@@ -224,6 +255,7 @@ export class DocSaves {
       try {
         const saved = await this.hooks.save(id, text, this.disk);
         if (session !== this.session) return;
+        if (saved.gone) return this.fileGone(session, id, null);
         if (saved.found != null) {
           const base = this.disk;
           this.disk = saved.found;
