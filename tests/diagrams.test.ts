@@ -8,7 +8,7 @@ import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import { getMarkdown } from "@milkdown/kit/utils";
 import { TextSelection } from "@milkdown/kit/prose/state";
-import { diagramWarnings, render, tree, timeline, flowchart, sequence, layers } from "../src/diagrams/render";
+import { busRows, diagramWarnings, render, tree, timeline, flowchart, sequence, layers } from "../src/diagrams/render";
 import { strWidth } from "../src/diagrams/canvas";
 import { diagrams, findLinks, insertDiagram, updateDiagram } from "../src/diagrams/plugin";
 
@@ -23,6 +23,26 @@ describe("renderers", () => {
 
   it("flowchart chain is a straight vertical line", () => {
     expect(flowchart("A -> B")).toBe(["┌───┐", "│ A │", "└─┬─┘", "  │", "  ▼", "┌───┐", "│ B │", "└───┘"].join("\n"));
+  });
+
+  it("flowchart arrows from several boxes into one join on one line", () => {
+    const art = flowchart("Split -> A\nSplit -> B\nSplit -> C\nA -> Merge\nB -> Merge\nC -> Merge");
+    expect(art).toContain("├──────┴──────┘");
+  });
+
+  it("flowchart lines into different boxes never run along one another", () => {
+    // Spans 0–10 and 4–14 overlap: they need a row each.
+    const rows = busRows([{ x: 0, to: [{ id: 1, x: 10 }] }, { x: 4, to: [{ id: 2, x: 14 }] }]);
+    expect(rows[0]).not.toBe(rows[1]);
+    // Both into the same box: one row is enough.
+    expect(busRows([{ x: 0, to: [{ id: 1, x: 10 }] }, { x: 20, to: [{ id: 1, x: 10 }] }])).toEqual([0, 0]);
+  });
+
+  it("flowchart lines avoid crossing when another row order allows it", () => {
+    // Two lines both heading right: the left one on top would cross the
+    // other's drop and be crossed by it; the right one on top crosses nothing.
+    const rows = busRows([{ x: 0, to: [{ id: 1, x: 10 }] }, { x: 5, to: [{ id: 2, x: 15 }] }]);
+    expect(rows[1]).toBeLessThan(rows[0]);
   });
 
   it("flowchart branches with junctions and lists cycles as notes", () => {

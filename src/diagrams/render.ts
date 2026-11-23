@@ -183,9 +183,22 @@ function flowchartReport(src: string): { art: string; lost: string[] } {
   const preds = (n: FNode) => final.filter((e) => e.to === n.id).map((e) => nodes[e.from]);
   const succs = (n: FNode) => final.filter((e) => e.from === n.id).map((e) => nodes[e.to]);
 
-  // Order within layers by barycentre to reduce crossings.
+  // Order within layers by barycentre to reduce crossings, then swap
+  // neighbours while that removes crossings, keeping the best order seen.
   const indexIn = (n: FNode) => layers[n.layer].indexOf(n);
-  for (let iter = 0; iter < 4; iter++) {
+  const crossingsBelow = (l: number) => {
+    const es = final.filter((e) => nodes[e.from].layer === l).map((e) => [indexIn(nodes[e.from]), indexIn(nodes[e.to])]);
+    let k = 0;
+    for (let i = 0; i < es.length; i++) for (let j = i + 1; j < es.length; j++) if ((es[i][0] - es[j][0]) * (es[i][1] - es[j][1]) < 0) k++;
+    return k;
+  };
+  const crossings = () => [...Array(Math.max(0, depth - 1)).keys()].reduce((s, l) => s + crossingsBelow(l), 0);
+  let best = { k: crossings(), order: layers.map((l) => [...l]) };
+  const keep = () => {
+    const k = crossings();
+    if (k < best.k) best = { k, order: layers.map((l) => [...l]) };
+  };
+  for (let iter = 0; iter < 8; iter++) {
     const down = iter % 2 === 0;
     const range = down ? [...Array(depth).keys()].slice(1) : [...Array(depth).keys()].reverse().slice(1);
     for (const l of range) {
@@ -196,6 +209,21 @@ function flowchartReport(src: string): { art: string; lost: string[] } {
         }),
       );
       layers[l].sort((a, b) => bary.get(a)! - bary.get(b)!);
+    }
+    keep();
+  }
+  layers.splice(0, depth, ...best.order);
+  const around = (l: number) => (l > 0 ? crossingsBelow(l - 1) : 0) + (l < depth - 1 ? crossingsBelow(l) : 0);
+  for (let pass = 0, swapped = true; swapped && pass < 10; pass++) {
+    swapped = false;
+    for (let l = 0; l < depth; l++) {
+      const layer = layers[l];
+      for (let i = 0; i + 1 < layer.length; i++) {
+        const before = around(l);
+        [layer[i], layer[i + 1]] = [layer[i + 1], layer[i]];
+        if (around(l) < before) swapped = true;
+        else [layer[i], layer[i + 1]] = [layer[i + 1], layer[i]];
+      }
     }
   }
 
@@ -249,21 +277,16 @@ function flowchartReport(src: string): { art: string; lost: string[] } {
     }
     if (l === depth - 1) break;
 
-    // One bus row per parent, shared when their spans don't overlap.
+    // Each parent's arrows run along a bus row; rows are chosen so lines
+    // cross as little as possible and never run along one another, and
+    // parents whose lines only meet where they enter the same box share one.
     const parents = layers[l].filter((n) => succs(n).length);
-    const spans = parents
-      .map((p) => {
-        const cs = [centre(p), ...succs(p).map(centre)];
-        return { p, lo: Math.min(...cs), hi: Math.max(...cs), row: 0 };
-      })
-      .sort((a, b) => a.lo - b.lo);
-    const rowEnds: number[] = [];
-    for (const s of spans) {
-      let r = rowEnds.findIndex((end) => end < s.lo - 1);
-      if (r < 0) r = rowEnds.push(-1) - 1;
-      rowEnds[r] = s.hi;
-      s.row = r;
-    }
+    const rowOf = busRows(parents.map((p) => ({ x: centre(p), to: succs(p).map((c) => ({ id: c.id, x: centre(c) })) })));
+    const spans = parents.map((p, i) => {
+      const cs = [centre(p), ...succs(p).map(centre)];
+      return { p, lo: Math.min(...cs), hi: Math.max(...cs), row: rowOf[i] };
+    });
+    const rowEnds = [...new Set(rowOf)];
     const gapEdges = final.filter((e) => nodes[e.from].layer === l);
     const hasLabel = gapEdges.some((e) => e.label);
     const busTop = top + 3;
@@ -320,6 +343,78 @@ function flowchartReport(src: string): { art: string; lost: string[] } {
   const origin = (n: FNode): FNode => (n.dummy ? origin(preds(n)[0] ?? n) : n);
   const lost = unplaced.map((e) => `${e.label}” (${origin(nodes[e.from]).label} → ${nodes[e.to].label}`);
   return { art, lost };
+}
+
+interface Bus { x: number; to: { id: number; x: number }[] }
+
+/** The bus row for each parent in one gap between layers (0 = the top row).
+ *  Tries the parents' orders (all of them when there are few) and packs each
+ *  order into rows, keeping the one with the fewest lines run along one
+ *  another, then the fewest crossings, then the fewest rows. */
+export function busRows(buses: Bus[]): number[] {
+  type V = { bus: number; x: number; from: number; to: number; tags: number[] };
+  type H = { bus: number; row: number; a: number; b: number; tag: number };
+  const segs = (rows: number[]) => {
+    const vs: V[] = [], hs: H[] = [];
+    buses.forEach((b, i) => {
+      vs.push({ bus: i, x: b.x, from: -1, to: rows[i], tags: b.to.map((t) => t.id) });
+      for (const t of b.to) {
+        vs.push({ bus: i, x: t.x, from: rows[i], to: Infinity, tags: [t.id] });
+        if (t.x !== b.x) hs.push({ bus: i, row: rows[i], a: Math.min(b.x, t.x), b: Math.max(b.x, t.x), tag: t.id });
+      }
+    });
+    return { vs, hs };
+  };
+  const same = (a: number[], b: number[]) => a.length === 1 && b.length === 1 && a[0] === b[0];
+  // Horizontal lines in one row may only meet when both go into the same box.
+  const fits = (hs: H[], h: H) => hs.every((o) => o.bus === h.bus || o.row !== h.row || h.a > o.b + 1 || o.a > h.b + 1 || o.tag === h.tag);
+  const cost = (rows: number[]) => {
+    const { vs, hs } = segs(rows);
+    let overlaps = 0, crossings = 0;
+    for (let i = 0; i < vs.length; i++)
+      for (let j = i + 1; j < vs.length; j++) {
+        const [v, w] = [vs[i], vs[j]];
+        if (v.bus !== w.bus && v.x === w.x && v.from <= w.to && w.from <= v.to && !same(v.tags, w.tags)) overlaps++;
+      }
+    for (const v of vs)
+      for (const h of hs) {
+        if (v.bus === h.bus || v.x < h.a || v.x > h.b || h.row < v.from || h.row > v.to) continue;
+        const end = v.x === h.a || v.x === h.b;
+        const touching = h.row === v.from || h.row === v.to;
+        if (same(v.tags, [h.tag]) && (end || touching)) continue; // joins the line into the same box
+        if (touching) overlaps++; // a line ending on another runs into it
+        else crossings++;
+      }
+    return overlaps * 1000 + crossings * 10 + Math.max(-1, ...rows) + 1;
+  };
+  const pack = (order: number[]) => {
+    const rows = new Array<number>(buses.length).fill(0);
+    let row = 0, placed: H[] = [];
+    order.forEach((i, k) => {
+      const trial = segs(rows.map((r, j) => (j === i ? row : r))).hs.filter((h) => h.bus === i);
+      if (k > 0 && !trial.every((h) => fits(placed, h))) {
+        row++;
+        placed = [];
+      }
+      rows[i] = row;
+      placed.push(...segs(rows).hs.filter((h) => h.bus === i));
+    });
+    return rows;
+  };
+  const byLeft = [...buses.keys()].sort((a, b) => Math.min(buses[a].x, ...buses[a].to.map((t) => t.x)) - Math.min(buses[b].x, ...buses[b].to.map((t) => t.x)));
+  let best = pack(byLeft), bestCost = cost(best);
+  if (buses.length > 1 && buses.length <= 6) {
+    const permute = (rest: number[], done: number[]) => {
+      if (!rest.length) {
+        const rows = pack(done), c = cost(rows);
+        if (c < bestCost) [best, bestCost] = [rows, c];
+        return;
+      }
+      rest.forEach((x, i) => permute([...rest.slice(0, i), ...rest.slice(i + 1)], [...done, x]));
+    };
+    permute(byLeft, []);
+  }
+  return best;
 }
 
 // ----------------------------------------------------------------- sequence
