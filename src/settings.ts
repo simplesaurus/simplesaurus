@@ -130,15 +130,23 @@ function watchOrgSync() {
   });
 }
 
+/** Settings an open document doesn't draw: writing only these doesn't make
+ *  it check and measure itself again (a save that renames the file records
+ *  the new id in `opened`). A new setting redraws unless listed here. */
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote"]);
+
 export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
   if (Object.keys(patch).some((k) => k.startsWith("ai"))) syncLocalAi(settings);
-  applySettings();
+  // The Settings window made ahead shows every setting.
+  ready = null;
+  applySettings(Object.keys(patch).some((k) => !QUIET.has(k)));
   const saved = settings;
   await inOrder("settings", () => invoke("save_settings", { settings: saved }));
 }
 
-function applySettings() {
+/** Apply the settings to the window; `tell`: and to open documents. */
+function applySettings(tell = true) {
   const root = document.documentElement;
   if (settings.theme === "system") delete root.dataset.theme;
   else root.dataset.theme = settings.theme;
@@ -151,7 +159,7 @@ function applySettings() {
   root.dataset.docFont = settings.docFont;
   document.documentElement.style.setProperty("--font-scale", String(settings.fontScale));
   // Open documents redraw their citations.
-  window.dispatchEvent(new CustomEvent("simplesaurus:settings"));
+  if (tell) window.dispatchEvent(new CustomEvent("simplesaurus:settings"));
 }
 
 /** The server: its address, this member's access key, and Connect. */
