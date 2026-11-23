@@ -458,7 +458,7 @@ The layout button in the top bar sets the document's layout. The file stores it 
 | A4 landscape | `a4-landscape` | 297 × 210 mm pages |
 | A4 book | `a4-book` | A4 portrait pages in side-by-side pairs, scrolling down. Needs a wide window. |
 
-**Page breaks** are calculated from the rendered height of each block. A heading stays on the same page as the block after it. Blocks taller than a page are not split. Text size (**Settings → General**: Small, Default, Large, Larger) applies to every document and changes where pages break.
+**Page breaks** are calculated from the rendered height of each block. A heading stays on the same page as the block after it. A table breaks between rows (its header row stays with the row after it), a list between items, and a code block or diagram between lines; other blocks move to the next page whole. Text size (**Settings → General**: Small, Default, Large, Larger) applies to every document and changes where pages break.
 
 - If the window is narrower than the page, or than two pages in book layout, the pages are scaled down to fit. Page breaks stay where they are at full size.
 - **Wide diagrams** shrink to the text width in every layout. On pages, wide code shrinks too, because it can't be split sideways. Elsewhere, code scrolls sideways.
@@ -481,12 +481,12 @@ Options (not for Simplesaurus Markdown):
 - **Suggestions:** *as before the suggestions* keeps deletions and drops insertions; *with all suggestions applied* applies them. The document is not changed.
 - **Style** (HTML and PDF):
   - *Simplesaurus*: a modern technical document, like AWS whitepapers. Sans-serif type, tinted table heads, the title at the top of each page, and the section and page number at the foot.
-  - *Academic*: an APA 7 paper. A title page, Times 12 pt, double spacing, centred level-1 headings, the page number top right, and a References page with hanging indents in alphabetical order.
+  - *Academic*: an APA 7 paper. A title page, Times 12 pt, double spacing, centred level-1 headings, the page number top right, and a References page (with an author-date citation style: hanging indents, in alphabetical order).
   - *Report*: a consulting report, like McKinsey Global Institute. A full-bleed cover, coloured section heads, tinted tables, and the title and page number in the footer.
   - *Book*: a novel. A title page (the title, with a subtitle or author under it) and a blank back, so the text starts on a right-hand page. Each level 2 heading is a chapter: it starts a new page, a little way down, and its first letter is a drop cap with the rest of the line in small caps. Text is justified and hyphenated, with indented paragraphs and no space between them; a horizontal line is a scene break (`* * *`). The title runs across the top of left-hand pages and the chapter across right-hand ones, with the page number at the foot. The HTML export reads the same way on one long page.
   - *Compact*: a dense technical reference. Small type, a header with the title and date, and a footer with the section and "page N of M" on every page.
 - **Pages** (PDF): the preview shows the pages as they print. A heading never ends a page. Tables break between rows and repeat their header row. Lists break between items. Paragraphs break between lines and never leave a single line behind. A figure stays with its caption; one that doesn't fit moves to the top of the next page and the text continues. In author-date citation styles the reference list is alphabetical, without footnote numbers. Scripts, frames and event attributes in a document's own HTML are left out.
-- **Paper** (PDF): follows the document's page layout. *A4 portrait* and *A4 landscape* print at that size with the editor's 25 mm margins, so pages break where they do in the editor. *A4 book* prints facing pages with mirrored margins, wider on the inside. *Book page, 6 × 9 in* and *A5* are book sizes with facing pages; the Book style uses 6 × 9 in unless you choose another paper. On paper without facing pages, a Book export leaves out the blank page after the title. *Page* and *Full width* have no pages and use the style's own A4 settings. You can choose another paper for one export; the editor's page breaks are then left out. The preview shows the text at the paper's width.
+- **Paper** (PDF): follows the document's page layout. *A4 portrait* and *A4 landscape* print at that size, and *US Letter* is also offered. Each style has its own margins, and the PDF lays out its own pages; with **Page breaks** on, the editor's page breaks are kept as forced breaks. *A4 book* prints facing pages with mirrored margins, wider on the inside. *Book page, 6 × 9 in* and *A5* are book sizes with facing pages; the Book style uses 6 × 9 in unless you choose another paper. On paper without facing pages, a Book export leaves out the blank page after the title. *Page* and *Full width* have no pages and use the style's own A4 settings. You can choose another paper for one export; the editor's page breaks are then left out. The preview shows the text at the paper's width.
 - **Page breaks** (A4 layouts only): Markdown gets an empty line (`&nbsp;`) at each page break. HTML and PDF get a real page break.
 
 The clean formats leave out notes, figure and diagram metadata, archived-link and layout tags. Figures keep their image, caption and credit line. References to figures read "Figure N". Highlights (`<mark>`) and footnotes are kept.
@@ -524,14 +524,14 @@ Simplesaurus keeps a history of the library. It saves a version a minute after y
 - **Version history…** in a document's ⋮ menu lists its versions, newest first. Each shows when it was saved, what changed ("Edited Caching notes", "Moved January report to 2026") and who. The name is the one from the Share dialog, with "with an agent" when the `simplesaurus` command made the change. Renames and moves keep a document's history.
 - **Choosing a version** shows the changes since it: added text in green, removed text in red. Long unchanged stretches are collapsed.
 - **Restore this version** puts it back. The text it replaces is saved as a version first. Stop sharing first if the document is shared.
-- The history is a git repository in the library's hidden `.simplesaurus/history.git` folder, with the library as its working folder. It is not named `.git`, so it doesn't clash with a library inside your own git repository. The trash and hidden files aren't included. Git doesn't need to be installed.
+- The history is a git repository in the library's hidden `.simplesaurus/history.git` folder, with the library as its working folder. It is not named `.git`, so it doesn't clash with a library inside your own git repository. The trash and hidden files aren't included, except attachments (`.attachments/`), which are kept and synced like documents. Git doesn't need to be installed.
 - **Settings → History & sync → Keep version history** turns it off.
 
 ### 16.2 Syncing with a remote
 
 **Settings → History & sync → Sync with** takes the address of a git remote: a private GitHub or GitLab repository, your own git server, or a folder on a USB drive or network share. With a remote set, Simplesaurus syncs a minute after changes and every five minutes. **Sync now** syncs immediately.
 
-- **Several computers.** Give each the same remote. A computer with no history yet takes the library from the remote. Documents already in its folder are kept beside it.
+- **Several computers.** Give each the same remote. A computer with no history yet takes the library from the remote. Documents already in its folder are kept beside it; where one has the same path as a document on the remote, the one already there is kept.
 - **Working offline.** You can edit on any computer without a connection. The next sync merges the changes, document by document.
   - Changes to different parts of a document combine.
   - If the same lines changed on two computers, this computer's text stays. The other computer's change appears as a suggested edit, in red and green. A bar above the document says so. **Resolve…** opens the conflict editor (section 17, **Clashes**).
@@ -552,7 +552,7 @@ A **Simplesaurus Server** holds organisations. Each organisation has one **share
 - **Offline.** Everything works without the server. You edit your copy, and it syncs when the server is back. Meanwhile **Settings → Organisation** shows "Offline". If you edited a document offline and then open it while others edit it live, your changes are merged in.
 - **Moving documents in and out.** Dragging a document onto the shared folder's tab shares it with everyone. Moving one out, or to the trash, removes it from everyone's folder. Simplesaurus asks first. A removed document stays in the folder's history.
 - **Clashes.** When two people change the same lines apart (offline, or between syncs), your text stays and the other person's shows as suggestions. A bar above the document says “Sam's changes overlap yours in 2 places”. **Resolve…** opens the conflict editor. For each place it shows the text before either change, and yours and theirs side by side. Choose **Keep mine**, **Keep Sam's**, **Keep both**, or **Edit…** to write the text yourself. Each choice goes into the document at once. A place already fixed by hand is left as it is.
-- **History.** The shared folder has its own version history in `.simplesaurus/org.git`, separate from your library's. **Version history…** works the same way.
+- **History.** The shared folder has its own version history in `.simplesaurus/org.git`, separate from your library's. **Version history…** works the same way, for members who can edit.
 - **Administering.** Admins see **Administer…** in **Settings → Organisation**. It shows the server's health and storage, and the documents open live, which admins can close. Server admins also see the organisations and can add them. Admins manage members: add one and give them the access key, which is shown once; change roles and admins; make a new key; remove a member. Admins see names, sizes and dates, never document titles or contents.
 - **Running a server.** One small program serves any number of organisations. See `server/README.md` in Simplesaurus's source.
 
@@ -587,7 +587,7 @@ The same file also holds your dictionary, the home-page ordering and when each d
 
 ## 19. Local AI tools
 
-**Settings → Local AI** has writing tools that run small language models on this computer. They send nothing you write or read anywhere. Each tool needs its model downloaded once and can be turned on or off. Downloads can be paused and resumed. Models (Qwen2.5, Apache 2.0, from Hugging Face) are kept in Simplesaurus's data folder (`~/.local/share/simplesaurus/models` on Linux), outside your library, so they are not synced or put in version history. **Delete** removes a model.
+**Settings → Local AI** has writing tools that run small language models on this computer. They send nothing you write or read anywhere. Each tool needs its model downloaded once and can be turned on or off. Downloads can be paused and resumed. The tools need a processor with AVX2 (most from 2015 on); without one they stay off, and Settings says why. Models (Qwen2.5, Apache 2.0, from Hugging Face) are kept in Simplesaurus's data folder (`~/.local/share/simplesaurus/models` on Linux), outside your library, so they are not synced or put in version history. **Delete** removes a model.
 
 | Tool | Model | What it does |
 | --- | --- | --- |
@@ -621,6 +621,9 @@ Speed on a laptop without a graphics card: a phrase in a second or two at most, 
 | `<!-- simplesaurus:diagram KIND HASH rN` … `-->` | Diagram source. `HASH` links it to its drawing. `rN` is the version of the drawing code that made it; none means 1. | Own line, end of file |
 | `<!-- simplesaurus:archive` … `-->` | Archived copies, one `address archived-address` pair per line | Own line, end of file |
 | `<!-- simplesaurus:layout NAME -->` | Page layout | Own line, end of file |
+| `<!-- simplesaurus:template name="…" category="…" -->` | A built-in template's name and group (section 2.3) | Own line, under the title |
+| `<!-- simplesaurus:attachments` … `-->` | The document's attachments, one per line (section 6) | Own line, end of file |
+| `<!-- simplesaurus:not-claims` … `-->` | Sentences marked **Not a claim** (section 7.2) | Own line, end of file |
 
 A hidden block is recognised only when its comment starts a line. Examples in inline code, as in this table, are not.
 
@@ -690,6 +693,9 @@ A hidden block is recognised only when its comment starts a line. Examples in in
 | `simplesaurus replace <doc> --old "text" --new "text"` | Change wording directly, without a suggestion. The old text must occur exactly once. Citations and hidden comments are kept. |
 | `simplesaurus pages <doc> [--json]` | Where each page starts in the app's on-screen layout: the line in the file, what is there (a heading, a paragraph, row N of a table, item N of a list, line N of a diagram), the section, and pages that end early. The app saves the layout in the library's hidden `.simplesaurus-pages` folder each time it lays the document out. If the document changed since, the command waits briefly for the app. Failing that, it asks for `simplesaurus open <doc>` first. Change the layout with `simplesaurus layout`. |
 | `simplesaurus check <doc>` | List what keeps the document from being finished. Exit status 1 if anything is found. |
+| `simplesaurus claims <doc>` | A second opinion after `check`: the Citation prediction model (section 19) reads each uncited sentence the rules didn't flag and lists those it thinks need a source. Exit status 1 if any, 2 if the model isn't downloaded. |
+| `simplesaurus not-claim <doc> "text"` | The flagged sentence containing the text isn't a claim: `check` and `claims` stop listing it. |
+| `simplesaurus attachments <doc> [--read]` | The document's attachments (section 6), and with `--read` their text, the brief first. |
 
 `check` reports:
 
@@ -699,14 +705,16 @@ A hidden block is recognised only when its comment starts a line. Examples in in
 - lines unchanged from the template
 - empty sections and empty list items. A section with only writing guidance counts as empty.
 - citations without references, references never cited, and empty references
-- diagrams whose source no longer draws completely
+- diagrams whose source no longer draws completely, drawings edited by hand, and drawings that are missing
+- figure problems, and the same source cited under two keys
+- sentences that look like claims with no citation (section 7.2)
 
 ### 22.4 Diagrams
 
 | Command | Does |
 | --- | --- |
-| `simplesaurus diagram KIND [--file F] [--into <doc> [--section "Heading"]]` | Draw a diagram from source (section 9). Prints the drawing and its hidden source as Markdown. `--into` appends it to the document. `--section` appends it to the end of that section. |
-| `simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]` | Draw a folder as a tree, folders first. Skips files in `.gitignore`. `--hidden` includes hidden files. |
+| `simplesaurus diagram KIND [--file F] [--caption "…"] [--into <doc> [--section "Heading"]]` | Draw a diagram from source (section 9). Prints the drawing and its hidden source as Markdown. `--caption` makes it a numbered figure. `--into` appends it to the document. `--section` appends it to the end of that section. |
+| `simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]` | Draw a folder as a tree, folders first. Skips files in `.gitignore`. `--hidden` includes hidden files and ignored ones. |
 | `simplesaurus diagram --redraw <doc> [--force]` | Redraw a document's diagrams from their sources. Drawings from older Simplesaurus versions are redrawn. Hand-edited drawings are redrawn only with `--force`. |
 | `simplesaurus diagram --help` | Source syntax and an example for every kind. |
 
@@ -724,10 +732,11 @@ Agents can cite sources with the command. A source can be cited only after **all
 | `simplesaurus source add <repo> --commit <sha>` | A commit: its message and changed files, with a link to the commit on the repository's host. A merge is compared against its first parent. |
 | `simplesaurus source read <id> [<id> …] [--page N]` | Print a source's text one page at a time. With several ids, prints page 1 of each. |
 | `simplesaurus source read <id> --find "text"` | Print the page that contains the text, ignoring case and spacing. Citing still needs the full receipt. |
+| `simplesaurus source check-ai <id> [--accurate] [--json]` | How much of a source's text reads like AI-generated writing, using the Source evaluator (section 19); `--accurate` uses the 7B model. Exit status 2 if the model isn't downloaded. |
 | `simplesaurus source list [--doc <doc>]` | List sources fetched so far and mark those not yet read in full. `--doc` lists only those added for or cited in that document. |
 | `simplesaurus cite <id> --into <doc> --after "text" --quote "…" --receipt R [--narrative]` | Cite the source in the document right after `text`. |
 | `simplesaurus archive <url> --into <doc> [--confirm-public]` | Archive a page and record the copy in the document (section 12). |
-| `simplesaurus figure add <id> --image N --caption "…" --into <doc> [--section "Heading" \| --after "text"] [--adapted]` | Add image N of a source (its `⟦image N⟧` marker) as a figure, with a credit and citation. Like `cite`, needs the source read in full. |
+| `simplesaurus figure add <id> --image N --caption "…" --into <doc> [--section "Heading" \| --after "text"] [--adapted] [--receipt R] [--confirm-public]` | Add image N of a source (its `⟦image N⟧` marker) as a figure, with a credit and citation. Like `cite`, needs the source read in full (`--receipt` if it hasn't been cited yet). The image must pass the public-link check; `--confirm-public` only when the user has said it may be public. |
 | `simplesaurus figure list <doc>` | List figures with their numbers and ids. In text written with the command, `[[fig:ID]]` becomes "Figure N". |
 
 **Receipts (proof of reading).** A source's text is split into pages of up to 12,000 characters. Receipt parts are spread through the pages, for example `⟦receipt part 3 of 6: 9f2c⟧`. There are two per page, at least four in all, each four hex digits. The parts come from a random salt stored with the source, so they can only be found by reading it. The first citation of a source needs `--receipt` with every part in order, joined by `-`. Later citations of the same source don't.
@@ -775,7 +784,7 @@ Simplesaurus draws its own title bar. Drag the bar to move the window. Double-cl
 | Archive says the link can't be archived | The link failed the public-link check (section 12.2). The dialog shows which part failed. |
 | A citation lookup returns only the address | Neither Citoid nor the page gave reference details. Edit the reference by hand. |
 | A diagram says "edited by hand" | Its drawing differs from its source. Editing the diagram redraws it from the source. |
-| Pages break in odd places | Breaks follow the rendered height, which depends on text size and font. A block taller than a page isn't split. |
+| Pages break in odd places | Breaks follow the rendered height, which depends on text size and font. Only tables, lists, code blocks and diagrams are split across pages; other blocks move to the next page whole. |
 | `simplesaurus open` does nothing | The app isn't running. The document opens on its next start. |
 | `simplesaurus cite` says the receipt doesn't match | Read every page with `simplesaurus source read ID --page N` and join all the parts in order. |
 
