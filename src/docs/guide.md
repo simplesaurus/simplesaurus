@@ -453,7 +453,8 @@ The layout button in the top bar sets the document's layout. The file stores it 
 **Page breaks** are calculated from the rendered height of each block. A heading stays on the same page as the block after it. Blocks taller than a page are not split. Text size (**Settings → General**: Small, Default, Large, Larger) applies to every document and changes where pages break.
 
 - If the window is narrower than the page, or than two pages in book layout, the pages are scaled down to fit. Page breaks stay where they are at full size.
-- **Wide diagrams** shrink to the text width in every layout, and in PDF and HTML exports. On pages, wide code shrinks too, because it can't be split sideways (in a PDF, code still too wide after shrinking wraps). Elsewhere, including an HTML export without pages, code scrolls sideways.
+- **Wide diagrams** shrink to the text width in every layout. On pages, wide code shrinks too, because it can't be split sideways. Elsewhere, code scrolls sideways.
+- **Exports** are never wider than the text: in PDF and HTML, a wide diagram shrinks to fit, wide code shrinks a little and then wraps, and a long link or word breaks onto the next line.
 
 ## 14. Exporting
 

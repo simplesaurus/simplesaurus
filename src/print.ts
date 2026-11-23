@@ -83,6 +83,9 @@ const BASE = `
   pre code { font-size: 1em; }
   :not(pre) > code { background: var(--code-bg); padding: 0.05em 0.3em; border-radius: 3px; }
   td code, th code { overflow-wrap: anywhere; }
+  /* Nothing wider than the text: a long link or word breaks rather than run off the page. */
+  body { overflow-wrap: break-word; }
+  th, td { overflow-wrap: anywhere; }
   blockquote { margin: 0 0 var(--para-gap); }
   hr { border: 0; border-top: 1px solid var(--rule); margin: 1.4em 0; }
   table { width: 100%; border-collapse: collapse; margin: 0.4em 0 var(--para-gap); font-size: var(--table-size, 0.92em); line-height: 1.35; font-variant-numeric: tabular-nums; }
@@ -354,22 +357,27 @@ export function sanitize(html: string): string {
     .replace(/\s(href|src|xlink:href|action)\s*=\s*(["']?)\s*(javascript|vbscript|data:text\/html)[^"'>\s]*\2/gi, "");
 }
 
-/** A web page's wide blocks: a diagram scaled down to the text's width
- *  (its lines must not break), again when the window is resized; code
- *  scrolls sideways (webCss), as it does in the editor. */
+/** A web page's wide blocks fit the text's width, as on a PDF's pages: a
+ *  diagram is scaled down whole (its lines must not break); code shrinks a
+ *  little, then wraps. Again when the window is resized. */
 const WEB_FIT = String.raw`
 (() => {
-  const diagrams = [...document.querySelectorAll("pre")].filter((pre) => /[┌┐└┘│─╭╮╰╯]/.test(pre.textContent));
   const fit = () => {
-    for (const pre of diagrams) {
-      pre.style.fontSize = "";
+    for (const pre of document.querySelectorAll("pre")) {
+      pre.style.fontSize = pre.style.whiteSpace = pre.style.overflowWrap = "";
       const cs = getComputedStyle(pre);
       const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
       const base = parseFloat(cs.fontSize);
+      const diagram = /[┌┐└┘│─╭╮╰╯]/.test(pre.textContent);
+      const floor = base * (diagram ? 0.3 : 0.7);
       let size = base;
-      for (let i = 0; i < 6 && pre.scrollWidth > pre.clientWidth + 1 && size > base * 0.3; i++) {
-        size = Math.max(base * 0.3, size * ((pre.clientWidth - pad) / (pre.scrollWidth - pad)) * 0.99);
+      for (let i = 0; i < 6 && pre.scrollWidth > pre.clientWidth + 1 && size > floor; i++) {
+        size = Math.max(floor, size * ((pre.clientWidth - pad) / (pre.scrollWidth - pad)) * 0.99);
         pre.style.fontSize = size + "px";
+      }
+      if (pre.scrollWidth > pre.clientWidth + 1 && !diagram) {
+        pre.style.whiteSpace = "pre-wrap";
+        pre.style.overflowWrap = "anywhere";
       }
     }
   };
@@ -396,7 +404,6 @@ const WEB_OPENING = String.raw`
  *  rather than a sheet of paper. */
 function webCss(p: Preset): string {
   const common = `
-  pre { overflow-x: auto; }
   .web-opening { margin: 0 0 2.4em; }
   .web-opening h1 { margin: 0 0 0.4em; }
   .web-opening p { text-indent: 0; margin: 0.2em 0; color: var(--muted); }
