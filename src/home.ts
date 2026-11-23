@@ -279,7 +279,7 @@ async function moveTo(id: string, folder: string) {
 function docCard(d: DocSummary, viewing = ""): HTMLElement {
   const card = h("article", { class: "doc-card", tabIndex: 0 });
   // Drag a card onto a folder tab to move it there.
-  makeDraggable(card, d.id, () => document.getElementById("app"));
+  makeDraggable(card, d.id, () => document.querySelector<HTMLElement>(".home:not(.parked) .home-scroll"));
   const here = d.id.includes("/") ? d.id.slice(0, d.id.lastIndexOf("/")) : "";
   // The card's menu: from its ⋮ button, or a right-click on the card.
   const menu = (at: HTMLElement | { x: number; y: number }) =>

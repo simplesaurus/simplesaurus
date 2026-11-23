@@ -252,6 +252,9 @@ input { font: inherit; color: inherit; }
   contain-intrinsic-size: auto 290px;
 }
 .doc-card:hover { border-color: var(--accent); }
+/* Pressing on a card may start a drag: no text selection, which would flash
+   across the page in the moment before the drag begins (card-drag.ts). */
+.doc-card { -webkit-user-select: none; user-select: none; }
 .doc-card .thumb { height: 220px; border-bottom: 1px solid var(--border); }
 .doc-meta { padding: 10px 6px 6px 14px; }
 .doc-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px; }
