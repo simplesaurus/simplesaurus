@@ -49,6 +49,7 @@ import { tableTools } from "./table-tools";
 import { contextMenu } from "./context-menu";
 import { highlightMark } from "./highlight";
 import { selectionInk } from "./selection-ink";
+import { dragMove } from "./drag-move";
 import { figurePlugin } from "./figure-plugin";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
@@ -702,7 +703,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   // Bullets stay "-", as written by the command and most editors (Milkdown
   // would otherwise rewrite every list to "*" on save).
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
-  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(figurePlugin)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)

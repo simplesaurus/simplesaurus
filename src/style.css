@@ -1296,7 +1296,7 @@ body::before {
 
 /* ------------------------------------------------ review: slide-out panel */
 
-.editor-page { position: relative; }
+.editor-page { position: relative; overflow-x: clip; } /* the closed panel, moved off to the right, mustn't make the page scroll sideways */
 .review-margin.drawer {
   position: absolute;
   top: var(--drawer-top, 100px);
