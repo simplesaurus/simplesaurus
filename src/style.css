@@ -448,7 +448,8 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
   .tool-button span { display: none; }
   .tool-button { padding: 0 10px; }
   .cite-input { width: 160px; }
-  .app-bar { grid-template-columns: auto 1fr auto; }
+  .app-bar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 8px 12px; }
+  .app-bar .window-controls { margin-left: 4px; }
   .brand span { display: none; }
 }
 
