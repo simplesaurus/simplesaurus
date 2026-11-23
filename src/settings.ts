@@ -1,5 +1,6 @@
 // Preferences, stored by the backend in ~/.config/simplesaurus/config.json.
 
+import { inOrder } from "./in-order";
 import { confirm, el, onPress, openOverlay } from "./ui";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -133,7 +134,8 @@ export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
   if (Object.keys(patch).some((k) => k.startsWith("ai"))) syncLocalAi(settings);
   applySettings();
-  await invoke("save_settings", { settings });
+  const saved = settings;
+  await inOrder("settings", () => invoke("save_settings", { settings: saved }));
 }
 
 function applySettings() {

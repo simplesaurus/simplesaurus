@@ -2,6 +2,7 @@
 // letting people in by their join code, the people in the document, and the guest's join screen.
 // The wire is in collab.ts; the server in src-tauri/src/share.rs.
 
+import { inOrder } from "./in-order";
 import { invoke } from "@tauri-apps/api/core";
 import type { Node } from "@milkdown/kit/prose/model";
 import { prosemirrorToYDoc } from "y-prosemirror";
@@ -20,7 +21,7 @@ type Links = { address?: string; port?: number; host: string; view: string; sugg
 /** The text a kept document had when its owner last left it. */
 export const keptBaseline = (id: string) => invoke<string | null>("kept_baseline", { id });
 export const setKept = (id: string, text: string | null) =>
-  invoke("set_kept", { id, text }).catch((e) => toast(`Couldn't remember this shared document's state: ${errorText(e)}`));
+  inOrder(`kept:${id}`, () => invoke("set_kept", { id, text })).catch((e) => toast(`Couldn't remember this shared document's state: ${errorText(e)}`));
 
 // Earlier versions kept these in the window's storage: move them over once.
 try {

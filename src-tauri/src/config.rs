@@ -46,7 +46,7 @@ pub fn get_settings() -> Value {
     v
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_settings(settings: Value) -> Result<(), String> {
     update_config(|v| {
         if let (Some(dst), Some(src)) = (v.as_object_mut(), settings.as_object()) {

@@ -95,7 +95,7 @@ pub fn read_attachment(path: String) -> Result<tauri::ipc::Response, String> {
 }
 
 /// Keep the text read from an attachment, for agents and search.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_attachment_text(path: String, text: String) -> Result<(), String> {
     let file = resolve(&crate::library::library_dir()?, &path)?;
     crate::library::write_atomic(&PathBuf::from(format!("{}.txt", file.display())), text)

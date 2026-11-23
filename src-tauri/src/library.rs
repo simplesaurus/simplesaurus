@@ -122,13 +122,30 @@ fn update_templates(templates: &Path) -> Result<(), String> {
 
 /// Write a file whole: to a hidden file beside it, then renamed over it, so
 /// a crash or a full disk never leaves it half written.
+/// Commands that write run off the main thread (`async`), so a disk slow to
+/// confirm a write doesn't freeze the window; each write has its own hidden
+/// file, and the window keeps saves to one file in order.
 pub(crate) fn write_atomic(path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), String> {
+    write_whole(path, bytes.as_ref(), true)
+}
+
+/// `write_atomic` without waiting for the disk to confirm it: for files the
+/// app can make again (the page map), where a lost write costs nothing.
+pub(crate) fn write_cache(path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), String> {
+    write_whole(path, bytes.as_ref(), false)
+}
+
+fn write_whole(path: &Path, bytes: &[u8], confirm: bool) -> Result<(), String> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = path.file_name().ok_or("not a file")?.to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.saving"));
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".{name}.{n}.saving"));
     let write = || -> std::io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
-        f.write_all(bytes.as_ref())?;
-        f.sync_all()?;
+        f.write_all(bytes)?;
+        if confirm {
+            f.sync_all()?;
+        }
         fs::rename(&tmp, path)
     };
     write().map_err(|e| {
@@ -289,7 +306,7 @@ pub fn list_folders() -> Result<Vec<String>, String> {
 }
 
 /// Make a folder (and its parents) in the library; returns its path.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_folder(path: String) -> Result<String, String> {
     let path = path.trim().trim_matches('/').to_owned();
     if path.is_empty() || !valid_folder(&path) {
@@ -300,7 +317,7 @@ pub fn create_folder(path: String) -> Result<String, String> {
 }
 
 /// Rename a folder (the last part of its path); returns its new path.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_folder(path: String, name: String) -> Result<String, String> {
     let path = path.trim_matches('/').to_owned();
     let name = name.trim().replace('/', "-");
@@ -330,7 +347,7 @@ pub fn delete_folder(path: String) -> Result<(), String> {
 
 /// Move a document into another folder ("" for the library itself); returns
 /// its new id. A document of the same name there is never overwritten.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn move_doc(id: String, folder: String) -> Result<String, String> {
     let from = doc_path(&id)?;
     let folder = folder.trim_matches('/').to_owned();
@@ -489,12 +506,16 @@ pub(crate) fn free_name(dir: &Path, slug: &str, current: Option<&str>) -> String
 
 /// The app's page layout of a document (see main.ts), for `simplesaurus pages`:
 /// in the library's hidden .simplesaurus-pages folder.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_page_map(id: String, json: String) -> Result<(), String> {
     doc_path(&id)?; // a valid document id
     let dir = library_dir()?.join(".simplesaurus-pages");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    write_atomic(&dir.join(format!("{}.json", id.replace('/', "__"))), json)
+    let file = dir.join(format!("{}.json", id.replace('/', "__")));
+    if fs::read_to_string(&file).ok().as_deref() == Some(json.as_str()) {
+        return Ok(());
+    }
+    write_cache(&file, json)
 }
 
 /// Kept documents (shared through a server and kept open while their owner
@@ -517,7 +538,7 @@ pub fn kept_baseline(id: String) -> Result<Option<String>, String> {
 }
 
 /// Remember the text a kept document was left with (None: it isn't kept any more).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_kept(id: String, text: Option<String>) -> Result<(), String> {
     let file = kept_file(&id)?;
     match text {
@@ -588,7 +609,7 @@ fn from_template(body: &str, date: &str) -> String {
 
 /// Create a document, optionally from a template (`{{date}}` is filled in),
 /// optionally as a new template itself. Returns the new id.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_doc(template: Option<String>, as_template: bool, today: Option<String>, folder: Option<String>) -> Result<String, String> {
     let root = library_dir()?;
     let body = match &template {
@@ -620,7 +641,7 @@ pub fn create_doc(template: Option<String>, as_template: bool, today: Option<Str
 
 /// Save a document and rename its file to match its title.
 /// Returns the (possibly new) id.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_doc(id: String, content: String) -> Result<String, String> {
     let old = doc_path(&id)?;
     let dir = old.parent().ok_or("bad path")?.to_path_buf();
@@ -636,7 +657,7 @@ pub fn save_doc(id: String, content: String) -> Result<String, String> {
     Ok(new_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_doc(id: String) -> Result<(), String> {
     doc_path(&id)?; // a valid document id
     trash::put(&library_dir()?, &id)
@@ -647,13 +668,13 @@ pub fn list_trash() -> Result<Vec<trash::Item>, String> {
     Ok(trash::list(&library_dir()?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn restore_trash(name: String) -> Result<String, String> {
     trash::restore(&library_dir()?, &name)
 }
 
 /// Delete one item for good.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn purge_trash(name: String) -> Result<(), String> {
     trash::purge(&library_dir()?, &name)
 }
@@ -823,6 +844,25 @@ mod tests {
         assert!(valid_id("Other/x.md"), "documents can be in folders");
         assert!(valid_id("spike.md"));
         assert!(valid_id("Templates/spike.md"));
+    }
+
+    #[test]
+    fn writes_at_once_to_one_file_each_land_whole() {
+        let d = std::env::temp_dir().join(format!("simplesaurus-together-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let file = d.join("a.md");
+        let texts: Vec<String> = (0..8).map(|i| format!("{i}").repeat(100_000)).collect();
+        std::thread::scope(|s| {
+            for (i, t) in texts.iter().enumerate() {
+                let file = &file;
+                s.spawn(move || if i % 2 == 0 { write_atomic(file, t) } else { write_cache(file, t) }.unwrap());
+            }
+        });
+        let got = fs::read_to_string(&file).unwrap();
+        assert!(texts.contains(&got), "a mix of writes");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "a hidden file left behind");
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

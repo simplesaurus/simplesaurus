@@ -1,6 +1,7 @@
 // The app beyond the home page: the editor and everything around it. It's
 // loaded by main.ts once the home page is drawn (see there).
 
+import { inOrder } from "./in-order";
 import { wordCounter } from "./word-count";
 import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON } from "./icons";
@@ -250,7 +251,8 @@ onPagesMeasured((breaks, view) => {
     // The text the file has (or is about to have): what the command checks against.
     const md = pending ?? diskText ?? currentText();
     const map = pageMap(view.state.doc, breaks, md);
-    void invoke("save_page_map", { id, json: JSON.stringify(map, null, 1) }).catch(() => {});
+    const json = JSON.stringify(map, null, 1);
+    void inOrder(`page-map:${id}`, () => invoke("save_page_map", { id, json })).catch(() => {});
   }, 400);
 });
 
