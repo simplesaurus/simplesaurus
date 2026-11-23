@@ -17,7 +17,7 @@
 //! login`, a credential helper) just works. Everything else is done here.
 
 use crate::history::{self, Hist};
-use crate::library::write_atomic;
+use crate::library::{write_atomic, Staged, DOC_WRITES};
 use crate::merge;
 use git2::{ObjectType, Repository, Signature, Tree};
 use serde::Serialize;
@@ -290,17 +290,24 @@ fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, Stri
         if !safe_path(path) {
             continue;
         }
-        if !unchanged(path) {
-            return busy();
-        }
         let file = root.join(path);
-        match bytes {
+        // Written beside it first; then checked and put in place under the
+        // lock the window's saves take, so neither writes over the other.
+        let staged = match bytes {
             Some(b) => {
                 if let Some(dir) = file.parent() {
                     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
-                write_atomic(&file, b)?;
+                Some(Staged::new(&file, b, true)?)
             }
+            None => None,
+        };
+        let _one = crate::lock(&DOC_WRITES);
+        if !unchanged(path) {
+            return busy();
+        }
+        match staged {
+            Some(s) => s.finish()?,
             None => {
                 let _ = fs::remove_file(&file);
             }

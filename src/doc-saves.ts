@@ -6,9 +6,11 @@
 // (tests/doc-saves.test.ts).
 
 export type SaveHooks = {
-  /** Write `content` to document `id`; resolves to its id afterwards (a new
-   *  title renames the file). */
-  save: (id: string, content: string) => Promise<string>;
+  /** Write `content` to document `id` if its file still holds `base` (what
+   *  the window last knew was in it); resolves to its id afterwards (a new
+   *  title renames the file), and with `found`, the file's text, when it
+   *  had changed and nothing was written. */
+  save: (id: string, content: string, base: string | null) => Promise<{ id: string; found?: string | null }>;
   /** Show how saving is going in the document's bar. */
   status: (text: string, failed?: boolean) => void;
   /** The document's id changed with a save. */
@@ -19,6 +21,11 @@ export type SaveHooks = {
   failed?: (why: string) => void;
   /** The editor's text now, for trying a failed save again. */
   text?: () => string | null;
+  /** Read document `id`'s file (null: it couldn't be read). */
+  read?: (id: string) => Promise<string | null>;
+  /** Document `id`'s file holds `text`, written from outside the app over
+   *  `base` (what the window last knew was in it). */
+  outside?: (id: string, text: string, base: string | null) => Promise<void>;
 };
 
 /** How long after a failed save it is tried again. */
@@ -29,9 +36,12 @@ const reason = (e: unknown) => String(e instanceof Error ? e.message : e).replac
 export class DocSaves {
   /** The open document (follows a rename by a save); null when nothing is saved. */
   id: string | null = null;
-  /** The open document's text as it is on disk (as loaded or last saved), so
-   *  outside changes can be told apart from the app's own saves. */
+  /** The open document's text as it is on disk (as loaded, or as a finished
+   *  save wrote it), so outside changes can be told apart from the app's own
+   *  saves. */
   disk: string | null = null;
+  /** The text of the save being written now. */
+  private writing: string | null = null;
   /** Which opening of a document this is: a save asked for in one is never
    *  made in another. */
   private session = 0;
@@ -60,6 +70,7 @@ export class DocSaves {
     clearTimeout(this.retry);
     this.id = null;
     this.disk = null;
+    this.writing = null;
   }
 
   /** Why the last save failed, until one succeeds. */
@@ -67,9 +78,37 @@ export class DocSaves {
     return this.failure;
   }
 
-  /** Whether `text`, read from the file, is a change from outside the app. */
+  /** Whether `text`, read from the file, is a change from outside the app:
+   *  neither what it holds nor the save being written. */
   fromOutside(text: string): boolean {
-    return text !== this.disk;
+    return text !== this.disk && text !== this.writing;
+  }
+
+  /** Run `fn` after the saves asked for so far and before any asked for
+   *  later, so what it reads from the file is never between two of the
+   *  window's own saves. `fn` must not wait for a save (`flush`): that
+   *  save is queued behind it. */
+  private inTurn(fn: () => Promise<void>): Promise<void> {
+    const run = this.chain.then(fn);
+    this.chain = run.catch(() => {});
+    return run;
+  }
+
+  /** The document's file changed on disk (the folder watcher said so):
+   *  read it in turn with the saves, and hand a change from outside the app
+   *  to `outside`. (The watcher reports the window's own saves too, often
+   *  while the next one is being written.) */
+  changedOnDisk(): Promise<void> {
+    const session = this.session;
+    return this.inTurn(async () => {
+      const id = this.id;
+      if (id === null || session !== this.session || !this.hooks.read) return;
+      const text = await this.hooks.read(id);
+      if (text === null || id !== this.id || session !== this.session || !this.fromOutside(text)) return;
+      const base = this.disk;
+      this.disk = text;
+      await this.hooks.outside?.(id, text, base);
+    });
   }
 
   /** Text waiting to be saved. */
@@ -111,30 +150,94 @@ export class DocSaves {
     clearTimeout(this.retry);
     const session = this.session;
     this.chain = this.chain.then(async () => {
-      // Closed since it was asked for: not this document's save any more.
-      if (session !== this.session || this.id === null) return;
-      const id = this.id;
-      const before = this.disk;
-      this.disk = content; // set first: the folder watcher may report the save before it returns
-      try {
-        const saved = await this.hooks.save(id, content);
-        if (session !== this.session) return;
-        this.id = saved;
-        if (saved !== id) this.hooks.renamed?.(saved, id);
-        this.failure = null;
-        this.hooks.status("Saved");
-      } catch (e) {
-        if (session !== this.session) return;
-        // The file still holds what it held.
-        if (this.disk === content) this.disk = before;
-        const first = this.failure === null;
-        this.failure = reason(e);
-        this.hooks.status(`Not saved: ${this.failure}`, true);
-        if (first) this.hooks.failed?.(this.failure);
-        clearTimeout(this.retry);
-        this.retry = setTimeout(() => void this.flush(), RETRY_MS);
+      let text: string | null = content;
+      // A save refused because the file changed is merged and saved again
+      // (a few times at most: then after a moment).
+      for (let tries = 0; text !== null; tries++) {
+        // Closed since it was asked for: not this document's save any more.
+        if (session !== this.session || this.id === null) return;
+        if (tries === 3) {
+          this.pending ??= { session, text };
+          this.timer = setTimeout(() => void this.flush(), 100);
+          return;
+        }
+        const id = this.id;
+        this.writing = text;
+        try {
+          const saved = await this.hooks.save(id, text, this.disk);
+          if (session !== this.session) return;
+          if (saved.found != null) {
+            // The file changed since the window saw it, and nothing was
+            // written: what's there is merged with what's on screen (as a
+            // change from outside), and that is saved instead.
+            this.pending ??= { session, text };
+            if (!this.hooks.outside) return;
+            const base = this.disk;
+            this.disk = saved.found;
+            this.writing = null;
+            await this.hooks.outside(id, saved.found, base);
+            this.hooks.catchUp?.();
+            text = this.take(session);
+            continue;
+          }
+          this.disk = text;
+          this.id = saved.id;
+          if (saved.id !== id) this.hooks.renamed?.(saved.id, id);
+          this.failure = null;
+          this.hooks.status("Saved");
+        } catch (e) {
+          if (session !== this.session) return;
+          const first = this.failure === null;
+          this.failure = reason(e);
+          this.hooks.status(`Not saved: ${this.failure}`, true);
+          if (first) this.hooks.failed?.(this.failure);
+          clearTimeout(this.retry);
+          this.retry = setTimeout(() => void this.flush(), RETRY_MS);
+        } finally {
+          if (session === this.session) this.writing = null;
+        }
+        text = null;
       }
     });
     return this.chain;
+  }
+
+  /** What is waiting to be saved in this opening of the document, taken. */
+  private take(session: number): string | null {
+    const text = this.pending?.session === session ? this.pending.text : null;
+    this.pending = null;
+    clearTimeout(this.timer);
+    return text;
+  }
+
+  /** Write `text` as the document's whole text, in turn with the saves
+   *  (Restore). Resolves to the document's id, or null when its file had
+   *  changed since the window saw it: then nothing is written, and the
+   *  change is handed to `outside`. */
+  write(text: string): Promise<string | null> {
+    const session = this.session;
+    let result: string | null = null;
+    return this.inTurn(async () => {
+      if (session !== this.session || this.id === null) return;
+      const id = this.id;
+      this.writing = text;
+      try {
+        const saved = await this.hooks.save(id, text, this.disk);
+        if (session !== this.session) return;
+        if (saved.found != null) {
+          const base = this.disk;
+          this.disk = saved.found;
+          this.writing = null;
+          await this.hooks.outside?.(id, saved.found, base);
+          return;
+        }
+        this.disk = text;
+        this.id = saved.id;
+        if (saved.id !== id) this.hooks.renamed?.(saved.id, id);
+        result = saved.id;
+      } finally {
+        if (session === this.session) this.writing = null;
+      }
+    }).then(() => result);
   }
 }

@@ -161,12 +161,14 @@ function titleOf(md: string): string {
 /** The open document's saves (doc-saves.ts): its id, what its file holds,
  *  and what is waiting to be saved. */
 const saves = new DocSaves({
-  save: (id, content) => invoke<string>("save_doc", { id, content }),
+  save: (id, content, base) => invoke<{ id: string; found: string | null }>("save_doc", { id, content, base }),
   status: setStatus,
   renamed: (id, before) => void recordOpened(id, before),
   catchUp: () => catchUp?.(),
   text: () => (crepe ? currentText() : null),
   failed: (why) => toast(`Couldn't save this document: ${why}. Simplesaurus keeps trying; leave it open until it says Saved.`),
+  read: (id) => invoke<string>("read_doc", { id }).catch(() => null),
+  outside: (id, text, base) => tookOutsideChange(id, text, base),
 });
 /** Write any pending change. */
 const flush = () => saves.flush();
@@ -420,8 +422,9 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         } catch (e) {
           return toast(`Not restored: the current text couldn't be saved to the history first (${errorText(e)})`);
         }
-        const id = await invoke<string>("save_doc", { id: saves.id, content: text });
-        saves.disk = text;
+        // In turn with the saves, and never over a change made outside since.
+        const id = await saves.write(text);
+        if (id === null) return toast("Not restored: the document changed outside Simplesaurus just now. Try again.");
         await openEditor(id);
         toast(`Restored the version from ${label}. The text it replaced is in the history too.`);
       },
@@ -999,17 +1002,20 @@ async function onLibraryChanged(ids: string[]) {
     return;
   }
   if (!saves.id || !ids.includes(saves.id)) return;
-  const id = saves.id;
-  const text = await invoke<string>("read_doc", { id }).catch(() => null);
-  if (text === null || !saves.fromOutside(text) || id !== saves.id) return;
+  await saves.changedOnDisk();
+}
+
+/** The open document's file holds `text`, written from outside the app over
+ *  `base`, what the window last knew was in it (doc-saves.ts decides that,
+ *  and runs this in turn with the saves: it must not wait for one). */
+async function tookOutsideChange(id: string, text: string, base: string | null) {
   catchUp?.();
   if (saves.unsaved || hosting) {
     // Typing not saved yet, or a shared document (reopening would start a
     // different one): merge the outside change into what's on screen as one
     // change, which is then saved (and sent to everyone). Where both changed
     // the same words, the outside change shows as a suggestion.
-    const base = saves.disk ?? text;
-    saves.disk = text;
+    base ??= text;
     const ours = currentText();
     const m = ours === base ? { text, conflicts: 0 } : await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: text, path: id, from: "Outside Simplesaurus" });
     if (id !== saves.id || !crepe) return;
@@ -1018,11 +1024,15 @@ async function onLibraryChanged(ids: string[]) {
     toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
     return;
   }
-  const scroller = document.querySelector(".editor-root");
-  const top = scroller?.scrollTop ?? 0;
-  await openEditor(id);
-  document.querySelector(".editor-root")?.scrollTo({ top });
-  toast("Updated with changes made outside Simplesaurus");
+  // Not waited for: this runs in turn with the saves, and reopening saves
+  // first.
+  void (async () => {
+    const scroller = document.querySelector(".editor-root");
+    const top = scroller?.scrollTop ?? 0;
+    await openEditor(id);
+    document.querySelector(".editor-root")?.scrollTo({ top });
+    toast("Updated with changes made outside Simplesaurus");
+  })();
 }
 
 void listen<string[]>("library-changed", (e) => void onLibraryChanged(e.payload));

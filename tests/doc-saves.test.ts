@@ -17,7 +17,7 @@ function setup(o: { editor?: () => string | null } = {}) {
       calls.push({ id, content });
       if (state.hold) await state.hold;
       if (state.fail) throw new Error("The disk is full");
-      return state.rename ?? id;
+      return { id: state.rename ?? id };
     },
     status: (text, failed = false) => statuses.push({ text, failed }),
     renamed: (id, before) => renames.push([id, before]),
@@ -159,5 +159,129 @@ describe("saving the open document", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await saves.flush();
     expect(calls).toEqual([]);
+  });
+});
+
+/** A DocSaves over a pretend file: each save waits until the test lets it
+ *  finish, and only then is the file's text the saved one (as the backend
+ *  renames its hidden file into place at the end). */
+function onDisk(start: string) {
+  const file = { text: start };
+  const gates: (() => void)[] = [];
+  const saved: string[] = [];
+  const outside: { text: string; base: string | null }[] = [];
+  const saves = new DocSaves({
+    save: async (id, content) => {
+      await new Promise<void>((r) => gates.push(r));
+      file.text = content;
+      saved.push(content);
+      return { id };
+    },
+    status: () => {},
+    read: async () => file.text,
+    outside: async (_id, text, base) => void outside.push({ text, base }),
+  });
+  saves.open("a.md", start);
+  /** Let the oldest save still waiting finish. */
+  const finish = async () => {
+    await vi.waitFor(() => expect(gates.length).toBeGreaterThan(0));
+    gates.shift()!();
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  return { saves, file, saved, outside, finish };
+}
+
+describe("changes to the file from outside the app", () => {
+  it("never takes the app's own earlier save for one while a later save is running", async () => {
+    const { saves, outside, finish } = onDisk("# A\n");
+    saves.edit("# A\n\nOne.\n");
+    const first = saves.flush();
+    saves.edit("# A\n\nOne. Two.\n");
+    const second = saves.flush();
+    // The first save lands; the folder watcher reports it while the second
+    // is being written, and the file still holds the first.
+    await finish();
+    const check = saves.changedOnDisk();
+    await finish();
+    await Promise.all([first, second, check]);
+    expect(outside).toEqual([]);
+    expect(saves.disk).toBe("# A\n\nOne. Two.\n");
+  });
+
+  it("knows what the file holds only once a save has finished", async () => {
+    const { saves, finish } = onDisk("# A\n");
+    saves.edit("# A\n\nOne.\n");
+    const done = saves.flush();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(saves.disk).toBe("# A\n");
+    await finish();
+    await done;
+    expect(saves.disk).toBe("# A\n\nOne.\n");
+  });
+
+  it("still hands on a real outside change, after the saves before it", async () => {
+    const { saves, file, outside, finish } = onDisk("# A\n");
+    saves.edit("# A\n\nOne.\n");
+    const done = saves.flush();
+    await finish();
+    await done;
+    file.text = "# A\n\nOne.\n\nAn agent's line.\n";
+    await saves.changedOnDisk();
+    expect(outside).toEqual([{ text: "# A\n\nOne.\n\nAn agent's line.\n", base: "# A\n\nOne.\n" }]);
+  });
+});
+
+describe("a save over a file that changed since the window saw it", () => {
+  /** The backend's save_doc: writes only over what the window last saw. */
+  function guarded(start: string, merge: (ours: string, theirs: string) => string) {
+    const file = { text: start };
+    const writes: string[] = [];
+    const outside: { text: string; base: string | null }[] = [];
+    let editor = start;
+    const saves: DocSaves = new DocSaves({
+      save: async (id, content, base) => {
+        if (file.text !== base && file.text !== content) return { id, found: file.text };
+        file.text = content;
+        writes.push(content);
+        return { id };
+      },
+      status: () => {},
+      read: async () => file.text,
+      // The app merges what's there with what's on screen, which is saved.
+      outside: async (_id, text, base) => {
+        outside.push({ text, base });
+        editor = merge(editor, text);
+        saves.edit(editor);
+      },
+    });
+    saves.open("a.md", start);
+    const type = (text: string) => {
+      editor = text;
+      saves.edit(text);
+    };
+    return { saves, file, writes, outside, type };
+  }
+
+  it("merges an agent's edit instead of writing over it", async () => {
+    const { saves, file, writes, outside, type } = guarded("# A\n", (ours, theirs) => ours + theirs.slice("# A\n".length));
+    type("# A\n\nTyped.\n");
+    // An agent appends before the save reaches the disk.
+    file.text = "# A\n\nAn agent's line.\n";
+    await saves.flush();
+    expect(outside).toEqual([{ text: "# A\n\nAn agent's line.\n", base: "# A\n" }]);
+    expect(writes).toEqual(["# A\n\nTyped.\n\nAn agent's line.\n"]);
+    expect(file.text).toBe("# A\n\nTyped.\n\nAn agent's line.\n");
+    expect(saves.disk).toBe(file.text);
+    expect(saves.unsaved).toBe(false);
+  });
+
+  it("writes the text it is given with what the window last saw", async () => {
+    const { saves, file, writes } = guarded("# A\n", (ours) => ours);
+    expect(await saves.write("# A\n\nAn earlier version.\n")).toBe("a.md");
+    expect(writes).toEqual(["# A\n\nAn earlier version.\n"]);
+    // Changed since: nothing written, and it is handed on instead.
+    file.text = "# A\n\nAn agent's line.\n";
+    expect(await saves.write("# A\n\nAnother version.\n")).toBeNull();
+    expect(file.text).toBe("# A\n\nAn agent's line.\n");
   });
 });

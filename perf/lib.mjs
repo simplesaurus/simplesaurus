@@ -24,6 +24,7 @@ export async function appPage(browser, url, { docs = [], open = "", settings = {
         cmd === "list_docs" ? (args.templates ? [] : docs)
         : cmd === "read_doc" ? open
         : cmd === "get_settings" ? settings
+        : cmd === "save_doc" ? { id: args.id, found: null }
         : ["list_folders", "list_trash", "library_words", "ai_models"].includes(cmd) ? []
         : null;
       window.__TAURI_INTERNALS__ = {

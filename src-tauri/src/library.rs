@@ -136,22 +136,55 @@ pub(crate) fn write_cache(path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), St
 }
 
 fn write_whole(path: &Path, bytes: &[u8], confirm: bool) -> Result<(), String> {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let name = path.file_name().ok_or("not a file")?.to_string_lossy();
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = path.with_file_name(format!(".{name}.{n}.saving"));
-    let write = || -> std::io::Result<()> {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        if confirm {
-            f.sync_all()?;
-        }
-        fs::rename(&tmp, path)
-    };
-    write().map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("Couldn't save {}: {e}", path.display())
-    })
+    Staged::new(path, bytes, confirm)?.finish()
+}
+
+/// One at a time: reading what a document's file holds and the write that
+/// depends on it (the window's saves, sync's merges), so neither writes over
+/// a change the other made in between. Held only for a read and a rename,
+/// never while waiting for the disk.
+pub(crate) static DOC_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A file's new contents in a hidden file beside it (confirmed on disk when
+/// asked), to be renamed over it with `finish`; dropped unfinished, the
+/// hidden file goes.
+pub(crate) struct Staged {
+    tmp: PathBuf,
+    path: PathBuf,
+}
+
+impl Staged {
+    pub(crate) fn new(path: &Path, bytes: &[u8], confirm: bool) -> Result<Self, String> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let name = path.file_name().ok_or("not a file")?.to_string_lossy();
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let staged = Staged { tmp: path.with_file_name(format!(".{name}.{n}.saving")), path: path.to_path_buf() };
+        let write = || -> std::io::Result<()> {
+            let mut f = fs::File::create(&staged.tmp)?;
+            f.write_all(bytes)?;
+            if confirm {
+                f.sync_all()?;
+            }
+            Ok(())
+        };
+        write().map_err(|e| staged.failed(e))?;
+        Ok(staged)
+    }
+
+    /// Rename it into place.
+    pub(crate) fn finish(self) -> Result<(), String> {
+        fs::rename(&self.tmp, &self.path).map_err(|e| self.failed(e))
+    }
+
+    fn failed(&self, e: std::io::Error) -> String {
+        format!("Couldn't save {}: {e}", self.path.display())
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.tmp);
+    }
 }
 
 /// The user's chosen library folder, once loaded from the config file.
@@ -648,14 +681,24 @@ pub fn create_doc(template: Option<String>, as_template: bool, today: Option<Str
     Ok(format!("{prefix}{name}"))
 }
 
-/// Save a document and rename its file to match its title.
-/// Returns the (possibly new) id.
-#[tauri::command(async)]
-pub fn save_doc(id: String, content: String) -> Result<String, String> {
-    save_doc_in(&library_dir()?, &id, content)
+/// What a save did: the document's (possibly new) id, or, when its file
+/// had changed since the window last saw it, what it holds now.
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Saved {
+    pub id: String,
+    /// The file's text when it was neither `base` nor the new text: then
+    /// nothing was written, and the window merges this in.
+    pub found: Option<String>,
 }
 
-fn save_doc_in(root: &Path, id: &str, content: String) -> Result<String, String> {
+/// Save a document and rename its file to match its title. `base` is what
+/// the window last knew was in the file.
+#[tauri::command(async)]
+pub fn save_doc(id: String, content: String, base: Option<String>) -> Result<Saved, String> {
+    save_doc_in(&library_dir()?, &id, content, base.as_deref())
+}
+
+fn save_doc_in(root: &Path, id: &str, content: String, base: Option<&str>) -> Result<Saved, String> {
     if !valid_id(id) {
         return Err(format!("invalid document id: {id}"));
     }
@@ -666,11 +709,20 @@ fn save_doc_in(root: &Path, id: &str, content: String) -> Result<String, String>
     let new_name = free_name(&dir, &slug, Some(&current));
     let new = dir.join(&new_name);
     let new_id = format!("{}{new_name}", folder_of(id));
-    write_atomic(&old, content)?;
+    let staged = Staged::new(&old, content.as_bytes(), true)?;
+    let _one = crate::lock(&DOC_WRITES);
+    // Changed since the window saw it (an agent, sync, a text editor): not
+    // written over; the window merges what's there with its own.
+    if let (Some(base), Ok(found)) = (base, fs::read(&old)) {
+        if found != base.as_bytes() && found != content.as_bytes() {
+            return Ok(Saved { id: id.into(), found: Some(String::from_utf8_lossy(&found).into_owned()) });
+        }
+    }
+    staged.finish()?;
     if new != old {
         fs::rename(&old, &new).map_err(|e| e.to_string())?;
     }
-    Ok(new_id)
+    Ok(Saved { id: new_id, found: None })
 }
 
 #[tauri::command(async)]
@@ -757,14 +809,37 @@ mod folder_tests {
         fs::write(d.join("plan.md"), "# Plan\n\nThe other one.\n").unwrap();
         fs::write(d.join("notes.md"), "# Notes\n").unwrap();
         // Retitled to a title another document has: a name of its own.
-        assert_eq!(save_doc_in(&d, "notes.md", "# Plan\n\nMine.\n".into()).unwrap(), "plan-2.md");
+        assert_eq!(save_doc_in(&d, "notes.md", "# Plan\n\nMine.\n".into(), None).unwrap().id, "plan-2.md");
         assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nThe other one.\n");
         assert_eq!(fs::read_to_string(d.join("plan-2.md")).unwrap(), "# Plan\n\nMine.\n");
         assert!(!d.join("notes.md").exists());
         // Saved again with the same title: it keeps its own name.
-        assert_eq!(save_doc_in(&d, "plan-2.md", "# Plan\n\nMine, more.\n".into()).unwrap(), "plan-2.md");
+        assert_eq!(save_doc_in(&d, "plan-2.md", "# Plan\n\nMine, more.\n".into(), None).unwrap().id, "plan-2.md");
         assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nThe other one.\n");
-        assert!(save_doc_in(&d, "../x.md", "# X\n".into()).is_err());
+        assert!(save_doc_in(&d, "../x.md", "# X\n".into(), None).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_save_never_writes_over_a_change_it_has_not_seen() {
+        let d = library("unseen");
+        let t0 = "# Plan\n\nFirst.\n";
+        fs::write(d.join("plan.md"), t0).unwrap();
+        // An agent adds a line after the window last read the file.
+        fs::write(d.join("plan.md"), "# Plan\n\nFirst.\n\nAn agent's line.\n").unwrap();
+        let saved = save_doc_in(&d, "plan.md", "# Plan\n\nFirst. Typed.\n".into(), Some(t0)).unwrap();
+        assert_eq!(saved, Saved { id: "plan.md".into(), found: Some("# Plan\n\nFirst.\n\nAn agent's line.\n".into()) });
+        assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nFirst.\n\nAn agent's line.\n");
+        // Nothing left behind beside it.
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+        // Saved over what it saw (or with the same text): written, and a new
+        // title still renames it.
+        let saved = save_doc_in(&d, "plan.md", "# Plan\n\nFirst.\n\nAn agent's line. Typed.\n".into(), Some("# Plan\n\nFirst.\n\nAn agent's line.\n")).unwrap();
+        assert_eq!(saved.found, None);
+        assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nFirst.\n\nAn agent's line. Typed.\n");
+        let text = "# Plans\n\nRetitled.\n";
+        fs::write(d.join("plan.md"), text).unwrap();
+        assert_eq!(save_doc_in(&d, "plan.md", text.into(), Some("# Plan\n")).unwrap(), Saved { id: "plans.md".into(), found: None });
         fs::remove_dir_all(&d).unwrap();
     }
 
