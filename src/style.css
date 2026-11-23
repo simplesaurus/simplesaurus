@@ -36,6 +36,11 @@
   --code-bg: #f6f8fa;
   --issue-red: #d93025;
   --issue-blue: #1a73e8;
+  /* Code colours (code-theme.ts): blue, orange, grey and purple; no red or green. */
+  --code-keyword: #1a4fb5;
+  --code-literal: #9a4a00;
+  --code-comment: #5f6368;
+  --code-type: #6a3fb0;
   --ink: 255 214 0;
   --ink-strong: 0.55;
   --ink-soft: 0.32;
@@ -79,6 +84,10 @@
     --code-bg: #1b1c1f;
     --issue-red: #f28b82;
     --issue-blue: #8ab4f8;
+    --code-keyword: #8ab4f8;
+    --code-literal: #fbbc5e;
+    --code-comment: #a0a6ad;
+    --code-type: #c9a6ff;
     --ink: 255 200 40;
     --ink-strong: 0.38;
     --ink-soft: 0.2;
@@ -118,6 +127,10 @@
   --code-bg: #1b1c1f;
   --issue-red: #f28b82;
   --issue-blue: #8ab4f8;
+  --code-keyword: #8ab4f8;
+  --code-literal: #fbbc5e;
+  --code-comment: #a0a6ad;
+  --code-type: #c9a6ff;
   --ink: 255 200 40;
   --ink-strong: 0.38;
   --ink-soft: 0.2;

@@ -1,6 +1,7 @@
 // The app beyond the home page: the editor and everything around it. It's
 // loaded by main.ts once the home page is drawn (see there).
 
+import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
 import { wordCounter } from "./word-count";
 import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
@@ -598,6 +599,8 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
           });
         },
       },
+      // Our own code colours, readable in both themes (code-theme.ts).
+      [Crepe.Feature.CodeMirror]: { theme: codeTheme },
       [Crepe.Feature.Placeholder]: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
       [Crepe.Feature.BlockEdit]: {
         buildMenu: (builder) => {
