@@ -19,10 +19,12 @@ function within<T>(p: Promise<T>, ms: number, why: string): Promise<T> {
 
 /** Join the room for document `path` (inside the organisation's folder),
  *  whose content here is `current`. `ended` is called if the room closes
- *  under us (an admin closed it, the server restarted). Fails when the
- *  server can't be reached: the document is then edited as a copy, and syncs
- *  later. */
-export async function joinOrgDocument(path: string, current: Node, ended: () => void): Promise<ShareConnection> {
+ *  under us (an admin closed it, the server restarted). `fresh`, when this
+ *  computer is to fill an empty room, brings the folder up to date first
+ *  and gives the document to fill it from, so the room never starts from a
+ *  copy older than one already synced. Fails when the server can't be
+ *  reached: the document is then edited as a copy, and syncs later. */
+export async function joinOrgDocument(path: string, current: Node, ended: () => void, fresh?: () => Promise<Node>): Promise<ShareConnection> {
   const live = await invoke<{ socket: string; role: string }>("org_live", { path });
   const name = settings.shareName || "Someone";
   let admitted!: (c: Extract<Control, { type: "admitted" }>) => void;
@@ -35,11 +37,14 @@ export async function joinOrgDocument(path: string, current: Node, ended: () => 
   conn.awareness.setLocalStateField("user", { name, color: colourFor(conn.doc.clientID), role: live.role });
   try {
     const a = await within(admittedNow, 5000, "The server didn't answer.");
-    const seed = () => {
-      Y.applyUpdate(conn.doc, Y.encodeStateAsUpdate(prosemirrorToYDoc(current, "prosemirror")));
+    const seed = async () => {
+      // Brought up to date first; a server too slow to answer for that
+      // leaves the room to be filled from what's here.
+      const from = fresh ? await within(fresh(), 3000, "").catch(() => current) : current;
+      Y.applyUpdate(conn.doc, Y.encodeStateAsUpdate(prosemirrorToYDoc(from, "prosemirror")));
       conn.markSynced();
     };
-    if (a.seed) seed();
+    if (a.seed) await seed();
     else {
       // The room's document, from the server or whoever is in it; one that
       // turns out empty (its filler left first) is filled from here.
@@ -47,7 +52,7 @@ export async function joinOrgDocument(path: string, current: Node, ended: () => 
         () => true,
         () => false,
       );
-      if (!synced || conn.doc.getXmlFragment("prosemirror").length === 0) seed();
+      if (!synced || conn.doc.getXmlFragment("prosemirror").length === 0) await seed();
     }
     joined = true;
     return conn;

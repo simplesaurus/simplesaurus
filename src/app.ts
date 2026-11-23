@@ -196,6 +196,8 @@ let whileOpen: (() => void)[] = [];
 
 /** The open document's room in the organisation's folder (org-live.ts). */
 let orgLive: ShareConnection | null = null;
+/** The document whose room in the organisation's folder is being joined. */
+let orgJoining: string | null = null;
 
 /** What a document allows: a guest's role; in the organisation's folder,
  *  the member's role there (edit: as their own); otherwise all of it. */
@@ -829,16 +831,32 @@ function replaceText(text: string) {
 async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnection) => void, presence: (c: ShareConnection) => void) {
   const inner = id.slice(settings.org!.folder.length + 1);
   let conn: ShareConnection;
+  // To fill an empty room: the folder synced first, and what that brought
+  // merged into the editor (not reopened: the join is under way).
+  const fresh = async () => {
+    await flush();
+    await invoke("org_sync").catch(() => null);
+    await saves.changedOnDisk();
+    return editorView().state.doc;
+  };
+  orgJoining = id;
   try {
-    conn = await joinOrgDocument(inner, editorView().state.doc, () => {
-      if (orgLive !== conn) return;
-      orgLive = null;
-      crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
-      toast("Live editing stopped. Your copy keeps everything, and syncs with everyone's.");
-    });
+    conn = await joinOrgDocument(
+      inner,
+      editorView().state.doc,
+      () => {
+        if (orgLive !== conn) return;
+        orgLive = null;
+        crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
+        toast("Live editing stopped. Your copy keeps everything, and syncs with everyone's.");
+      },
+      fresh,
+    );
   } catch {
     setStatus("Offline: editing your copy");
     return;
+  } finally {
+    if (orgJoining === id) orgJoining = null;
   }
   if (saves.id !== id) return conn.close();
   orgLive = conn;
@@ -1010,11 +1028,12 @@ async function onLibraryChanged(ids: string[]) {
  *  and runs this in turn with the saves: it must not wait for one). */
 async function tookOutsideChange(id: string, text: string, base: string | null) {
   catchUp?.();
-  if (saves.unsaved || hosting) {
-    // Typing not saved yet, or a shared document (reopening would start a
-    // different one): merge the outside change into what's on screen as one
-    // change, which is then saved (and sent to everyone). Where both changed
-    // the same words, the outside change shows as a suggestion.
+  if (saves.unsaved || hosting || orgLive || orgJoining === id) {
+    // Typing not saved yet, or a shared document or live room (reopening
+    // would start a different one, or rejoin the room and take its text
+    // over the change): merge the outside change into what's on screen as
+    // one change, which is then saved (and sent to everyone). Where both
+    // changed the same words, the outside change shows as a suggestion.
     base ??= text;
     const ours = currentText();
     const m = ours === base ? { text, conflicts: 0 } : await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: text, path: id, from: "Outside Simplesaurus" });
