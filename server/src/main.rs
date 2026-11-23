@@ -499,6 +499,64 @@ mod tests {
 
     type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
+    /// Open `path` live as a member: the socket and its "admitted" message.
+    async fn live_join(addr: &str, key: &str, path: &str) -> (Ws, serde_json::Value) {
+        let live = post(addr, key, "/api/org/live", serde_json::json!({ "path": path })).await;
+        let mut ws = connect(&format!("{}?name=T", live["socket"].as_str().unwrap())).await;
+        loop {
+            let m = next_msg(&mut ws).await;
+            if m["type"] == "admitted" {
+                return (ws, m);
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_viewer_alone_is_told_the_room_is_empty_and_never_fills_it() {
+        let (addr, data, [ollie, vic, _]) = server("live-view-first").await;
+        // Vic (view) is first in: not asked to fill it, and told at once
+        // that there is nothing to wait for yet.
+        let (_v, admitted) = live_join(&addr, &vic, "notes/plan.md").await;
+        assert_eq!((admitted["seed"].as_bool(), admitted["empty"].as_bool()), (Some(false), Some(true)), "{admitted}");
+        // Ollie (edit) comes next and is the one asked to fill it.
+        let (_o, admitted) = live_join(&addr, &ollie, "notes/plan.md").await;
+        assert_eq!((admitted["seed"].as_bool(), admitted["empty"].as_bool()), (Some(true), Some(true)), "{admitted}");
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_second_editor_waits_while_the_room_is_filled_and_fills_it_if_the_first_leaves() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::tungstenite::Message;
+        use yrs::{ReadTxn, Text, Transact};
+        let (addr, data, [ollie, _, _]) = server("live-second-editor").await;
+        // Two of Ollie's computers open the same document at once.
+        let (mut first, admitted) = live_join(&addr, &ollie, "notes/plan.md").await;
+        assert_eq!(admitted["seed"].as_bool(), Some(true));
+        let (mut second, admitted) = live_join(&addr, &ollie, "notes/plan.md").await;
+        // Not asked to fill it too (that doubled the text): told it is
+        // being filled.
+        assert_eq!((admitted["seed"].as_bool(), admitted["empty"].as_bool()), (Some(false), Some(true)), "{admitted}");
+        // The first leaves before filling it: the second is asked to.
+        first.close(None).await.unwrap();
+        let asked = loop {
+            let m = next_msg(&mut second).await;
+            if m.get("binary").is_none() && m["type"] != "peers" {
+                break m;
+            }
+        };
+        assert_eq!(asked, serde_json::json!({ "type": "seed" }));
+        // Once it has a document, someone new is told it isn't empty.
+        let doc = yrs::Doc::new();
+        doc.get_or_insert_text("t").insert(&mut doc.transact_mut(), 0, "# Plan");
+        let update = doc.transact().encode_state_as_update_v1(&yrs::StateVector::default());
+        second.send(Message::Binary(sync_msg(2, &update).into())).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (_third, admitted) = live_join(&addr, &ollie, "notes/plan.md").await;
+        assert_eq!((admitted["seed"].as_bool(), admitted["empty"].as_bool()), (Some(false), Some(false)), "{admitted}");
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
     /// The next message on a socket: text as JSON, a binary one as
     /// `{"binary": true}`, the socket closing as `{"closed": true}`.
     async fn next_msg(ws: &mut Ws) -> serde_json::Value {

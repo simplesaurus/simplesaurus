@@ -58,14 +58,19 @@ export class DocSaves {
   private retry: ReturnType<typeof setTimeout> | undefined;
   /** The file has gone (see `gone`): nothing is saved until `keepHere`. */
   private lost = false;
+  /** Opened read-only: its text can change (a view member's live document
+   *  follows everyone else's typing) but this app never saves it; the file
+   *  changes only by sync. */
+  private readOnly = false;
 
   constructor(private hooks: SaveHooks) {}
 
   /** A document opened: `disk` is its file's text. */
-  open(id: string | null, disk: string | null) {
+  open(id: string | null, disk: string | null, o: { readOnly?: boolean } = {}) {
     this.close();
     this.disk = disk;
     this.id = id;
+    this.readOnly = !!o.readOnly;
   }
 
   /** The document closed: whatever was waiting for it is dropped (save it
@@ -80,6 +85,7 @@ export class DocSaves {
     this.disk = null;
     this.writing = null;
     this.lost = false;
+    this.readOnly = false;
   }
 
   /** Why the last save failed, until one succeeds. */
@@ -132,6 +138,7 @@ export class DocSaves {
 
   /** The document's text changed: save it after a moment. */
   edit(text: string) {
+    if (this.readOnly) return;
     this.pending = { session: this.session, text };
     if (this.lost) return this.hooks.status(`Not saved: ${GONE}`, true);
     this.hooks.status("Saving…");

@@ -17,21 +17,48 @@ function within<T>(p: Promise<T>, ms: number, why: string): Promise<T> {
   return Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error(why)), ms))]);
 }
 
+/** Whether the room has no document yet (only ever so for a viewer's
+ *  connection: see joinOrgDocument). */
+export function roomIsEmpty(conn: ShareConnection): boolean {
+  return conn.doc.getXmlFragment("prosemirror").length === 0;
+}
+
+/** Resolves once the room's document has arrived. */
+export function whenFilled(conn: ShareConnection): Promise<void> {
+  return new Promise((done) => {
+    const check = () => {
+      if (roomIsEmpty(conn)) return;
+      conn.doc.off("update", check);
+      done();
+    };
+    conn.doc.on("update", check);
+    check();
+  });
+}
+
 /** Join the room for document `path` (inside the organisation's folder),
  *  whose content here is `current`. `ended` is called if the room closes
  *  under us (an admin closed it, the server restarted). `fresh`, when this
  *  computer is to fill an empty room, brings the folder up to date first
  *  and gives the document to fill it from, so the room never starts from a
- *  copy older than one already synced. Fails when the server can't be
- *  reached: the document is then edited as a copy, and syncs later. */
+ *  copy older than one already synced. Someone let in while another fills
+ *  the room waits for it (filling it too would double the text), and fills
+ *  it if asked because the other left first. A viewer never fills it: its
+ *  connection comes back at once, and may have no document yet (roomIsEmpty;
+ *  whenFilled). Fails when the server can't be reached: the document is
+ *  then edited as a copy, and syncs later. */
 export async function joinOrgDocument(path: string, current: Node, ended: () => void, fresh?: () => Promise<Node>): Promise<ShareConnection> {
   const live = await invoke<{ socket: string; role: string }>("org_live", { path });
   const name = settings.shareName || "Someone";
+  const mayChange = live.role !== "view";
   let admitted!: (c: Extract<Control, { type: "admitted" }>) => void;
   const admittedNow = new Promise<Extract<Control, { type: "admitted" }>>((r) => (admitted = r));
+  let askedToSeed!: () => void;
+  const seedAsked = new Promise<"seed">((r) => (askedToSeed = () => r("seed")));
   let joined = false;
   const conn = new ShareConnection(`${live.socket}?name=${encodeURIComponent(name)}`, (c) => {
     if (c.type === "admitted") admitted(c);
+    else if (c.type === "seed") askedToSeed();
     else if ((c.type === "ended" || c.type === "removed") && joined) ended();
   });
   conn.awareness.setLocalStateField("user", { name, color: colourFor(conn.doc.clientID), role: live.role });
@@ -45,14 +72,26 @@ export async function joinOrgDocument(path: string, current: Node, ended: () => 
       conn.markSynced();
     };
     if (a.seed) await seed();
-    else {
-      // The room's document, from the server or whoever is in it; one that
-      // turns out empty (its filler left first) is filled from here.
+    else if (a.empty === true) {
+      // Someone else is filling it (or, for a viewer, will when they
+      // come): wait for it, or fill it if they leave first.
+      if (mayChange) {
+        const r = await within(Promise.race([whenFilled(conn).then(() => "filled" as const), seedAsked]), 10000, "The document wasn't filled in time.");
+        if (r === "seed") await seed();
+      }
+    } else if (a.empty === false) {
+      // The room's document, from the server.
+      await within(conn.whenSynced(), 4000, "The server didn't send the document.");
+      if (roomIsEmpty(conn) && mayChange) await within(whenFilled(conn), 4000, "The server didn't send the document.");
+    } else {
+      // An older server, which doesn't say: the room's document from the
+      // server or whoever is in it; one that turns out empty (its filler
+      // left first) is filled from here, but never by a viewer.
       const synced = await within(conn.whenSynced(), 4000, "").then(
         () => true,
         () => false,
       );
-      if (!synced || conn.doc.getXmlFragment("prosemirror").length === 0) await seed();
+      if ((!synced || roomIsEmpty(conn)) && mayChange) await seed();
     }
     joined = true;
     return conn;

@@ -119,8 +119,13 @@ export interface OrgInfo {
   server_admin: boolean;
 }
 
-/** How the organisation's folder last synced (not kept between runs). */
-export let orgStatus: { result: string; at: number; error?: string } | null = null;
+/** How the organisation's folder last synced (not kept between runs).
+ *  `keptHere`: changes on this computer the server won't take (a view
+ *  member's), which stay here. */
+export let orgStatus: { result: string; at: number; error?: string; keptHere?: boolean } | null = null;
+
+type OrgOutcome = { result: string; kept_here?: boolean };
+const noteOrgSync = (r: OrgOutcome) => (orgStatus = { result: r.result, at: Date.now(), keptHere: !!r.kept_here });
 
 /** The organisation's folder, if this library has one, and whether `id` is in it. */
 export const inOrgFolder = (id: string) => !!settings.org && id.startsWith(`${settings.org.folder}/`);
@@ -136,8 +141,9 @@ export async function refreshOrg(): Promise<OrgInfo> {
 
 /** Note how the organisation's folder syncs (started by loadSettings, in the app). */
 function watchOrgSync() {
-  void listen<{ Ok?: { result: string }; Err?: string }>("org-synced", (e) => {
-    orgStatus = { result: e.payload.Ok?.result ?? "error", at: Date.now(), error: e.payload.Err };
+  void listen<{ Ok?: OrgOutcome; Err?: string }>("org-synced", (e) => {
+    if (e.payload.Ok) noteOrgSync(e.payload.Ok);
+    else orgStatus = { result: "error", at: Date.now(), error: e.payload.Err };
     window.dispatchEvent(new CustomEvent("simplesaurus:org-sync"));
   });
 }
@@ -220,6 +226,9 @@ function orgSyncText(): string {
   const when = ago < 1 ? "just now" : `${ago} minute${ago === 1 ? "" : "s"} ago`;
   if (orgStatus.result === "offline") return `Offline ${when}: your changes wait on this computer and sync when the server is back.`;
   if (orgStatus.result === "error") return `Didn't sync ${when}: ${orgStatus.error ?? "the server refused"}.`;
+  // A view member's own changes (made outside Simplesaurus, or saved before
+  // viewers stopped saving) can't be sent: say so, rather than drop them.
+  if (orgStatus.keptHere) return `Synced ${when}. Changes made to its documents on this computer stay here: you can view, not edit. Ask an admin to make you an editor to share them.`;
   return `Synced ${when}.`;
 }
 
@@ -237,7 +246,7 @@ function orgBox(redraw: () => void): HTMLElement {
   const now = el("button", "text-button", "Sync now");
   onPress(now, async () => {
     status.textContent = "Syncing…";
-    await invoke("org_sync").catch((e) => (orgStatus = { result: "error", at: Date.now(), error: String(e) }));
+    await invoke<OrgOutcome>("org_sync").then(noteOrgSync, (e) => (orgStatus = { result: "error", at: Date.now(), error: String(e) }));
     status.textContent = orgSyncText();
   });
   const leave = el("button", "ghost", "Disconnect");

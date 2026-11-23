@@ -150,6 +150,18 @@ describe("saving the open document", () => {
     expect(saves.unsaved).toBe(true);
   });
 
+  it("never saves a document opened read-only, though its text changes (a view member's live document)", async () => {
+    const { saves, calls, statuses } = setup();
+    saves.open("Acme/plan.md", "# Plan\n", { readOnly: true });
+    // Someone who can edit types in the room: the viewer's document changes.
+    saves.edit("# Plan\n\nTyped by someone else.\n");
+    await vi.advanceTimersByTimeAsync(1000);
+    await saves.flush();
+    expect(calls).toEqual([]);
+    expect(statuses).toEqual([]);
+    expect(saves.unsaved).toBe(false);
+  });
+
   it("forgets what was waiting when the document closes", async () => {
     const { saves, calls } = setup();
     saves.open("a.md", "# A\n");

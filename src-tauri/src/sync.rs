@@ -40,6 +40,9 @@ pub struct Outcome {
     pub changed: Vec<String>,
     /// Documents where both sides changed the same lines (now suggestions).
     pub with_suggestions: Vec<String>,
+    /// This computer has changes the remote doesn't, which it may not send
+    /// (a view member's): they stay here.
+    pub kept_here: bool,
 }
 
 /// What `git` says when the remote can't be reached at all: offline, not a fault.
@@ -209,16 +212,29 @@ impl Live {
     }
 }
 
-/// Sync a history now. Unreachable remote: committed here, "offline".
-pub fn sync_at(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, String> {
-    sync_live(h, author, key, &|_| false)
+/// How this computer takes part in a shared history (the organisation's
+/// folder).
+pub struct Member<'a> {
+    /// It may push: a view member's pushes are refused, so its sync only
+    /// takes everyone else's changes.
+    pub may_push: bool,
+    /// Whether a text is one this app had for the document open live (see
+    /// [`Live`]): asked when the remote's text is known, so a save made
+    /// while the fetch ran counts too.
+    pub earlier: &'a dyn Fn(&[u8]) -> bool,
 }
 
-/// Sync a history now, where `earlier` says whether a text is one this app
-/// had for the document open live (see [`Live`]): asked when the remote's
-/// text is known, so a save made while the fetch ran counts too.
-pub fn sync_live(h: &Hist, author: &str, key: Option<&str>, earlier: &dyn Fn(&[u8]) -> bool) -> Result<Outcome, String> {
-    match sync_steps(h, author, key, earlier, &|| {}) {
+/// One computer of several, with nothing open live.
+const ANY: Member = Member { may_push: true, earlier: &|_| false };
+
+/// Sync a history now. Unreachable remote: committed here, "offline".
+pub fn sync_at(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, String> {
+    sync_member(h, author, key, &ANY)
+}
+
+/// Sync a history now, as `me`.
+pub fn sync_member(h: &Hist, author: &str, key: Option<&str>, me: &Member) -> Result<Outcome, String> {
+    match sync_steps(h, author, key, me, &|| {}) {
         Err(e) if e == OFFLINE => Ok(Outcome { result: OFFLINE.into(), ..Default::default() }),
         r => r,
     }
@@ -226,7 +242,8 @@ pub fn sync_live(h: &Hist, author: &str, key: Option<&str>, earlier: &dyn Fn(&[u
 
 /// The sync, with `between` run once the writes are worked out and before
 /// any is checked or made (a test edits a file there, as a save would).
-fn sync_steps(h: &Hist, author: &str, key: Option<&str>, earlier: &dyn Fn(&[u8]) -> bool, between: &dyn Fn()) -> Result<Outcome, String> {
+fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &dyn Fn()) -> Result<Outcome, String> {
+    let earlier = me.earlier;
     let root = h.work.as_path();
     let push = || git(h, key, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")]);
     history::commit_at(h, author)?;
@@ -239,7 +256,9 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, earlier: &dyn Fn(&[u8])
     let remote = repo.find_reference(REMOTE_REF).ok().and_then(|r| r.peel_to_commit().ok());
     let (local, remote) = match (local, remote) {
         (Some(l), Some(r)) => (l, r),
-        // Nothing on the remote yet: send what we have.
+        // Nothing on the remote yet: send what we have (a view member
+        // can't: it stays here).
+        (Some(_), None) if !me.may_push => return Ok(Outcome { result: "up to date".into(), kept_here: true, ..Default::default() }),
         (Some(_), None) => {
             push()?;
             return Ok(Outcome { result: "pushed".into(), ..Default::default() });
@@ -273,6 +292,9 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, earlier: &dyn Fn(&[u8])
         return Ok(Outcome { result: "up to date".into(), ..Default::default() });
     }
     let base = repo.merge_base(local.id(), remote.id()).ok();
+    if base == Some(remote.id()) && !me.may_push {
+        return Ok(Outcome { result: "up to date".into(), kept_here: true, ..Default::default() });
+    }
     if base == Some(remote.id()) {
         push()?;
         return Ok(Outcome { result: "pushed".into(), ..Default::default() });
@@ -386,7 +408,7 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, earlier: &dyn Fn(&[u8])
         repo.set_head(&format!("refs/heads/{BRANCH}")).map_err(|e| e.to_string())?;
         index.read_tree(&theirs).map_err(|e| e.to_string())?;
         index.write().map_err(|e| e.to_string())?;
-        return Ok(Outcome { result: "pulled".into(), changed, with_suggestions });
+        return Ok(Outcome { result: "pulled".into(), changed, with_suggestions, kept_here: false });
     }
     index.add_all(["*"].iter(), git2::IndexAddOption::DEFAULT, None).map_err(|e| e.to_string())?;
     index.update_all(["*"].iter(), None).map_err(|e| e.to_string())?;
@@ -400,8 +422,10 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, earlier: &dyn Fn(&[u8])
         format!("Merged changes from another computer (overlapping edits shown as suggestions)\n\n{}\n", with_suggestions.join("\n"))
     };
     repo.commit(Some("HEAD"), &sig, &sig, &msg, &tree, &[&local, &remote]).map_err(|e| e.to_string())?;
-    push()?;
-    Ok(Outcome { result: "merged".into(), changed, with_suggestions })
+    if me.may_push {
+        push()?;
+    }
+    Ok(Outcome { result: "merged".into(), changed, with_suggestions, kept_here: !me.may_push })
 }
 
 #[cfg(test)]
@@ -474,6 +498,38 @@ mod tests {
     }
 
     #[test]
+    fn a_view_member_takes_everyones_changes_and_never_pushes() {
+        let (remote, a, v) = computers("view");
+        put(&a, "plan.md", b"# Plan\n\nIntro.\n\nBudget.\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        let viewer = Member { may_push: false, earlier: &|_| false };
+        assert_eq!(sync_member(&Hist::library(&v), "V", None, &viewer).unwrap().result, "pulled");
+        // The viewer's copy changed here (an app from before viewers stopped
+        // saving, or an edit outside Simplesaurus); an editor changes
+        // another part. Then the server refuses pushes, as it does a view
+        // member's.
+        put(&v, "plan.md", b"# Plan\n\nIntro, changed here.\n\nBudget.\n");
+        put(&a, "plan.md", b"# Plan\n\nIntro.\n\nBudget, from A.\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        let hook = remote.join("hooks/pre-receive");
+        fs::write(&hook, "#!/bin/sh\necho 'error: 403' >&2\nexit 1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // Not an error: the editor's change arrives, the viewer's stays here.
+        let m = sync_member(&Hist::library(&v), "V", None, &viewer).unwrap();
+        assert_eq!((m.result.as_str(), m.kept_here), ("merged", true), "{m:?}");
+        assert_eq!(fs::read_to_string(v.join("plan.md")).unwrap(), "# Plan\n\nIntro, changed here.\n\nBudget, from A.\n");
+        let again = sync_member(&Hist::library(&v), "V", None, &viewer).unwrap();
+        assert_eq!((again.result.as_str(), again.kept_here), ("up to date", true), "{again:?}");
+        for d in [remote, a, v] {
+            let _ = fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
     fn a_live_documents_record_keeps_its_saves_and_follows_a_new_title() {
         let mut live = Live::new("Acme/plan.md");
         live.saw(b"# Plan\n");
@@ -502,7 +558,8 @@ mod tests {
             put(&b, "plan.md", XB.as_bytes());
             let earlier = had(&[T0, XA, XB]);
             let not_live = |_: &[u8]| false;
-            let m = sync_steps(&Hist::library(&b), "B", None, if live { &earlier } else { &not_live }, &|| {}).unwrap();
+            let me = Member { may_push: true, earlier: if live { &earlier } else { &not_live } };
+            let m = sync_member(&Hist::library(&b), "B", None, &me).unwrap();
             if !live {
                 // Not marked live: two snapshots of one document clash.
                 assert_eq!(m.with_suggestions, ["plan.md"], "{m:?}");
@@ -532,7 +589,7 @@ mod tests {
         assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
         const XB: &str = "# Plan\n\nIntro.\n\nBudget, typed live.\n";
         put(&b, "plan.md", XB.as_bytes());
-        let m = sync_live(&Hist::library(&b), "B", None, &had(&[T0, XB])).unwrap();
+        let m = sync_member(&Hist::library(&b), "B", None, &Member { may_push: true, earlier: &had(&[T0, XB]) }).unwrap();
         assert_eq!((m.result.as_str(), m.changed.as_slice(), m.with_suggestions.len()), ("merged", &["plan.md".to_owned()][..], 0), "{m:?}");
         assert_eq!(fs::read_to_string(b.join("plan.md")).unwrap(), "# Plan\n\nIntro, from A.\n\nBudget, typed live.\n");
         for d in [remote, a, b] {
@@ -555,7 +612,7 @@ mod tests {
         const XB: &str = "# Budget\n\nIntro, longer.\n";
         fs::remove_file(b.join("plan.md")).unwrap();
         put(&b, "budget.md", XB.as_bytes());
-        let m = sync_live(&Hist::library(&b), "B", None, &had(&[T0, XA, XB])).unwrap();
+        let m = sync_member(&Hist::library(&b), "B", None, &Member { may_push: true, earlier: &had(&[T0, XA, XB]) }).unwrap();
         assert!(m.with_suggestions.is_empty() && m.changed.is_empty(), "{m:?}");
         assert!(!b.join("plan.md").exists(), "the old name isn't brought back");
         assert_eq!(fs::read_to_string(b.join("budget.md")).unwrap(), XB);
@@ -863,7 +920,7 @@ mod tests {
         put(&b, "other.md", b"# Other\n");
         // B saves notes.md after the sync has worked out what to write.
         let saved = b"# Notes\n\nOne.\n\nTwo, saved on B.\n";
-        let m = sync_steps(&Hist::library(&b), "B", None, &|_| false, &|| put(&b, "notes.md", saved)).unwrap();
+        let m = sync_steps(&Hist::library(&b), "B", None, &ANY, &|| put(&b, "notes.md", saved)).unwrap();
         assert_eq!((m.result.as_str(), m.changed.len()), ("busy", 0), "{m:?}");
         assert_eq!(fs::read(b.join("notes.md")).unwrap(), saved, "the save is not written over");
         // The next sync takes both.

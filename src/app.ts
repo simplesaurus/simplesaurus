@@ -34,7 +34,7 @@ import { fillIn } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg } from "./settings";
-import { joinOrgDocument } from "./org-live";
+import { joinOrgDocument, roomIsEmpty, whenFilled } from "./org-live";
 import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
 import { grammar } from "./grammar";
 import guide from "./docs/guide.md?raw";
@@ -216,6 +216,9 @@ let whileOpen: (() => void)[] = [];
 let orgLive: ShareConnection | null = null;
 /** The document whose room in the organisation's folder is being joined. */
 let orgJoining: string | null = null;
+/** A view member's room that has no document yet: shown (and bound to the
+ *  editor) once someone who can edit fills it. */
+let orgWaiting: ShareConnection | null = null;
 
 /** Tell the backend which document is open live, with its text now (or
  *  that none is), so sync doesn't merge another member's earlier copy of
@@ -237,6 +240,8 @@ async function closeEditor() {
   await flush();
   setImageDocument(null);
   for (const stop of whileOpen.splice(0)) stop();
+  orgWaiting?.close();
+  orgWaiting = null;
   if (orgLive) {
     const live = orgLive;
     orgLive = null;
@@ -618,7 +623,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     return;
   }
   // No id: nothing is saved (flush needs one). Guests never save: the host does.
-  saves.open(builtIn || guest ? null : id, builtIn || guest ? null : markdown);
+  saves.open(builtIn || guest ? null : id, builtIn || guest ? null : markdown, { readOnly });
   setImageDocument(saves.id);
   if (!builtIn && !guest) void recordOpened(id);
   if (!guest) titleEl!.textContent = titleOf(markdown);
@@ -887,6 +892,22 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
     if (orgJoining === id) orgJoining = null;
   }
   if (saves.id !== id) return conn.close();
+  if (readOnly) {
+    // A view member: the room's document as it is, never merged with this
+    // copy (a viewer's changes would reach no one). An empty room is shown
+    // once someone who can edit fills it; until then, this copy.
+    presence(conn);
+    const show = () => {
+      if (orgWaiting === conn) orgWaiting = null;
+      if (saves.id !== id || conn.closed) return;
+      orgLive = conn;
+      bind(conn);
+    };
+    if (!roomIsEmpty(conn)) return show();
+    orgWaiting = conn;
+    void whenFilled(conn).then(show);
+    return;
+  }
   orgLive = conn;
   bind(conn);
   presence(conn);
@@ -1056,6 +1077,9 @@ async function onLibraryChanged(ids: string[]) {
  *  and runs this in turn with the saves: it must not wait for one). */
 async function tookOutsideChange(id: string, text: string, base: string | null) {
   catchUp?.();
+  // A view member in a live document sees the room's text, which already
+  // has everyone's changes; the file only follows it by sync.
+  if (readOnly && orgLive) return;
   if (saves.unsaved || hosting || orgLive || orgJoining === id) {
     // Typing not saved yet, or a shared document or live room (reopening
     // would start a different one, or rejoin the room and take its text

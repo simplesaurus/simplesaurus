@@ -83,9 +83,12 @@ fn run_org_sync() -> Option<Result<sync::Outcome, String>> {
     let org = history::Hist::org(&root)?;
     let (_, key) = server().ok()?;
     let _one = lock(&HISTORY);
-    let author = read_config()["shareName"].as_str().unwrap_or("").to_owned();
+    let config = read_config();
+    let author = config["shareName"].as_str().unwrap_or("").to_owned();
     let earlier = |text: &[u8]| lock(&LIVE).as_ref().is_some_and(|l| l.had(text));
-    Some(sync::sync_live(&org, &author, Some(&key), &earlier))
+    // A view member's pushes are refused: it only takes everyone's changes.
+    let may_push = config["org"]["role"].as_str() != Some("view");
+    Some(sync::sync_member(&org, &author, Some(&key), &sync::Member { may_push, earlier: &earlier }))
 }
 
 /// The document open live in the organisation's folder (`path`, its id in
