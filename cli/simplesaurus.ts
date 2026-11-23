@@ -11,6 +11,7 @@ import ignore from "ignore";
 import { KINDS, diagramWarnings, type DiagramKind } from "../src/diagrams/render";
 import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
+import { moveToTrash, writeWhole } from "./files";
 import { checkAddress, checkPublic, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
 import { diagramCaption, entryTitle, figureId, figureMarkdown, figuresIn, rawArchived } from "../src/figures";
@@ -329,7 +330,7 @@ function save(doc: Doc, text: string): string {
   const current = path.basename(doc.file);
   const taken = new Set(fs.readdirSync(dir));
   const name = freeName(taken, slugify(titleOf(body) ?? "untitled"), current);
-  fs.writeFileSync(doc.file, body);
+  writeWhole(doc.file, body);
   if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
   const id = doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
   noteAgentWrite(id);
@@ -344,7 +345,7 @@ function create(body: string, asTemplate = false, folder = ""): string {
   const dir = path.join(root, rel);
   fs.mkdirSync(dir, { recursive: true });
   const name = freeName(new Set<string>(fs.readdirSync(dir)), slugify(titleOf(body) ?? "untitled"));
-  fs.writeFileSync(path.join(dir, name), normalise(body));
+  writeWhole(path.join(dir, name), normalise(body));
   noteAgentWrite((rel ? `${rel}/` : "") + name);
   return (rel ? `${rel}/` : "") + name;
 }
@@ -705,7 +706,7 @@ async function main() {
       const text = fs.readFileSync(doc.file, "utf8");
       const moved = carryImages(library(), path.dirname(doc.file), dir, text);
       fs.renameSync(doc.file, path.join(dir, name));
-      if (moved.text !== text) fs.writeFileSync(path.join(dir, name), moved.text);
+      if (moved.text !== text) writeWhole(path.join(dir, name), moved.text);
       tidyImages(library(), moved.old);
       noteAgentWrite((to ? `${to}/` : "") + name);
       return console.log((to ? `${to}/` : "") + name);
@@ -742,23 +743,9 @@ async function main() {
 
     case "delete": {
       const doc = resolveDoc(rest[0], true);
-      const trash = path.join(library(), ".trash");
-      fs.mkdirSync(trash, { recursive: true });
-      // As the app does: named by time and old path, and recorded in the
-      // trash's index so Restore puts it back in its folder.
-      const secs = Math.floor(Date.now() / 1000);
-      const name = `${secs}-${doc.id.replaceAll("/", "-")}`;
-      fs.renameSync(doc.file, path.join(trash, name));
+      // As the app does (files.ts).
+      moveToTrash(library(), doc.id, doc.file);
       noteAgentWrite(doc.id);
-      const indexFile = path.join(trash, ".index.json");
-      let index: Record<string, { original: string; deleted: number }> = {};
-      try {
-        index = JSON.parse(fs.readFileSync(indexFile, "utf8"));
-      } catch {
-        /* first item */
-      }
-      index[name] = { original: doc.id, deleted: secs * 1000 };
-      fs.writeFileSync(indexFile, JSON.stringify(index, null, 2));
       return console.log(`Moved ${doc.id} to the trash (restore it from the trash icon on Simplesaurus's home page)`);
     }
 
