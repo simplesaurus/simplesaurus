@@ -13,6 +13,7 @@ mod merge;
 mod conflicts;
 mod code_cite;
 mod local_ai;
+mod freeze_log;
 mod launch_log;
 mod attachments;
 mod images;
@@ -355,6 +356,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             launch_log::launch_mark,
+            freeze_log::freeze_watch,
+            freeze_log::freeze_note,
             updates::update_status,
             updates::update_check,
             updates::update_install,

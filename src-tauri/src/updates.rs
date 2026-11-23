@@ -14,6 +14,11 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 /// Where releases are listed (the update manifest, `latest.json`).
 const URL: Option<&str> = option_env!("SIMPLESAURUS_UPDATE_URL");
 
+/// A published release, which checks for updates.
+pub fn is_release() -> bool {
+    address().is_some()
+}
+
 fn address() -> Option<&'static str> {
     URL.map(str::trim).filter(|u| !u.is_empty())
 }

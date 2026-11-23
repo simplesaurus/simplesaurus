@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { fileURLToPath } from "node:url";
 
 // Not watched: the Rust folders at the top of the repository, the build
@@ -9,7 +9,20 @@ import { fileURLToPath } from "node:url";
 // server runs from it.
 const top = fileURLToPath(new URL(".", import.meta.url));
 
+// The app's imports of Tauri's `invoke` go through src/invoke-timing.ts,
+// so the freeze log can time commands (src/freeze-log.ts). Not in tests,
+// which mock the module itself.
+const timing = `${top}src/invoke-timing.ts`;
+const invokeTiming: Plugin = {
+  name: "invoke-timing",
+  enforce: "pre",
+  resolveId(source, importer) {
+    if (source === "@tauri-apps/api/core" && importer && importer !== timing && !process.env.VITEST) return timing;
+  },
+};
+
 export default defineConfig({
+  plugins: [invokeTiming],
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ["src-tauri", "server", "relay", "ai", "target", "dist", "cli/dist", ".claude"].map((d) => `${top}${d}/**`) } },
   build: { target: "es2022" },

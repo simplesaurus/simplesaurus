@@ -22,11 +22,14 @@ import { loadSettings } from "./settings";
 import { renderHome, setNav } from "./home";
 import { installWindowFrame } from "./window";
 import { installFastPress, nextPaint, placeholder } from "./ui";
+import { watchForFreezes } from "./freeze-log";
 
 /** A step of the launch, for the launch log (src-tauri launch_log.rs);
  *  `last` writes the launch's line. */
 const launchStep = (name: string, last = false) => void invoke("launch_mark", { name, last }).catch(() => {});
 launchStep("page-code");
+// In builds made on this computer: freezes logged to freeze.log.
+if (!guestToken) void watchForFreezes();
 
 const page = document.getElementById("app")!;
 installWindowFrame();
