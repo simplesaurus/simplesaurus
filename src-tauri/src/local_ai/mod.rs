@@ -277,7 +277,7 @@ pub fn ai_cancel(state: tauri::State<'_, LocalAi>, id: String) {
 }
 
 /// Remove a model from this computer (and any half-finished download).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_delete(state: tauri::State<'_, LocalAi>, id: String) -> Result<(), String> {
     let m = info(&id)?;
     let dir = models_dir()?;

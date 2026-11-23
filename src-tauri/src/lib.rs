@@ -135,7 +135,7 @@ fn history_read(version: String, path: String) -> Result<String, String> {
 
 /// Merge two versions of a document from a common one (merge.rs): for a
 /// kept document whose file changed while its owner was away.
-#[tauri::command]
+#[tauri::command(async)]
 fn merge_text(base: String, ours: String, theirs: String, path: Option<String>, from: Option<String>) -> Result<serde_json::Value, String> {
     let m = merge::merge3(&base, &ours, &theirs);
     // Clashes in a document are kept for the conflict editor.
@@ -470,5 +470,58 @@ mod tests {
         let versions = history::versions(&history::Hist::library(&root), "notes.md", 10).unwrap();
         assert_eq!(versions.len(), 1);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Commands that may run on the main thread. A command that isn't
+    /// `async` runs there, and a write or a program it waits for freezes the
+    /// window (MAINTENANCE.md, "Commands that write to disk are async"). A
+    /// new command is async unless it is added here, with its reason.
+    const MAIN_THREAD: &[&str] = &[
+        // They work the window's own views, which only the main thread may.
+        "live_open", "live_bounds", "live_hide", "live_url", "open_source_window", "update_restart",
+        // Quick reads, or state in memory; launch_mark writes one short line
+        // once per launch, take_open_request removes one small file.
+        "kept_baseline", "library_path", "take_open_request", "read_doc", "skill_text", "freeze_watch", "update_status",
+        "open_attachment", "launch_mark", "saved_source", "share_stop", "get_settings", "ai_supported", "ai_models", "ai_cancel", "ai_unload",
+    ];
+
+    /// The names of `#[tauri::command]`s that are neither `async fn` nor
+    /// `#[tauri::command(async)]`, in every source file of the crate.
+    fn main_thread_commands() -> Vec<String> {
+        fn sources(dir: &std::path::Path, out: &mut Vec<String>) {
+            for e in fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    sources(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(fs::read_to_string(&p).unwrap());
+                }
+            }
+        }
+        let mut files = Vec::new();
+        sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut out = Vec::new();
+        for text in files {
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            for (i, l) in lines.iter().enumerate() {
+                if *l != "#[tauri::command]" {
+                    continue;
+                }
+                let Some(f) = lines[i + 1..].iter().find(|l| l.contains("fn ") && !l.starts_with("//") && !l.starts_with('#')) else { continue };
+                if f.contains("async fn") {
+                    continue;
+                }
+                let name = f.split("fn ").nth(1).unwrap_or("").split(['(', '<']).next().unwrap_or("").trim();
+                out.push(name.to_owned());
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn commands_that_write_or_wait_run_off_the_main_thread() {
+        let found: Vec<String> = main_thread_commands().into_iter().filter(|c| !MAIN_THREAD.contains(&c.as_str())).collect();
+        assert!(found.is_empty(), "make these #[tauri::command(async)], or say in MAIN_THREAD why not: {found:?}");
     }
 }

@@ -82,7 +82,7 @@ fn install_skill(dir: &Path) -> Result<String, String> {
     Ok(state.into())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn connect_claude(library: String) -> Result<Connection, String> {
     // 1. The command, as an agent runs it.
     let mut command = "found";

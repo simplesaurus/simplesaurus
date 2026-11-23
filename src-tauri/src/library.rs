@@ -568,7 +568,7 @@ pub fn library_path() -> Result<String, String> {
 }
 
 /// Point the library at another folder and remember the choice.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_library_path(app: tauri::AppHandle, path: String) -> Result<String, String> {
     let dir = PathBuf::from(&path);
     if !dir.is_absolute() {

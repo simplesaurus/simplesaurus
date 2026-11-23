@@ -63,7 +63,8 @@ it caught the old version's AppImage runtime staying alive after a restart
 - **Commands that write to disk are async** (`#[tauri::command(async)]`):
   a command that isn't runs on the main thread, and an `fsync` on a busy
   disk froze the window for seconds (November 2026). Make new writing
-  commands async too, and have the window send saves to one file through
+  commands async too (a test in `src-tauri/src/lib.rs`, `MAIN_THREAD`,
+  lists the few that may stay on the main thread), and have the window send saves to one file through
   `inOrder` (`src/in-order.ts`), since async commands can finish in any
   order. Files the app can make again (the page map) use `write_cache`,
   which doesn't wait for the disk.
