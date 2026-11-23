@@ -41,12 +41,14 @@ export async function installUpdate(progress: (text: string) => void) {
   }
 }
 
-/** What must finish before restarting (the editor's pending save). */
-const beforeRestart: (() => Promise<void>)[] = [];
-export const onBeforeRestart = (f: () => Promise<void>) => void beforeRestart.push(f);
+/** What must finish before restarting (the editor's pending save); one that
+ *  resolves false stops the restart (the person chose to keep editing). */
+const beforeRestart: (() => Promise<boolean>)[] = [];
+export const onBeforeRestart = (f: () => Promise<boolean>) => void beforeRestart.push(f);
 
 export async function restartForUpdate() {
-  await Promise.all(beforeRestart.map((f) => f().catch(() => {})));
+  const go = await Promise.all(beforeRestart.map((f) => f().catch(() => true)));
+  if (go.includes(false)) return;
   await invoke("update_restart");
 }
 

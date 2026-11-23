@@ -3,8 +3,9 @@
 
 import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
+import { DocSaves } from "./doc-saves";
 import { wordCounter } from "./word-count";
-import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, type MenuItem } from "./ui";
+import { h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, confirm, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON } from "./icons";
 import { localImages, imageUploads, setImageDocument, insertImageFromComputer } from "./local-images";
 import { renderHome, parkHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
@@ -94,7 +95,7 @@ function queued<A extends unknown[]>(run: (...a: A) => Promise<void>, now?: (...
 }
 // The home page as it was, at the press (unless people are in a shared
 // document: that asks first).
-const showHome = queued(showHomeNow, () => void (crepe && !hosting && showLastHome(app)));
+const showHome = queued(showHomeNow, () => void (crepe && !hosting && !saves.failed && showLastHome(app)));
 export const openEditor = queued(openEditorNow);
 setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide(), prepare, opening: showOpening });
 onLibraryMoved(() => void showHome());
@@ -106,6 +107,14 @@ let openWordCount: (() => void) | null = null;
 /** Leave the open document (asking first if people are in it) for the home page. */
 async function showHomeNow() {
   if (!(await mayEndSharing("go back to your documents"))) return;
+  if (!(await mayLeave())) {
+    // Staying: the document's screen back, if the home page took its place.
+    if (screenPage && !screenPage.isConnected) {
+      parkHome(app);
+      app.append(screenPage);
+    }
+    return;
+  }
   prepared = null;
   // The home page as it was, at once (drawn before the editor is taken
   // down, which takes a moment); then as the library is now.
@@ -128,21 +137,18 @@ let crepe: Crepe | null = null;
 let hosting: HostShare | null = null;
 /** In a browser that joined a shared document. */
 let guest: GuestSession | null = null;
-let currentId: string | null = null;
-let pending: string | null = null;
-/** The open document's text as it is on disk (as loaded or last saved), so
- *  outside changes can be told apart from the app's own saves. */
-let diskText: string | null = null;
-let timer: number | undefined;
 /** Set while an edit hasn't been turned into file text yet (that waits for
  *  a pause in typing): does it now. */
 let catchUp: (() => void) | null = null;
-let saving: Promise<void> = Promise.resolve();
 let statusEl: HTMLElement | null = null;
 let titleEl: HTMLElement | null = null;
+/** The open document's screen. */
+let screenPage: HTMLElement | null = null;
 
-function setStatus(text: string) {
-  if (statusEl) statusEl.textContent = text;
+function setStatus(text: string, failed = false) {
+  if (!statusEl) return;
+  statusEl.textContent = text;
+  statusEl.classList.toggle("failed", failed);
 }
 
 function titleOf(md: string): string {
@@ -152,26 +158,34 @@ function titleOf(md: string): string {
   return (h1 ?? first ?? "").trim() || "Untitled document";
 }
 
-/** Write any pending change. Saves are chained so they never overlap. */
-function flush(): Promise<void> {
-  catchUp?.();
-  clearTimeout(timer);
-  if (pending === null || currentId === null) return saving;
-  const content = pending;
-  pending = null;
-  saving = saving.then(async () => {
-    try {
-      diskText = content; // set first: the folder watcher may report the save before it returns
-      const before = currentId!;
-      currentId = await invoke<string>("save_doc", { id: currentId, content });
-      if (currentId !== before) void recordOpened(currentId, before);
-      setStatus("Saved");
-    } catch (e) {
-      setStatus(`Not saved: ${e}`);
-      pending ??= content;
-    }
+/** The open document's saves (doc-saves.ts): its id, what its file holds,
+ *  and what is waiting to be saved. */
+const saves = new DocSaves({
+  save: (id, content) => invoke<string>("save_doc", { id, content }),
+  status: setStatus,
+  renamed: (id, before) => void recordOpened(id, before),
+  catchUp: () => catchUp?.(),
+  text: () => (crepe ? currentText() : null),
+  failed: (why) => toast(`Couldn't save this document: ${why}. Simplesaurus keeps trying; leave it open until it says Saved.`),
+});
+/** Write any pending change. */
+const flush = () => saves.flush();
+
+/** Before leaving the open document (another document, the home page,
+ *  closing or restarting): save it, and if that fails, ask before dropping
+ *  the changes. True to go ahead. */
+async function mayLeave(): Promise<boolean> {
+  await flush();
+  const why = saves.failed;
+  if (why === null) return true;
+  const leave = await confirm({
+    title: "This document isn't saved",
+    body: [`Saving failed: ${why}. If you leave now, the changes since it was last saved are lost.`],
+    ok: "Leave without saving",
+    cancel: "Keep editing",
   });
-  return saving;
+  if (leave) saves.discard();
+  return leave;
 }
 
 /** What to stop when the open document closes (watchers that would
@@ -204,7 +218,7 @@ async function closeEditor() {
     live.close();
   }
   // A closed document's last state goes into the history.
-  if (currentId) void invoke("history_commit").catch(() => null);
+  if (saves.id) void invoke("history_commit").catch(() => null);
   // Closing a shared document ends the sharing; guests are told. A kept
   // one stays open on the server: remember the text as left, to merge
   // changes made to the file meanwhile on return.
@@ -217,14 +231,15 @@ async function closeEditor() {
     } catch {
       /* not connected */
     }
-    if (h.kept && currentId) {
-      await setKept(currentId, currentText());
+    if (h.kept && saves.id) {
+      await setKept(saves.id, currentText());
       h.leave();
     } else await h.stop();
   }
   if (crepe) await crepe.destroy();
   crepe = null;
-  currentId = null;
+  saves.close();
+  screenPage = null;
   statusEl = null;
   titleEl = null;
   document.querySelectorAll(".suggest-popup").forEach((p) => p.remove());
@@ -244,13 +259,13 @@ let readOnly = false;
 // page breaks. It carries a hash of the text it was made from.
 let pageMapTimer = 0;
 onPagesMeasured((breaks, view) => {
-  if (readOnly || !currentId || !crepe) return;
-  const id = currentId;
+  if (readOnly || !saves.id || !crepe) return;
+  const id = saves.id;
   clearTimeout(pageMapTimer);
   pageMapTimer = window.setTimeout(() => {
-    if (!crepe || currentId !== id || view.isDestroyed) return;
+    if (!crepe || saves.id !== id || view.isDestroyed) return;
     // The text the file has (or is about to have): what the command checks against.
-    const md = pending ?? diskText ?? currentText();
+    const md = saves.pendingText ?? saves.disk ?? currentText();
     const map = pageMap(view.state.doc, breaks, md);
     const json = JSON.stringify(map, null, 1);
     void inOrder(`page-map:${id}`, () => invoke("save_page_map", { id, json })).catch(() => {});
@@ -296,8 +311,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       current: hosting,
       start: async (keep) => {
         await flush();
-        hosting = await HostShare.start(currentId!, titleEl?.textContent || "Document", editorView().state.doc, keep);
-        if (hosting.kept) setKept(currentId!, currentText());
+        hosting = await HostShare.start(saves.id!, titleEl?.textContent || "Document", editorView().state.doc, keep);
+        if (hosting.kept) setKept(saves.id!, currentText());
         bindCollab(hosting.conn);
         showPresence(hosting.conn);
         shareBtn.classList.add("on");
@@ -308,7 +323,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         const h = hosting;
         hosting = null;
         if (!h) return;
-        if (currentId) setKept(currentId, null);
+        if (saves.id) setKept(saves.id, null);
         crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
         await h.stop();
         presence.replaceChildren();
@@ -381,7 +396,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         layout: layoutOf(editorView().state.doc).layout,
         markdown: exportMarkdown,
         file: currentText,
-        doc: currentId ?? undefined,
+        doc: saves.id ?? undefined,
       },
       { style: settings.citationStyle },
     );
@@ -389,13 +404,14 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
 
   // Version history: earlier versions of this document, and Restore.
   const showHistory = async () => {
-    if (!currentId) return;
+    if (!saves.id) return;
     void openHistoryPanel(
-      currentId,
+      saves.id,
       currentText,
       async (text, label) => {
         if (hosting) return toast("Stop sharing before restoring an earlier version");
         await flush();
+        if (saves.failed) return toast(`Not restored: this document's latest changes aren't saved yet (${saves.failed})`);
         // The text as it is now is saved as a version first, so restoring
         // never loses anything: if that fails, nothing is restored.
         try {
@@ -403,8 +419,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         } catch (e) {
           return toast(`Not restored: the current text couldn't be saved to the history first (${errorText(e)})`);
         }
-        const id = await invoke<string>("save_doc", { id: currentId, content: text });
-        diskText = text;
+        const id = await invoke<string>("save_doc", { id: saves.id, content: text });
+        saves.disk = text;
         await openEditor(id);
         toast(`Restored the version from ${label}. The text it replaced is in the history too.`);
       },
@@ -436,14 +452,14 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       owns && "sep",
       owns && !isTemplate && { label: "Save as template", run: () => void attempt("Couldn't save it as a template", async () => {
         await flush();
-        await invoke("create_doc", { template: currentId, asTemplate: true, today: localDate() });
+        await invoke("create_doc", { template: saves.id, asTemplate: true, today: localDate() });
         toast("Saved as a template");
       }) },
       owns && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
         if (!(await mayEndSharing("move this document to the trash"))) return;
         await flush();
-        const target = currentId!;
-        pending = null;
+        const target = saves.id!;
+        saves.discard();
         await closeEditor();
         await trash(target, isTemplate ? "Template" : "Document");
       } },
@@ -454,8 +470,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   // Corner buttons: attachments (the brief, a rubric…) on the left, the
   // citations list on the right; each opens its panel on that side.
   const attachBtn = iconButton(ICON.attach, "Attachments: the assignment brief, the rubric, readings", () => {
-    if (isAttachmentsOpen()) closeAttachments(currentId ?? undefined);
-    else if (currentId) void openAttachments(editorView(), currentId);
+    if (isAttachmentsOpen()) closeAttachments(saves.id ?? undefined);
+    else if (saves.id) void openAttachments(editorView(), saves.id);
     attachBtn.classList.toggle("on", isAttachmentsOpen());
   });
   attachBtn.classList.add("corner-button", "corner-left", "attach-button");
@@ -539,6 +555,7 @@ export function showOpening(title: string, template = false) {
 async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
   const seq = navSeq;
   if (!(await mayEndSharing("open another document"))) return;
+  if (!(await mayLeave())) return;
   await closeEditor();
   if (superseded(seq)) return;
   guest = joined ?? null;
@@ -556,6 +573,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   openExportNow = openExport;
   parkHome(app);
   app.append(screen.page);
+  screenPage = screen.page;
   // A guest's document arrives from the host (through the shared document).
   let markdown: string;
   try {
@@ -566,10 +584,9 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     void showHome();
     return;
   }
-  diskText = builtIn || guest ? null : markdown;
   // No id: nothing is saved (flush needs one). Guests never save: the host does.
-  currentId = builtIn || guest ? null : id;
-  setImageDocument(currentId);
+  saves.open(builtIn || guest ? null : id, builtIn || guest ? null : markdown);
+  setImageDocument(saves.id);
   if (!builtIn && !guest) void recordOpened(id);
   if (!guest) titleEl!.textContent = titleOf(markdown);
 
@@ -678,11 +695,8 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     }
     if (md === last) return;
     last = md;
-    pending = md;
     if (titleEl) titleEl.textContent = titleOf(md);
-    setStatus("Saving…");
-    clearTimeout(timer);
-    timer = window.setTimeout(flush, 100);
+    saves.edit(md);
   };
   crepe.editor.use(
     $prose(
@@ -733,8 +747,8 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   whileOpen.push(onAttachmentsChange(attachCount));
   // Counts and button states as the document and panels change.
   whileOpen.push(onDocChange(attachCount), onPanelsChange(attachCount));
-  if (!builtIn && currentId && wasOpen(currentId)) {
-    void openAttachments(editorView(), currentId);
+  if (!builtIn && saves.id && wasOpen(saves.id)) {
+    void openAttachments(editorView(), saves.id);
     attachBtn.classList.add("on");
   }
   if (readOnly) {
@@ -751,23 +765,23 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   }
   // In the organisation's folder: edited live with whoever else has it
   // open, and in Suggesting mode for a member who suggests.
-  if (!guest && !builtIn && currentId && inOrgFolder(currentId)) {
+  if (!guest && !builtIn && saves.id && inOrgFolder(saves.id)) {
     if (role === "suggest") setSuggesting(editorView(), true);
-    await joinOrgRoom(currentId, markdown, bindCollab, showPresence);
+    await joinOrgRoom(saves.id, markdown, bindCollab, showPresence);
   }
   // A document kept open on a server while this app was away: back in,
   // with everyone's changes since.
-  if (!guest && !builtIn && currentId && viaServer() && !inOrgFolder(currentId)) {
-    const left = await keptBaseline(currentId);
-    if (left !== null) await rejoinKept(currentId, markdown, left);
+  if (!guest && !builtIn && saves.id && viaServer() && !inOrgFolder(saves.id)) {
+    const left = await keptBaseline(saves.id);
+    if (left !== null) await rejoinKept(saves.id, markdown, left);
   }
   loaded = editorView().state.doc;
   void showConflicts();
   // Back from a kept document with others' changes: the file gets them now.
-  if (hosting && currentId) {
+  if (hosting && saves.id) {
     last = currentText();
     if (last !== markdown) {
-      pending = last;
+      saves.edit(last);
       void flush();
     }
   }
@@ -822,7 +836,7 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
     setStatus("Offline: editing your copy");
     return;
   }
-  if (currentId !== id) return conn.close();
+  if (saves.id !== id) return conn.close();
   orgLive = conn;
   bind(conn);
   presence(conn);
@@ -841,12 +855,12 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
 /** The bar for clashes waiting in the open document, if any: Resolve opens
  *  the conflict editor (conflicts.ts). */
 async function showConflicts() {
-  const id = currentId;
+  const id = saves.id;
   if (!id || !crepe || readOnly) return;
   document.querySelector(".conflict-bar")?.remove();
   // (Closed while the record was read: no text, and nothing cleared.)
-  const rec = await clashesIn(id, () => (crepe && currentId === id ? currentText() : null));
-  if (!rec || currentId !== id) return;
+  const rec = await clashesIn(id, () => (crepe && saves.id === id ? currentText() : null));
+  if (!rec || saves.id !== id) return;
   const bar = conflictBar(rec, () =>
     openConflictEditor(rec, {
       text: async () => currentText(),
@@ -868,7 +882,7 @@ async function rejoinKept(id: string, fileText: string, left: string) {
     toast(`Couldn't reach the sharing server (${e}). Your changes will be merged with everyone's when it's back.`);
     return;
   }
-  if (currentId !== id) return h.leave();
+  if (saves.id !== id) return h.leave();
   hosting = h;
   crepe!.editor.action((ctx) => ctx.get(collabServiceCtx).bindDoc(h.conn.doc).setAwareness(h.conn.awareness).connect());
   await new Promise((r) => setTimeout(r, 50));
@@ -955,7 +969,7 @@ document.addEventListener("keydown", (e) => {
 // ahead tells them sharing has ended before the window goes.
 void getCurrentWindow().onCloseRequested(async (event) => {
   if (!(await mayEndSharing("close Simplesaurus"))) return event.preventDefault();
-  await flush();
+  if (!(await mayLeave())) return event.preventDefault();
   await invoke("history_commit").catch(() => null);
   if (hosting) await closeEditor();
 });
@@ -983,21 +997,21 @@ async function onLibraryChanged(ids: string[]) {
     }, 250);
     return;
   }
-  if (!currentId || !ids.includes(currentId)) return;
-  const id = currentId;
+  if (!saves.id || !ids.includes(saves.id)) return;
+  const id = saves.id;
   const text = await invoke<string>("read_doc", { id }).catch(() => null);
-  if (text === null || text === diskText || id !== currentId) return;
+  if (text === null || !saves.fromOutside(text) || id !== saves.id) return;
   catchUp?.();
-  if (pending !== null || hosting) {
+  if (saves.unsaved || hosting) {
     // Typing not saved yet, or a shared document (reopening would start a
     // different one): merge the outside change into what's on screen as one
     // change, which is then saved (and sent to everyone). Where both changed
     // the same words, the outside change shows as a suggestion.
-    const base = diskText ?? text;
-    diskText = text;
+    const base = saves.disk ?? text;
+    saves.disk = text;
     const ours = currentText();
     const m = ours === base ? { text, conflicts: 0 } : await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: text, path: id, from: "Outside Simplesaurus" });
-    if (id !== currentId || !crepe) return;
+    if (id !== saves.id || !crepe) return;
     replaceText(m.text);
     if (m.conflicts) void showConflicts();
     toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
@@ -1046,7 +1060,7 @@ if (guestToken) {
 /** After main.ts has drawn the home page. */
 export async function start() {
   // Updating restarts the app: the open document is saved first.
-  onBeforeRestart(flush);
+  onBeforeRestart(mayLeave);
   // The organisation, as the server has it now (a role may have changed).
   if (settings.serverUrl && settings.serverKey) {
     const before = JSON.stringify(settings.org);

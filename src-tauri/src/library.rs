@@ -319,6 +319,10 @@ pub fn create_folder(path: String) -> Result<String, String> {
 /// Rename a folder (the last part of its path); returns its new path.
 #[tauri::command(async)]
 pub fn rename_folder(path: String, name: String) -> Result<String, String> {
+    rename_folder_in(&library_dir()?, &path, &name)
+}
+
+fn rename_folder_in(root: &Path, path: &str, name: &str) -> Result<String, String> {
     let path = path.trim_matches('/').to_owned();
     let name = name.trim().replace('/', "-");
     let parent = path.rsplit_once('/').map(|(p, _)| p.to_owned()).unwrap_or_default();
@@ -326,7 +330,6 @@ pub fn rename_folder(path: String, name: String) -> Result<String, String> {
     if path.is_empty() || !valid_folder(&path) || name.is_empty() || !valid_folder(&to) {
         return Err("A folder name can't be empty, start with a dot, or be Templates.".into());
     }
-    let root = library_dir()?;
     if to != path && root.join(&to).exists() {
         return Err(format!("There is already a folder called {name} there."));
     }
@@ -349,29 +352,35 @@ pub fn delete_folder(path: String) -> Result<(), String> {
 /// its new id. A document of the same name there is never overwritten.
 #[tauri::command(async)]
 pub fn move_doc(id: String, folder: String) -> Result<String, String> {
-    let from = doc_path(&id)?;
+    move_doc_in(&library_dir()?, &id, &folder)
+}
+
+fn move_doc_in(root: &Path, id: &str, folder: &str) -> Result<String, String> {
+    if !valid_id(id) {
+        return Err(format!("invalid document id: {id}"));
+    }
+    let from = root.join(id);
     let folder = folder.trim_matches('/').to_owned();
     if id.starts_with("Templates/") || !valid_folder(&folder) {
         return Err("That can't be moved there.".into());
     }
-    let root = library_dir()?;
     let dir = root.join(&folder);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let name = from.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
     let new_name = free_name(&dir, name.trim_end_matches(".md"), None);
     let to_id = if folder.is_empty() { new_name.clone() } else { format!("{folder}/{new_name}") };
-    if folder == folder_of(&id).trim_end_matches('/') {
-        return Ok(id);
+    if folder == folder_of(id).trim_end_matches('/') {
+        return Ok(id.to_owned());
     }
     // Its images from this computer go with it (images.rs).
     let text = fs::read_to_string(&from).map_err(|e| e.to_string())?;
-    let (moved, old) = images::carry(&root, &id, &to_id, &text);
+    let (moved, old) = images::carry(root, id, &to_id, &text);
     let to = dir.join(&new_name);
     fs::rename(&from, &to).map_err(|e| e.to_string())?;
     if moved != text {
         write_atomic(&to, moved)?;
     }
-    images::tidy(&root, &old);
+    images::tidy(root, &old);
     Ok(to_id)
 }
 
@@ -643,13 +652,20 @@ pub fn create_doc(template: Option<String>, as_template: bool, today: Option<Str
 /// Returns the (possibly new) id.
 #[tauri::command(async)]
 pub fn save_doc(id: String, content: String) -> Result<String, String> {
-    let old = doc_path(&id)?;
+    save_doc_in(&library_dir()?, &id, content)
+}
+
+fn save_doc_in(root: &Path, id: &str, content: String) -> Result<String, String> {
+    if !valid_id(id) {
+        return Err(format!("invalid document id: {id}"));
+    }
+    let old = root.join(id);
     let dir = old.parent().ok_or("bad path")?.to_path_buf();
     let current = old.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
     let slug = title_of(&content).map(|t| slugify(&t)).unwrap_or_else(|| "untitled".into());
     let new_name = free_name(&dir, &slug, Some(&current));
     let new = dir.join(&new_name);
-    let new_id = format!("{}{new_name}", folder_of(&id));
+    let new_id = format!("{}{new_name}", folder_of(id));
     write_atomic(&old, content)?;
     if new != old {
         fs::rename(&old, &new).map_err(|e| e.to_string())?;
@@ -725,6 +741,48 @@ mod folder_tests {
         let mut folders = Vec::new();
         collect_folders(&d, "", 0, &mut folders);
         assert_eq!(folders, ["2026", "2026/feb", "2026/jan", "Empty"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    fn library(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("simplesaurus-save-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_save_never_writes_over_another_document() {
+        let d = library("clash");
+        fs::write(d.join("plan.md"), "# Plan\n\nThe other one.\n").unwrap();
+        fs::write(d.join("notes.md"), "# Notes\n").unwrap();
+        // Retitled to a title another document has: a name of its own.
+        assert_eq!(save_doc_in(&d, "notes.md", "# Plan\n\nMine.\n".into()).unwrap(), "plan-2.md");
+        assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nThe other one.\n");
+        assert_eq!(fs::read_to_string(d.join("plan-2.md")).unwrap(), "# Plan\n\nMine.\n");
+        assert!(!d.join("notes.md").exists());
+        // Saved again with the same title: it keeps its own name.
+        assert_eq!(save_doc_in(&d, "plan-2.md", "# Plan\n\nMine, more.\n".into()).unwrap(), "plan-2.md");
+        assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nThe other one.\n");
+        assert!(save_doc_in(&d, "../x.md", "# X\n".into()).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn moving_or_renaming_never_overwrites() {
+        let d = library("move");
+        fs::create_dir_all(d.join("Work")).unwrap();
+        fs::write(d.join("plan.md"), "# Plan\n\nHere.\n").unwrap();
+        fs::write(d.join("Work/plan.md"), "# Plan\n\nThere.\n").unwrap();
+        assert_eq!(move_doc_in(&d, "plan.md", "Work").unwrap(), "Work/plan-2.md");
+        assert_eq!(fs::read_to_string(d.join("Work/plan.md")).unwrap(), "# Plan\n\nThere.\n");
+        assert_eq!(fs::read_to_string(d.join("Work/plan-2.md")).unwrap(), "# Plan\n\nHere.\n");
+        // A folder renamed onto one that exists is refused, and nothing moves.
+        fs::create_dir_all(d.join("Home")).unwrap();
+        assert!(rename_folder_in(&d, "Work", "Home").is_err());
+        assert!(d.join("Work/plan.md").exists());
+        assert_eq!(rename_folder_in(&d, "Work", "Office").unwrap(), "Office");
+        assert!(d.join("Office/plan-2.md").exists());
         fs::remove_dir_all(&d).unwrap();
     }
 }
