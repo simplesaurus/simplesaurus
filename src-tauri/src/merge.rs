@@ -334,6 +334,97 @@ mod tests {
     }
 
     #[test]
+    fn a_paragraph_deleted_here_and_edited_there_comes_back_as_a_suggestion() {
+        let base = "# T\n\nOne.\n\nTwo.\n";
+        let m = merge3(base, "# T\n\nOne.\n", "# T\n\nOne.\n\nTwo, edited.\n");
+        assert_eq!(m.text, "# T\n\nOne.\n\n<!--add: Two, edited.-->\n");
+        assert_eq!(m.conflicts, 1);
+        assert_eq!(m.clashes, [Clash { base: "\nTwo.".into(), ours: "".into(), theirs: "\nTwo, edited.".into(), merged: "\n<!--add: Two, edited.-->".into() }]);
+    }
+
+    #[test]
+    fn a_table_row_changed_both_ways_keeps_theirs_after_the_table() {
+        // A suggestion can't sit inside a table: theirs goes after it as it
+        // is, which ends the table there (pinned here, not a judgement).
+        let base = "| a | b |\n|---|---|\n| 1 | 2 |\n";
+        let m = merge3(base, "| a | b |\n|---|---|\n| 1 | 3 |\n", "| a | b |\n|---|---|\n| 1 | 4 |\n");
+        assert_eq!(m.text, "| a | b |\n|---|---|\n| 1 | 3 |\n\n| 1 | 4 |\n");
+        assert_eq!(m.conflicts, 1);
+        assert_eq!(m.clashes, [Clash { base: "| 1 | 2 |".into(), ours: "| 1 | 3 |".into(), theirs: "| 1 | 4 |".into(), merged: "| 1 | 3 |\n\n| 1 | 4 |".into() }]);
+        // The conflict editor finds what the merge wrote in the text.
+        assert!(m.text.contains(&m.clashes[0].merged));
+    }
+
+    #[test]
+    fn ours_without_a_final_newline_stays_without_one() {
+        let m = merge3("A.\n\nB.\n", "A, ours.\n\nB.", "A.\n\nB, theirs.\n");
+        assert_eq!((m.text.as_str(), m.conflicts, m.clashes.len()), ("A, ours.\n\nB, theirs.", 0, 0));
+        let m = merge3("A.\n\nB.\n", "A.\n\nB, ours.", "A.\n\nB, theirs.\n");
+        assert_eq!(m.text, "A.\n\nB, <!--del-->ours.<!--/del--><!--add: theirs.-->");
+        assert_eq!(m.clashes, [Clash { base: "B.".into(), ours: "B, ours.".into(), theirs: "B, theirs.".into(), merged: "B, <!--del-->ours.<!--/del--><!--add: theirs.-->".into() }]);
+    }
+
+    #[test]
+    fn repeated_lines_are_told_apart_by_where_they_are() {
+        let base = "Yes.\n\nNo.\n\nYes.\n\nNo.\n";
+        let m = merge3(base, "Yes.\n\nNo.\n\nYes, ours.\n\nNo.\n", "Yes, theirs.\n\nNo.\n\nYes.\n\nNo.\n");
+        assert_eq!((m.text.as_str(), m.conflicts, m.clashes.len()), ("Yes, theirs.\n\nNo.\n\nYes, ours.\n\nNo.\n", 0, 0));
+        // Both change the second "Yes.": one clash, there.
+        let m = merge3(base, "Yes.\n\nNo.\n\nYes, ours.\n\nNo.\n", "Yes.\n\nNo.\n\nYes, theirs.\n\nNo.\n");
+        assert_eq!(m.text, "Yes.\n\nNo.\n\nYes, <!--del-->ours.<!--/del--><!--add: theirs.-->\n\nNo.\n");
+        assert_eq!(m.clashes.iter().map(|c| c.base.as_str()).collect::<Vec<_>>(), ["Yes."]);
+    }
+
+    /// The merge's text as one side would read it: the other side's
+    /// suggestions taken out, this side's kept.
+    fn as_side(text: &str, ours: bool) -> String {
+        let del = regex::Regex::new(r"(?s)<!--del-->(.*?)<!--/del-->").unwrap();
+        let add = regex::Regex::new(r"<!--add: (.*?)-->").unwrap();
+        let dec = |s: &str| s.replace("-&#45;", "--").replace("&#45;", "-").replace("&amp;#45;", "&#45;");
+        if ours {
+            add.replace_all(&del.replace_all(text, "$1"), "").into_owned()
+        } else {
+            add.replace_all(&del.replace_all(text, ""), |c: &regex::Captures| dec(&c[1])).into_owned()
+        }
+    }
+
+    #[test]
+    fn nothing_either_side_wrote_is_lost() {
+        // (base, ours, theirs): each side's new lines must be in the merge,
+        // as they are or as a suggestion.
+        let cases: &[(&str, &str, &str)] = &[
+            (BASE, &BASE.replace("First", "1st"), &BASE.replace("Third", "3rd")),
+            (BASE, &BASE.replace("Second paragraph.", "Second, ours."), &BASE.replace("Second paragraph.", "Second, theirs.")),
+            (BASE, &BASE.replace("Second paragraph.\n\n", ""), &BASE.replace("Second paragraph.", "Second, edited there.")),
+            (BASE, &BASE.replace("Second paragraph.", "Second, edited here."), &BASE.replace("Second paragraph.\n\n", "")),
+            ("# T\n\nOne.\n", "# T\n\nOne, ours.\n", "# T\n\nOne -- theirs.\n\nAnd a new paragraph.\n"),
+            ("# T\n\nOne.\n", "# T\n\nOne.\n\n- a\n- b\n", "# T\n\nOne.\n\n> quoted\n"),
+            ("## Plan\n\n- Write it\n", "## Plan A\n\n- Write it\n", "## Plan B\n\n- Write it, soon\n"),
+            ("| a | b |\n|---|---|\n| 1 | 2 |\n", "| a | b |\n|---|---|\n| 1 | 3 |\n", "| a | b |\n|---|---|\n| 1 | 4 |\n"),
+            ("A.\n\nB.\n", "A.\n\nB, ours.", "A.\n\nB, theirs.\n"),
+            ("Yes.\n\nNo.\n\nYes.\n", "Yes, ours.\n\nNo.\n\nYes.\n", "Yes, theirs.\n\nNo.\n\nYes, theirs too.\n"),
+            ("", "# Notes\n\nFrom B.\n", "# Notes\n\nFrom A.\n"),
+            ("# T\n\n```js\nx\n```\n\nEnd.\n", "# T\n\n```js\nx\n```\n\nEnd, ours.\n", "# T\n\n```js\ny\n```\n\nEnd.\n"),
+        ];
+        for (base, ours, theirs) in cases {
+            let m = merge3(base, ours, theirs);
+            let old: Vec<&str> = base.lines().collect();
+            for (side, text, mine) in [("ours", *ours, true), ("theirs", *theirs, false)] {
+                let seen = as_side(&m.text, mine);
+                let have: Vec<&str> = seen.lines().map(str::trim).collect();
+                for line in text.lines().filter(|l| !l.trim().is_empty() && !old.contains(l)) {
+                    assert!(have.contains(&line.trim()), "{side}'s {line:?} is lost from {:?}\n(base {base:?}, ours {ours:?}, theirs {theirs:?})", m.text);
+                }
+            }
+            // Each place written as a clash is in the text.
+            for c in &m.clashes {
+                assert!(m.text.contains(&c.merged), "{:?} not in {:?}", c.merged, m.text);
+            }
+            assert_eq!(m.conflicts, m.clashes.len());
+        }
+    }
+
+    #[test]
     fn windows_line_endings_are_kept() {
         let crlf = |s: &str| s.replace('\n', "\r\n");
         let ours = BASE.replace("First paragraph.", "First paragraph, edited here.");
