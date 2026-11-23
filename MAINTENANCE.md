@@ -32,8 +32,9 @@ it caught the old version's AppImage runtime staying alive after a restart
 
 ## Other pins and checks
 
-- **`yrs` (relay/)** must speak the same Yjs update format as the `yjs` npm package the app uses. After updating either, run `cargo test` in `relay/` (the keep tests decode real Yjs updates) and the keep-it-open check in the guide's sharing section.
-- **The server's embedded web app.** `simplesaurus-server` builds `dist/` into itself: run `npm run build` before building the server, or guests get an old page.
+- **`yrs` (relay/)** must speak the same Yjs update format as the `yjs` npm package the app uses. After updating either, run `cargo test` in `relay/` (the keep tests decode real Yjs updates) and the live-editing check for organisations (`shots/org-live.mjs`, under Organisations below).
+- **`playwright-core`** is pinned to an exact version in `package.json`, so the speed checks' browsers don't change between runs. Raise it on purpose, then re-run `npm run perf` and adjust budgets only for a real change.
+- **`tauri-plugin-updater`** follows Tauri: when raising the Tauri pin, update it too (`cargo update -p tauri-plugin-updater`) and run the local update test in RELEASING.md.
 
 ## Speed: launch time and the speed checks
 
@@ -49,6 +50,23 @@ it caught the old version's AppImage runtime staying alive after a restart
   (`setup-done`, `page-loaded`, `first-frame`, `page-code`,
   `settings-fonts`, `home-drawn`, `editor-code`). When launching is slow on
   someone's computer, ask for that file: it says which step is slow there.
+- **The freeze log:** builds made on this computer (`tauri dev`, the dash
+  launcher's build; not releases, `freeze_log::enabled`) add a line to
+  `freeze.log`, beside `launch.log`, for each freeze over 300 ms: the
+  backend's main thread (pinged every 200 ms, with whether it was computing
+  or waiting on the disk) and the window's script thread (a 100 ms timer,
+  with the input and the commands at the time), plus every command slower
+  than 300 ms. Commands are timed through `src/invoke-timing.ts`, which the
+  `invokeTiming` plugin in `vite.config.ts` puts in place of
+  `@tauri-apps/api/core` (not in tests). When someone says the window
+  freezes, ask for that file.
+- **Commands that write to disk are async** (`#[tauri::command(async)]`):
+  a command that isn't runs on the main thread, and an `fsync` on a busy
+  disk froze the window for seconds (November 2026). Make new writing
+  commands async too, and have the window send saves to one file through
+  `inOrder` (`src/in-order.ts`), since async commands can finish in any
+  order. Files the app can make again (the page map) use `write_cache`,
+  which doesn't wait for the disk.
 - **What we found** (November 2026): in WebKitGTK, each font the styles
   name but the computer hasn't got made the first frame slower, the more
   fonts installed the slower (a second on a laptop with many). So the
@@ -74,10 +92,10 @@ CodeMirror draws only the lines near the visible part of the window and estimate
 ## Local AI tools (ai/, and src-tauri/src/local_ai/ for downloads)
 
 - **A program of its own:** the models run in `simplesaurus-ai` (the `ai/` crate), not in the app. The app starts it with the first request (`serve`: JSON lines on stdin/stdout, described in `ai/src/main.rs`), and it ends when the last model is unloaded, which frees its memory. The command line runs it once per command (`cli/local-ai.ts`). It runs at low priority with one core left free, so typing comes first.
-- **Built for AVX2:** `ai/build.mjs` (`npm run build:ai`, run before `tauri dev` and `tauri build`, and by `npm run install:cli`) builds it with `-C target-cpu=x86-64-v3` on x86-64: candle's fast quantised routines are only compiled in for processors with AVX2. The app itself stays built for any x86-64 processor; on one without AVX2 (`simplesaurus_ai::supported`) it never starts the helper, and Settings → Local AI says why. Linux packages install the helper as `/usr/lib/simplesaurus/simplesaurus-ai` (`bundle.linux` in `tauri.conf.json`); the app also looks next to itself and, in debug builds, in `ai/target/release`.
+- **Built for AVX2:** `ai/build.mjs` (`npm run build:ai`, run before `tauri dev` and `tauri build`, and by `npm run install:cli`) builds it with `-C target-cpu=x86-64-v3` on x86-64: candle's fast quantised routines are only compiled in for processors with AVX2. The app itself stays built for any x86-64 processor; on one without AVX2 (`simplesaurus_ai::supported`) it never starts the helper, and Settings → Local AI says why. Linux packages install the helper as `/usr/lib/simplesaurus/simplesaurus-ai` (`bundle.linux` in `tauri.conf.json`); the app also looks next to itself and, in debug builds, in `ai/target/release`; `SIMPLESAURUS_AI` names another copy. `ai/build.mjs` always builds into `ai/target`, ignoring `CARGO_TARGET_DIR`: its AVX2 flags would otherwise rebuild a shared target folder each time, and packaging looks for the helper there. `npm run install:cli` copies it into `cli/dist/` for the command line.
 - **Runtime:** candle (pure Rust, no system libraries), pinned to 0.11.1. `ai/src/qwen2.rs` is vendored from candle-transformers 0.11.1, with three additions: `forward_all` (logits at every position, for Fast-DetectGPT), `truncate_kv_cache` (text prediction reuses what it read last time) and a cap on the cached attention masks. When updating candle, re-copy the file from the new version and re-apply them.
 - **Dev builds:** `[profile.dev.package."*"] opt-level = 3` in `ai/Cargo.toml`. Without it, inference in a debug build is tens of times slower.
-- **Models:** the URLs and byte sizes are in `MODELS` (a size mismatch fails the download). If Hugging Face moves a file, update both.
+- **Models:** the URLs and byte sizes are in `MODELS` (`ai/src/lib.rs`; a size mismatch fails the download). If Hugging Face moves a file, update both.
 - **Source evaluator thresholds:** score < 0 human, 0–1 some, ≥ 1 much. Calibrated on 2026-11-19 with the 1.5B model on 8 Wikipedia intros (human: −6.1 to −1.35) and 6 chatbot-style explainers on the same topics (AI: 0.62 to 3.16).
   - Re-run after changing models, in `ai/`: `CAL=~/.cache/simplesaurus-dev/aical cargo test --release calibration -- --ignored --nocapture`.
   - The 7B model has not been calibrated separately; its scores run on the same scale in the paper, but check before trusting its bands.

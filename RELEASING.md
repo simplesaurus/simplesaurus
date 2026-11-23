@@ -19,7 +19,8 @@ Updates has Check now. The code is in `src-tauri/src/updates.rs` and
 
    This builds the AppImage and .deb with that address built in, signs them,
    and writes `release/<version>/`: the packages, their `.sig` files and
-   `latest.json`.
+   `latest.json`. It refuses a version already in `release/`; `--again`
+   builds it again.
 3. Upload that folder's files to the same place as `latest.json`,
    **`latest.json` last**, so nobody is offered a file that isn't there yet.
 

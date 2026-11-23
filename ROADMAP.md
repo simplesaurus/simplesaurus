@@ -7,9 +7,9 @@ scheduled.
 
 ## Smarter claim checking (AI)
 
-**Check claims** (`src/claims.ts`, `src/claims-check.ts`) uses rules: it finds sentences with the marks of a claim (figures, "studies show", superlatives, history, research language) and no citation. It catches the obvious cases. It can't tell "our tests show" (no source needed) from "research shows" (needs one), and it misses claims that read like ordinary sentences. Two ways to go further, both feeding the same underline, card, **Cite…** and **Not a claim**, which stay as they are:
+**Check claims** (`src/claims.ts`, `src/claims-check.ts`) uses rules, and with **Citation prediction** on (Settings → Local AI) a local model's judgement as well: the rules find sentences with the marks of a claim (figures, "studies show", superlatives, history, research language) and no citation. It catches the obvious cases. It can't tell "our tests show" (no source needed) from "research shows" (needs one), and they miss claims that read like ordinary sentences, which the model catches only roughly. Two ways to go further, both feeding the same underline, card, **Cite…** and **Not a claim**, which stay as they are:
 
-1. **A small local model that spots sentences needing a citation.**
+1. **A trained classifier, if the prompted model proves too rough.**
    - **What:** a classifier trained on sentences that need a citation and sentences that don't. There's published work and data on this, built from Wikipedia's "citation needed" tags (Redi et al., 2019, "Citation Needed: A Taxonomy and Algorithmic Assessment of Wikipedia's Verifiability"). Ship it as a small ONNX model run on this computer: in Rust (`ort` or `candle`), or in the web view (`onnxruntime-web`).
    - **Pros:** private and offline, like spelling and grammar; better than rules on claims that look ordinary.
    - **Cons:** a model download (tens to a few hundred MB); trained on encyclopedia prose, so it needs checking against reports and student essays before trusting it; rules stay for figures and dates.
@@ -26,7 +26,6 @@ scheduled.
 
 **Word completion** (`src/word-completion.ts`) finishes words from the document, library and dictionary. Its ghost text and Tab are made to take any source, so a model can feed longer predictions later with no change to the UI:
 
-- **A local model:** a 0.5–1.5B model through llama.cpp.
-  - Costs: a 0.5–1 GB download, delay and battery use without a GPU.
+- **A local model:** built, as **Text prediction** (Qwen2.5 0.5B through candle, Settings → Local AI).
 - **A cloud model:** opt-in per library.
   - Costs: what you type leaves the computer on every pause, so it can never be on for internal documents.

@@ -18,7 +18,7 @@ cargo build --release
 
 Or with Docker: see the comments at the top of `Dockerfile`.
 
-In Simplesaurus: **Settings → Server**, enter the address and the access key, and **Check**.
+In Simplesaurus: **Settings → Organisation**, enter the address and the access key in **Server**, and **Connect**.
 
 The server serves no web pages: only the Simplesaurus app talks to it.
 
