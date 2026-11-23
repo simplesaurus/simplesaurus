@@ -34,7 +34,7 @@ import { fillIn } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg } from "./settings";
-import { followRename, joinOrgDocument, roomIsEmpty, whenFilled } from "./org-live";
+import { followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
 import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
 import { grammar } from "./grammar";
 import guide from "./docs/guide.md?raw";
@@ -246,6 +246,7 @@ async function closeEditor() {
   for (const stop of whileOpen.splice(0)) stop();
   orgWaiting?.close();
   orgWaiting = null;
+  orgLeft = null;
   if (orgLive) {
     const live = orgLive;
     orgLive = null;
@@ -809,7 +810,20 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   // open, and in Suggesting mode for a member who suggests.
   if (!guest && !builtIn && saves.id && inOrgFolder(saves.id)) {
     if (role === "suggest") setSuggesting(editorView(), true);
-    await joinOrgRoom(saves.id, markdown, bindCollab, showPresence);
+    // In the room, and back in after a dropped or refused connection while
+    // the document stays open.
+    let first = true;
+    const live = stayLive(
+      (dropped) => {
+        const now = saves.id;
+        const once = first;
+        first = false;
+        return now && crepe && inOrgFolder(now) ? joinOrgRoom(now, markdown, once, bindCollab, showPresence, dropped) : Promise.resolve(false);
+      },
+      () => setStatus(orgLeft === null ? "Offline: editing your copy" : "Reconnecting to live editing…"),
+    );
+    whileOpen.push(live.stop);
+    await live.first;
   }
   // A document kept open on a server while this app was away: back in,
   // with everyone's changes since.
@@ -859,13 +873,27 @@ function replaceText(text: string) {
   });
 }
 
+/** What the open document said when its live connection dropped: the room's
+ *  text then, which is what a rejoin merges the copy edited since from. */
+let orgLeft: string | null = null;
+
+/** The open document's text as its file would hold it, from file text (the
+ *  editor writes some things its own way): so it compares with currentText. */
+function asFile(text: string): string {
+  return crepe!.editor.action((ctx) => metaToEnd(fileMarkdown(ctx, docFromFile(ctx, text))));
+}
+
 /** Join the room of document `id` in the organisation's folder: the room's
  *  document (everyone's changes) becomes the document. Edits made here while
  *  offline (the file differs from what the server last had) are merged in;
  *  where they clash with someone's, theirs show as suggestions. Offline: the
- *  copy here is edited, and syncs when the server is back. */
-async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnection) => void, presence: (c: ShareConnection) => void) {
+ *  copy here is edited, and syncs when the server is back. `first`: the
+ *  join as the document opens (`fileText` is what it opened with); later
+ *  ones rejoin after a dropped or refused connection, merging what was typed
+ *  meanwhile. True once in; `dropped` is called if the connection ends. */
+async function joinOrgRoom(id: string, fileText: string, first: boolean, bind: (c: ShareConnection) => void, presence: (c: ShareConnection) => void, dropped: () => void): Promise<boolean> {
   const inner = id.slice(settings.org!.folder.length + 1);
+  const editor = crepe;
   let conn: ShareConnection;
   // To fill an empty room: the folder synced first, and what that brought
   // merged into the editor (not reopened: the join is under way).
@@ -881,21 +909,30 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
       inner,
       editorView().state.doc,
       () => {
+        if (orgWaiting === conn) {
+          orgWaiting = null;
+          return dropped();
+        }
         if (orgLive !== conn) return;
         orgLive = null;
+        orgLeft = currentText();
         markLive(null);
         crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
-        toast("Live editing stopped. Your copy keeps everything, and syncs with everyone's.");
+        toast("Live editing stopped. Your copy keeps everything; Simplesaurus is reconnecting.");
+        dropped();
       },
       fresh,
     );
   } catch {
-    setStatus("Offline: editing your copy");
-    return;
+    return false;
   } finally {
     if (orgJoining === id) orgJoining = null;
   }
-  if (saves.id !== id) return conn.close();
+  // Closed meanwhile (or closed and opened again: that opening joins itself).
+  if (saves.id !== id || !crepe || crepe !== editor) {
+    conn.close();
+    return false;
+  }
   if (readOnly) {
     // A view member: the room's document as it is, never merged with this
     // copy (a viewer's changes would reach no one). An empty room is shown
@@ -907,24 +944,36 @@ async function joinOrgRoom(id: string, fileText: string, bind: (c: ShareConnecti
       orgLive = conn;
       bind(conn);
     };
-    if (!roomIsEmpty(conn)) return show();
-    orgWaiting = conn;
-    void whenFilled(conn).then(show);
-    return;
+    if (!roomIsEmpty(conn)) show();
+    else {
+      orgWaiting = conn;
+      void whenFilled(conn).then(show);
+    }
+    return true;
   }
+  // What this copy says now (a rejoin: with what was typed while out).
+  const ours = first ? fileText : currentText();
+  const left = first ? null : orgLeft;
+  orgLeft = null;
   orgLive = conn;
   bind(conn);
   presence(conn);
   await new Promise((r) => setTimeout(r, 50));
+  if (orgLive !== conn || saves.id !== id) return true;
   const shared = currentText();
-  const base = shared === fileText ? null : await invoke<string | null>("org_base", { path: inner }).catch(() => null);
-  if (base !== null && fileText !== base) {
-    const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours: fileText, theirs: shared, path: id });
+  // Merged from: the room's text when the connection dropped, or what the
+  // server last had (as the file holds it, on opening).
+  let base = shared === ours ? null : left ?? (await invoke<string | null>("org_base", { path: inner }).catch(() => null));
+  if (base !== null && !first && left === null) base = asFile(base);
+  if (base !== null && ours !== base) {
+    const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: shared, path: id });
     replaceText(m.text);
     if (m.conflicts) void showConflicts();
-    toast(m.conflicts ? "Your changes made offline were merged with everyone's; where they overlap someone else's, theirs are shown as suggestions." : "Your changes made offline were merged with everyone's.");
-  }
+    const what = first ? "Your changes made offline were merged with everyone's" : "Back in live editing. What you typed meanwhile was merged with everyone's changes";
+    toast(m.conflicts ? `${what}; where they overlap someone else's, theirs are shown as suggestions.` : `${what}.`);
+  } else if (!first) toast("Back in live editing.");
   if (orgLive === conn && saves.id === id) markLive(id, currentText());
+  return true;
 }
 
 /** The bar for clashes waiting in the open document, if any: Resolve opens

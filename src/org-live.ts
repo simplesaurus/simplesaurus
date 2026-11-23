@@ -111,3 +111,43 @@ export async function followRename(folder: string, before: string, after: string
   if (from === null || to === null || from === to) return;
   await invoke("org_live_rename", { from, to });
 }
+
+/** How long to wait before each try to join a live document's room again:
+ *  longer each time, then once a minute. */
+export const REJOIN_MS = [2000, 5000, 15000, 60000];
+
+/** Keep the open document in its room: `join` now, and after a refused or
+ *  dropped connection, again after a growing wait, until `stop` (the
+ *  document closed). `join` resolves true once in, and calls the `dropped`
+ *  it is given if that connection ends; false or an error when it couldn't
+ *  join. `waiting` is told before each wait. */
+export function stayLive(join: (dropped: () => void) => Promise<boolean>, waiting: (ms: number) => void, delays = REJOIN_MS): { first: Promise<boolean>; stop: () => void } {
+  let stopped = false;
+  let tries = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const again = () => {
+    if (stopped) return;
+    const ms = delays[Math.min(tries++, delays.length - 1)];
+    waiting(ms);
+    timer = setTimeout(() => void attempt(), ms);
+  };
+  const attempt = async (): Promise<boolean> => {
+    let once = false;
+    const dropped = () => {
+      if (once) return;
+      once = true;
+      again();
+    };
+    const ok = await join(dropped).catch(() => false);
+    if (ok) tries = 0;
+    else dropped();
+    return ok;
+  };
+  return {
+    first: attempt(),
+    stop: () => {
+      stopped = true;
+      clearTimeout(timer);
+    },
+  };
+}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Joining a live room in the organisation's folder (src/org-live.ts), with
 // the server and the connection stood in for.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { Schema } from "@milkdown/kit/prose/model";
 
@@ -42,7 +42,7 @@ vi.mock("../src/collab", () => ({
   },
 }));
 
-import { followRename, joinOrgDocument, roomIsEmpty } from "../src/org-live";
+import { REJOIN_MS, followRename, joinOrgDocument, roomIsEmpty, stayLive } from "../src/org-live";
 import { invoke } from "@tauri-apps/api/core";
 
 const schema = new Schema({ nodes: { doc: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {} } });
@@ -127,5 +127,46 @@ describe("a live document given a new title", () => {
     vi.mocked(invoke).mockClear();
     await followRename("Acme", "plan.md", "budget.md");
     expect(vi.mocked(invoke)).not.toHaveBeenCalled();
+  });
+});
+
+describe("staying in a live document's room", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("joins again after the connection drops, and after a refused join, waiting longer each time", async () => {
+    let dropped = () => {};
+    const outcomes = [true, false, false, true];
+    const join = vi.fn(async (d: () => void) => {
+      dropped = d;
+      const ok = outcomes.shift()!;
+      if (!ok) throw new Error("The server didn't answer.");
+      return ok;
+    });
+    const waits: number[] = [];
+    const live = stayLive(join, (ms) => waits.push(ms));
+    expect(await live.first).toBe(true);
+    expect(join).toHaveBeenCalledTimes(1);
+    // The connection drops (the Wi-Fi went, or the room closed): told
+    // twice, as a closed room says so and then closes the socket.
+    dropped();
+    dropped();
+    await vi.advanceTimersByTimeAsync(REJOIN_MS[0]);
+    expect(join).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(REJOIN_MS[1]);
+    expect(join).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(REJOIN_MS[2]);
+    expect(join).toHaveBeenCalledTimes(4);
+    expect(waits).toEqual(REJOIN_MS.slice(0, 3));
+    live.stop();
+  });
+
+  it("stops trying once the document is closed", async () => {
+    const join = vi.fn(async () => false);
+    const live = stayLive(join, () => {});
+    await live.first;
+    live.stop();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(join).toHaveBeenCalledTimes(1);
   });
 });
