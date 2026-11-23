@@ -55,10 +55,15 @@ fn unreachable(err: &str) -> bool {
 fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
     let (gd, root) = (&h.git_dir, &h.work);
     let mut cmd = Command::new("git");
+    // Check what is fetched before taking it, so a malformed tree (a ".."
+    // entry, say) is refused by git as well as by `safe_path`.
+    let mut config = vec![("fetch.fsckObjects".to_owned(), "true".to_owned())];
     if let Some(key) = key {
-        cmd.env("GIT_CONFIG_COUNT", "1")
-            .env("GIT_CONFIG_KEY_0", "http.extraHeader")
-            .env("GIT_CONFIG_VALUE_0", format!("Authorization: Bearer {key}"));
+        config.push(("http.extraHeader".to_owned(), format!("Authorization: Bearer {key}")));
+    }
+    cmd.env("GIT_CONFIG_COUNT", config.len().to_string());
+    for (i, (k, v)) in config.into_iter().enumerate() {
+        cmd.env(format!("GIT_CONFIG_KEY_{i}"), k).env(format!("GIT_CONFIG_VALUE_{i}"), v);
     }
     let out = cmd
         .arg("--git-dir")
@@ -123,6 +128,17 @@ fn blob(repo: &Repository, tree: &Tree, path: &str) -> Option<Vec<u8>> {
     repo.find_blob(e.id()).ok().map(|b| b.content().to_vec())
 }
 
+/// A path from a remote's tree that stays inside the folder it is synced
+/// into: plain names only, no "." or "..", no backslash, and nothing in the
+/// app's own `.simplesaurus` folder. Git's tree reader doesn't check entry
+/// names, so a tree made by hand could otherwise climb out.
+fn safe_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.contains('\\')
+        && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && part != history::DIR)
+        && Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
 fn files(tree: &Tree) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let _ = tree.walk(git2::TreeWalkMode::PreOrder, |dir, e| {
@@ -185,7 +201,7 @@ fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, Stri
             let mut changed = Vec::new();
             for path in files(&theirs) {
                 let file = root.join(&path);
-                if file.exists() {
+                if !safe_path(&path) || file.exists() {
                     continue;
                 }
                 if let Some(dir) = file.parent() {
@@ -224,6 +240,10 @@ fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, Stri
     let mut clashes = Vec::new();
     let all: BTreeSet<String> = files(&ours).union(&files(&theirs)).cloned().collect();
     for path in &all {
+        // A path that would lead out of the folder is never written.
+        if !safe_path(path) {
+            continue;
+        }
         let o = blob(&repo, &ours, path);
         let t = blob(&repo, &theirs, path);
         let b = base_tree.as_ref().and_then(|bt| blob(&repo, bt, path));
@@ -267,6 +287,9 @@ fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, Stri
         return busy();
     }
     for (path, bytes) in &writes {
+        if !safe_path(path) {
+            continue;
+        }
         if !unchanged(path) {
             return busy();
         }
@@ -500,6 +523,77 @@ mod tests {
         assert!(a.join("own.md").exists() && a.join(".attachments/logo (other computer).png").exists());
         for d in [remote, a, b] {
             fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// A commit on the remote whose tree holds `notes.md` and a folder
+    /// named "..", which git's own tree builder refuses to make.
+    fn climbing_commit(remote: &Path) {
+        let repo = Repository::open_bare(remote).unwrap();
+        let parent = repo.find_reference("refs/heads/main").ok().and_then(|r| r.peel_to_commit().ok());
+        let note = repo.blob(b"# Notes\n").unwrap();
+        let out = repo.blob(b"# Outside\n").unwrap();
+        let mut inner = repo.treebuilder(None).unwrap();
+        inner.insert("escaped.md", out, 0o100644).unwrap();
+        let inner = inner.write().unwrap();
+        let mut raw = Vec::new();
+        for (mode, name, id) in [("40000", "..", inner), ("100644", "notes.md", note)] {
+            raw.extend_from_slice(format!("{mode} {name}\0").as_bytes());
+            raw.extend_from_slice(id.as_bytes());
+        }
+        let tree = repo.odb().unwrap().write(ObjectType::Tree, &raw).unwrap();
+        let tree = repo.find_tree(tree).unwrap();
+        let sig = Signature::now("M", "m@localhost").unwrap();
+        let parents: Vec<&git2::Commit> = parent.iter().collect();
+        repo.commit(Some("refs/heads/main"), &sig, &sig, "climb\n", &tree, &parents).unwrap();
+    }
+
+    #[test]
+    fn a_remote_tree_cannot_write_outside_the_library() {
+        let outer = dir("climb");
+        let remote = outer.join("remote");
+        assert!(Command::new("git").args(["init", "--bare", "-q", "-b", "main"]).arg(&remote).status().unwrap().success());
+        let (a, b, c) = (outer.join("a"), outer.join("b"), outer.join("c"));
+        for d in [&a, &b, &c] {
+            fs::create_dir_all(d).unwrap();
+            set_remote(d, &remote.to_string_lossy()).unwrap();
+        }
+        put(&a, "start.md", b"# Start\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        climbing_commit(&remote);
+        let escaped = outer.join("escaped.md");
+        // A library that has synced before, and a new one: neither writes
+        // the climbing path, and neither reports it as changed.
+        for lib in [&b, &c] {
+            if let Ok(r) = sync(lib, "B", None) {
+                assert!(r.changed.iter().all(|p| !p.contains("..")), "{r:?}");
+            }
+            assert!(!escaped.exists(), "wrote outside the library from {lib:?}");
+        }
+        fs::remove_dir_all(outer).unwrap();
+    }
+
+    #[test]
+    fn git_refuses_to_fetch_a_climbing_tree() {
+        let (remote, a, b) = computers("fsck");
+        put(&a, "start.md", b"# Start\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        climbing_commit(&remote);
+        assert!(sync(&b, "B", None).is_err(), "the fetch should be refused");
+        assert!(!b.join("notes.md").exists());
+        for d in [remote, a, b] {
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_plain_paths_come_from_a_remote() {
+        for ok in ["notes.md", "2026/jan/notes.md", ".attachments/logo.png", "a b/c (other computer).pdf"] {
+            assert!(safe_path(ok), "{ok}");
+        }
+        for bad in ["", "..", "../x.md", "a/../../x.md", "a//b.md", "./x.md", "a/./x.md", "/etc/x", "a\\..\\x.md", ".simplesaurus/org", "a/.simplesaurus/x", "a/"] {
+            assert!(!safe_path(bad), "{bad}");
         }
     }
 

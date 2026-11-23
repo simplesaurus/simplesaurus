@@ -59,8 +59,9 @@ async fn ensure_repo(root: &Path, name: &str) -> Result<(), String> {
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).into_owned());
     }
-    // Keep everything: no pruning or rewriting from the client side.
-    for (k, v) in [("receive.denyNonFastForwards", "true"), ("receive.denyDeletes", "true"), ("core.logAllRefUpdates", "true")] {
+    // Keep everything: no pruning or rewriting from the client side. Check
+    // what is pushed, so a malformed tree (a ".." entry, say) is refused.
+    for (k, v) in [("receive.denyNonFastForwards", "true"), ("receive.denyDeletes", "true"), ("core.logAllRefUpdates", "true"), ("receive.fsckObjects", "true")] {
         let _ = Command::new("git").arg("--git-dir").arg(&repo).args(["config", k, v]).output().await;
     }
     Ok(())
@@ -154,5 +155,15 @@ mod tests {
         let r = super::cgi_response(b"Status: 404 Not Found\r\nContent-Type: text/plain\r\n\r\nnope");
         assert_eq!(r.status(), 404);
         assert_eq!(r.headers()["content-type"], "text/plain");
+    }
+
+    #[tokio::test]
+    async fn new_repositories_check_what_is_pushed() {
+        let root = std::env::temp_dir().join(format!("simplesaurus-server-fsck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        super::ensure_repo(&root, "org.git").await.unwrap();
+        let out = std::process::Command::new("git").arg("--git-dir").arg(root.join("org.git")).args(["config", "receive.fsckObjects"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "true");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
