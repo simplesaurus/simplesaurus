@@ -449,17 +449,24 @@ export async function renderHome(app: HTMLElement) {
         searchWrap,
         h("div", { class: "app-bar-end", dataset: { tauriDragRegion: "" } }, guideButton(), settingsButton(), windowControls()),
       ),
+      // Everything below the bar scrolls; the bar and the trash stay put
+      // because they're outside it (sticky or fixed over a scrolling area
+      // flickered in WebKitGTK while scrolling).
       h(
-        "section",
-        { class: "start-band" },
+        "div",
+        { class: "home-scroll" },
         h(
-          "div",
-          { class: "band-inner" },
-          h("div", { class: "band-head" }, h("h2", { textContent: "Start a new document" }), newTemplate),
-          h("div", { class: "template-strip" }, templateCard(null), ...stripTemplates(templates).map(templateCard), galleryCard(templates)),
+          "section",
+          { class: "start-band" },
+          h(
+            "div",
+            { class: "band-inner" },
+            h("div", { class: "band-head" }, h("h2", { textContent: "Start a new document" }), newTemplate),
+            h("div", { class: "template-strip" }, templateCard(null), ...stripTemplates(templates).map(templateCard), galleryCard(templates)),
+          ),
         ),
+        recent,
       ),
-      recent,
       bin,
     );
   app.replaceChildren(lastHome);
