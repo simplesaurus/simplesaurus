@@ -24,7 +24,7 @@ Simplesaurus is a Markdown editor with a word-processor interface. There is no s
 
 These rules apply throughout:
 
-1. **A document is one `.md` file.** There is no database or sidecar file.
+1. **A document is one `.md` file.** Its text, notes, suggestions and citations are all in it. There is no database; the hidden folders in the library (section 2.1) hold attachments, images, history and records the app can rebuild.
 2. **Files read correctly anywhere.** Simplesaurus keeps its own data in HTML comments, which GitHub, VS Code, Obsidian and other Markdown viewers don't display.
 3. **The folder is the source of truth.** The app watches the library folder and shows changes made by other programs, including the `simplesaurus` command.
 
@@ -48,6 +48,10 @@ These rules apply throughout:
 | `<library>/Templates/*.md` | Templates. |
 | `<library>/.trash/` | Deleted documents, templates and folders, until restored or deleted for good in the app. `.index.json` records where each came from. |
 | `<library>/.simplesaurus-open` | A request from `simplesaurus open`. The app opens the named document and removes the file. |
+| `<library>/.attachments/` | Attached files and the text read from each (section 6). |
+| `<folder>/images/` | Images from this computer, beside the documents that use them (section 4.6). |
+| `<library>/.simplesaurus/` | Version history (section 16), and the organisation's shared folder's history and clashes (section 17). |
+| `<library>/.simplesaurus-pages/` | Where each document's pages start, for `simplesaurus pages`. Rebuilt whenever the document is laid out on pages. |
 
 The library defaults to `Simplesaurus` in your Documents folder (set by `XDG_DOCUMENTS_DIR`), or `~/Simplesaurus` without one. Change it in **Settings → General**. This doesn't move any files.
 
@@ -59,7 +63,7 @@ A document's file name is made from its title:
 - **The name** is the title in lower case, with each run of characters other than letters and digits replaced by one `-`. It is cut to 60 characters. "Spike: Redis vs. Valkey!" becomes `spike-redis-vs-valkey.md`. A title with no letters or digits gives `untitled.md`.
 - **Clashes** get a number: `notes.md`, `notes-2.md`, `notes-3.md`.
 - **Renaming.** A save that changes the title writes the file, then renames it to match.
-- **Ids.** A document's id is its file name. A template's id is `Templates/<name>`.
+- **Ids.** A document's id is its path in the library: `notes.md`, or `2026/notes.md` in a folder. A template's id is `Templates/<name>`.
 
 ### 2.3 Templates
 
@@ -127,9 +131,9 @@ Simplesaurus has 25 built-in templates in three groups:
 └────────┘               └─────────┘       └──────┘   └─────────┘
 ```
 
-- **Saving is automatic.** The document is saved as Markdown 600 ms after you stop typing. **Ctrl+S** saves at once. Leaving or switching documents, or closing the window, saves any pending change first.
+- **Saving is automatic.** The document is saved as Markdown less than a second after you stop typing. **Ctrl+S** saves at once. Leaving or switching documents, or closing the window, saves any pending change first.
 - **Before writing**, Simplesaurus moves its hidden blocks (diagram sources, archived links, page layout) to the end of the file, so the body stays readable in other tools.
-- **Outside changes.** If the open document's file changes on disk and you have no unsaved edits, the editor reloads it at the same scroll position. It shows "Updated with changes made outside Simplesaurus". If you have unsaved edits, they are kept and a message says the file changed. Simplesaurus doesn't reload for its own saves.
+- **Outside changes.** If the open document's file changes on disk and you have no unsaved edits, the editor reloads it at the same scroll position. It shows "Updated with changes made outside Simplesaurus". If you have unsaved edits, the outside change is merged with them: "Changes made outside Simplesaurus were merged with yours". Where both changed the same words, your text stays and the outside change shows as a suggestion, and the clashes open to resolve (section 17). Simplesaurus doesn't reload for its own saves.
 - **Deleting** (**⋮ → Move to trash**) moves the file to `.trash/`. **Restore** in the trash puts it back (section 2.4).
 
 ## 4. Editing
@@ -175,7 +179,7 @@ Right-click a cell to insert rows and columns, delete them, align a column, or d
 
 ### 4.4 Read-only documents
 
-This documentation is the only read-only document. Editing tools are hidden and typing is ignored. It is not saved or spell-checked. **⋮ → Copy as Markdown** works.
+This documentation is read-only, and so are documents you can only view: in the organisation's shared folder with the view role, or opened as a viewer through a share link. They show a **Viewing** badge. Editing tools are hidden and typing is ignored. This documentation is not saved or spell-checked. **⋮ → Copy as Markdown** works.
 
 ### 4.5 Word count
 
@@ -201,24 +205,24 @@ By default the count includes your text and in-text citations and leaves out the
 
 ## 5. Find and replace
 
-**Ctrl+F** or **Ctrl+H** opens the find bar over the document, with its replace field. **⇄** hides the replace field until you show it again. Selected text is searched for at once.
+**Ctrl+F**, **Ctrl+H** or **Ctrl+Alt+F** opens the find bar over the document, with its replace field. **⇄** hides the replace field until you show it again. Selected text is searched for at once.
 
 - **Results:** matches are highlighted and counted ("2 of 7"). **Enter** goes to the next match, **Shift+Enter** to the previous one, and **Esc** closes the bar.
 - **Options**, remembered between documents:
   - **Aa** matches case.
   - **ab** matches whole words only.
   - **.\*** searches by regular expression. The replacement can use `$1`, `$2` and `$&`.
-  - **≈ Fuzzy** ignores typos, accents and spelling variants: "recieve" finds "receive", "cafe" finds "café", "anonymisation" finds "anonymization". It allows one mistake per five letters. Two swapped letters count as one mistake. Words shorter than four letters must match exactly.
-- **Always:** curly and straight quotes and dashes match each other.
+  - **≈ Fuzzy** ignores typos, accents and spelling variants: "recieve" finds "receive", "cafe" finds "café", "anonymisation" finds "anonymization". It allows one mistake per five letters, at most three, and ignores case even with **Aa** on. Two swapped letters count as one mistake. Words shorter than four letters must match exactly.
+- **Always, except with .\*:** curly and straight quotes and dashes match each other.
 - **Replace** changes the current match. **Replace all** changes every match, and one **Ctrl+Z** undoes it. In Suggesting mode, replacements become suggestions.
 - **Never matched or replaced:** citations and hidden metadata.
 
 ## 6. Attachments
 
-Attach files such as an assignment brief, marking rubric or reading to a document. The **paperclip** in the top bar opens the attachments panel on the left. Its badge counts the document's attachments.
+Attach files such as an assignment brief, marking rubric or reading to a document. The **paperclip** at the bottom left of the document opens the attachments panel on the left. Its badge counts the document's attachments.
 
 - **Adding:** **Attach a file…**, **+**, or drop files on the open panel.
-- **The assignment brief** is the first file, or one named like a brief ("brief", "assignment", "task"). The panel opens it first. **⋮ → Mark as the assignment brief** changes it.
+- **The assignment brief** is the first file, or one named like a brief ("brief", "assignment", "task", "instructions"). The panel opens it first. **⋮ → Mark as the assignment brief** changes it.
 - **What shows:**
   - **PDFs:** page by page, with text you can select and copy.
   - **Word (.docx):** with its headings, lists and tables.
@@ -298,7 +302,7 @@ Click an underlined sentence to see why it was flagged:
 - **Cite…** opens the citation window with the cursor at the end of the sentence. Once cited, the underline goes.
 - **Not a claim** stops flagging that sentence. The file records this in a hidden `<!-- simplesaurus:not-claims … -->` block at the end, which exports leave out. Changing the sentence brings the flag back.
 
-The bar at the bottom counts the sentences left. **Next** steps through them and **Done** ends the check. The check runs on this computer with fixed rules, so it misses claims that read like ordinary sentences. `simplesaurus check` lists the same sentences, and `simplesaurus not-claim` marks one.
+The bar at the bottom counts the sentences left. **Next** steps through them and **Done** ends the check. The check runs on this computer with fixed rules, which miss claims that read like ordinary sentences. With **Citation prediction** on (section 19), a local model also reads the sentences the rules passed, and the bar shows its progress. `simplesaurus check` lists the same sentences, and `simplesaurus not-claim` marks one.
 
 ## 8. Figures
 
@@ -309,7 +313,7 @@ A figure is an image from a source with a numbered caption and a credit line, in
 - Its details, hidden: `<!-- simplesaurus:figure fig-request-latency-cache source=valkey adapted original=https://example.com/latency.png -->`
 
 - **Adding:** right-click → **Add figure…**, the **Figure** button in the formatting bar, or **/** then *Figure from a source*. Paste the address of an image, or of its page and then pick an image. Right-clicking a link offers **Make figure from this link…**.
-- **The image is the Internet Archive's copy**, so it can't change or disappear. It goes through the public-link check (section 12.2) and a confirmation first. If the archive doesn't have it yet, Simplesaurus archives it. Simplesaurus doesn't store images locally, so images from non-public pages can't be figures.
+- **The image is the Internet Archive's copy**, so it can't change or disappear. It goes through the public-link check (section 12.2) and a confirmation first. If the archive doesn't have it yet, Simplesaurus archives it. Figures never use a copy on this computer, so images from non-public pages can't be figures (an image from this computer can go in as an ordinary image, section 4.6).
 - **The credit line** reads "From *Title*, Author (Year)". With *Adapted* ticked (cropped, redrawn, or only part of the data) it reads "Adapted from…". The author and year are a narrative citation, so they follow the citation style and the source appears in the reference list. Publishing someone else's figure may still need the copyright holder's permission.
 - **Numbers are automatic.** Figures are numbered in order. Adding, removing or moving one renumbers all captions and references.
 - **Referring to a figure:** type **[^** and pick it from the list of sources and figures. The text reads "Figure 2" and is stored as `Figure 2<!--fig: id-->`. A reference to a removed figure reads "Figure ?".
@@ -339,7 +343,7 @@ Diagrams are drawn with Unicode box-drawing characters in a fenced `text` code b
 
 ## 10. Notes and suggested edits
 
-The mode switch in the top bar selects **Editing** or **Suggesting**. In Editing, changes apply directly. In Suggesting, each insertion and deletion is recorded as a suggestion. In either mode, right-click selected text for **Add note** (**Ctrl+Alt+M**), **Suggest an edit…** and **Suggest deleting**.
+The mode switch in the top bar selects **Editing** or **Suggesting**. In Editing, changes apply directly. In Suggesting, each insertion and deletion is recorded as a suggestion. In either mode, select text and use the note button in the top bar, or right-click for **Add note** (**Ctrl+Alt+M**), **Suggest an edit…** and **Suggest deleting**.
 
 | In the editor | In the file |
 | --- | --- |
@@ -347,7 +351,7 @@ The mode switch in the top bar selects **Editing** or **Suggesting**. In Editing
 | Deleted text, red and struck through | `<!--del-->deleted text<!--/del-->` |
 | A note on some text, highlighted | `<!--note: the note-->text<!--/note-->` |
 
-- **Cards** for notes and suggestions appear beside the page, level with their text. **✓** accepts a suggestion or resolves a note. **✕** rejects it. **⋮ → Accept all / Reject all** acts on all suggestions.
+- **Cards** for notes and suggestions appear beside the page, level with their text. **✓** accepts a suggestion and **✕** rejects it. A note's card has **✓** to resolve it, and buttons to edit or delete it. **⋮ → Accept all / Reject all** acts on all suggestions.
 - **Narrow windows and book layout:** when there's no room beside the page, the cards move into a panel that slides out from a tab on the right edge.
 - **In other viewers** the document shows as it was before the suggestions. Comments are hidden, deleted text still shows, and insertions don't.
 - **Encoding:** `--` inside a note or insertion is written as `-&#45;` so it can't end the comment early. A marker at the start of a line is preceded by a zero-width space (U+200B), so other Markdown tools don't treat the line as an HTML block.
@@ -359,7 +363,7 @@ Checking uses Harper, an open-source checker compiled to WebAssembly and run in 
 - **Red underline:** correctness (spelling, grammar, punctuation, agreement, capitalisation, word order).
 - **Blue underline:** clarity and style (repetition, wordiness, word choice).
 - **Resting on an underline** for 450 ms opens a card with the explanation, up to four fixes and **Ignore** (for this session). Spelling cards also offer **Add to dictionary**, which takes any word-like term, including identifiers such as `utf8` or `jsonb`.
-- **Right-clicking an underline** puts the same choices at the top of the menu: the fixes, **Add to dictionary** and **Ignore**.
+- **Right-clicking an underline** puts the same choices at the top of the menu: up to three fixes, **Add to dictionary** and **Ignore**.
 - **Settings → Writing → Dictionary** lists the words you've added. Remove one with ✕. Type words to add them, several at once, separated by spaces.
 - **Not checked:** code blocks, inline code, diagrams, reference definitions, web addresses, text suggested for deletion.
 - **Names** aren't marked as misspelt: words with capitals inside them (DataMasque, PostgreSQL), all-capital acronyms, words with digits or underscores, capitalised words in mid-sentence (Informix), and a capitalised word at the start of a sentence that the document uses as a name elsewhere. Lower-case words are always checked. Use **Add to dictionary** for anything else.
@@ -379,6 +383,10 @@ Checking uses Harper, an open-source checker compiled to WebAssembly and run in 
 | Citation lookup without Citoid | A normal request for the page | The page's own server |
 | Citing an internal address (Jira, Confluence, private network) | Nothing: the entry is made from the address alone | — |
 | Spelling and grammar, diagrams, saving, code citations | Nothing | — |
+| The Live source view (section 7.1) | A normal visit to the cited page, as in a browser | The page's own server |
+| Update checks (section 18; off in copies built without an update address) | A request for the list of releases, once a day | The update server the release was built with |
+| Local AI model downloads (section 19) | Requests for the model files, when you download one | Hugging Face |
+| Syncing (section 16.2) and the organisation's shared folder (section 17) | Your library's history, or the shared folder's | The remote or server you set up |
 
 ### 12.2 The public-link check
 
@@ -433,7 +441,7 @@ A copy saved to the Internet Archive is public and effectively permanent. Simple
 | Address | Non-web schemes; a username or password in the address; parameters such as `token`, `key`, `signature`, `sig`, `session`, `code` and AWS, Google Cloud and Azure signed-link parameters; `localhost`, single-word hosts, and `.local`, `.internal`, `.corp`, `.lan` and similar domains; private IP addresses |
 | Workspace apps | Jira and Confluence (`atlassian.net`), Slack, Notion, Linear, Trello, Asana, monday.com, ClickUp, Airtable, Coda, Zendesk, ServiceNow, Salesforce, HubSpot, Teams, Outlook, Gmail, Google Calendar, the AWS, Azure and Google Cloud consoles, Datadog, Sentry, Grafana Cloud |
 | DNS | A host that doesn't resolve, or resolves to any private address: 10/8, 172.16/12, 192.168/16, 100.64/10 (carrier-grade NAT and Tailscale), loopback, link-local, IPv6 unique-local and link-local |
-| Anonymous fetch | Runs without cookies and follows up to six redirects, re-checking each. Blocks on a 401, 403 or 407 response, any other error status, a redirect to a sign-in page (Okta, Microsoft, Google, Atlassian, Auth0, OneLogin, Duo, Ping, JumpCloud, or paths such as `/login` and `/sso`), or a `noarchive`, `noindex` or `none` robots instruction |
+| Anonymous fetch | Runs without cookies and follows up to five redirects, re-checking each. Blocks on a 401, 403 or 407 response, any other error status, a redirect to a sign-in page (Okta, Microsoft, Google, Atlassian, Auth0, OneLogin, Duo, Ping, JumpCloud, or paths such as `/login` and `/sso`), or a `noarchive`, `noindex` or `none` robots instruction |
 
 Two results are not blocked but need an extra confirmation: a page containing a password field, and a share link (Google Docs and Drive, Dropbox, OneDrive, SharePoint, Box, published Notion pages, GitHub gists, HackMD, Loom, WeTransfer, Pastebin, Figma, Miro). Every link that passes shows its exact address before it is sent.
 
