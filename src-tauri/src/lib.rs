@@ -46,19 +46,27 @@ pub(crate) static COMMITTER: std::sync::LazyLock<history::Committer> = std::sync
 
 /// Commit the library's changes now, if version history is on.
 fn commit_history() -> Result<Option<String>, String> {
+    commit_history_if(false)
+}
+
+/// Commit the library's changes now; `force`: even with version history
+/// off (Restore keeps the text it replaces).
+fn commit_history_if(force: bool) -> Result<Option<String>, String> {
     let _one = lock(&HISTORY);
-    let config = read_config();
-    if config["history"].as_bool() == Some(false) {
+    commit_library(&read_config(), &library_dir()?, force)
+}
+
+fn commit_library(config: &serde_json::Value, root: &std::path::Path, force: bool) -> Result<Option<String>, String> {
+    if !force && config["history"].as_bool() == Some(false) {
         return Ok(None);
     }
     let author = config["shareName"].as_str().unwrap_or("").to_owned();
-    let root = library_dir()?;
     // The organisation's folder has its own history (history.rs).
-    let org = match history::Hist::org(&root) {
+    let org = match history::Hist::org(root) {
         Some(h) => history::commit_at(&h, &author)?,
         None => None,
     };
-    Ok(history::commit(&root, &author)?.or(org))
+    Ok(history::commit(root, &author)?.or(org))
 }
 
 /// Sync the organisation's shared folder with the server, if this library
@@ -97,10 +105,11 @@ fn history_set_remote(url: String) -> Result<(), String> {
     sync::set_remote(&library_dir()?, &url)
 }
 
-/// Commit now: when a document is closed, and before the app quits.
+/// Commit now: when a document is closed, and before the app quits; with
+/// `force`, before Restore, even with version history off.
 #[tauri::command(async)]
-fn history_commit() -> Result<Option<String>, String> {
-    commit_history()
+fn history_commit(force: Option<bool>) -> Result<Option<String>, String> {
+    commit_history_if(force.unwrap_or(false))
 }
 
 /// A document's versions, newest first (following renames and moves).
@@ -444,3 +453,22 @@ pub fn run() {
         .expect("error while running Simplesaurus");
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_keeps_a_version_even_with_history_off() {
+        let root = std::env::temp_dir().join(format!("simplesaurus-restore-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("notes.md"), "# Notes\n\nToday's text.\n").unwrap();
+        let off = serde_json::json!({ "history": false });
+        assert_eq!(commit_library(&off, &root, false).unwrap(), None, "off: nothing kept");
+        assert!(commit_library(&off, &root, true).unwrap().is_some(), "forced: a version kept");
+        let versions = history::versions(&history::Hist::library(&root), "notes.md", 10).unwrap();
+        assert_eq!(versions.len(), 1);
+        fs::remove_dir_all(&root).unwrap();
+    }
+}

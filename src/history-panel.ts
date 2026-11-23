@@ -3,7 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { closePanel, openPanel, panelOn } from "./side-panel";
-import { el, placeholder } from "./ui";
+import { el, errorText, placeholder } from "./ui";
 
 export interface Version {
   id: string;
@@ -105,8 +105,13 @@ export async function openHistoryPanel(id: string, current: () => string, restor
   const show = async (v: Version, row: HTMLElement, latest: boolean) => {
     list.querySelectorAll(".history-row").forEach((r) => r.classList.toggle("active", r === row));
     view.replaceChildren(el("div", "source-loading", "Loading…"));
-    const old = await invoke<string>("history_read", { version: v.id, path: v.path }).catch((e) => String(e));
+    const old = await invoke<string>("history_read", { version: v.id, path: v.path }).catch((e) => ({ failed: errorText(e) }));
     if (panel !== p) return;
+    // Not readable: say so, with nothing to restore.
+    if (typeof old !== "string") {
+      view.replaceChildren(el("p", "history-empty", `Couldn't read this version: ${old.failed} Try another version.`));
+      return;
+    }
     const lines = diffLines(visible(old), visible(current()));
     const changed = lines.filter((l) => l.kind !== "same").length;
     const bar = el("div", "history-bar");

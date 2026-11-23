@@ -412,10 +412,11 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         if (hosting) return toast("Stop sharing before restoring an earlier version");
         await flush();
         if (saves.failed) return toast(`Not restored: this document's latest changes aren't saved yet (${saves.failed})`);
-        // The text as it is now is saved as a version first, so restoring
-        // never loses anything: if that fails, nothing is restored.
+        // The text as it is now is saved as a version first (even with
+        // version history off), so restoring never loses anything: if that
+        // fails, nothing is restored.
         try {
-          await invoke("history_commit");
+          await invoke("history_commit", { force: true });
         } catch (e) {
           return toast(`Not restored: the current text couldn't be saved to the history first (${errorText(e)})`);
         }

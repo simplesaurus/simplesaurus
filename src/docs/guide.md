@@ -523,7 +523,7 @@ Simplesaurus keeps a history of the library. It saves a version a minute after y
 
 - **Version history…** in a document's ⋮ menu lists its versions, newest first. Each shows when it was saved, what changed ("Edited Caching notes", "Moved January report to 2026") and who. The name is the one from the Share dialog, with "with an agent" when the `simplesaurus` command made the change. Renames and moves keep a document's history.
 - **Choosing a version** shows the changes since it: added text in green, removed text in red. Long unchanged stretches are collapsed.
-- **Restore this version** puts it back. The text it replaces is saved as a version first. Stop sharing first if the document is shared.
+- **Restore this version** puts it back. The text it replaces is saved as a version first, even with version history turned off. Stop sharing first if the document is shared.
 - The history is a git repository in the library's hidden `.simplesaurus/history.git` folder, with the library as its working folder. It is not named `.git`, so it doesn't clash with a library inside your own git repository. The trash and hidden files aren't included, except attachments (`.attachments/`), which are kept and synced like documents. Git doesn't need to be installed.
 - **Settings → History & sync → Keep version history** turns it off.
 
