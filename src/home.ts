@@ -4,7 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { h, iconButton, toast, showMenu, confirm, whenPointerRests } from "./ui";
 import { ICON } from "./icons";
-import { openSettings, prepareSettings, setSortBy, settings } from "./settings";
+import { docMoved, openSettings, prepareSettings, setSortBy, settings } from "./settings";
 import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
 import { makeDraggable } from "./card-drag";
@@ -132,6 +132,7 @@ export async function newDocument(template: string | null, asTemplate = false) {
 export async function trash(id: string, what: string) {
   if (inShared(id) && !(await everyoneAgrees("trash", homeDocs.find((d) => d.id === id)?.title ?? "this document"))) return;
   await invoke("delete_doc", { id });
+  void docMoved(id, null);
   toast(`${what} moved to the trash`);
   void nav.home();
 }
@@ -225,6 +226,7 @@ async function renameFolder(folder: string, anchor: HTMLElement) {
   if (!to) return;
   try {
     const path = await invoke<string>("rename_folder", { path: folder, name: to });
+    void docMoved(folder, path);
     // The chosen folder (or one inside it) follows the rename.
     const cur = currentFolder();
     if (cur === folder || cur.startsWith(`${folder}/`)) setCurrentFolder(path + cur.slice(folder.length));
@@ -240,6 +242,7 @@ async function deleteFolder(folder: string, count: number) {
   if (!ok) return;
   try {
     await invoke("delete_folder", { path: folder });
+    void docMoved(folder, null);
     if (currentFolder() === folder || currentFolder().startsWith(`${folder}/`)) setCurrentFolder(folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "");
     toast(`${folderName(folder)} moved to the trash`);
   } catch (e) {
@@ -268,7 +271,7 @@ async function moveTo(id: string, folder: string) {
   const title = homeDocs.find((d) => d.id === id)?.title ?? "this document";
   if (inShared(id) !== inShared(folder) && !(await everyoneAgrees(inShared(folder) ? "into" : "out", title))) return;
   try {
-    await invoke("move_doc", { id, folder });
+    void docMoved(id, await invoke<string>("move_doc", { id, folder }));
     toast(folder ? `Moved to ${folder}` : "Moved out of its folder");
   } catch (e) {
     toast(String(e));

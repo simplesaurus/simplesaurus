@@ -62,6 +62,26 @@ pub fn list(root: &Path) -> Vec<Record> {
     out
 }
 
+/// A document's path changed from `from` to `to` (or a folder's: every
+/// document inside follows). `to` None: it is gone for good. Best effort:
+/// a record that can't be moved stays where it was.
+pub fn moved(root: &Path, from: &str, to: Option<&str>) {
+    let inside = |p: &str| p == from || p.strip_prefix(from).is_some_and(|rest| rest.starts_with('/'));
+    for r in list(root).into_iter().filter(|r| inside(&r.path)) {
+        let old = r.path.clone();
+        if let Some(to) = to {
+            let path = format!("{to}{}", &old[from.len()..]);
+            let mut moved = get(root, &path).filter(|_| path != old).unwrap_or(Record { path: path.clone(), clashes: Vec::new(), ..r.clone() });
+            moved.clashes.extend(r.clashes);
+            let json = serde_json::to_string_pretty(&moved).unwrap_or_default();
+            if path == old || write_atomic(&file(root, &path), json).is_err() {
+                continue;
+            }
+        }
+        clear(root, &old);
+    }
+}
+
 /// The clashes in `path` are dealt with.
 pub fn clear(root: &Path, path: &str) {
     let _ = fs::remove_file(file(root, path));

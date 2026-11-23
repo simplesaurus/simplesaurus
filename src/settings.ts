@@ -1,6 +1,7 @@
 // Preferences, stored by the backend in ~/.config/simplesaurus/config.json.
 
 import { inOrder } from "./in-order";
+import { moveAttachmentFlags, movedKeys } from "./doc-moves";
 import { confirm, el, onPress, openOverlay } from "./ui";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -81,8 +82,19 @@ export async function recordOpened(id: string, from?: string) {
   if (from && from !== id) {
     opened[id] = opened[from] ?? Date.now();
     delete opened[from];
+    moveAttachmentFlags(from, id);
   } else opened[id] = Date.now();
   await update({ opened });
+}
+
+/** A document, or a folder with everything in it, moved from `from` to
+ *  `to`, or went to the trash (null): what is remembered under its id
+ *  (when it was last opened, its attachments panel) follows it. */
+export async function docMoved(from: string, to: string | null) {
+  if (from === to) return;
+  moveAttachmentFlags(from, to);
+  const opened = movedKeys(settings.opened, from, to);
+  if (opened) await update({ opened });
 }
 
 export async function setSortBy(sortBy: Settings["sortBy"]) {

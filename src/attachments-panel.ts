@@ -8,10 +8,9 @@ import type { EditorView } from "@milkdown/kit/prose/view";
 import { onAttachmentsChange, readAttachments, setAttachments, type Attachment } from "./attachments";
 import { el, nextPaint, placeholder } from "./ui";
 import { closePanel, openPanel } from "./side-panel";
-
+import { ATTACHMENTS_OPEN } from "./doc-moves";
 
 const WIDTH_KEY = "simplesaurus:attach-width";
-const OPEN_KEY = "simplesaurus:attach-open";
 const isGuest = () => document.documentElement.classList.contains("guest");
 
 const ext = (path: string) => path.split(".").pop()?.toLowerCase() ?? "";
@@ -101,10 +100,10 @@ export function closeAttachments(docId?: string) {
 
 function remember(docId: string, open: boolean) {
   try {
-    const all = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}");
+    const all = JSON.parse(localStorage.getItem(ATTACHMENTS_OPEN) ?? "{}");
     if (open) all[docId] = true;
     else delete all[docId];
-    localStorage.setItem(OPEN_KEY, JSON.stringify(all));
+    localStorage.setItem(ATTACHMENTS_OPEN, JSON.stringify(all));
   } catch {
     /* not remembered */
   }
@@ -113,7 +112,7 @@ function remember(docId: string, open: boolean) {
 /** Was the panel open the last time this document was? */
 export function wasOpen(docId: string): boolean {
   try {
-    return !!JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}")[docId];
+    return !!JSON.parse(localStorage.getItem(ATTACHMENTS_OPEN) ?? "{}")[docId];
   } catch {
     return false;
   }

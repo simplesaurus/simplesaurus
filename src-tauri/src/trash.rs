@@ -66,9 +66,16 @@ pub fn put(root: &Path, original: &str) -> Result<(), String> {
         n += 1;
     }
     fs::rename(root.join(original), trash.join(&name)).map_err(|e| e.to_string())?;
+    crate::library::side_files_moved(root, original, Some(&in_trash(&name)));
     let mut index = read_index(root);
     index.insert(name, Entry { original: original.to_owned(), deleted: secs * 1000 });
     write_index(root, &index)
+}
+
+/// An item's path in the library, which its side files follow it to
+/// (`library::side_files_moved`).
+fn in_trash(name: &str) -> String {
+    format!("{DIR}/{name}")
 }
 
 fn count_docs(dir: &Path) -> usize {
@@ -141,15 +148,18 @@ pub fn restore(root: &Path, name: &str) -> Result<String, String> {
         crate::library::free_name(&dir, leaf.trim_end_matches(".md"), None)
     };
     fs::rename(&from, dir.join(&target)).map_err(|e| e.to_string())?;
+    let to = if parent.is_empty() { target } else { format!("{parent}/{target}") };
+    crate::library::side_files_moved(root, &in_trash(name), Some(&to));
     index.remove(name);
     write_index(root, &index)?;
-    Ok(if parent.is_empty() { target } else { format!("{parent}/{target}") })
+    Ok(to)
 }
 
 /// Delete an item for good.
 pub fn purge(root: &Path, name: &str) -> Result<(), String> {
     let path = item(root, name)?;
     if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) }.map_err(|e| e.to_string())?;
+    crate::library::side_files_moved(root, &in_trash(name), None);
     let mut index = read_index(root);
     index.remove(name);
     write_index(root, &index)

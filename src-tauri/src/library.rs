@@ -367,6 +367,7 @@ fn rename_folder_in(root: &Path, path: &str, name: &str) -> Result<String, Strin
         return Err(format!("There is already a folder called {name} there."));
     }
     fs::rename(root.join(&path), root.join(&to)).map_err(|e| e.to_string())?;
+    side_files_moved(root, &path, Some(&to));
     Ok(to)
 }
 
@@ -414,6 +415,7 @@ fn move_doc_in(root: &Path, id: &str, folder: &str) -> Result<String, String> {
         write_atomic(&to, moved)?;
     }
     images::tidy(root, &old);
+    side_files_moved(root, id, Some(&to_id));
     Ok(to_id)
 }
 
@@ -546,18 +548,46 @@ pub(crate) fn free_name(dir: &Path, slug: &str, current: Option<&str>) -> String
     }
 }
 
+/// Where the page maps are, one `<id with / as __>.json` per document.
+const PAGE_MAPS: &str = ".simplesaurus-pages";
+
 /// The app's page layout of a document (see main.ts), for `simplesaurus pages`:
 /// in the library's hidden .simplesaurus-pages folder.
 #[tauri::command(async)]
 pub fn save_page_map(id: String, json: String) -> Result<(), String> {
     doc_path(&id)?; // a valid document id
-    let dir = library_dir()?.join(".simplesaurus-pages");
+    let dir = library_dir()?.join(PAGE_MAPS);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(format!("{}.json", id.replace('/', "__")));
     if fs::read_to_string(&file).ok().as_deref() == Some(json.as_str()) {
         return Ok(());
     }
     write_cache(&file, json)
+}
+
+/// A document's files kept beside it under its path (clashes waiting, in
+/// `.simplesaurus/conflicts/`; its page map) follow it when its path
+/// changes: a new title, a move, its folder renamed, the trash and back.
+/// `from` and `to` are a document's ids or a folder's paths (everything
+/// inside follows); `to` None: it is gone for good. Never fails what moved
+/// the document: a side file that can't follow is left where it was.
+pub(crate) fn side_files_moved(root: &Path, from: &str, to: Option<&str>) {
+    if Some(from) == to {
+        return;
+    }
+    crate::conflicts::moved(root, from, to);
+    let dir = root.join(PAGE_MAPS);
+    let (from, to) = (from.replace('/', "__"), to.map(|t| t.replace('/', "__")));
+    let Ok(entries) = fs::read_dir(&dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(stem) = name.strip_suffix(".json") else { continue };
+        let Some(rest) = stem.strip_prefix(&from).filter(|r| r.is_empty() || r.starts_with("__")) else { continue };
+        let _ = match &to {
+            Some(to) => fs::rename(e.path(), dir.join(format!("{to}{rest}.json"))),
+            None => fs::remove_file(e.path()),
+        };
+    }
 }
 
 /// Kept documents (shared through a server and kept open while their owner
@@ -721,6 +751,7 @@ fn save_doc_in(root: &Path, id: &str, content: String, base: Option<&str>) -> Re
     staged.finish()?;
     if new != old {
         fs::rename(&old, &new).map_err(|e| e.to_string())?;
+        side_files_moved(root, id, Some(&new_id));
     }
     Ok(Saved { id: new_id, found: None })
 }
@@ -858,6 +889,51 @@ mod folder_tests {
         assert!(d.join("Work/plan.md").exists());
         assert_eq!(rename_folder_in(&d, "Work", "Office").unwrap(), "Office");
         assert!(d.join("Office/plan-2.md").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn side_files_follow_a_document_wherever_it_goes() {
+        let d = library("side");
+        let map = |id: &str| d.join(".simplesaurus-pages").join(format!("{}.json", id.replace('/', "__")));
+        // Clashes waiting and a page map, for a document and one beside it.
+        let note = |id: &str| {
+            let clash = crate::merge::Clash { base: "b".into(), ours: "o".into(), theirs: "t".into(), merged: id.into() };
+            crate::conflicts::record(&d, id, "Sam", vec![clash]).unwrap();
+            fs::create_dir_all(d.join(".simplesaurus-pages")).unwrap();
+            fs::write(map(id), id).unwrap();
+        };
+        let has = |id: &str| crate::conflicts::get(&d, id).map(|r| r.path) == Some(id.to_owned()) && map(id).exists();
+        let gone = |id: &str| crate::conflicts::get(&d, id).is_none() && !map(id).exists();
+        fs::write(d.join("plan.md"), "# Plan\n").unwrap();
+        fs::write(d.join("other.md"), "# Other\n").unwrap();
+        note("plan.md");
+        note("other.md");
+
+        // A new title.
+        assert_eq!(save_doc_in(&d, "plan.md", "# Goals\n".into(), Some("# Plan\n")).unwrap().id, "goals.md");
+        assert!(has("goals.md") && gone("plan.md"), "after a new title");
+        // Into a folder.
+        assert_eq!(move_doc_in(&d, "goals.md", "Work").unwrap(), "Work/goals.md");
+        assert!(has("Work/goals.md") && gone("goals.md"), "after a move");
+        // The folder renamed.
+        assert_eq!(rename_folder_in(&d, "Work", "Office").unwrap(), "Office");
+        assert!(has("Office/goals.md") && gone("Work/goals.md"), "after the folder's new name");
+        // To the trash and back, alone and in its folder.
+        crate::trash::put(&d, "Office/goals.md").unwrap();
+        assert!(gone("Office/goals.md"));
+        assert_eq!(crate::trash::restore(&d, &crate::trash::list(&d)[0].name).unwrap(), "Office/goals.md");
+        assert!(has("Office/goals.md"), "after the trash and back");
+        crate::trash::put(&d, "Office").unwrap();
+        assert!(gone("Office/goals.md"));
+        assert_eq!(crate::trash::restore(&d, &crate::trash::list(&d)[0].name).unwrap(), "Office");
+        assert!(has("Office/goals.md"), "after its folder went to the trash and back");
+        // Deleted for good: they go too. The other document's stay throughout.
+        crate::trash::put(&d, "Office").unwrap();
+        crate::trash::purge(&d, &crate::trash::list(&d)[0].name).unwrap();
+        assert_eq!(crate::conflicts::list(&d).iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["other.md"]);
+        assert_eq!(fs::read_dir(d.join(".simplesaurus-pages")).unwrap().count(), 1);
+        assert!(has("other.md"));
         fs::remove_dir_all(&d).unwrap();
     }
 }
