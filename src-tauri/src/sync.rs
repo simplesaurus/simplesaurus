@@ -176,6 +176,12 @@ pub fn sync_at(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, Str
 }
 
 fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, String> {
+    sync_steps(h, author, key, &|| {})
+}
+
+/// The sync, with `between` run once the writes are worked out and before
+/// any is checked or made (a test edits a file there, as a save would).
+fn sync_steps(h: &Hist, author: &str, key: Option<&str>, between: &dyn Fn()) -> Result<Outcome, String> {
     let root = h.work.as_path();
     let push = || git(h, key, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")]);
     history::commit_at(h, author)?;
@@ -279,6 +285,7 @@ fn sync_inner(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, Stri
         }
     }
 
+    between();
     // Edited while we were working it out? Then not now: next time. Checked
     // for every file first, and again for each one just before it's written.
     let unchanged = |path: &str| fs::read(root.join(path)).ok() == blob(&repo, &ours, path);
@@ -601,6 +608,112 @@ mod tests {
         }
         for bad in ["", "..", "../x.md", "a/../../x.md", "a//b.md", "./x.md", "a/./x.md", "/etc/x", "a\\..\\x.md", ".simplesaurus/org", "a/.simplesaurus/x", "a/"] {
             assert!(!safe_path(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_file_deleted_on_the_other_computer_goes_here_too() {
+        let (remote, a, b) = computers("deleted");
+        put(&a, "notes.md", b"# Notes\n");
+        put(&a, "plan.md", b"# Plan\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        // A deletes a document B leaves alone; B edits another, so the two merge.
+        fs::remove_file(a.join("notes.md")).unwrap();
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        put(&b, "plan.md", b"# Plan\n\nFrom B.\n");
+        let m = sync(&b, "B", None).unwrap();
+        assert_eq!(m.result, "merged", "{m:?}");
+        assert_eq!(m.changed, ["notes.md"]);
+        assert!(!b.join("notes.md").exists(), "gone from the disk");
+        let repo = history::open_at(&Hist::library(&b)).unwrap();
+        let tree = repo.head().unwrap().peel_to_tree().unwrap();
+        assert!(tree.get_path(Path::new("notes.md")).is_err(), "and from the merge");
+        assert!(tree.get_path(Path::new("plan.md")).is_ok());
+        // And it stays gone on A.
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pulled");
+        assert!(!a.join("notes.md").exists());
+        for d in [remote, a, b] {
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_document_both_computers_created_keeps_both_texts() {
+        let (remote, a, b) = computers("both-new");
+        put(&a, "notes.md", b"# Notes\n\nFrom A.\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        // B made its own notes.md before it ever synced: no common version.
+        put(&b, "notes.md", b"# Notes\n\nFrom B.\n");
+        let m = sync(&b, "B", None).unwrap();
+        assert_eq!(m.result, "merged", "{m:?}");
+        assert_eq!((m.changed.as_slice(), m.with_suggestions.as_slice()), (&["notes.md".to_owned()][..], &["notes.md".to_owned()][..]));
+        let merged = fs::read_to_string(b.join("notes.md")).unwrap();
+        assert!(merged.contains("From A.") && merged.contains("From B."), "{merged}");
+        assert!(!b.join("notes (other computer).md").exists(), "one document, not a copy");
+        let waiting = crate::conflicts::list(&b);
+        assert_eq!((waiting.len(), waiting[0].path.as_str(), waiting[0].clashes.len()), (1, "notes.md", 1), "{waiting:?}");
+        assert!(merged.contains(&waiting[0].clashes[0].merged));
+        for d in [remote, a, b] {
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_file_saved_while_a_sync_works_waits_for_the_next() {
+        let (remote, a, b) = computers("busy");
+        put(&a, "notes.md", b"# Notes\n\nOne.\n\nTwo.\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        put(&a, "notes.md", b"# Notes\n\nOne, from A.\n\nTwo.\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        put(&b, "other.md", b"# Other\n");
+        // B saves notes.md after the sync has worked out what to write.
+        let saved = b"# Notes\n\nOne.\n\nTwo, saved on B.\n";
+        let m = sync_steps(&Hist::library(&b), "B", None, &|| put(&b, "notes.md", saved)).unwrap();
+        assert_eq!((m.result.as_str(), m.changed.len()), ("busy", 0), "{m:?}");
+        assert_eq!(fs::read(b.join("notes.md")).unwrap(), saved, "the save is not written over");
+        // The next sync takes both.
+        let m = sync(&b, "B", None).unwrap();
+        assert_eq!(m.result, "merged", "{m:?}");
+        assert_eq!(fs::read_to_string(b.join("notes.md")).unwrap(), "# Notes\n\nOne, from A.\n\nTwo, saved on B.\n");
+        for d in [remote, a, b] {
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_other_computers_copies_are_numbered() {
+        let root = dir("copy-name");
+        let taken = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        assert_eq!(copy_name(&root, "brief.pdf", &taken(&[])), "brief (other computer).pdf");
+        assert_eq!(copy_name(&root, "a/brief.pdf", &taken(&["a/brief (other computer).pdf"])), "a/brief (other computer 2).pdf");
+        assert_eq!(copy_name(&root, ".env", &taken(&[])), ".env (other computer)");
+        // A name already on the disk is taken too.
+        put(&root, "a/brief (other computer).pdf", PNG);
+        put(&root, "a/brief (other computer 2).pdf", PNG);
+        assert_eq!(copy_name(&root, "a/brief.pdf", &taken(&[])), "a/brief (other computer 3).pdf");
+        fs::remove_dir_all(root).unwrap();
+
+        // Through sync: the second time both change the same file.
+        let (remote, a, b) = computers("copy-2");
+        put(&a, "logo.png", PNG);
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        for round in [1u8, 2] {
+            put(&a, "logo.png", &[PNG, &[b'a', round]].concat());
+            assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+            put(&b, "logo.png", &[PNG, &[b'b', round]].concat());
+            assert_eq!(sync(&b, "B", None).unwrap().result, "merged");
+            assert_eq!(sync(&a, "A", None).unwrap().result, "pulled");
+        }
+        assert_eq!(fs::read(b.join("logo (other computer).png")).unwrap(), [PNG, b"a\x01"].concat());
+        assert_eq!(fs::read(b.join("logo (other computer 2).png")).unwrap(), [PNG, b"a\x02"].concat());
+        assert_eq!(fs::read(b.join("logo.png")).unwrap(), [PNG, b"b\x02"].concat());
+        // (Not unwrapped: after this many fetches git can still be tidying
+        // a history in the background.)
+        for d in [remote, a, b] {
+            let _ = fs::remove_dir_all(d);
         }
     }
 
