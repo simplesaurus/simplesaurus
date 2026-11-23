@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { PRESETS, buildDocument } from "../src/print";
 
@@ -32,5 +33,62 @@ describe("sanitising a document's own HTML", () => {
     expect(doc).toContain("<mark>there</mark>");
     expect(doc).toContain('<img src="x.png">');
     expect(doc).not.toMatch(/<script|onerror|javascript:|<iframe/i);
+  });
+});
+
+describe("sanitising HTML blocks, which Markdown passes through as written", () => {
+  const build = (md: string, paper: boolean) =>
+    buildDocument(md, { title: "T", preset: "simplesaurus", paper: paper ? { name: "A4", width: 210, height: 297 } : null, authorDate: true, preview: paper });
+  /** The document's part of the page, parsed as a browser would. */
+  const docOf = (html: string) => new DOMParser().parseFromString(html, "text/html").getElementById("pl-src")!;
+  const inert = (doc: HTMLElement) => {
+    expect(doc.querySelector("script")).toBeNull();
+    for (const el of doc.querySelectorAll("*"))
+      for (const a of el.attributes) {
+        expect(a.name.toLowerCase().startsWith("on"), `${el.tagName} ${a.name}`).toBe(false);
+        expect(a.value.replace(/[\u0000-\u0020]/g, "").toLowerCase()).not.toContain("javascript:");
+      }
+  };
+  const cases: [string, string][] = [
+    ["a handler straight after a quoted attribute", '<div><img src="x.png"onerror="alert(1)"></div>\n'],
+    ["a handler straight after /", '<div><img/onerror="alert(1)" src="x.png"></div>\n'],
+    ["a listed tag inside a script tag's name", "<div>\n<scr<embed>ipt>alert(1)</scr<embed>ipt>\n</div>\n"],
+    ["an entity-encoded javascript: link", '<div><a href="&#106;avascript:alert(1)">x</a> <a href="java&#x09;script:alert(2)">y</a></div>\n'],
+  ];
+  for (const [name, md] of cases)
+    it(name, () => {
+      inert(docOf(build(md, false)));
+      inert(docOf(build(md, true)));
+    });
+  it("keeps the document's ordinary markup and addresses", () => {
+    const doc = docOf(build('<div class="note"><a href="https://e.com/a?b=1&c=2">e</a> <a href="#s">s</a> <a href="mailto:a@b.c">m</a> <img src="images/x.png" alt="x"></div>\n', false));
+    expect(doc.querySelector(".note a[href='https://e.com/a?b=1&c=2']")).not.toBeNull();
+    expect(doc.querySelector("a[href='#s']")).not.toBeNull();
+    expect(doc.querySelector("a[href='mailto:a@b.c']")).not.toBeNull();
+    expect(doc.querySelector("img[src='images/x.png'][alt=x]")).not.toBeNull();
+  });
+});
+
+describe("the page's own policy", () => {
+  it("lets only the page's own scripts run", () => {
+    for (const paper of [null, { name: "A4", width: 210, height: 297 }]) {
+      const html = buildDocument("Hi\n", { title: "T", preset: "simplesaurus", paper, authorDate: true, preview: !!paper });
+      const d = new DOMParser().parseFromString(html, "text/html");
+      const csp = d.querySelector<HTMLMetaElement>('meta[http-equiv="Content-Security-Policy"]');
+      expect(csp, "a policy").not.toBeNull();
+      // It comes before anything that could load or run.
+      expect([...d.head.children].indexOf(csp!)).toBeLessThan(2);
+      const policy = csp!.content;
+      expect(policy).not.toContain("unsafe-inline");
+      expect(policy).toMatch(/object-src 'none'/);
+      const nonce = /script-src 'nonce-([^']+)'/.exec(policy)?.[1];
+      expect(nonce).toBeTruthy();
+      for (const s of d.querySelectorAll("script:not([type='application/json'])")) expect(s.getAttribute("nonce")).toBe(nonce);
+    }
+  });
+  it("is different each time it is built", () => {
+    const n = (h: string) => /'nonce-([^']+)'/.exec(h)?.[1];
+    const o = { title: "T", preset: "simplesaurus" as const, paper: null, authorDate: true };
+    expect(n(buildDocument("a", o))).not.toBe(n(buildDocument("a", o)));
   });
 });

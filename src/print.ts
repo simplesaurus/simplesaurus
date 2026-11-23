@@ -327,10 +327,12 @@ export function buildDocument(md: string, o: PrintOptions): string {
         authorDate: o.authorDate,
       })
     : "";
+  const n = nonce();
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${n}'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(o.title)}</title>
 <style>${css}</style>
@@ -339,7 +341,7 @@ export function buildDocument(md: string, o: PrintOptions): string {
 <main class="doc" id="pl-src">
 ${body}
 </main>
-${paged ? `<script type="application/json" id="pl-cfg">${cfg.replace(/</g, "\\u003c")}</script>\n<script>${PAGINATE}</script>` : `<script>${SORT_REFERENCES}${WEB_OPENING}${WEB_FIT}</script>`}
+${paged ? `<script type="application/json" id="pl-cfg">${cfg.replace(/</g, "\\u003c")}</script>\n<script nonce="${n}">${PAGINATE}</script>` : `<script nonce="${n}">${SORT_REFERENCES}${WEB_OPENING}${WEB_FIT}</script>`}
 </body>
 </html>
 `;
@@ -348,13 +350,45 @@ ${paged ? `<script type="application/json" id="pl-cfg">${cfg.replace(/</g, "\\u0
 /** Documents may hold raw HTML (from anyone, if shared). The exported page
  *  runs its own layout script, and its preview runs inside the app, so
  *  nothing executable from the document is kept: no scripts, frames,
- *  objects or forms, no event-handler attributes, no javascript: links. */
+ *  objects or forms, no event-handler attributes, no javascript: links.
+ *  The HTML is parsed as a browser parses it (as `clean` in
+ *  attachments-panel.ts does), so the checks see what a browser would run. */
 export function sanitize(html: string): string {
-  return html
-    .replace(/<(script|style|iframe|object|embed|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/<\/?(script|iframe|object|embed|link|meta|base|form|input|button|textarea|select|frame|frameset|applet|template|noscript)\b[^>]*>/gi, "")
-    .replace(/\s(on[a-z]+|formaction|srcdoc)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/\s(href|src|xlink:href|action)\s*=\s*(["']?)\s*(javascript|vbscript|data:text\/html)[^"'>\s]*\2/gi, "");
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  // Gone with what's in them.
+  t.content.querySelectorAll("script, style, iframe, object, embed, template, noscript, frame, frameset, applet, set, animate").forEach((n) => n.remove());
+  // Gone, keeping what's in them.
+  t.content.querySelectorAll("link, meta, base, form, input, button, textarea, select").forEach((n) => n.replaceWith(...n.childNodes));
+  t.content.querySelectorAll("*").forEach((n) => {
+    for (const a of [...n.attributes]) {
+      const name = a.name.toLowerCase();
+      if (name.startsWith("on") || name === "formaction" || name === "srcdoc") n.removeAttribute(a.name);
+      else if (ADDRESSES.has(name) && !safeAddress(a.value)) n.removeAttribute(a.name);
+    }
+  });
+  return t.innerHTML;
+}
+
+const ADDRESSES = new Set(["href", "src", "xlink:href", "action", "poster", "background", "cite", "data"]);
+
+/** An address a document may link or load: one on this page or beside the
+ *  file, or a web, mail or telephone address, or an image written into it.
+ *  Browsers ignore spaces and control characters inside a scheme. */
+function safeAddress(value: string): boolean {
+  const v = value.replace(/[\u0000-\u0020]/g, "").toLowerCase();
+  const scheme = /^([a-z][a-z0-9+.-]*):/.exec(v)?.[1];
+  if (!scheme) return true;
+  return scheme === "http" || scheme === "https" || scheme === "mailto" || scheme === "tel" || v.startsWith("data:image/");
+}
+
+/** A different number each time: the page's policy runs only the scripts
+ *  that carry it, so nothing from the document can run even if it got past
+ *  `sanitize`. */
+function nonce(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return btoa(String.fromCharCode(...b));
 }
 
 /** A web page's wide blocks fit the text's width, as on a PDF's pages: a
