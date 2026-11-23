@@ -302,6 +302,14 @@ async fn org_live(path: String) -> Result<serde_json::Value, String> {
     server_call(reqwest::Method::POST, "/api/org/live", Some(serde_json::json!({ "path": path })), &url, &key).await
 }
 
+/// A document open live in the organisation's folder was renamed (`from`
+/// and `to`: inside the folder): its room follows it on the server.
+#[tauri::command]
+async fn org_live_rename(from: String, to: String) -> Result<(), String> {
+    let (url, key) = server()?;
+    server_call(reqwest::Method::POST, "/api/org/live/rename", Some(serde_json::json!({ "from": from, "to": to })), &url, &key).await.map(|_| ())
+}
+
 /// A document in the organisation's folder as it was when last synced with
 /// the server (None: not there then): what offline edits are merged from.
 #[tauri::command(async)]
@@ -461,6 +469,7 @@ pub fn run() {
             server_admin,
             org_live,
             org_live_mark,
+            org_live_rename,
             conflicts_list,
             conflict_get,
             conflict_clear,

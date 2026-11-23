@@ -34,7 +34,7 @@ import { fillIn } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg } from "./settings";
-import { joinOrgDocument, roomIsEmpty, whenFilled } from "./org-live";
+import { followRename, joinOrgDocument, roomIsEmpty, whenFilled } from "./org-live";
 import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
 import { grammar } from "./grammar";
 import guide from "./docs/guide.md?raw";
@@ -163,7 +163,11 @@ function titleOf(md: string): string {
 const saves = new DocSaves({
   save: (id, content, base) => invoke<{ id: string; found: string | null; gone?: boolean }>("save_doc", { id, content, base }),
   status: setStatus,
-  renamed: (id, before) => void recordOpened(id, before),
+  renamed: (id, before) => {
+    void recordOpened(id, before);
+    // A live document's room follows it to its new name.
+    if (orgLive && settings.org) void followRename(settings.org.folder, before, id).catch(() => {});
+  },
   catchUp: () => catchUp?.(),
   text: () => (crepe ? currentText() : null),
   failed: (why) => toast(`Couldn't save this document: ${why}. Simplesaurus keeps trying; leave it open until it says Saved.`),

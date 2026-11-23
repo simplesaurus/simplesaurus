@@ -100,3 +100,14 @@ export async function joinOrgDocument(path: string, current: Node, ended: () => 
     throw e;
   }
 }
+
+/** A document open live in the organisation's `folder` was renamed from
+ *  `before` to `after` (library ids: a new title renames the file): the
+ *  server is told, so people opening it under its new name join the same
+ *  room. Every app in the room saves the rename, so several say it. */
+export async function followRename(folder: string, before: string, after: string): Promise<void> {
+  const inner = (id: string) => (id.startsWith(`${folder}/`) ? id.slice(folder.length + 1) : null);
+  const [from, to] = [inner(before), inner(after)];
+  if (from === null || to === null || from === to) return;
+  await invoke("org_live_rename", { from, to });
+}

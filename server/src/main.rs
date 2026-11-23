@@ -170,6 +170,14 @@ struct Live {
     path: String,
 }
 
+/// A path the app may name in the organisation's folder: a document, with
+/// no step out of the folder.
+fn org_doc_path(path: &str) -> Option<&str> {
+    let path = path.trim().trim_start_matches('/');
+    let ok = !path.is_empty() && path.len() <= 500 && path.split('/').all(|p| !p.is_empty() && p != "." && p != "..") && path.ends_with(".md");
+    ok.then_some(path)
+}
+
 /// A document in the organisation's folder, open in a member's app: the
 /// room everyone with it open shares (members' rooms, relay), and the
 /// address this member connects to, with their role in the folder.
@@ -178,10 +186,9 @@ async fn org_live(State(app): State<App>, headers: HeaderMap, Json(req): Json<Li
         Ok(m) => m,
         Err(r) => return r,
     };
-    let path = req.path.trim().trim_start_matches('/');
-    if path.is_empty() || path.len() > 500 || path.split('/').any(|p| p.is_empty() || p == "." || p == "..") || !path.ends_with(".md") {
+    let Some(path) = org_doc_path(&req.path) else {
         return (StatusCode::BAD_REQUEST, "That isn't a document in the organisation's folder.").into_response();
-    }
+    };
     let t = app.relay.open_members(&format!("org:{}:{path}", member.org), "");
     let token = match member.role {
         Role::Edit => t.edit,
@@ -191,6 +198,34 @@ async fn org_live(State(app): State<App>, headers: HeaderMap, Json(req): Json<Li
     let base = app.base(&headers);
     let socket = format!("{}/s/{token}/ws", base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1));
     Json(serde_json::json!({ "socket": socket, "role": member.role })).into_response()
+}
+
+#[derive(Deserialize)]
+struct LiveRename {
+    from: String,
+    to: String,
+}
+
+/// A document open live got a new name (its title changed, and each app
+/// renamed its file): its room is found under the new name too, so people
+/// opening it now join the people already in it.
+async fn org_live_rename(State(app): State<App>, headers: HeaderMap, Json(req): Json<LiveRename>) -> Response {
+    let member = match app.member(&headers) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    if member.role == Role::View {
+        return (StatusCode::FORBIDDEN, "Viewers can't rename documents.").into_response();
+    }
+    let (Some(from), Some(to)) = (org_doc_path(&req.from), org_doc_path(&req.to)) else {
+        return (StatusCode::BAD_REQUEST, "That isn't a document in the organisation's folder.").into_response();
+    };
+    let room = |p: &str| format!("org:{}:{p}", member.org);
+    if app.relay.alias(&room(from), &room(to)) {
+        Json(serde_json::json!({ "renamed": true })).into_response()
+    } else {
+        (StatusCode::CONFLICT, Json(serde_json::json!({ "renamed": false }))).into_response()
+    }
 }
 
 /// The member's library repository (git's smart HTTP), for backup and sync.
@@ -217,6 +252,7 @@ fn router(app: App) -> Router {
         .route("/api/me", get(me))
         .route("/api/rooms", post(open_room).delete(close_room))
         .route("/api/org/live", post(org_live))
+        .route("/api/org/live/rename", post(org_live_rename))
         .route("/git/{*path}", axum::routing::any(git).layer(axum::extract::DefaultBodyLimit::max(backup::MAX_PUSH)))
         .route("/healthz", get(|| async { "ok" }))
         .merge(admin::routes())
@@ -521,6 +557,30 @@ mod tests {
         // Ollie (edit) comes next and is the one asked to fill it.
         let (_o, admitted) = live_join(&addr, &ollie, "notes/plan.md").await;
         assert_eq!((admitted["seed"].as_bool(), admitted["empty"].as_bool()), (Some(true), Some(true)), "{admitted}");
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_live_document_given_a_new_title_keeps_its_room() {
+        let (addr, data, [ollie, vic, gus], app) = server_app("live-rename").await;
+        let (_a, _) = live_join(&addr, &ollie, "notes/plan.md").await;
+        let (_b, _) = live_join(&addr, &ollie, "notes/plan.md").await;
+        // The title changes: each app renames its file, and says so.
+        let renamed = post(&addr, &ollie, "/api/org/live/rename", serde_json::json!({ "from": "notes/plan.md", "to": "notes/budget.md" })).await;
+        assert_eq!(renamed["renamed"], true, "{renamed}");
+        // Someone opening it under its new name is in the same room.
+        let (_c, admitted) = live_join(&addr, &ollie, "notes/budget.md").await;
+        assert_eq!(admitted["seed"].as_bool(), Some(false), "{admitted}");
+        let keys = app.relay.room_keys();
+        assert_eq!((keys.len(), app.relay.people(&keys[0])), (1, 3), "{keys:?}");
+        // A second app saying the same is fine; a viewer, someone in
+        // another organisation, or a name another open document has, isn't.
+        assert_eq!(post(&addr, &ollie, "/api/org/live/rename", serde_json::json!({ "from": "notes/plan.md", "to": "notes/budget.md" })).await["renamed"], true);
+        assert_ne!(post(&addr, &vic, "/api/org/live/rename", serde_json::json!({ "from": "notes/budget.md", "to": "notes/x.md" })).await["renamed"], true);
+        assert_ne!(post(&addr, &gus, "/api/org/live/rename", serde_json::json!({ "from": "notes/budget.md", "to": "notes/y.md" })).await["renamed"], true);
+        let (_d, _) = live_join(&addr, &ollie, "notes/other.md").await;
+        assert_ne!(post(&addr, &ollie, "/api/org/live/rename", serde_json::json!({ "from": "notes/budget.md", "to": "notes/other.md" })).await["renamed"], true);
+        assert_eq!(app.relay.room_keys().len(), 2, "two documents stay two rooms");
         std::fs::remove_dir_all(&data).unwrap();
     }
 

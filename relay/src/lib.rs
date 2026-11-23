@@ -113,7 +113,17 @@ pub const MAX_PEOPLE: usize = 50;
 struct Inner {
     /// Room key (a document) -> room.
     rooms: HashMap<String, Room>,
+    /// Other keys for an open room: a document's new name while it is open
+    /// (see [`Relay::alias`]). Gone when the room closes.
+    aliases: HashMap<String, String>,
     next_peer: u64,
+}
+
+impl Inner {
+    /// The room `key` names, directly or by an alias.
+    fn key_of(&self, key: &str) -> String {
+        self.aliases.get(key).filter(|k| self.rooms.contains_key(*k)).cloned().unwrap_or_else(|| key.to_owned())
+    }
 }
 
 /// Every shared document's room. Cheap to clone (shared inside).
@@ -224,6 +234,7 @@ impl Relay {
     /// when the last person leaves. The first person into an empty room is
     /// asked to fill it from their own copy (`"seed": true`).
     pub fn open_members(&self, key: &str, title: &str) -> RoomTokens {
+        let key = &lock(&self.inner).key_of(key);
         let tokens = self.open_room(key, title);
         let mut inner = lock(&self.inner);
         if let Some(room) = inner.rooms.get_mut(key) {
@@ -232,6 +243,27 @@ impl Relay {
             room.kept.get_or_insert_with(Default::default);
         }
         tokens
+    }
+
+    /// The document in room `from` has a new name, `to` (its title changed
+    /// while it was open): `to` finds the same room from now on, until it
+    /// closes. False when no room is open as `from`, or another is open as
+    /// `to` (two documents must never share a room).
+    pub fn alias(&self, from: &str, to: &str) -> bool {
+        let mut inner = lock(&self.inner);
+        let room = inner.key_of(from);
+        if !inner.rooms.contains_key(&room) {
+            return false;
+        }
+        let there = inner.key_of(to);
+        if there == room {
+            return true;
+        }
+        if inner.rooms.contains_key(&there) {
+            return false;
+        }
+        inner.aliases.insert(to.to_owned(), room);
+        true
     }
 
     /// Is this room kept open while its host is away?
@@ -256,7 +288,14 @@ impl Relay {
     /// Close a room: everyone in it is told; its links stop working. A kept
     /// room's saved document goes too.
     pub fn close(&self, key: &str) {
-        let room = lock(&self.inner).rooms.remove(key);
+        let (key, room) = {
+            let mut inner = lock(&self.inner);
+            let key = inner.key_of(key);
+            inner.aliases.retain(|_, k| *k != key);
+            let room = inner.rooms.remove(&key);
+            (key, room)
+        };
+        let key = key.as_str();
         if let Some(room) = room {
             if let Some(dir) = lock(&self.store).as_ref() {
                 keep::remove(dir, key);
@@ -287,7 +326,8 @@ impl Relay {
 
     /// People in a room (host included).
     pub fn people(&self, key: &str) -> usize {
-        lock(&self.inner).rooms.get(key).map(|r| r.peers.len()).unwrap_or(0)
+        let inner = lock(&self.inner);
+        inner.rooms.get(&inner.key_of(key)).map(|r| r.peers.len()).unwrap_or(0)
     }
 
     /// Keep rooms in `dir`: load the ones saved there, and allow keeping.

@@ -42,7 +42,8 @@ vi.mock("../src/collab", () => ({
   },
 }));
 
-import { joinOrgDocument, roomIsEmpty } from "../src/org-live";
+import { followRename, joinOrgDocument, roomIsEmpty } from "../src/org-live";
+import { invoke } from "@tauri-apps/api/core";
 
 const schema = new Schema({ nodes: { doc: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {} } });
 const docOf = (text: string) => schema.node("doc", null, [schema.node("paragraph", null, [schema.text(text)])]);
@@ -114,5 +115,17 @@ describe("filling an empty live room", () => {
     control({ type: "seed" });
     const conn = await joined;
     expect(roomText(conn.doc)).toContain("Mine, synced.");
+  });
+});
+
+describe("a live document given a new title", () => {
+  it("tells the server its new name inside the organisation's folder, so its room follows it", async () => {
+    vi.mocked(invoke).mockClear();
+    await followRename("Acme", "Acme/notes/plan.md", "Acme/notes/budget.md");
+    expect(vi.mocked(invoke).mock.calls).toEqual([["org_live_rename", { from: "notes/plan.md", to: "notes/budget.md" }]]);
+    // Not a document in the folder: nothing to say.
+    vi.mocked(invoke).mockClear();
+    await followRename("Acme", "plan.md", "budget.md");
+    expect(vi.mocked(invoke)).not.toHaveBeenCalled();
   });
 });
