@@ -222,6 +222,56 @@ mod tests {
         assert_eq!(kept.updates.len(), 1, "compacted");
     }
 
+    /// A sync message's payload.
+    fn payload(msg: &[u8]) -> &[u8] {
+        let mut pos = 1;
+        read_var_uint(msg, &mut pos).unwrap();
+        let len = read_var_uint(msg, &mut pos).unwrap() as usize;
+        &msg[pos..pos + len]
+    }
+
+    /// The window's document (y-prosemirror's fragment) as yjs writes it.
+    fn fragment_text(updates: &[&[u8]]) -> String {
+        let doc = Doc::new();
+        let fragment = doc.get_or_insert_xml_fragment("prosemirror");
+        for u in updates {
+            doc.transact_mut().apply_update(Update::decode_v1(u).unwrap()).unwrap();
+        }
+        let txn = doc.transact();
+        fragment.get_string(&txn)
+    }
+
+    /// Updates made by the window's yjs (tests/yjs-vectors.test.ts), through
+    /// a kept room, and the document given back.
+    #[test]
+    fn the_windows_yjs_updates_are_kept_and_given_back() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/yjs-vectors.json");
+        let mut v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let bytes = |v: &serde_json::Value, k: &str| -> Vec<u8> { v[k].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect() };
+        let (first, second, between) = (bytes(&v, "first"), bytes(&v, "second"), bytes(&v, "stateVector"));
+        let text = v["text"].as_str().unwrap().to_owned();
+        // yrs reads what yjs wrote.
+        assert_eq!(fragment_text(&[&first, &second]), text);
+        // The first person fills the room (sync step 2), then types (an update).
+        let mut kept = Kept::default();
+        assert_eq!(kept.on_message(&sync_message(1, &first)), None);
+        assert_eq!(kept.on_message(&sync_message(2, &second)), None);
+        assert_eq!(kept.updates.len(), 2, "both kept");
+        // Someone joins and asks for everything.
+        let all = kept.on_message(&ask_for_everything()).expect("an answer");
+        assert_eq!(fragment_text(&[payload(&all)]), text);
+        // Someone with the first part asks with yjs's state vector: the rest.
+        let rest = kept.on_message(&sync_message(0, &between)).expect("an answer");
+        assert_eq!(fragment_text(&[&first, payload(&rest)]), text);
+        // The merged document, which the window reads back.
+        let merged = kept.document().unwrap();
+        if std::env::var_os("SIMPLESAURUS_WRITE_VECTORS").is_some() {
+            v["merged"] = serde_json::json!(merged);
+            fs::write(&file, serde_json::to_string(&v).unwrap() + "\n").unwrap();
+        }
+        assert_eq!(merged, bytes(&v, "merged"), "yrs merged them differently: run tests/yjs-vectors.test.ts with the new update (see its header)");
+    }
+
     #[test]
     fn a_message_claiming_a_huge_length_is_ignored() {
         let mut msg = vec![0, 2];

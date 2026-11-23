@@ -32,7 +32,7 @@ it caught the old version's AppImage runtime staying alive after a restart
 
 ## Other pins and checks
 
-- **`yrs` (relay/)** must speak the same Yjs update format as the `yjs` npm package the app uses. After updating either, run `cargo test` in `relay/` (the keep tests decode real Yjs updates) and the live-editing check for organisations (`shots/org-live.mjs`, under Organisations below).
+- **`yrs` (relay/)** must speak the same Yjs update format as the `yjs` npm package the app uses. After updating either (or `y-prosemirror`), run `npm test` and `cargo test` in `relay/`. Both read `tests/yjs-vectors.json`: updates the window's yjs writes for a small document, which the relay's keep test stores and gives back, and the update yrs merged them into, which `tests/yjs-vectors.test.ts` reads (its header says how to write them again when an update changes the bytes). Then run the live-editing check for organisations (`shots/org-live.mjs`, under Organisations below).
 - **`playwright-core`** is pinned to an exact version in `package.json`, so the speed checks' browsers don't change between runs. Raise it on purpose, then re-run `npm run perf` and adjust budgets only for a real change.
 - **`tauri-plugin-updater`** follows Tauri: when raising the Tauri pin, update it too (`cargo update -p tauri-plugin-updater`) and run the local update test in RELEASING.md.
 
