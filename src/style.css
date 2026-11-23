@@ -421,6 +421,9 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
   --crepe-color-hover: var(--hover);
   --crepe-color-selected: var(--accent-soft);
   --crepe-color-inline-area: var(--surface-2);
+  /* Inline code in the text's own colour (Crepe's is a dark red in every
+     theme, unreadable on a dark page): the font and tint mark it as code. */
+  --crepe-color-inline-code: var(--text);
   --crepe-font-title: var(--font-sans);
   --crepe-font-default: var(--font-sans);
   --crepe-font-code: var(--font-mono);
