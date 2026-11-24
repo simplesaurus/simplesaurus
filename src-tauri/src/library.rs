@@ -281,7 +281,7 @@ fn collect_docs(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DocSummary
             id: format!("{prefix}{name}"),
             title: title_of(&text).unwrap_or_else(|| name.trim_end_matches(".md").to_owned()),
             preview: preview_of(&text),
-            head: text.chars().take(1500).collect(),
+            head: without_front_matter(&text).chars().take(1500).collect(),
             modified: modified_ms(&path),
             created: created_ms(&path),
             text,
@@ -487,9 +487,41 @@ fn strip_inline_comments(line: &str) -> String {
     RE.replace_all(line, "").into_owned()
 }
 
-/// The first `# Heading`, or failing that the first non-empty line.
+/// The text after YAML front matter (Obsidian's Properties), as
+/// `withoutFrontMatter` in src/format/meta.ts finds it: "---" on the first
+/// line, then a key ("tags:") or a comment, up to a line "---" or "...".
+pub(crate) fn without_front_matter(markdown: &str) -> &str {
+    let mut lines = markdown.split_inclusive('\n');
+    let Some(first) = lines.next() else { return markdown };
+    if first.trim_end_matches(['\r', '\n']).trim_end_matches([' ', '\t']) != "---" {
+        return markdown;
+    }
+    let mut at = first.len();
+    let mut opened = false;
+    for line in lines {
+        let text = line.trim_end_matches(['\r', '\n']);
+        let bare = text.trim_end_matches([' ', '\t']);
+        if bare == "---" || bare == "..." {
+            return markdown[at + line.len()..].trim_start_matches(['\r', '\n', ' ', '\t']);
+        }
+        if !opened {
+            // The first line inside: a comment or "key:", else it's a rule.
+            let key = !text.starts_with([' ', '\t', '#', ':', '-'])
+                && text.match_indices(':').any(|(i, _)| text[i + 1..].chars().next().is_none_or(|c| c == ' ' || c == '\t'));
+            if !(text.starts_with('#') || key) {
+                return markdown;
+            }
+            opened = true;
+        }
+        at += line.len();
+    }
+    markdown
+}
+
+/// The first `# Heading`, or failing that the first non-empty line (after
+/// any front matter: a `title:` property isn't the title).
 pub(crate) fn title_of(markdown: &str) -> Option<String> {
-    let markdown = &markdown.lines().map(strip_inline_comments).collect::<Vec<_>>().join("\n");
+    let markdown = &without_front_matter(markdown).lines().map(strip_inline_comments).collect::<Vec<_>>().join("\n");
     let lines = || markdown.lines().map(str::trim).filter(|l| !l.is_empty());
     lines()
         .find_map(|l| l.strip_prefix("# ").map(str::to_owned))
@@ -499,6 +531,7 @@ pub(crate) fn title_of(markdown: &str) -> Option<String> {
 
 /// A short plain-text excerpt of the body, skipping the title line.
 fn preview_of(markdown: &str) -> String {
+    let markdown = without_front_matter(markdown);
     let mut out = String::new();
     let mut skipped_title = false;
     let mut in_fence = false;
@@ -1115,6 +1148,18 @@ mod tests {
         assert_eq!(title_of("intro\n\n# Spike: Redis\nbody").as_deref(), Some("Spike: Redis"));
         assert_eq!(title_of("## Notes\nx").as_deref(), Some("Notes"));
         assert_eq!(title_of("\n\n"), None);
+    }
+
+    #[test]
+    fn titles_and_previews_skip_front_matter() {
+        let md = "---\ntitle: Not this\n# a comment\ntags: [a]\n---\n\n# Real title\n\nBody text.\n";
+        assert_eq!(title_of(md).as_deref(), Some("Real title"));
+        assert_eq!(preview_of(md), "Body text.");
+        assert_eq!(title_of("---\ntags: [a]\n---\nFirst line\n").as_deref(), Some("First line"));
+        // A rule at the top followed by a blank line or a sentence isn't front matter.
+        assert_eq!(without_front_matter("---\n\nText\n---\n"), "---\n\nText\n---\n");
+        assert_eq!(without_front_matter("---\nJust words\n---\n"), "---\nJust words\n---\n");
+        assert_eq!(without_front_matter("---\n---\nx"), "x");
     }
 
     #[test]

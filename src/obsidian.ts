@@ -9,7 +9,8 @@
 //   ![[Diagram.png]]  [[fig:id]] (a figure placeholder, figures.ts)
 //   > [!note] Title   > [!tip]- Folded   (the start of a quote's first line)
 //
-// Only the text writer changes: the editor shows them as plain text.
+// Only the text writer changes: the editor shows them as plain text. YAML
+// front matter (Obsidian's Properties) is kept by format/meta.ts.
 
 import type { Ctx } from "@milkdown/kit/ctx";
 import { remarkStringifyOptionsCtx } from "@milkdown/kit/core";

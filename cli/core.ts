@@ -9,15 +9,16 @@ import { render, type DiagramKind } from "../src/diagrams/render";
 import { figureProblems, renumberFigures } from "../src/figures";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
-import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, stripMeta as stripSources } from "../src/format/meta";
+import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
 
 // ------------------------------------------------------------- naming
 
-/** The document's title: its first "# Heading", or its first line. */
+/** The document's title: its first "# Heading", or its first line (after
+ *  any front matter: a "title:" property isn't the title). */
 export function titleOf(md: string): string | null {
-  const lines = stripReview(md).split("\n").map((l) => l.replace(/​?<!--.*?-->/g, "").trim()).filter(Boolean);
+  const lines = stripReview(withoutFrontMatter(md)).split("\n").map((l) => l.replace(/​?<!--.*?-->/g, "").trim()).filter(Boolean);
   const h1 = lines.find((l) => l.startsWith("# "))?.slice(2).trim();
   const first = lines[0]?.replace(/^#+\s*/, "").trim();
   return (h1 || first) || null;
@@ -78,6 +79,14 @@ export function appendBlock(md: string, block: string): string {
   const main = tail ? body.slice(0, tail.index).trimEnd() : body;
   const refs = tail ? tail[1].trim() : "";
   return normalise([main, block.trim(), refs].filter(Boolean).join("\n\n") + "\n\n" + hiddenBlocks(md));
+}
+
+/** New text for a whole document keeps the old one's front matter
+ *  (Obsidian's Properties) at the top, unless it brings its own. */
+export function keepFrontMatter(old: string, next: string): string {
+  const { front, body } = splitFrontMatter(old);
+  if (!front || splitFrontMatter(next).front) return next;
+  return `${front}${/^\n*/.exec(body)![0] || "\n"}${next.replace(/^\s*\n/, "")}`;
 }
 
 const hiddenBlocks = (md: string) => metaBlocks(md).join("\n\n");
@@ -383,7 +392,9 @@ export function headings(md: string): Heading[] {
   const body = stripSources(md);
   const out: Heading[] = [];
   const ranges = proseRanges(body);
-  const inProse = (i: number) => ranges.some(([a, b]) => i >= a && i < b);
+  // Front matter's "# comments" aren't headings.
+  const front = splitFrontMatter(body).front.length;
+  const inProse = (i: number) => i >= front && ranges.some(([a, b]) => i >= a && i < b);
   for (const m of body.matchAll(/^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/gm)) {
     if (!inProse(m.index!)) continue;
     out.push({ level: m[1].length, text: m[2].replace(/​?<!--.*?-->/g, "").trim(), start: m.index!, bodyStart: m.index! + m[0].length, end: body.length });
@@ -496,7 +507,7 @@ export interface Problem { kind: string; detail: string }
  *  guidance that was meant to be replaced. */
 export function checkDocument(md: string, templates: string[] = [], diagramsOk: (src: string) => string[] = () => []): Problem[] {
   const problems: Problem[] = [];
-  const body = stripReview(stripSources(md));
+  const body = stripReview(withoutFrontMatter(stripSources(md)));
   const prose = proseRanges(body).map(([a, b]) => body.slice(a, b)).join("\n");
 
   if (!titleOf(md)) problems.push({ kind: "title", detail: "The document has no title: start it with “# Title”." });

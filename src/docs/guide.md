@@ -25,7 +25,7 @@ Simplesaurus is a Markdown editor with a word-processor interface. There is no s
 These rules apply throughout:
 
 1. **A document is one `.md` file.** Its text, notes, suggestions and citations are all in it. There is no database; the hidden folders in the library (section 2.1) hold attachments, images, history and records the app can rebuild.
-2. **Files read correctly anywhere.** Simplesaurus keeps its own data in HTML comments, which GitHub, VS Code, Obsidian and other Markdown viewers don't display. Links and callouts in notes from Obsidian are saved as Obsidian wrote them (section 20.1).
+2. **Files read correctly anywhere.** Simplesaurus keeps its own data in HTML comments, which GitHub, VS Code, Obsidian and other Markdown viewers don't display. Notes from Obsidian open and save without changes to their front matter, links or callouts (section 20.1).
 3. **The folder is the source of truth.** The app watches the library folder and shows changes made by other programs, including the `simplesaurus` command.
 
 ## 2. The library
@@ -491,7 +491,7 @@ Options (not for Simplesaurus Markdown):
 - **Paper** (PDF): follows the document's page layout. *A4 portrait* and *A4 landscape* print at that size, and *US Letter* is also offered. Each style has its own margins, and the PDF lays out its own pages; with **Page breaks** on, the editor's page breaks are kept as forced breaks. *A4 book* prints facing pages with mirrored margins, wider on the inside. *Book page, 6 × 9 in* and *A5* are book sizes with facing pages; the Book style uses 6 × 9 in unless you choose another paper. On paper without facing pages, a Book export leaves out the blank page after the title. *Page* and *Full width* have no pages and use the style's own A4 settings. You can choose another paper for one export; the editor's page breaks are then left out. The preview shows the text at the paper's width.
 - **Page breaks** (A4 layouts only): Markdown gets an empty line (`&nbsp;`) at each page break. HTML and PDF get a real page break.
 
-The clean formats leave out notes, figure and diagram metadata, archived-link and layout tags. Figures keep their image, caption and credit line. References to figures read "Figure N". Highlights (`<mark>`) and footnotes are kept.
+The clean formats leave out notes, figure and diagram metadata, archived-link and layout tags. Front matter (section 20.1) stays at the top of Markdown and is left out of HTML and PDF. Figures keep their image, caption and credit line. References to figures read "Figure N". Highlights (`<mark>`) and footnotes are kept.
 
 **⋮ → Copy as Markdown** copies clean Markdown with the current settings, without opening the window.
 
@@ -633,6 +633,7 @@ A hidden block is recognised only when its comment starts a line. Examples in in
 
 A folder of Obsidian notes can be a Simplesaurus library, or be opened from one. What Obsidian writes comes back as it was when Simplesaurus saves the note:
 
+- **Front matter** (Obsidian's Properties): a YAML block at the very top, between `---` lines. Simplesaurus keeps it byte for byte at the top of the file and doesn't show it in the editor; a small *Properties* line at the top of the page lists its keys. It isn't edited in Simplesaurus. It isn't part of the title (a `title:` property doesn't change the title), the word count, the home page's preview, pages, or HTML and PDF exports; Markdown export and the `simplesaurus` command keep it at the top. `simplesaurus write` keeps a document's front matter unless the new text starts with its own. A `---` line at the top followed by a blank line or a sentence is a horizontal rule, not front matter.
 - **Wikilinks and embeds**: `[[Name]]`, `[[folder/Name|shown text]]`, `[[Name#Heading]]`, `[[Name#^block]]` and `![[image.png]]` stay as written. They show as plain text in the editor. In a table, the `|` before shown text is written `\|`, as Obsidian writes it.
 - **Callouts**: `> [!note] Title`, with any type and a `+` or `-` fold marker, stay callouts. They show as quotes in the editor.
 - `==highlights==`, `#tags`, `%%comments%%`, `^block-ids`, `$math$` and `$$` blocks, Mermaid code blocks, footnotes and task lists (`- [ ]`) are kept as they are.
@@ -690,7 +691,7 @@ Links between documents are kept working when a document's path changes: `move`,
 | `simplesaurus templates` | List template names for `new --template`, each with its purpose. |
 | `simplesaurus read <doc>` | Print the document's Markdown. |
 | `simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]` | Create a document and print its id. `--folder` puts it in that folder, creating it if needed. `--stdin` reads the body from standard input. |
-| `simplesaurus write <doc> [--file F]` | Replace the whole text and print the id. A new title changes the id. |
+| `simplesaurus write <doc> [--file F]` | Replace the whole text and print the id. A new title changes the id. Front matter at the top is kept unless the new text has its own. |
 | `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |
 | `simplesaurus open <doc>` | Show the document in the app by writing `.simplesaurus-open`. Says whether it is on screen. If the app isn't running, it says so with exit status 2. The document opens when the app next starts. |
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |

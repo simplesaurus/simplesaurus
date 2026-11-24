@@ -1,6 +1,7 @@
 // Suggesting mode, loading review markup, and accept / reject / resolve.
 
 import { INTERNAL } from "../meta-blocks";
+import { forEditor } from "../format/meta";
 import { Transform } from "@milkdown/kit/prose/transform";
 import { $prose } from "@milkdown/kit/utils";
 import { parserCtx, serializerCtx } from "@milkdown/kit/core";
@@ -33,9 +34,10 @@ export function setEditingNote(view: EditorView, id: string | null) {
 // ------------------------------------------------------- file conversion
 
 /** A document's file text as an editor document, its notes and suggestions
- *  (hidden markers in the file) made into marks, as when it is opened. */
+ *  (hidden markers in the file) made into marks and its front matter into
+ *  a hidden block, as when it is opened. */
 export function docFromFile(ctx: Ctx, md: string): PMNode {
-  const parsed = ctx.get(parserCtx)(md) as PMNode;
+  const parsed = ctx.get(parserCtx)(forEditor(md)) as PMNode;
   return fromFileDoc(parsed, parsed.type.schema, (m) => parseInline(ctx, m)) ?? parsed;
 }
 

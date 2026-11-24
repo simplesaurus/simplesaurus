@@ -8,7 +8,7 @@
 
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
-import { stripMeta } from "./format/meta";
+import { stripMeta, withoutFrontMatter } from "./format/meta";
 import { stripReview } from "./review/format";
 
 /** More than a miniature page shows. */
@@ -23,7 +23,7 @@ function html(text: string): string {
   if (out === undefined) {
     // micromark escapes raw HTML by default, so this is safe to inject.
     // Hidden comments (writing guidance, template details) are not shown.
-    out = micromark(stripReview(stripMeta(text)).replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/\{\{date\}\}/g, "—"), {
+    out = micromark(stripReview(withoutFrontMatter(stripMeta(text))).replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/\{\{date\}\}/g, "—"), {
       extensions: [gfm()],
       htmlExtensions: [gfmHtml()],
     });

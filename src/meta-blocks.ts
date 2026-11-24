@@ -6,7 +6,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { parseMeta, type Meta, type MetaKind } from "./format/meta";
+import { parseMeta, propertyKeys, type Meta, type MetaKind } from "./format/meta";
 
 /** A change the app makes on its own (not the writer's edit): Suggesting
  *  mode leaves it alone instead of turning it into a suggestion. */
@@ -58,6 +58,20 @@ export function replaceMeta(tr: Transaction, kind: MetaKind, block: string | nul
 
 const hidden = new WeakMap<PMNode, DecorationSet>();
 
+/** A quiet line at the top of a document with front matter (Obsidian's
+ *  Properties, kept in a hidden block): which properties it has. Read-only:
+ *  they're edited elsewhere. */
+function propertiesHint(keys: string[]): HTMLElement {
+  const line = document.createElement("div");
+  line.className = "doc-properties";
+  line.contentEditable = "false";
+  const shown = keys.length > 6 ? [...keys.slice(0, 6), "…"] : keys;
+  line.textContent = keys.length ? `Properties: ${shown.join(", ")}` : "Properties";
+  line.title = "This document has front matter (properties), kept as it is at the top of its file. Edit it in another editor.";
+  line.style.cssText = "color: var(--muted); font: 12px/1.6 var(--font-ui); margin: 0 0 8px; user-select: none;";
+  return line;
+}
+
 /** Keeps every hidden block out of sight. */
 export const metaHide = $prose(
   () =>
@@ -67,10 +81,13 @@ export const metaHide = $prose(
         decorations(state) {
           let set = hidden.get(state.doc);
           if (!set) {
-            set = DecorationSet.create(
-              state.doc,
-              allMeta(state.doc).map((f) => Decoration.node(f.pos, f.pos + f.size, { class: "simplesaurus-meta" })),
-            );
+            const found = allMeta(state.doc);
+            const props = found.filter((f) => f.meta.kind === "properties").at(-1);
+            const keys = props ? propertyKeys(props.meta) : [];
+            set = DecorationSet.create(state.doc, [
+              ...found.map((f) => Decoration.node(f.pos, f.pos + f.size, { class: "simplesaurus-meta" })),
+              ...(props ? [Decoration.widget(0, () => propertiesHint(keys), { side: -1, key: `properties:${keys.join(",")}`, ignoreSelection: true })] : []),
+            ]);
             hidden.set(state.doc, set);
           }
           return set;

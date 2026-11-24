@@ -24,6 +24,7 @@
 
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
+import { withoutFrontMatter } from "./format/meta";
 
 export type PresetId = "simplesaurus" | "academic" | "report" | "book" | "compact";
 
@@ -299,7 +300,8 @@ export interface PrintOptions {
  *  the style, then either a web page or a document that lays out its pages. */
 export function buildDocument(md: string, o: PrintOptions): string {
   const preset = PRESETS.find((p) => p.id === o.preset) ?? PRESETS[0];
-  let body = sanitize(micromark(md, { allowDangerousHtml: true, extensions: [gfm()], htmlExtensions: [gfmHtml()] }))
+  // Front matter (Properties) has no place on the page.
+  let body = sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm()], htmlExtensions: [gfmHtml()] }))
     .replace(/<p>(?:&nbsp;|\u00a0)<\/p>/g, '<div class="page-break"></div>')
     // A figure's caption: the paragraph that starts "*Figure N.*".
     .replace(/<p><em>(Figure \d+\.)<\/em>/g, '<p class="figure-caption"><em>$1</em>')

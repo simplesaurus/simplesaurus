@@ -28,7 +28,7 @@ import { metaHide } from "./meta-blocks";
 import { closeAttachments, isAttachmentsOpen, openAttachments, wasOpen } from "./attachments-panel";
 import { closeCitations, docWatch, isCitationsOpen, onDocChange, openCitations } from "./citations-panel";
 import { diagrams } from "./diagrams/plugin";
-import { cleanMarkdown, metaToEnd } from "./format/meta";
+import { cleanMarkdown, forEditor, metaToEnd, withoutFrontMatter } from "./format/meta";
 import { obsidianStringify } from "./obsidian";
 import { splitForOpening } from "./format/opening";
 import { fillIn } from "./open-in-pieces";
@@ -154,7 +154,7 @@ function setStatus(text: string, failed = false) {
 }
 
 function titleOf(md: string): string {
-  md = stripReview(md);
+  md = stripReview(withoutFrontMatter(md));
   const h1 = /^#\s+(.+)$/m.exec(md)?.[1];
   const first = md.split("\n").map((l) => l.replace(/^#+\s*/, "").trim()).find(Boolean);
   return (h1 ?? first ?? "").trim() || "Untitled document";
@@ -635,7 +635,8 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   if (!builtIn && !guest) void recordOpened(id);
   if (!guest) titleEl!.textContent = titleOf(markdown);
 
-  const opening = splitForOpening(markdown);
+  // Front matter goes in as a hidden block (format/meta.ts).
+  const opening = splitForOpening(forEditor(markdown));
   crepe = new Crepe({
     root,
     // A long document opens with its start; the rest follows (below).

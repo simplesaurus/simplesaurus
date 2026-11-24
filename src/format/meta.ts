@@ -16,6 +16,12 @@
 //   -->
 //   <!-- simplesaurus:layout a4 -->                 the page layout
 //
+// YAML front matter (Obsidian's Properties, "---" … "---" at the top) is
+// kept byte for byte at the top of the file. The editor never sees it as
+// YAML: forEditor makes it a hidden "properties" block at the end, like the
+// others (so it goes into a live room with the rest of the document), and
+// metaToEnd puts it back at the top on save.
+//
 // Every reader and writer of these blocks (the app, the `simplesaurus`
 // command, export) goes through this module. No editor code here: the
 // command imports it.
@@ -23,7 +29,7 @@
 import { stripReview } from "../review/format";
 import { stripFigures } from "../figures";
 
-export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments"] as const;
+export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
 
 export interface Meta {
@@ -60,36 +66,87 @@ export function writeMeta(kind: MetaKind, head = "", body = ""): string {
 
 /** Every block of `kind` in a file, in order. */
 export function readMeta(md: string, kind: MetaKind): Meta[] {
-  return (md.match(ANYWHERE) ?? []).map(parseMeta).filter((m): m is Meta => m?.kind === kind);
+  return metaBlocks(md).map(parseMeta).filter((m): m is Meta => m?.kind === kind);
 }
 
 /** The file with every block of `kind` replaced by `block` (none: removed). */
 export function setMeta(md: string, kind: MetaKind, block: string | null): string {
-  const keep = (md.match(ANYWHERE) ?? []).map((b) => b.trim()).filter((b) => parseMeta(b)?.kind !== kind);
+  const keep = metaBlocks(md).filter((b) => parseMeta(b)?.kind !== kind);
   return withBlocks(stripMeta(md), [...keep, ...(block ? [block] : [])]);
 }
 
-/** Every hidden block, as text. */
-export const metaBlocks = (md: string): string[] => (md.match(ANYWHERE) ?? []).map((b) => b.trim());
+/** Every hidden block, as text (none inside front matter). */
+export const metaBlocks = (md: string): string[] => (splitFrontMatter(md).body.match(ANYWHERE) ?? []).map((b) => b.trim());
 
 const withBlocks = (body: string, blocks: string[]) => (blocks.length ? `${body.trimEnd()}\n\n${blocks.join("\n\n")}\n` : `${body.trimEnd()}\n`);
 
-/** Move every hidden block to the end of the file. Run on save. */
+/** Move every hidden block to the end of the file, and the properties
+ *  block (front matter, in the editor) back to the top. Run on save. */
 export function metaToEnd(md: string): string {
   const found = metaBlocks(md);
-  return found.length ? withBlocks(stripMeta(md), found) : md;
+  if (!found.length) return md;
+  const props = found.map(parseMeta).filter((m) => m?.kind === "properties").at(-1);
+  const moved = withBlocks(stripMeta(md), found.filter((b) => parseMeta(b)?.kind !== "properties"));
+  if (!props) return moved;
+  // The editor's front matter replaces any in the text (there is none, normally).
+  const body = splitFrontMatter(moved).body.replace(/^\n+/, "");
+  const blank = Math.max(0, Number.parseInt(props.head, 10) || 0);
+  return body.trim() ? `${props.body}\n${"\n".repeat(blank)}${body}` : `${props.body}\n`;
 }
 
-/** The file without its hidden blocks. */
+/** The file without its hidden blocks (front matter stays). */
 export function stripMeta(md: string): string {
-  return md.replace(ANYWHERE, "").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  const { front, body } = splitFrontMatter(md);
+  const lead = front ? /^\n*/.exec(body)![0] : "";
+  const rest = body.slice(lead.length).replace(ANYWHERE, "").replace(/\n{3,}/g, "\n\n").trimEnd();
+  return front && !rest ? `${front}\n` : `${front}${lead}${rest}\n`;
 }
 
 /** Markdown for other tools: no hidden blocks, no pending suggestions or
- *  notes, no figure markers. */
+ *  notes, no figure markers. Front matter stays at the top. */
 export function cleanMarkdown(md: string): string {
-  return stripFigures(stripReview(stripMeta(md))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  const { front, body } = splitFrontMatter(metaToEnd(md));
+  const clean = stripFigures(stripReview(stripMeta(body))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  if (!front) return clean;
+  const rest = clean.replace(/^\n+/, "");
+  return rest.trim() ? `${front}${/^\n*/.exec(body)![0] || "\n"}${rest}` : `${front}\n`;
 }
+
+// ----------------------------------------------------------- front matter
+
+/** YAML front matter: "---" on the first line, then a key ("tags:") or a
+ *  comment (a blank line or anything else after "---" is a horizontal rule,
+ *  as Pandoc reads it), up to a line "---" or "...". */
+const FRONT = /^---[ \t]*\r?\n(?:(?:#|[^\s#:-][^\n]*?:(?=[ \t\r\n]))[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?=\r?\n|$)/;
+
+/** The file's front matter (from "---" to the closing line, without its
+ *  line break; "" if it has none) and everything after it. */
+export function splitFrontMatter(md: string): { front: string; body: string } {
+  const m = FRONT.exec(md);
+  return m ? { front: m[0], body: md.slice(m[0].length) } : { front: "", body: md };
+}
+
+/** The text after the front matter: for titles, previews, word counts and
+ *  pages (HTML and PDF), which leave the properties out. */
+export const withoutFrontMatter = (md: string): string => {
+  const { front, body } = splitFrontMatter(md);
+  return front ? body.replace(/^\r?\n/, "").replace(/^(?:[ \t]*\r?\n)+/, "") : md;
+};
+
+/** File text as the editor takes it: front matter as a hidden properties
+ *  block at the end (its head is the number of blank lines after it). */
+export function forEditor(md: string): string {
+  const { front, body } = splitFrontMatter(md);
+  if (!front) return md;
+  const blank = Math.max(0, (/^(?:\r?\n)*/.exec(body)![0].match(/\n/g)?.length ?? 0) - 1);
+  const rest = body.replace(/^(?:\r?\n)+/, "").trimEnd();
+  const block = writeMeta("properties", String(blank), front);
+  return rest ? `${rest}\n\n${block}\n` : `${block}\n`;
+}
+
+/** The keys of a properties block, for the editor's hint ("tags, aliases"). */
+export const propertyKeys = (m: Meta | undefined): string[] =>
+  [...(m?.body ?? "").matchAll(/^([^\s#:-][^:\n]*?):(?=[ \t\r\n]|$)/gm)].map((k) => k[1].trim().replace(/^["']|["']$/g, ""));
 
 /** The lines of a list block (archive, attachments, not-claims). */
 export const metaLines = (m: Meta | undefined) => (m?.body ?? "").split("\n").map((l) => l.trim()).filter(Boolean);

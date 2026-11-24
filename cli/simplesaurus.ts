@@ -21,9 +21,9 @@ import { commitRef, codeEntry, codeRef, numbered, parseRef, permalink } from "./
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
 import { STYLES, type CitationStyle } from "../src/citestyle";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
-import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta } from "../src/format/meta";
+import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import {
-  TREE_SKIP, createSection, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
+  TREE_SKIP, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
@@ -55,7 +55,9 @@ DOCUMENTS
                                          Create a document; prints its id.
                                          --stdin: body from standard input
   simplesaurus write <doc> [--file F]       Replace a document's text (stdin or --file);
-                                         prints its id (renamed to match a new title)
+                                         prints its id (renamed to match a new title).
+                                         Front matter (---) at the top is kept unless
+                                         the new text has its own
   simplesaurus append <doc> [--file F]      Add Markdown to the end of the body
   simplesaurus open <doc>                   Show the document in the Simplesaurus window;
                                          says whether it is on screen (exit 2 if
@@ -773,8 +775,8 @@ async function main() {
       const doc = resolveDoc(rest[0], true);
       const text = input();
       if (!text.trim()) fail("nothing to write (give the Markdown on stdin or with --file)");
-      const id = save(doc, text);
-      const words = text.replace(/<!--[\s\S]*?-->/g, "").split(/\s+/).filter((w) => /\w/.test(w)).length;
+      const id = save(doc, keepFrontMatter(fs.readFileSync(doc.file, "utf8"), text));
+      const words = withoutFrontMatter(text).replace(/<!--[\s\S]*?-->/g, "").split(/\s+/).filter((w) => /\w/.test(w)).length;
       process.stderr.write(`Wrote ${words} words to ${id}\n`);
       return console.log(id);
     }
@@ -1072,7 +1074,9 @@ async function main() {
       if (has("json")) return console.log(JSON.stringify(map, null, 1));
       console.log(`${doc.id}: ${map.pages} page${map.pages === 1 ? "" : "s"} in the ${map.layout} layout (measured by the app, ${map.measured.slice(11, 16)} UTC).`);
       console.log("Page 1 starts at the top.");
-      let from = 0;
+      // (Not in front matter, which isn't on the pages.)
+      const front = splitFrontMatter(md()).front;
+      let from = front ? front.split("\n").length : 0;
       for (const b of map.breaks) {
         const at = lineOf(b.text, from, b.kind === "table-row");
         if (at) from = at - 1;
