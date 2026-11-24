@@ -303,6 +303,43 @@ pub fn read(h: &Hist, id: &str, path: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(blob.content()).into_owned())
 }
 
+/// A version of a document to cite (a document in the organisation's
+/// folder): the commit that made it, who made it and when, its title and
+/// its text.
+#[derive(Serialize, Debug)]
+pub struct Pinned {
+    pub commit: String,
+    pub author: String,
+    /// Milliseconds since 1970.
+    pub time: i64,
+    pub title: String,
+    pub text: String,
+}
+
+/// The version of the document at `path` to cite: if the file has changes
+/// not yet committed, the history is committed first (as the committer
+/// would a little later), so the version is one every member can open in
+/// the history once it syncs; then the commit that last changed it. The
+/// command line does the same with git (cli/org-source.ts).
+pub fn pin(h: &Hist, path: &str, author: &str) -> Result<Pinned, String> {
+    let now = fs::read(h.work.join(path)).map_err(|_| "That document isn't in the organisation's folder any more.".to_string())?;
+    let repo = open_at(h)?;
+    let committed = repo
+        .head()
+        .ok()
+        .and_then(|c| c.peel_to_tree().ok())
+        .and_then(|t| t.get_path(Path::new(path)).ok())
+        .and_then(|e| repo.find_blob(e.id()).ok())
+        .map(|b| b.content().to_vec());
+    if committed.as_deref() != Some(now.as_slice()) {
+        commit_at(h, author)?;
+    }
+    let v = versions(h, path, 1)?.into_iter().next().ok_or("That document isn't in the organisation's history yet.")?;
+    let text = read(h, &v.id, path)?;
+    let title = crate::library::title_of(&text).unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned());
+    Ok(Pinned { commit: v.id, author: v.author, time: v.time, title, text })
+}
+
 // ------------------------------------------------------------ committer
 
 /// Commits once the library has been quiet for a while (and at least every
@@ -379,6 +416,31 @@ mod tests {
         assert_eq!(read(&Hist::library(&root), &v[2].id, &v[2].path).unwrap(), "# Caching notes\n\nOne. Two.\n");
         // The trash isn't history.
         assert!(read(&Hist::library(&root), &v[3].id, ".trash/old.md").is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_cited_version_is_committed_first_and_pinned() {
+        let root = lib("pin");
+        set_org_folder(&root, Some("Acme")).unwrap();
+        fs::create_dir_all(root.join("Acme")).unwrap();
+        fs::write(root.join("Acme/plan.md"), "# Launch plan\n\nMarch.\n").unwrap();
+        fs::write(root.join("Acme/other.md"), "# Other\n").unwrap();
+        let org = Hist::org(&root).unwrap();
+        let first = commit_at(&org, "Ada Lovelace").unwrap().unwrap();
+        // Nothing changed: the version is the commit that last changed it.
+        fs::write(root.join("Acme/other.md"), "# Other\n\nMore.\n").unwrap();
+        commit_at(&org, "Grace Hopper").unwrap();
+        let p = pin(&org, "plan.md", "Grace Hopper").unwrap();
+        assert_eq!((p.commit.as_str(), p.author.as_str(), p.title.as_str()), (first.as_str(), "Ada Lovelace", "Launch plan"));
+        // Changes not yet committed are committed first, by this person.
+        fs::write(root.join("Acme/plan.md"), "# Launch plan\n\nApril.\n").unwrap();
+        let p = pin(&org, "plan.md", "Grace Hopper").unwrap();
+        assert_ne!(p.commit, first);
+        assert_eq!(p.author, "Grace Hopper");
+        assert_eq!(p.text, "# Launch plan\n\nApril.\n");
+        assert_eq!(read(&org, &p.commit, "plan.md").unwrap(), p.text);
+        assert!(pin(&org, "gone.md", "Grace Hopper").is_err());
         fs::remove_dir_all(&root).unwrap();
     }
 

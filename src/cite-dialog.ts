@@ -1,6 +1,7 @@
 // The citation window: add a citation (from a link or DOI, from lines of
-// code on this computer, or by hand) or edit one, with its details as
-// fields and a preview of how it will read in the text and the references.
+// code on this computer, from a document in the organisation's shared
+// folder, or by hand) or edit one, with its details as fields and a preview
+// of how it will read in the text and the references.
 
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
@@ -9,7 +10,13 @@ import { analyze, applyCitation, citationNodes, entryFields, entryFor, freeKey, 
 import { inText, isAuthorDate, sourceInfo, STYLES, dayMonthYear } from "./citestyle";
 import { settings } from "./settings";
 import { evaluatorBox } from "./source-evaluator";
-import { el, openOverlay, closeAllOverlays } from "./ui";
+import { ORG_KIND, orgCitation, orgDocChoices, type OrgVersion } from "./org-cite";
+import { el, openOverlay, closeAllOverlays, placeholder } from "./ui";
+
+/** The open document's id (app.ts sets it): an organisation document's
+ *  entry links to it from there. */
+let citingDoc: () => string | null = () => null;
+export const setCitingDoc = (get: () => string | null) => void (citingDoc = get);
 
 type CodeFile = { text: string; file_name: string; path: string; web: string | null; host_kind: string; host_name: string; owner: string; commit: string; date: string; dirty: boolean; unpushed: boolean };
 
@@ -60,7 +67,11 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   raw.rows = 4;
   let rawMode = false;
 
+  // What the fields don't show: an internal record's kind, and an
+  // organisation document's link text and version.
+  let pinned: Pick<Citation, "kind" | "label" | "version"> = {};
   const fill = (c: Citation) => {
+    pinned = { ...(c.kind ? { kind: c.kind } : {}), ...(c.label ? { label: c.label } : {}), ...(c.version ? { version: c.version } : {}) };
     f.authors.value = c.authors.join("\n");
     f.year.value = c.date?.match(/\d{4}/)?.[0] ?? "";
     f.title.value = c.title ?? "";
@@ -68,7 +79,8 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
     f.url.value = c.doi ? c.doi : c.url;
     f.accessed.value = c.accessed ?? "";
     if (!editing && (!f.key.value || f.key.dataset.auto === "1")) {
-      f.key.value = freeKey(view.state, keyForUrl(c.doi ? `https://doi.org/${c.doi}` : c.url || c.title || "source"));
+      const base = c.kind === ORG_KIND && c.label ? c.label.split("/").pop()!.replace(/\.md$/i, "") : keyForUrl(c.doi ? `https://doi.org/${c.doi}` : c.url || c.title || "source");
+      f.key.value = freeKey(view.state, base);
       f.key.dataset.auto = "1";
     }
     refresh();
@@ -84,6 +96,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
       url: doi ? "" : u,
       doi,
       accessed: f.accessed.value.trim() || undefined,
+      ...pinned,
       source: "none",
     };
   };
@@ -106,7 +119,9 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   const refresh = () => {
     const nodes = entryNodes();
     const u = f.url.value.trim();
-    const dup = u ? entryFor(view.state.doc, /^10\./.test(u) ? `https://doi.org/${u}` : u) : null;
+    let dup = u ? entryFor(view.state.doc, /^10\./.test(u) ? `https://doi.org/${u}` : u) : null;
+    // Another version of the same organisation document is another source.
+    if (dup && pinned.version && !analyze(view.state.doc).defs.get(dup)?.node.textContent.includes(`(version ${pinned.version})`)) dup = null;
     duplicate = dup && dup !== opts.label ? dup : null;
     dupNote.hidden = !duplicate;
     if (duplicate) dupNote.textContent = editing ? `Another entry, [^${duplicate}], has this address: the same source would be listed twice.` : `This source is already in the references as [^${duplicate}]. Insert cites that entry again.`;
@@ -149,15 +164,18 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   const tabs = el("div", "segmented cite-tabs");
   const tabLink = el("button", undefined, "Link or DOI");
   const tabCode = el("button", undefined, "Code on this computer");
+  const tabOrg = el("button", undefined, "Organisation");
+  tabOrg.title = "Cite a document in the organisation's shared folder, as it is now";
   const tabHand = el("button", undefined, "By hand");
-  tabs.append(tabLink, tabCode, tabHand);
+  tabs.append(tabLink, tabCode, tabOrg, tabHand);
   const pane = el("div", "cite-source-pane");
   const status = el("div", "cite-status");
-  const setTab = (t: "link" | "code" | "hand") => {
-    for (const [b, k] of [[tabLink, "link"], [tabCode, "code"], [tabHand, "hand"]] as const) b.setAttribute("aria-checked", String(t === k));
+  const setTab = (t: "link" | "code" | "org" | "hand") => {
+    for (const [b, k] of [[tabLink, "link"], [tabCode, "code"], [tabOrg, "org"], [tabHand, "hand"]] as const) b.setAttribute("aria-checked", String(t === k));
     status.textContent = "";
     if (t === "link") showLink();
     else if (t === "code") showCode();
+    else if (t === "org") showOrg();
     else {
       pane.replaceChildren(el("p", "cite-hint", "Fill in the details below."));
       f.authors.focus();
@@ -257,11 +275,74 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
     pane.replaceChildren(top, view_);
   };
 
+  // A document in the organisation's shared folder, at the version it is
+  // now (committed first if it has changes: org_cite_version). Nothing is
+  // looked up or sent anywhere; others in the organisation can open it.
+  const showOrg = () => {
+    const org = settings.org!;
+    const citing = citingDoc();
+    const search = el("input", "cite-url-input");
+    search.placeholder = `Search ${org.organisation}'s documents`;
+    search.spellcheck = false;
+    const list = el("div", "cite-org-list");
+    list.setAttribute("role", "listbox");
+    list.append(placeholder("cite-org-loading", [60, 45, 70]));
+    let docs: { id: string; title: string; modified: number }[] | null = null;
+    let first: (() => void) | null = null;
+    const pick = async (d: { id: string; title: string }, row: HTMLElement) => {
+      list.querySelectorAll(".cite-org-doc").forEach((r) => r.setAttribute("aria-selected", String(r === row)));
+      status.textContent = `Finding the version of “${d.title}” to cite…`;
+      try {
+        const v = await invoke<OrgVersion>("org_cite_version", { id: d.id });
+        fill(orgCitation(v, citingDoc() ?? citing ?? ""));
+        const when = new Date(v.time);
+        status.textContent = `Cites the version of ${dayMonthYear(when)} by ${v.author || "an unnamed member"}. Everyone in ${org.organisation} can open it; nothing is sent anywhere.`;
+      } catch (e) {
+        status.textContent = String(e).replace(/^Error:\s*/, "");
+      }
+    };
+    const draw = () => {
+      if (!docs) return;
+      const shown = orgDocChoices(docs, org.folder, search.value, citing);
+      list.replaceChildren();
+      first = null;
+      if (!shown.length) list.append(el("p", "cite-hint cite-org-none", docs.some((d) => d.id.startsWith(`${org.folder}/`)) ? "No document matches." : `“${org.folder}” has no documents yet.`));
+      for (const d of shown) {
+        const row = el("button", "cite-org-doc");
+        row.setAttribute("role", "option");
+        row.title = d.id;
+        row.append(el("span", "cite-org-title", d.title), el("span", "cite-org-path", d.id.slice(org.folder.length + 1)));
+        const go = () => void pick(d, row);
+        row.addEventListener("click", go);
+        first ??= go;
+        list.append(row);
+      }
+    };
+    search.addEventListener("input", draw);
+    search.addEventListener("keydown", (e) => e.key === "Enter" && first?.());
+    const row = el("div", "cite-row");
+    row.append(search);
+    pane.replaceChildren(row, list);
+    search.focus();
+    void invoke<{ id: string; title: string; modified: number }[]>("list_docs", { templates: false })
+      .then((d) => {
+        docs = d;
+        draw();
+      })
+      .catch((e) => {
+        list.replaceChildren();
+        status.textContent = `Couldn't list the documents: ${e}`;
+      });
+  };
+
   tabLink.addEventListener("click", () => setTab("link"));
   tabCode.addEventListener("click", () => setTab("code"));
+  tabOrg.addEventListener("click", () => setTab("org"));
   tabHand.addEventListener("click", () => setTab("hand"));
   // Code comes from this computer: not in a shared document's browser view.
   tabCode.hidden = document.documentElement.classList.contains("guest");
+  // The organisation's documents: only in a library that has one.
+  tabOrg.hidden = tabCode.hidden || !settings.org || !citingDoc();
   sourceBox.append(tabs, pane, status);
 
   // -------------------------------------------------------------- the form
@@ -282,6 +363,11 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   form.append(keyNote);
   for (const i of Object.values(f)) i.addEventListener("input", () => refresh());
   f.key.addEventListener("input", () => (f.key.dataset.auto = "0"));
+  // A new address is another source: the old link text and version go.
+  f.url.addEventListener("input", () => {
+    pinned = pinned.kind ? { kind: pinned.kind } : {};
+    refresh();
+  });
   raw.addEventListener("input", () => refresh());
   const rawToggle = el("button", "text-button", "Edit as text");
   rawToggle.addEventListener("click", () => {

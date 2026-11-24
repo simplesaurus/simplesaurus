@@ -276,6 +276,29 @@ fn org_leave() -> Result<(), String> {
     history::set_org_folder(&root, None)
 }
 
+/// The version of a document in the organisation's folder to cite (the
+/// citation window's "Organisation document"): its changes committed first
+/// if it has any, then the commit that last changed it (history.rs `pin`).
+/// A document anywhere else in the library is refused: people reading the
+/// citing document couldn't open it.
+#[tauri::command(async)]
+fn org_cite_version(id: String) -> Result<serde_json::Value, String> {
+    let root = library_dir()?;
+    let p = org_cite_pin(&root, &id, read_config()["shareName"].as_str().unwrap_or(""))?;
+    Ok(serde_json::json!({ "id": id, "commit": p.commit, "author": p.author, "time": p.time, "title": p.title }))
+}
+
+fn org_cite_pin(root: &std::path::Path, id: &str, author: &str) -> Result<history::Pinned, String> {
+    let folder = history::org_folder(root).ok_or("This library has no organisation, so there is no shared folder to cite from.")?;
+    let rel = id
+        .strip_prefix(&format!("{folder}/"))
+        .filter(|r| r.split('/').all(|p| !p.is_empty() && !p.starts_with('.')))
+        .ok_or("Only documents in the organisation's folder can be cited: people reading your document couldn't open one of your own.")?;
+    let h = history::Hist::org(root).ok_or("no organisation folder")?;
+    let _one = lock(&HISTORY);
+    history::pin(&h, rel, author)
+}
+
 /// The server's admin API (Settings → Organisation → Administer), with
 /// this member's key: only paths under /api/admin/.
 #[tauri::command]
@@ -404,6 +427,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            org_cite_version,
             launch_log::launch_mark,
             freeze_log::freeze_watch,
             freeze_log::freeze_note,
@@ -499,6 +523,25 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_organisations_documents_can_be_cited() {
+        let root = std::env::temp_dir().join(format!("simplesaurus-org-cite-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("Acme")).unwrap();
+        fs::create_dir_all(root.join("Mine")).unwrap();
+        fs::write(root.join("Acme/plan.md"), "# Launch plan\n\nMarch.\n").unwrap();
+        fs::write(root.join("Mine/diary.md"), "# Diary\n").unwrap();
+        // No organisation: nothing can be cited.
+        assert!(org_cite_pin(&root, "Acme/plan.md", "Ada").unwrap_err().contains("no organisation"));
+        history::set_org_folder(&root, Some("Acme")).unwrap();
+        for private in ["Mine/diary.md", "Acme/../Mine/diary.md", "Acme/.hidden.md", "Acme"] {
+            assert!(org_cite_pin(&root, private, "Ada").unwrap_err().contains("couldn't open"), "{private}");
+        }
+        let p = org_cite_pin(&root, "Acme/plan.md", "Ada Lovelace").unwrap();
+        assert_eq!((p.author.as_str(), p.title.as_str()), ("Ada Lovelace", "Launch plan"));
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn restore_keeps_a_version_even_with_history_off() {

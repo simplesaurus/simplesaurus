@@ -18,7 +18,7 @@ import { editorViewCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { emoji } from "./emoji";
 import { references, citeUrlAtCursor, isUrl, withInTextCitations } from "./references";
-import { openCiteDialog } from "./cite-dialog";
+import { openCiteDialog, setCitingDoc } from "./cite-dialog";
 import { wordCompletion } from "./word-completion";
 import { claimsCheck, isChecking, setChecking } from "./claims-check";
 import { findReplace, openFind } from "./find-replace";
@@ -177,6 +177,8 @@ const saves = new DocSaves({
   outside: (id, text, base) => tookOutsideChange(id, text, base),
   gone: () => showGoneBar(),
 });
+// The citation window links an organisation document from the open one.
+setCitingDoc(() => saves.id);
 
 /** The bar above a document whose file was renamed, moved or deleted
  *  outside Simplesaurus: nothing is saved until the person chooses to save
