@@ -2,7 +2,7 @@
 import { notClaimsBlock, parseNotClaims, readMeta } from "./format/meta";// Claims that may need a source: sentences with the marks of a factual
 // claim (numbers, attribution, superlatives, history, research language)
 // and no citation or link near them. Rules, on this computer: the app's
-// "Check claims" (claims-check.ts) and `simplesaurus check` both use them.
+// "Check for uncited claims" (claims-check.ts) and `simplesaurus check` both use them.
 //
 // "Not a claim" is remembered in the file, in a hidden block at the end
 // (like archived links), by a fingerprint of the sentence:

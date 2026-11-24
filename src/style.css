@@ -1981,7 +1981,7 @@ body.has-overlay .trash-bin { display: none; }
 .word-ghost-key { display: inline-block; margin-left: 4px; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; font: 500 10px/14px var(--font-ui, system-ui, sans-serif); vertical-align: 2px; opacity: 0.8; }
 @media print { .word-ghost { display: none; } }
 
-/* Check claims (claims-check.ts) */
+/* Check for uncited claims (claims-check.ts) */
 .milkdown .claim-flag { text-decoration: underline dotted var(--warning, #c98a00) 2px; text-underline-offset: 3px; background: color-mix(in srgb, var(--warning, #c98a00) 9%, transparent); cursor: pointer; border-radius: 2px; }
 .claim-card { position: fixed; z-index: 60; width: min(320px, calc(100vw - 16px)); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 12px 14px; font-size: 13.5px; }
 .claim-card-head { font-weight: 600; margin-bottom: 4px; }

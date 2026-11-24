@@ -478,7 +478,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   // Claims without a source (claims-check.ts): on until Done.
   const checkClaimsItem = () => {
     const on = isChecking(editorView().state);
-    return { label: on ? "Stop checking claims" : "Check claims without a source", run: () => setChecking(editorView(), !on) };
+    return { label: on ? "Stop checking claims" : "Check for uncited claims", run: () => setChecking(editorView(), !on) };
   };
 
   // The ⋮ menu: what each person can do. Viewers, suggesting guests and the

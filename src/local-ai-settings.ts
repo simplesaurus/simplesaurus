@@ -142,7 +142,7 @@ export function localAiSection(settings: Settings, update: (p: Partial<Settings>
   if (!aiSupported) {
     wrap.append(
       el("p", "ai-tool-what", "This computer's processor can't run the local AI tools. They need a processor with AVX2: most made since 2013 have it, but not the Celeron and Pentium Silver or N-series chips in many budget laptops."),
-      el("p", "ai-tool-hint", "Everything else in Simplesaurus works as usual, including spelling and grammar, word completion and Check claims."),
+      el("p", "ai-tool-hint", "Everything else in Simplesaurus works as usual, including spelling and grammar, word completion and Check for uncited claims."),
     );
     return wrap;
   }
@@ -192,7 +192,7 @@ export function localAiSection(settings: Settings, update: (p: Partial<Settings>
   });
   tool({
     title: "Citation prediction",
-    what: "Adds the model's judgement to Check claims (⋮ menu): it also flags sentences that state a fact needing a source but don't look like one to the rules.",
+    what: "Adds the model's judgement to Check for uncited claims (⋮ menu): it also flags sentences that state a fact needing a source but don't look like one to the rules.",
     key: "aiCitationPrediction",
     model: TOOL_MODEL.claims,
     shares: ["the source evaluator"],

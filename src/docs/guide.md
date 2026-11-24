@@ -254,8 +254,8 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
     - **Click one** to open its edit window. **Cite** cites it at the cursor. **Open** shows the source in the panel, and **‹ Citations** returns to the list. **Remove** asks, then deletes the source and its citations in the text. Ctrl+Z undoes it.
     - **Marked "Not cited yet"** when nothing in the text cites it.
     - **The AI-writing result** shows next to each checked source (Settings → Local AI).
-  - **Check claims** underlines sentences that look like claims but cite nothing. It is the same as ⋮ → Check claims without a source (section 7.2). While the check is on, it reads **Stop checking claims**.
-  - **Check all for AI** checks each unchecked web source in turn, showing progress and results as they arrive. Press it again to stop, or to retry sources that couldn't be checked.
+  - **Check for uncited claims** underlines sentences that look like claims but cite nothing. It is the same as ⋮ → Check for uncited claims (section 7.2). While the check is on, it reads **Stop checking claims**.
+  - **Check all sources for AI** checks each unchecked web source in turn, showing progress and results as they arrive. Press it again to stop, or to retry sources that couldn't be checked.
   - **Figures:** **Refer** writes "Figure N" at the cursor. Click a figure to scroll to it.
   - **+ New** adds a citation at the cursor. The box at the top filters the list.
 - **No duplicates.** A source appears once in the references, however often it's cited. Citing an address already listed cites the existing entry. This applies in the citation window (**Cite [^key] again**), when pasting after `[^`, and for a figure's credit. Addresses that differ only in `http`/`https`, `www.`, a trailing slash, tracking parameters (`utm_…`) or `doi.org` are the same source. Different lines of the same code file are different sources. `simplesaurus check` reports a source listed twice.
@@ -292,7 +292,7 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
 
 ### 7.2 Claims without a source
 
-**⋮ → Check claims without a source** underlines sentences that look like factual claims but have no citation or link:
+**⋮ → Check for uncited claims** underlines sentences that look like factual claims but have no citation or link:
 - **Figures:** percentages, sums of money, "3 times faster", "1 in 10".
 - **Attribution:** "studies show", "according to", "it is widely accepted".
 - **Superlatives:** "the fastest", "the most popular".
@@ -597,7 +597,7 @@ The same file also holds your dictionary, the home-page ordering and when each d
 | Tool | Model | What it does |
 | --- | --- | --- |
 | Text prediction | Qwen2.5 0.5B (491 MB) | When you pause, suggests the next few words in grey, from the text before the cursor. **Tab** takes them; typing carries on as normal. It shows only guesses it's fairly sure of, and none in headings, code or links. |
-| Citation prediction | Qwen2.5 1.5B (1.1 GB) | Adds the model's judgement to **Check claims** (section 7.2). It also flags sentences that state a fact needing a source but don't match the rules ("Remote work increases productivity"). Sentences about your own work are still skipped. While it runs, the bottom bar shows a progress bar and "Checking 12 of 40 sentences", with the number found so far. "No claims without a source found" appears only when it has finished. |
+| Citation prediction | Qwen2.5 1.5B (1.1 GB) | Adds the model's judgement to **Check for uncited claims** (section 7.2). It also flags sentences that state a fact needing a source but don't match the rules ("Remote work increases productivity"). Sentences about your own work are still skipped. While it runs, the bottom bar shows a progress bar and "Checking 12 of 40 sentences", with the number found so far. "No claims without a source found" appears only when it has finished. |
 | Source evaluator | Qwen2.5 1.5B (shared with citation prediction), or 7B (4.7 GB) for more accuracy | Shows how much of a source's text reads like AI-generated writing. Run it with **Check for AI writing** at the top of the source panel, or in the citation window when adding or editing. In the citation window it turns the tool on if the model is downloaded, or offers to download it. |
 
 **The source evaluator** uses Fast-DetectGPT (Bao et al., 2024). It measures how much more predictable each word is than the model expects. AI-written text is unusually predictable. It reads up to about 1,500 words and needs at least 150. The result is one of:

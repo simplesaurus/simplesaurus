@@ -36,7 +36,7 @@ Five kinds. Pick one; don't invent a sixth.
 | Kind | Class | Looks | When |
 |---|---|---|---|
 | Primary | `primary` | Blue fill, white text, pill | The main action of a dialog or panel: Save, Insert, **+ New**. At most one per area. |
-| Secondary | `secondary` | Grey (`--surface-2`) fill, `--text` text, pill, no border | Other actions that need to look like buttons: Check all for AI, Check claims, Choose a file…, Replace. |
+| Secondary | `secondary` | Grey (`--surface-2`) fill, `--text` text, pill, no border | Other actions that need to look like buttons: Check all sources for AI, Check for uncited claims, Choose a file…, Replace. |
 | Text | `text-button` | Blue text, no fill until hover | Inline actions in a line of text or a list row: Restore, Edit as text, a link to Settings. |
 | Ghost | `ghost` | `--muted` text, no fill until hover | Cancel, Not now, Pause, Delete in a list. Quiet ways out. |
 | Icon | `icon-button`, `source-icon`, `tool-button` | `--muted` icon, round hover | Toolbars, panel close ✕, the corner buttons. |
@@ -148,8 +148,8 @@ Tables and code in a document are not bars: the page keeps scrolling there.
 
 ## Words
 
-- Sentence case everywhere: "Check all for AI", not "Check All For AI".
-- Buttons are verbs: Cite, Open, Remove, Check claims. While running, a
+- Sentence case everywhere: "Check all sources for AI", not "Check All Sources For AI".
+- Buttons are verbs: Cite, Open, Remove, Check for uncited claims. While running, a
   button names how to stop: "Stop checking claims".
 - Plain, short, no jargon: "sentences that may need a source", not "uncited
   claim detections". Name the setting's real path: Settings → Local AI.

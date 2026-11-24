@@ -1,4 +1,4 @@
-// "Check claims": sentences that may need a source (claims.ts) get a dotted
+// "Check for uncited claims": sentences that may need a source (claims.ts) get a dotted
 // underline while the check is on, and a card with why, Cite… and Not a
 // claim. The check stays on while you edit, so citing a sentence clears it.
 // "Not a claim" goes in a hidden block at the end of the file.

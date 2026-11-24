@@ -14,7 +14,7 @@ import { closePanel, openPanel, panelOn } from "./side-panel";
 import { evaluateSource, evaluatorReady, notReady, rememberedEvaluation } from "./source-evaluator";
 import { isChecking, setChecking } from "./claims-check";
 
-/** "Check all for AI": one source after another, in the background, so the
+/** "Check all sources for AI": one source after another, in the background, so the
  *  list can be closed and opened again while it runs. */
 const run = { active: false, stop: false, done: 0, total: 0, current: "" as string, failed: new Map<string, string>() };
 import { archivedCopy } from "./archive-store";
@@ -64,13 +64,13 @@ export function openCitations(view: EditorView, newCitation: () => void) {
   head.append(titles, add, close);
   // Every web source checked for AI writing (Settings → Local AI → Source evaluator).
   const checkBar = el("div", "citations-check");
-  const checkAll = el("button", "secondary", "Check all for AI");
+  const checkAll = el("button", "secondary", "Check all sources for AI");
   checkAll.title = "Estimate how much of each source reads like AI-generated text, one after another, on this computer. Sources already checked are skipped.";
   const checkNote = el("span", "citations-check-note");
   // Sentences that may need a source (claims-check.ts), as in the ⋮ menu.
-  const claims = el("button", "secondary", "Check claims");
+  const claims = el("button", "secondary", "Check for uncited claims");
   claims.title = "Underline sentences that look like claims but cite nothing";
-  const claimsLabel = () => (claims.textContent = isChecking(view.state) ? "Stop checking claims" : "Check claims");
+  const claimsLabel = () => (claims.textContent = isChecking(view.state) ? "Stop checking claims" : "Check for uncited claims");
   claims.addEventListener("click", () => {
     setChecking(view, !isChecking(view.state));
     claimsLabel();
@@ -129,7 +129,7 @@ export function openCitations(view: EditorView, newCitation: () => void) {
     const figs = figuresOf(view.state.doc);
     claimsLabel();
     // The check's progress.
-    checkAll.textContent = run.active ? "Stop checking" : "Check all for AI";
+    checkAll.textContent = run.active ? "Stop checking" : "Check all sources for AI";
     checkNote.textContent = run.active ? `Checking ${run.done + 1} of ${run.total}…` : run.total ? `Checked ${run.done - run.failed.size} of ${run.total}${run.failed.size ? `; ${run.failed.size} couldn't be` : ""}.` : "";
     sub.textContent = `${sources.length} ${sources.length === 1 ? "source" : "sources"}${figs.length ? ` · ${figs.length} ${figs.length === 1 ? "figure" : "figures"}` : ""}`;
     list.replaceChildren();
