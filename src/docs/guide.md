@@ -255,7 +255,7 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
     - **Marked "Not cited yet"** when nothing in the text cites it.
     - **The AI-writing result** shows next to each checked source (Settings → Local AI).
   - **Check for uncited claims** underlines sentences that look like claims but cite nothing. It is the same as ⋮ → Check for uncited claims (section 7.2). While the check is on, it reads **Stop checking claims**.
-  - **Check all sources for AI** checks each unchecked web source in turn, showing progress and results as they arrive. Press it again to stop, or to retry sources that couldn't be checked.
+  - **Check all sources for AI** (only when Settings → Local AI → Source evaluator is on) checks each unchecked web source in turn, showing progress and results as they arrive. Press it again to stop, or to retry sources that couldn't be checked.
   - **Figures:** **Refer** writes "Figure N" at the cursor. Click a figure to scroll to it.
   - **+ New** adds a citation at the cursor. The box at the top filters the list.
 - **No duplicates.** A source appears once in the references, however often it's cited. Citing an address already listed cites the existing entry. This applies in the citation window (**Cite [^key] again**), when pasting after `[^`, and for a figure's credit. Addresses that differ only in `http`/`https`, `www.`, a trailing slash, tracking parameters (`utm_…`) or `doi.org` are the same source. Different lines of the same code file are different sources. `simplesaurus check` reports a source listed twice.

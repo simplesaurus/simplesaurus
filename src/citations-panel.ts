@@ -19,6 +19,7 @@ import { isChecking, setChecking } from "./claims-check";
 const run = { active: false, stop: false, done: 0, total: 0, current: "" as string, failed: new Map<string, string>() };
 import { archivedCopy } from "./archive-store";
 import { el } from "./ui";
+import { settings } from "./settings";
 
 
 /** Told when the document changes (so the list keeps up). */
@@ -78,6 +79,15 @@ export function openCitations(view: EditorView, newCitation: () => void) {
   claims.hidden = !view.editable;
   const onClaims = () => (p.isConnected ? claimsLabel() : window.removeEventListener("simplesaurus:claims", onClaims));
   window.addEventListener("simplesaurus:claims", onClaims);
+  // An AI feature: shown only when it is switched on (Settings → Local AI →
+  // Source evaluator), and following the setting while the panel is open.
+  const aiShown = () => {
+    checkAll.hidden = !settings.aiSourceEvaluator || document.documentElement.classList.contains("guest");
+    if (checkAll.hidden && run.active) run.stop = true;
+  };
+  aiShown();
+  const onSettings = () => (p.isConnected ? aiShown() : window.removeEventListener("simplesaurus:settings", onSettings));
+  window.addEventListener("simplesaurus:settings", onSettings);
   checkBar.append(checkAll, claims, checkNote);
   checkAll.addEventListener("click", async () => {
     if (run.active) {
