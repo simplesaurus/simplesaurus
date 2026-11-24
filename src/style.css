@@ -219,7 +219,10 @@ input { font: inherit; color: inherit; }
 
 .home { height: 100%; display: flex; flex-direction: column; }
 /* Below the bar: the part that scrolls (as .editor-root does for a document). */
-.home-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+/* Always room for the scrollbar (scrollbar-gutter reserves nothing in
+   WebKitGTK), so the page doesn't move sideways between a folder that
+   scrolls and one that doesn't. */
+.home-scroll { flex: 1; min-height: 0; overflow-y: scroll; }
 /* Behind an open document (home.ts parkHome): not drawn, but its layout
    kept, so coming back to it is at once. */
 .home.parked { content-visibility: hidden; position: absolute; inset: 0; }
@@ -1802,7 +1805,8 @@ html.guest .window-controls { display: none; }
 
 /* ----------------------------------------------------- folders, as tabs */
 .folder-tabs { margin: 4px 0 16px; }
-.folder-row { display: flex; align-items: flex-end; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; }
+.folder-row { display: flex; align-items: flex-end; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.folder-row::-webkit-scrollbar { display: none; }
 /* A deeper row sits inside the tab chosen above it, like a folder in a folder. */
 .folder-row + .folder-row { background: var(--surface); padding-top: 6px; }
 .folder-tab { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 6px 14px 5px; margin-bottom: -1px; font-size: 13.5px; color: var(--muted); background: var(--hover); border: 1px solid var(--border); border-bottom-color: transparent; border-radius: 9px 9px 0 0; max-width: 220px; }

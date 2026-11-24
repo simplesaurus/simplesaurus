@@ -105,8 +105,13 @@ base) gives every scroller a thin scrollbar in `--scrollbar` that takes its
 own room beside the content, so it never covers text (WebKitGTK and macOS
 otherwise draw it over the right edge). Don't set `scrollbar-width` or
 `scrollbar-color` on it: either turns the shared rule off. Two exceptions:
-a row that hides its scrollbar on purpose (`.doc-bar`), and `.editor-root`,
-which keeps the system scrollbar so the page doesn't move.
+a row that hides its scrollbar on purpose (`.doc-bar`, and `.folder-row`,
+whose scrollbar would sit between the tabs and their line: the wheel
+scrolls it instead), and `.editor-root`, which keeps the system scrollbar
+so the page doesn't move. A scroller whose width the page's layout hangs on
+(`.home-scroll`) uses `overflow-y: scroll`, so its scrollbar's room is
+always there and the page doesn't shift when the content stops scrolling;
+`scrollbar-gutter` reserves nothing in WebKitGTK.
 
 ## Progress and state
 
