@@ -199,6 +199,15 @@ function savedOptions(): FindOptions {
 
 const getState = (state: EditorState) => key.getState(state);
 
+/** The find bar's matches, for the minimap: none while nothing is searched. */
+export function findMatches(state: EditorState): Match[] {
+  const s = getState(state);
+  return s?.query ? findAll(state.doc, s.query, s.options) : [];
+}
+
+/** Changes whenever what's searched for does. */
+export const findQueryOf = (state: EditorState) => getState(state);
+
 let openBar: ((replace: boolean) => void) | null = null;
 
 /** Open the bar on the current editor: Ctrl+F (find) or Ctrl+H (replace). */

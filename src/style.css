@@ -2102,6 +2102,19 @@ body.has-overlay .trash-bin { display: none; }
 .corner-button[data-count]:not([data-count=""])::after { top: 0; right: -2px; }
 @media print { .corner-button { display: none; } }
 
+/* The minimap (minimap.ts): beside the scrollbar, right of the page, above
+   the citations button. Placed by its script, which hides it when there's no
+   room; never on a phone. Its picture is a canvas; the box over the part on
+   screen is an element, so scrolling only moves it. */
+.minimap { position: absolute; z-index: 4; overflow: hidden; cursor: default; touch-action: none; user-select: none; font-family: var(--font-ui);
+  --mm-heading: var(--text); --mm-text: var(--faint); --mm-block: var(--surface-2); --mm-edge: var(--muted); --mm-figure: var(--accent);
+  --mm-claim: var(--danger); --mm-note: #e0a400; --mm-suggest: var(--suggest); --mm-find: var(--accent); }
+.minimap canvas { display: block; width: 100%; height: 100%; }
+.minimap-view { position: absolute; top: 0; left: 0; right: 0; border-radius: 3px; background: color-mix(in srgb, var(--scrollbar) 55%, transparent); box-shadow: inset 0 0 0 1px var(--scrollbar-hover); }
+.minimap:hover .minimap-view, .minimap.dragging .minimap-view { background: color-mix(in srgb, var(--scrollbar) 85%, transparent); }
+@media (max-width: 600px) { .minimap { display: none; } }
+@media print { .minimap { display: none; } }
+
 /* The citations list (citations-panel.ts) */
 .citations-panel .citations-new { padding: 5px 14px; font-size: 13px; }
 .citations-search { margin: 8px 12px; font: inherit; font-size: 13.5px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--app-bg); color: var(--text); }

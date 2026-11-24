@@ -26,6 +26,7 @@ import { openCiteDialog, setCitingDoc } from "./cite-dialog";
 import { wordCompletion } from "./word-completion";
 import { claimsCheck, isChecking, setChecking } from "./claims-check";
 import { findReplace, openFind } from "./find-replace";
+import { minimap } from "./minimap";
 import { handCitations } from "./hand-citations";
 import { attachmentsMeta, onAttachmentsChange, readAttachments } from "./attachments";
 import { metaHide } from "./meta-blocks";
@@ -38,7 +39,7 @@ import { splitForOpening } from "./format/opening";
 import { fillIn } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
-import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg } from "./settings";
+import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
 import { followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
 import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
 import { grammar } from "./grammar";
@@ -496,6 +497,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     const items: (MenuItem | false)[] = [
       { label: "Export…", run: openExport },
       { label: "Copy as Markdown", run: copyMarkdown },
+      // A view of the document, for everyone; remembered (Settings → General).
+      { label: settings.minimap ? "Hide minimap" : "Show minimap", run: () => void updateSettings({ minimap: !settings.minimap }) },
       owns && { label: "Version history…", run: () => void showHistory() },
       edits && "sep",
       edits && checkClaimsItem(),
@@ -733,6 +736,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)
+    .use(minimap)
     .use(handCitations)
     .use(metaHide)
     .use(attachmentsMeta)
