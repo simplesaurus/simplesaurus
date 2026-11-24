@@ -26,7 +26,7 @@ import { keymap } from "@milkdown/kit/prose/keymap";
 import { mathFromMarkdown } from "mdast-util-math";
 import type { Options as StringifyOptions } from "remark-stringify";
 import { dollarsToEscape, mathSpans, mathSyntax, type MathSpan } from "./format/maths";
-import { katexReady, loadKatex, renderTex } from "./maths-render";
+import { alreadyDrawn, katexReady, loadKatex, renderTex } from "./maths-render";
 
 export const MATH_BLOCK = "math_block";
 export const ESCAPED_DOLLAR = "escaped_dollar";
@@ -197,15 +197,74 @@ interface MathsState {
   decos: DecorationSet;
   /** The document has maths (so KaTeX is needed). */
   found: boolean;
+  /** Drawing a long document's maths a part at a time (`drawMathsNow`):
+   *  where the next part starts. */
+  drawFrom: number | null;
 }
 
-/** Drawn maths, or its source when KaTeX can't read it. */
+/** Textblocks with maths drawn in each part (`drawMathsNow`). */
+const PART = 10;
+
+/** Formulas still to draw. Drawing (KaTeX, then the browser laying out
+ *  its many elements) takes a few milliseconds' worth a frame, so a long
+ *  document full of maths never holds the window up: until its turn, a
+ *  formula shows its TeX. */
+const waiting = new Map<HTMLElement, () => void>();
+const FRAME_MS = 6;
+const nextFrame = (f: () => void) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(f) : setTimeout(f, 16));
+let frameStart = -1;
+/** Time left for drawing in this frame. */
+function inTime(): boolean {
+  const now = performance.now();
+  if (frameStart < 0) {
+    frameStart = now;
+    nextFrame(() => (frameStart = -1));
+  }
+  return now - frameStart < FRAME_MS;
+}
+let asked = false;
+function drawSome() {
+  asked = false;
+  for (const [el, draw] of [...waiting]) {
+    if (!inTime()) break;
+    // (One out of the page for a moment, as the editor redraws around it,
+    // waits; one gone for good is dropped when the editor is.)
+    if (!el.isConnected) continue;
+    waiting.delete(el);
+    draw();
+  }
+  if (waiting.size && !asked) {
+    asked = true;
+    // Only ones out of the page left: look again in a while.
+    if ([...waiting.keys()].some((el) => el.isConnected)) nextFrame(() => setTimeout(drawSome));
+    else setTimeout(drawSome, 300);
+  }
+}
+
+/** Drawn maths (now, or soon: `waiting`), or its source when KaTeX can't
+ *  read it. Screen readers read a formula's TeX (no MathML in the editor:
+ *  maths-render.ts). */
 function drawn(tex: string, display: boolean, el: HTMLElement, source: string) {
+  waiting.delete(el);
+  if (!alreadyDrawn(tex, display) && !inTime()) {
+    el.classList.add("math-pending");
+    el.textContent = source;
+    waiting.set(el, () => drawn(tex, display, el, source));
+    if (!asked) {
+      asked = true;
+      nextFrame(() => setTimeout(drawSome));
+    }
+    return;
+  }
+  el.classList.remove("math-pending");
   const r = renderTex(tex, display);
+  el.setAttribute("role", "math");
+  el.setAttribute("aria-label", tex);
   if (r.html !== undefined) {
     el.classList.remove("math-error");
     el.removeAttribute("title");
     el.innerHTML = r.html;
+    el.firstElementChild?.setAttribute("aria-hidden", "true");
   } else {
     el.classList.add("math-error");
     el.title = `Can't show this maths: ${r.error}`;
@@ -228,11 +287,13 @@ export function blockMaths(block: PMNode): (MathSpan & { source: string })[] {
 /** The decorations of one textblock (at `pos`) for maths: drawn where the
  *  selection isn't, source where it is (or before KaTeX has loaded). */
 function blockDecos(block: PMNode, pos: number, sel: Selection, out: Decoration[]): boolean {
+  const ready = katexReady() && !held;
   if (block.type.name === MATH_BLOCK) {
-    if (sel.from > pos && sel.to < pos + block.nodeSize) out.push(Decoration.node(pos, pos + block.nodeSize, { class: "math-editing" }));
+    // (A change of these tells the block's view to draw, math-ready.)
+    const active = sel.from > pos && sel.to < pos + block.nodeSize;
+    if (active || ready) out.push(Decoration.node(pos, pos + block.nodeSize, { class: [active && "math-editing", ready && "math-ready"].filter(Boolean).join(" ") }));
     return true;
   }
-  const ready = katexReady();
   const spans = blockMaths(block);
   for (const m of spans) {
     const from = pos + 1 + m.from;
@@ -271,18 +332,34 @@ function allDecos(doc: PMNode, sel: Selection): MathsState {
     if (node.type.name === MATH_BLOCK || node.textContent.includes("$")) found = blockDecos(node, pos, sel, out) || found;
     return false;
   });
-  return { decos: DecorationSet.create(doc, out), found };
+  return { decos: DecorationSet.create(doc, out), found, drawFrom: null };
 }
 
 /** The decorations after a transaction: the blocks it changed, and those
  *  the selection left or entered, are done again. */
 function nextDecos(tr: Transaction, prev: MathsState, oldState: EditorState, state: EditorState): MathsState {
-  if (tr.getMeta(viewKey) === "ready") return allDecos(state.doc, state.selection);
-  if (!tr.docChanged && state.selection.eq(oldState.selection)) return prev;
+  const meta = tr.getMeta(viewKey);
+  if (meta === "ready") return allDecos(state.doc, state.selection);
+  let drawFrom = prev.drawFrom === null ? null : tr.mapping.map(prev.drawFrom, -1);
+  if (meta !== "part" && !tr.docChanged && state.selection.eq(oldState.selection)) return prev;
   const doc = state.doc;
   let decos = prev.decos.map(tr.mapping, doc);
   let found = prev.found;
   const ranges: [number, number][] = [];
+  // The next part of a long document: its next PART textblocks with maths.
+  if (meta === "part") {
+    const from = drawFrom ?? 0;
+    let n = 0;
+    let to: number | null = null;
+    doc.nodesBetween(from, doc.content.size, (node, pos) => {
+      if (to !== null) return false;
+      if (!node.isTextblock) return true;
+      if ((node.type.name === MATH_BLOCK || node.textContent.includes("$")) && ++n > PART) to = pos;
+      return false;
+    });
+    ranges.push([from, to ?? doc.content.size]);
+    drawFrom = to;
+  }
   if (tr.docChanged)
     tr.mapping.maps.forEach((map, i) => {
       const rest = tr.mapping.slice(i + 1);
@@ -298,7 +375,9 @@ function nextDecos(tr: Transaction, prev: MathsState, oldState: EditorState, sta
       if (!node.isTextblock) return true;
       if (done.has(pos)) return false;
       done.add(pos);
-      const stale = decos.find(pos, pos + node.nodeSize);
+      // (find also gives the decorations of the blocks either side, which
+      // touch this one's ends.)
+      const stale = decos.find(pos, pos + node.nodeSize).filter((d) => d.from >= pos && d.to <= pos + node.nodeSize);
       if (!stale.length && node.type.name !== MATH_BLOCK && !node.textContent.includes("$")) return false;
       const fresh: Decoration[] = [];
       found = blockDecos(node, pos, state.selection, fresh) || found;
@@ -306,7 +385,7 @@ function nextDecos(tr: Transaction, prev: MathsState, oldState: EditorState, sta
       return false;
     });
   }
-  return { decos, found };
+  return { decos, found, drawFrom };
 }
 
 /** A block of maths: its source (the editable text) shows while the cursor
@@ -344,9 +423,15 @@ class MathBlockView implements NodeView {
   private draw() {
     const tex = this.node.textContent;
     this.render.classList.toggle("math-empty", !tex.trim());
-    if (!tex.trim()) this.render.textContent = "Empty maths block";
-    else if (!katexReady()) {
-      this.render.classList.add("math-error");
+    if (!tex.trim()) {
+      waiting.delete(this.render);
+      this.render.classList.remove("math-pending", "math-error");
+      this.render.removeAttribute("role");
+      this.render.removeAttribute("aria-label");
+      this.render.textContent = "Empty maths block";
+    }
+    else if (!katexReady() || held) {
+      this.render.classList.add("math-pending");
       this.render.textContent = tex;
     } else drawn(tex, true, this.render, `$$\n${tex}\n$$`);
   }
@@ -354,7 +439,8 @@ class MathBlockView implements NodeView {
     if (node.type !== this.node.type) return false;
     const changed = node.textContent !== this.node.textContent;
     this.node = node;
-    if (changed) this.draw();
+    // Changed, or waiting for KaTeX (or for the document to be all in).
+    if (changed || (this.render.classList.contains("math-pending") && !waiting.has(this.render))) this.draw();
     return true;
   }
   ignoreMutation(m: MutationRecord | { type: "selection"; target: Node }) {
@@ -486,6 +572,29 @@ const mathKeys = keymap({
   },
 });
 
+/** While a long document goes in a piece at a time (app.ts), its maths
+ *  shows as TeX and is drawn once it's all in (`drawMathsNow`). Drawn, a
+ *  formula is dozens of elements, and Chromium restyles every element of
+ *  the page when the editor stops being read-only and when it takes the
+ *  focus, as it does when the last piece is in: with hundreds of formulas
+ *  drawn, each took a tenth of a second. */
+let held = false;
+export function drawMathsLater() {
+  held = true;
+}
+export function drawMathsNow(view: EditorView) {
+  if (!held) return;
+  held = false;
+  // A part at a time, from the top: a frame each.
+  const part = () => {
+    if (view.isDestroyed || held) return;
+    if (!katexReady()) return void loadKatex().then(part);
+    view.dispatch(view.state.tr.setMeta(viewKey, "part").setMeta("addToHistory", false));
+    if (viewKey.getState(view.state)?.drawFrom != null) nextFrame(() => setTimeout(part));
+  };
+  part();
+}
+
 /** Drawing maths, the blocks' view, clicks on drawn maths. */
 const mathView = $prose(
   () =>
@@ -521,11 +630,17 @@ const mathView = $prose(
           if (asked || katexReady() || !viewKey.getState(view.state)?.found) return;
           asked = true;
           void loadKatex().then(() => {
-            if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(viewKey, "ready").setMeta("addToHistory", false));
+            if (!view.isDestroyed && !held) view.dispatch(view.state.tr.setMeta(viewKey, "ready").setMeta("addToHistory", false));
           });
         };
         ask();
-        return { update: ask };
+        return {
+          update: ask,
+          destroy: () => {
+            held = false;
+            waiting.clear();
+          },
+        };
       },
     }),
 );

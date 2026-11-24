@@ -23,15 +23,23 @@ export type Rendered = { html: string; error?: undefined } | { html?: undefined;
 const drawn = new Map<string, Rendered>();
 const KEEP = 2000;
 
-/** TeX as HTML, with MathML for screen readers; or why it can't be drawn.
+/** Whether `renderTex` has this TeX already (so it costs nothing). */
+export const alreadyDrawn = (tex: string, display: boolean) => drawn.has(`${display ? "D" : "I"}H${tex}`);
+
+/** TeX as HTML, or why it can't be drawn. `mathml`: with MathML for
+ *  screen readers (exports). Not in the editor: in Chromium, the first
+ *  MathML element switches on its built-in MathML styles for good, whose
+ *  `:nth-child` rules make every later change of the page's structure
+ *  restyle whole subtrees (opening the guide took twice as long); the
+ *  editor names each formula by its TeX instead (maths.ts `drawn`).
  *  KaTeX must have loaded (`loadKatex`). Never throws. */
-export function renderTex(tex: string, display: boolean): Rendered {
-  const key = `${display ? "D" : "I"}${tex}`;
+export function renderTex(tex: string, display: boolean, mathml = false): Rendered {
+  const key = `${display ? "D" : "I"}${mathml ? "M" : "H"}${tex}`;
   let out = drawn.get(key);
   if (out) return out;
   if (!katex) return { error: "Maths isn't ready yet" };
   try {
-    out = { html: katex.renderToString(tex, { displayMode: display, output: "htmlAndMathml", throwOnError: true, strict: "ignore", maxExpand: 1000, maxSize: 50 }) };
+    out = { html: katex.renderToString(tex, { displayMode: display, output: mathml ? "htmlAndMathml" : "html", throwOnError: true, strict: "ignore", maxExpand: 1000, maxSize: 50 }) };
   } catch (e) {
     out = { error: e instanceof Error ? e.message.replace(/^KaTeX parse error: /, "") : String(e) };
   }
@@ -70,5 +78,5 @@ export async function katexStylesInline(): Promise<string> {
  *  their fonts. */
 export async function exportMaths(): Promise<PrintMaths> {
   const [css] = await Promise.all([katexStylesInline(), loadKatex()]);
-  return { css, render: (tex, display) => renderTex(tex, display).html ?? null };
+  return { css, render: (tex, display) => renderTex(tex, display, true).html ?? null };
 }

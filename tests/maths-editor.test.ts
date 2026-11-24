@@ -31,6 +31,8 @@ async function open(markdown: string) {
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
+/** Until every formula has had its turn to be drawn (a few a frame). */
+const allDrawn = (root: HTMLElement) => vi.waitFor(() => expect(root.querySelector(".math-pending")).toBeNull());
 
 function key(view: EditorView, k: string) {
   const event = new KeyboardEvent("keydown", { key: k, bubbles: true });
@@ -46,11 +48,16 @@ describe("KaTeX loads only for maths", () => {
 });
 
 describe("maths in the editor", () => {
-  it("is drawn, with MathML for screen readers, its source hidden", async () => {
+  it("is drawn, named by its TeX for screen readers, its source hidden", async () => {
     const { root } = await open("Inline $x^2$ here.\n\n$$\n\\frac{a}{b}\n$$\n");
     await loadKatex();
     await settle();
-    expect(root.querySelector(".math-render .katex-mathml math")).not.toBeNull();
+    await allDrawn(root);
+    const drawn = root.querySelector(".math-render[role=math]");
+    expect(drawn?.getAttribute("aria-label")).toBe("x^2");
+    expect(drawn?.querySelector(".katex[aria-hidden=true]")).not.toBeNull();
+    // No MathML in the editor (maths-render.ts says why).
+    expect(root.querySelector("math")).toBeNull();
     expect(root.querySelector(".math-hidden")?.textContent).toBe("$x^2$");
     expect(root.querySelector(".math-block-render .katex-display")).not.toBeNull();
   });
@@ -74,10 +81,20 @@ describe("maths in the editor", () => {
     expect(root.querySelector(".math-block.math-editing .math-block-source")?.textContent).toBe("a^2");
   });
 
+  it("a block keeps its state when a paragraph goes in right after it", async () => {
+    const { view, root } = await open("Text.\n\n$$\na^2\n$$\n");
+    await loadKatex();
+    await settle();
+    expect(root.querySelector(".math-block.math-ready")).not.toBeNull();
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.paragraph.create()));
+    expect(root.querySelector(".math-block.math-ready")).not.toBeNull();
+  });
+
   it("TeX KaTeX can't read shows as source, marked, and nothing throws", async () => {
     const { root } = await open("Bad $\\frac{a$ here.\n\n$$\n\\begin{x}\n$$\n");
     await loadKatex();
     await settle();
+    await allDrawn(root);
     const bad = root.querySelector<HTMLElement>(".math-render.math-error");
     expect(bad?.textContent).toBe("$\\frac{a$");
     expect(bad?.title).toMatch(/^Can't show this maths/);

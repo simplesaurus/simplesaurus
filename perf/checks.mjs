@@ -4,7 +4,7 @@
 
 import { build, preview } from "vite";
 import { fileURLToPath } from "node:url";
-import { ENGINES, GUIDE, appPage, freezes, press, pressToDrawn, quantile, someDocs, typingTimes, until } from "./lib.mjs";
+import { ENGINES, GUIDE, appPage, freezes, mathsDoc, press, pressToDrawn, quantile, someDocs, typingTimes, until } from "./lib.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -29,6 +29,11 @@ const CHECKS = {
   // components for code, lists and tables): a known cost, here so it
   // doesn't grow. WebKit draws them more slowly than Chromium.
   "open a long document: longest freeze": { budget: [{ chromium: 200, webkit: 350 }, 800], run: (u, s) => openLong(u, s).then((r) => r.freeze) },
+  // A document with 360 formulas and 120 blocks of maths: KaTeX loads
+  // (only for such a document) and draws what's on screen; the rest is
+  // drawn a few at a time after, as the freeze below counts.
+  "open a document with maths: maths on screen drawn": { budget: [1500, 4000], run: (u, s) => openMaths(u, s).then((r) => r.drawn) },
+  "open a document with maths: longest freeze": { budget: [{ chromium: 200, webkit: 350 }, 800], run: (u, s) => openMaths(u, s).then((r) => r.freeze) },
   "typing, long document: key to screen (p90)": { budget: [{ chromium: 50, webkit: 80 }, 150], run: (u, s) => typing(u, s, "") },
   // (WebKit's slower checks after a pause in typing land on a key now and then.)
   "typing, long document, A4: key to screen (p90)": { budget: [{ chromium: 80, webkit: 120 }, 200], run: (u, s) => typing(u, s, "a4") },
@@ -61,6 +66,41 @@ async function openLong(url, s) {
   });
   await context.close();
   return { shown: { value: shown, errors }, freeze: { value: gaps[0] ?? 0, errors } };
+}
+
+const MATHS = mathsDoc(120);
+const mathsRuns = new Map();
+/** Opening the maths document, once per setup for both of its checks. */
+function openMaths(url, s) {
+  if (!mathsRuns.has(s)) mathsRuns.set(s, openMathsNow(url, s));
+  return mathsRuns.get(s);
+}
+async function openMathsNow(url, s) {
+  const { page, context, errors } = await appPage(s.browser, url, { docs: someDocs(3), open: MATHS, cpu: s.cpu });
+  await until(page, ".home:not(.launch-frame) .doc-title");
+  await page.waitForTimeout(1000);
+  let drawn = 0;
+  const gaps = await freezes(page, async () => {
+    const t0 = await page.evaluate(() => performance.now());
+    await page.evaluate(() => document.querySelector(".doc-card:not(.guide-card)").click());
+    // Every formula on screen drawn by KaTeX (and there are some).
+    await page.waitForFunction(
+      () => {
+        const shown = [...document.querySelectorAll(".ProseMirror .math-render, .ProseMirror .math-block-render")].filter((e) => {
+          const r = e.getBoundingClientRect();
+          return r.bottom > 0 && r.top < innerHeight;
+        });
+        return shown.length > 5 && shown.every((e) => e.querySelector(".katex"));
+      },
+      null,
+      { timeout: 60000, polling: 16 },
+    );
+    drawn = (await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(() => r(performance.now())))))) - t0;
+    // The rest drawn too, for the freezes while that happens.
+    await page.waitForFunction(() => document.querySelectorAll(".ProseMirror .math-render .katex").length >= 360 && document.querySelectorAll(".ProseMirror .math-block-render .katex").length >= 120, null, { timeout: 60000, polling: 16 });
+  });
+  await context.close();
+  return { drawn: { value: drawn, errors }, freeze: { value: gaps[0] ?? 0, errors } };
 }
 
 async function typing(url, s, layout) {

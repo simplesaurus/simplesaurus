@@ -12,7 +12,7 @@ const body = (html: string) => html.slice(html.indexOf('<main class="doc"'), htm
 describe("maths in exports", () => {
   it("is drawn by KaTeX, with MathML, and prices stay text", async () => {
     await loadKatex();
-    const maths: PrintMaths = { css: ".katex{}", render: (tex, display) => renderTex(tex, display).html ?? null };
+    const maths: PrintMaths = { css: ".katex{}", render: (tex, display) => renderTex(tex, display, true).html ?? null };
     for (const paper of [null, { name: "A4", width: 210, height: 297 }]) {
       const html = buildDocument(md, { title: "Maths", preset: "simplesaurus", paper, authorDate: false, maths });
       const doc = body(html);
@@ -34,7 +34,7 @@ describe("maths in exports", () => {
 
   it("maths KaTeX can't draw is its TeX", async () => {
     await loadKatex();
-    const maths: PrintMaths = { css: "", render: (tex, display) => renderTex(tex, display).html ?? null };
+    const maths: PrintMaths = { css: "", render: (tex, display) => renderTex(tex, display, true).html ?? null };
     const doc = body(buildDocument("Bad $\\frac{a$ here.\n", { title: "T", preset: "simplesaurus", paper: null, authorDate: false, maths }));
     expect(doc).toContain('<code class="math-source">$\\frac{a$</code>');
   });

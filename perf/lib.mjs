@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 
 export const GUIDE = fs.readFileSync(fileURLToPath(new URL("../src/docs/guide.md", import.meta.url)), "utf8");
 
+/** A long document full of maths (`n` sections): each has a paragraph
+ *  with three formulas in it (and a price, which isn't maths) and a block
+ *  of displayed maths. */
+export const mathsDoc = (n) =>
+  `# Maths\n\n${Array.from({ length: n }, (_, i) => `## Part ${i + 1}\n\nThe area is $A_{${i}} = \\pi r^2$, the sum $\\sum_{k=1}^{${i + 2}} k = \\frac{n(n+1)}{2}$ and the bound $|x - ${i}| < \\varepsilon$ hold; it costs $5 and $10.\n\n$$\n\\int_0^{${i + 1}} e^{-x^2}\\,dx \\le \\sqrt{\\pi} \\quad \\begin{pmatrix} a & ${i} \\\\ c & d \\end{pmatrix}\n$$\n`).join("\n")}`;
+
 /** The engines the app runs on: Chromium (WebView2 on Windows) and WebKit
  *  (macOS, and WebKitGTK on Linux). */
 export const ENGINES = { chromium, webkit };

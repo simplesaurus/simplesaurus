@@ -21,6 +21,7 @@ import { maths } from "../src/maths";
 import { mathSpans } from "../src/format/maths";
 import { countWords } from "../src/word-count";
 import { checkable, checkableBlocks } from "../src/grammar";
+import { findAll } from "../src/find-replace";
 
 async function open(file: string) {
   const root = document.createElement("div");
@@ -177,5 +178,13 @@ describe("maths in counts and checks", () => {
     expect(text).toBe(`We sett ${" ".repeat(tex.length)} here.`);
     expect(skipped).toEqual([[8, 8 + tex.length]]);
     expect(checkableBlocks(view.state.doc).map((b) => b.text)).toEqual([text]);
+  });
+});
+
+describe("find", () => {
+  it("finds maths by its source, inline and in blocks", async () => {
+    const { view } = await open("Area $A = \\pi r^2$ here.\n\n$$\n\\pi r^2\n$$\n");
+    const found = findAll(view.state.doc, "\\pi r", { caseSensitive: false, wholeWord: false, regex: false, fuzzy: false });
+    expect(found.map((m) => view.state.doc.textBetween(m.from, m.to))).toEqual(["\\pi r", "\\pi r"]);
   });
 });

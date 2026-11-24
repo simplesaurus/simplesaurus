@@ -14,7 +14,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { Crepe } from "./crepe";
-import { insertMathBlock, maths } from "./maths";
+import { drawMathsLater, drawMathsNow, insertMathBlock, maths } from "./maths";
+import { firstBlock } from "./first-block";
+import { mayHaveMaths } from "./format/maths";
+import { loadKatex } from "./maths-render";
 import { editorViewCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { emoji } from "./emoji";
@@ -641,6 +644,9 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
 
   // Front matter goes in as a hidden block (format/meta.ts).
   const opening = splitForOpening(forEditor(markdown));
+  // KaTeX, for a document with maths, loads while the editor is made, so
+  // the maths at its start is drawn as soon as it shows (maths.ts).
+  if (mayHaveMaths(markdown)) void loadKatex();
   crepe = new Crepe({
     root,
     // A long document opens with its start; the rest follows (below).
@@ -723,7 +729,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
-  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(maths)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(maths).use(firstBlock)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)
@@ -798,12 +804,17 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   if (opening.rest.length) {
     const me = crepe;
     me.setReadonly(true);
+    // Its maths beyond the start, drawn once it's all in (maths.ts).
+    drawMathsLater();
     if (!(await fillIn((f) => me.editor.action(f), opening, () => crepe === me && !superseded(seq)))) return;
     // The pieces aren't edits: nothing to save (that would make the
     // document into file text, in a long one a moment's work, for nothing).
     clearTimeout(changeTimer);
     catchUp = null;
     if (!readOnly) me.setReadonly(false);
+    // Its maths, drawn once it's all in and editable (maths.ts says why).
+    const view = me.editor.action((ctx) => ctx.get(editorViewCtx));
+    requestAnimationFrame(() => setTimeout(() => drawMathsNow(view)));
   }
   // The attachments panel as it was left for this document.
   attachCount();
