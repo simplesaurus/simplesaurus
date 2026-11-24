@@ -2203,4 +2203,26 @@ body.has-overlay .trash-bin { display: none; }
 .update-notice p { margin: 0 0 10px; }
 .update-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .update-version { display: flex; align-items: center; gap: 12px; }
+
+/* ------------------------------------------------------------- maths */
+
+/* Maths (maths.ts): drawn by KaTeX, in the text's colour; its source shows
+   while the cursor is in it. */
+.milkdown .ProseMirror .math-hidden { display: none; }
+.milkdown .ProseMirror .math-render { cursor: text; }
+.milkdown .ProseMirror .math-render.math-display { display: block; }
+.milkdown .ProseMirror .math-source { font-family: var(--font-mono); font-size: 0.9em; }
+.milkdown .ProseMirror .math-source.math-editing { background: var(--code-bg); border-radius: 3px; box-shadow: 0 0 0 2px var(--code-bg); }
+/* Maths KaTeX can't read: its source, quietly underlined (the reason on hover). */
+.milkdown .ProseMirror .math-error { font-family: var(--font-mono); font-size: 0.9em; color: var(--muted); text-decoration: underline dotted var(--danger); text-underline-offset: 3px; }
+.milkdown .ProseMirror .math-block { margin: 0.8em 0; }
+.milkdown .ProseMirror .math-block-source { display: none; font: 0.9em/1.5 var(--font-mono); white-space: pre-wrap; background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 14px; }
+.milkdown .ProseMirror .math-block-source::before,
+.milkdown .ProseMirror .math-block-source::after { content: "$$"; display: block; color: var(--faint); }
+.milkdown .ProseMirror .math-block.math-editing .math-block-source { display: block; }
+.milkdown .ProseMirror .math-block-render { cursor: text; text-align: center; overflow-x: auto; overflow-y: hidden; }
+.milkdown .ProseMirror .math-block.math-editing .math-block-render { padding-top: 6px; }
+.milkdown .ProseMirror .math-block-render.math-error { text-align: left; white-space: pre-wrap; }
+.milkdown .ProseMirror .math-block-render.math-empty { color: var(--faint); font-size: 0.9em; text-decoration: none; padding: 6px 0; }
+.milkdown .ProseMirror .math-block-render .katex-display { margin: 0.3em 0; }
 .update-version .update-status { margin: 0; }

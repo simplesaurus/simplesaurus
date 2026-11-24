@@ -38,8 +38,9 @@ export const markExit = $prose(
           // Already stepped out (an explicit empty set) — let the cursor move on.
           if (storedMarks && storedMarks.length === 0) return false;
           const active: readonly Mark[] = storedMarks ?? $c.nodeBefore?.marks ?? [];
-          // Links are left alone: their own popup handles editing them.
-          if (!active.some((m) => m.type.name !== "link")) return false;
+          // Links are left alone: their own popup handles editing them. A
+          // dollar sign written \$ (maths.ts) isn't formatting.
+          if (!active.some((m) => m.type.name !== "link" && m.type.name !== "escaped_dollar")) return false;
           view.dispatch(view.state.tr.setStoredMarks([]));
           return true;
         },

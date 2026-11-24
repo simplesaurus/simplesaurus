@@ -6,7 +6,7 @@ import { inOrder } from "./in-order";
 import { DocSaves, inTime } from "./doc-saves";
 import { wordCounter } from "./word-count";
 import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, confirm, type MenuItem } from "./ui";
-import { ICON, FIGURE_ICON, IMAGE_ICON } from "./icons";
+import { ICON, FIGURE_ICON, IMAGE_ICON, MATHS_ICON } from "./icons";
 import { localImages, imageUploads, setImageDocument, insertImageFromComputer } from "./local-images";
 import { renderHome, parkHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
 import { guestToken } from "./guest-shim";
@@ -14,7 +14,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { Crepe } from "./crepe";
-import { maths } from "./maths";
+import { insertMathBlock, maths } from "./maths";
 import { editorViewCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { emoji } from "./emoji";
@@ -663,6 +663,11 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
           active: () => false,
           onRun: (ctx) => void insertImageFromComputer(ctx.get(editorViewCtx)),
         });
+        builder.getGroup("block").addItem("maths", {
+          icon: MATHS_ICON,
+          active: () => false,
+          onRun: (ctx) => insertMathBlock(ctx.get(editorViewCtx)),
+        });
       },
     },
     // Our own code colours, readable in both themes (code-theme.ts).
@@ -670,6 +675,15 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     placeholder: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
     blockEdit: {
       buildMenu: (builder) => {
+        builder.getGroup("advanced").addItem("maths", {
+          label: "Maths",
+          icon: MATHS_ICON,
+          onRun: (ctx) => {
+            const view = ctx.get(editorViewCtx);
+            clearSlashText(view);
+            insertMathBlock(view);
+          },
+        });
         const figures = builder.addGroup("figures", "Figures");
         figures.addItem("figure", {
           label: "Figure from a source",

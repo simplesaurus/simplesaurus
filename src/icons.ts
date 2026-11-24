@@ -8,6 +8,9 @@ const svg = (d: string, size = 20) =>
 export const IMAGE_ICON = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none"/><circle cx="9" cy="9.5" r="1.6" fill="none"/><path d="M5 17.5l4.5-4.5 3 3 2.5-2.5 4 4" fill="none"/></svg>`;
 export const FIGURE_ICON = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="3.5" width="16" height="12" rx="1.5" fill="none"/><path d="M6.5 13l3.5-4 2.5 3 2-2 3 3" fill="none"/><path d="M6 19h12M8 21.5h8" fill="none"/></svg>`;
 
+/** A maths block (Crepe's own maths icon, a sigma). */
+export const MATHS_ICON = `<svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M7 19v-.808L13.096 12L7 5.808V5h10v1.25H9.102L14.727 12l-5.625 5.77H17V19z"/></svg>`;
+
 export const ICON = {
   citations: svg('<path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke-width="2.6" stroke-linecap="round"/>'),
   attach: svg('<path d="M20.5 11.5l-8.2 8.2a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/>'),

@@ -1,0 +1,107 @@
+// @vitest-environment jsdom
+// Maths in the editor: drawn by KaTeX (loaded only for a document with
+// maths), its source shown while the cursor is in it, blocks made by typing
+// $$ and Enter, and TeX KaTeX can't read shown quietly as source.
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+import { Editor, rootCtx, defaultValueCtx, editorViewCtx } from "@milkdown/kit/core";
+import { commonmark } from "@milkdown/kit/preset/commonmark";
+import { gfm } from "@milkdown/kit/preset/gfm";
+import { TextSelection } from "@milkdown/kit/prose/state";
+import type { EditorView } from "@milkdown/kit/prose/view";
+import { getMarkdown } from "@milkdown/kit/utils";
+import { obsidianStringify } from "../src/obsidian";
+import { insertMathBlock, maths } from "../src/maths";
+import { katexReady, loadKatex } from "../src/maths-render";
+
+async function open(markdown: string) {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const e = await Editor.make()
+    .config((ctx) => {
+      ctx.set(rootCtx, root);
+      ctx.set(defaultValueCtx, markdown);
+    })
+    .config(obsidianStringify)
+    .use(commonmark).use(gfm).use(maths)
+    .create();
+  const view = e.action((ctx) => ctx.get(editorViewCtx));
+  return { view, root, md: () => e.action(getMarkdown()) };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+function key(view: EditorView, k: string) {
+  const event = new KeyboardEvent("keydown", { key: k, bubbles: true });
+  return view.someProp("handleKeyDown", (f) => f(view, event)) ?? false;
+}
+
+describe("KaTeX loads only for maths", () => {
+  it("a document without maths, prices included, doesn't load it", async () => {
+    await open("# Plain\n\nIt costs $5 and $10.\n");
+    await settle();
+    expect(katexReady()).toBe(false);
+  });
+});
+
+describe("maths in the editor", () => {
+  it("is drawn, with MathML for screen readers, its source hidden", async () => {
+    const { root } = await open("Inline $x^2$ here.\n\n$$\n\\frac{a}{b}\n$$\n");
+    await loadKatex();
+    await settle();
+    expect(root.querySelector(".math-render .katex-mathml math")).not.toBeNull();
+    expect(root.querySelector(".math-hidden")?.textContent).toBe("$x^2$");
+    expect(root.querySelector(".math-block-render .katex-display")).not.toBeNull();
+  });
+
+  it("shows its source while the cursor is in it, and is drawn again after", async () => {
+    const { view, root } = await open("Inline $x^2$ here.\n");
+    await loadKatex();
+    await settle();
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)));
+    expect(root.querySelector(".math-render")).toBeNull();
+    expect(root.querySelector(".math-source.math-editing")?.textContent).toBe("$x^2$");
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)));
+    expect(root.querySelector(".math-render")).not.toBeNull();
+  });
+
+  it("a block shows its source while the cursor is in it", async () => {
+    const { view, root } = await open("Text.\n\n$$\na^2\n$$\n");
+    await loadKatex();
+    expect(root.querySelector(".math-block.math-editing")).toBeNull();
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 9)));
+    expect(root.querySelector(".math-block.math-editing .math-block-source")?.textContent).toBe("a^2");
+  });
+
+  it("TeX KaTeX can't read shows as source, marked, and nothing throws", async () => {
+    const { root } = await open("Bad $\\frac{a$ here.\n\n$$\n\\begin{x}\n$$\n");
+    await loadKatex();
+    await settle();
+    const bad = root.querySelector<HTMLElement>(".math-render.math-error");
+    expect(bad?.textContent).toBe("$\\frac{a$");
+    expect(bad?.title).toMatch(/^Can't show this maths/);
+    expect(root.querySelector(".math-block-render.math-error")).not.toBeNull();
+  });
+
+  it("$$ and Enter on a line of its own makes a block; Enter in it is a new line", async () => {
+    const { view, md } = await open("Text.\n");
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.paragraph.create(null, view.state.schema.text("$$"))));
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.doc.content.size - 1)));
+    expect(key(view, "Enter")).toBe(true);
+    expect(view.state.selection.$head.parent.type.name).toBe("math_block");
+    view.dispatch(view.state.tr.insertText("a"));
+    key(view, "Enter");
+    view.dispatch(view.state.tr.insertText("b"));
+    expect(md()).toBe("Text.\n\n$$\na\nb\n$$\n");
+  });
+
+  it("the slash menu's maths block goes in place of an empty paragraph", async () => {
+    const { view, md } = await open("Text.\n\n");
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.paragraph.create()));
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.doc.content.size - 1)));
+    insertMathBlock(view);
+    view.dispatch(view.state.tr.insertText("x"));
+    expect(md()).toBe("Text.\n\n$$\nx\n$$\n");
+  });
+});
