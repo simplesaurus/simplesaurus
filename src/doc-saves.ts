@@ -112,12 +112,15 @@ export class DocSaves {
   /** The document's file changed on disk (the folder watcher said so):
    *  read it in turn with the saves, and hand a change from outside the app
    *  to `outside`. (The watcher reports the window's own saves too, often
-   *  while the next one is being written.) */
-  changedOnDisk(): Promise<void> {
+   *  while the next one is being written.) `ids`: the documents the watcher
+   *  named, checked once the saves before have run, so a change reported
+   *  under the name a save is renaming the file to is taken in (links
+   *  rewritten to follow the new name: links.rs `relink_library`). */
+  changedOnDisk(ids?: string[]): Promise<void> {
     const session = this.session;
     return this.inTurn(async () => {
       const id = this.id;
-      if (id === null || session !== this.session || !this.hooks.read) return;
+      if (id === null || session !== this.session || !this.hooks.read || (ids && !ids.includes(id))) return;
       const text = await this.hooks.read(id);
       if (text === null || id !== this.id || session !== this.session || !this.fromOutside(text)) return;
       const base = this.disk;

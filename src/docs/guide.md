@@ -98,6 +98,7 @@ Simplesaurus has 25 built-in templates in three groups:
 - **Moving a document:** drag its card onto a folder's tab, or use **Move to…** in its menu (**⋮** or right-click the card). **Move to…** lists New and every folder. Drop on **New** to take it out of all folders, or on **All of 2026** to put it in 2026 itself.
 - **While dragging**, hold the card near the top or bottom of the window to scroll. Hold it over a folder's tab for about a second to open that folder and drop into a subfolder.
 - **Rename** and **Delete** a folder by right-clicking its tab, or with **⋯** on the chosen one. Deleting asks first, then moves the folder and its contents to the trash.
+- **Links** to a document from other documents keep working when it moves or its folder is renamed (section 4.3).
 - Folders are ordinary folders in the library, up to eight deep. Hidden ones (starting with `.`) and `Templates` aren't shown.
 - **Trash.** Deleted documents, templates and folders go to the trash. Open it from the bin at the bottom left of the home page, which shows a count. Each item shows where it came from and when it was deleted.
 - **Restore** puts an item back in its folder, and makes the folder again if it has gone. The item is renamed if its name is taken. **Delete for good** and **Empty trash** ask, then delete permanently.
@@ -176,6 +177,7 @@ Right-click a cell to insert rows and columns, delete them, align a column, or d
   - **Make all N links**: links every plain-text address in the document. Shown when there is more than one.
 - **Resting on a link** for 450 ms opens its menu: open, copy, **Edit** (text and address separately), remove, **Archive**. Links open in your default browser.
 - **Archived links** get an archive icon and are listed in an *Archived links* section at the end of the document (section 12).
+- **Links between documents**, written as in Obsidian (`[[Name]]`, `[[folder/Name|shown text]]`, `[[Name#Heading]]`, `![[Name]]`, or `[text](folder/Name.md)` relative to the document), keep working when a document's path changes: moving it to another folder, renaming its folder, or a new title renaming its file. Simplesaurus rewrites the links in the other documents (and the moved document's own relative links), keeping the heading, shown text and style of each. A bare `[[Name]]` stays as it is while the name is still unique, and gets the folder path when it isn't. Links in code, in hidden comments and in the trash are left alone, as are links in the organisation's shared folder unless the moved document is in it. Simplesaurus doesn't follow these links when clicked yet.
 
 ### 4.4 Read-only documents
 
@@ -674,7 +676,7 @@ A hidden block is recognised only when its comment starts a line. Examples in in
 | `simplesaurus folder rename <path> <name>` | Rename a folder (its last part) and print its new path. The organisation's folder, or a folder holding it, can't be renamed. |
 | `simplesaurus move <doc> --to <folder>` | Move a document into a folder. `""` is the top of the library. Prints the new id. |
 
-Links between documents are kept working when a document's path changes: `move`, `folder rename`, and any command whose new title renames the file. The documents whose links changed are listed on standard error.
+Links between documents are kept working when a document's path changes: `move`, `folder rename`, and any command whose new title renames the file (section 4.3). The documents whose links changed are listed on standard error.
 | `simplesaurus templates` | List template names for `new --template`, each with its purpose. |
 | `simplesaurus read <doc>` | Print the document's Markdown. |
 | `simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]` | Create a document and print its id. `--folder` puts it in that folder, creating it if needed. `--stdin` reads the body from standard input. |

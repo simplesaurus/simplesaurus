@@ -177,7 +177,7 @@ describe("saving the open document", () => {
 /** A DocSaves over a pretend file: each save waits until the test lets it
  *  finish, and only then is the file's text the saved one (as the backend
  *  renames its hidden file into place at the end). */
-function onDisk(start: string) {
+function onDisk(start: string, o: { rename?: string; rewrite?: (saved: string) => string } = {}) {
   const file = { text: start };
   const gates: (() => void)[] = [];
   const saved: string[] = [];
@@ -187,7 +187,10 @@ function onDisk(start: string) {
       await new Promise<void>((r) => gates.push(r));
       file.text = content;
       saved.push(content);
-      return { id };
+      // The backend may change the file again before it returns (links to
+      // the document follow its new name: library.rs, links.rs).
+      if (o.rewrite) file.text = o.rewrite(content);
+      return { id: o.rename ?? id };
     },
     status: () => {},
     read: async () => file.text,
@@ -204,6 +207,30 @@ function onDisk(start: string) {
 }
 
 describe("changes to the file from outside the app", () => {
+  it("only takes reports of the open document's file", async () => {
+    const { saves, file, outside } = onDisk("# A\n");
+    file.text = "# A\n\nAn agent's line.\n";
+    await saves.changedOnDisk(["b.md", "Work/"]);
+    expect(outside).toEqual([]);
+    await saves.changedOnDisk(["b.md", "a.md"]);
+    expect(outside).toEqual([{ text: "# A\n\nAn agent's line.\n", base: "# A\n" }]);
+  });
+
+  it("takes in its links rewritten when a new title renamed the file, reported under the new name while that save runs", async () => {
+    const { saves, outside, finish } = onDisk("# Plan\n\n[[plan#Goals]]\n", {
+      rename: "project-plan.md",
+      rewrite: (t) => t.replace("[[plan#", "[[project-plan#"),
+    });
+    saves.edit("# Project plan\n\n[[plan#Goals]]\n");
+    const done = saves.flush();
+    // The watcher reports the new name before save_doc returns.
+    const check = saves.changedOnDisk(["project-plan.md"]);
+    await finish();
+    await Promise.all([done, check]);
+    expect(saves.id).toBe("project-plan.md");
+    expect(outside).toEqual([{ text: "# Project plan\n\n[[project-plan#Goals]]\n", base: "# Project plan\n\n[[plan#Goals]]\n" }]);
+  });
+
   it("never takes the app's own earlier save for one while a later save is running", async () => {
     const { saves, outside, finish } = onDisk("# A\n");
     saves.edit("# A\n\nOne.\n");

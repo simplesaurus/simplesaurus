@@ -6,6 +6,7 @@ mod cite;
 mod claude;
 mod config;
 mod library;
+mod links;
 mod share;
 mod trash;
 mod history;

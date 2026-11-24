@@ -379,6 +379,9 @@ fn rename_folder_in(root: &Path, path: &str, name: &str) -> Result<String, Strin
     }
     fs::rename(root.join(&path), root.join(&to)).map_err(|e| e.to_string())?;
     side_files_moved(root, &path, Some(&to));
+    // Links to the documents inside keep working (links.rs).
+    let moves: Vec<_> = crate::links::ids_under(root, &to).into_iter().map(|id| (format!("{path}{}", &id[to.len()..]), id)).collect();
+    crate::links::relink_library(root, &moves);
     Ok(to)
 }
 
@@ -434,6 +437,8 @@ fn move_doc_in(root: &Path, id: &str, folder: &str) -> Result<String, String> {
     }
     images::tidy(root, &old);
     side_files_moved(root, id, Some(&to_id));
+    // Links to it, and its own relative links, keep working (links.rs).
+    crate::links::relink_library(root, &[(id.to_owned(), to_id.clone())]);
     Ok(to_id)
 }
 
@@ -759,6 +764,16 @@ pub fn save_doc(id: String, content: String, base: Option<String>) -> Result<Sav
 }
 
 fn save_doc_in(root: &Path, id: &str, content: String, base: Option<&str>) -> Result<Saved, String> {
+    let saved = save_doc_now(root, id, content, base)?;
+    if saved.id != id {
+        // A new title renamed the file: links to it keep working (links.rs).
+        // After the save's lock is let go: each rewrite takes it in turn.
+        crate::links::relink_library(root, &[(id.to_owned(), saved.id.clone())]);
+    }
+    Ok(saved)
+}
+
+fn save_doc_now(root: &Path, id: &str, content: String, base: Option<&str>) -> Result<Saved, String> {
     if !valid_id(id) {
         return Err(format!("invalid document id: {id}"));
     }
@@ -940,6 +955,26 @@ mod folder_tests {
         assert!(d.join("Work/plan.md").exists());
         assert_eq!(rename_folder_in(&d, "Work", "Office").unwrap(), "Office");
         assert!(d.join("Office/plan-2.md").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn links_follow_a_move_a_folder_rename_and_a_new_title() {
+        let d = library("links");
+        let read = |id: &str| fs::read_to_string(d.join(id)).unwrap();
+        fs::write(d.join("plan.md"), "# Plan\n\n[Notes](notes.md)\n").unwrap();
+        fs::write(d.join("notes.md"), "# Notes\n\n[[plan#Goals]] [the plan](plan.md) `[[plan]]`\n").unwrap();
+        // Moved (dragged onto a folder's tab, or Move to…).
+        assert_eq!(move_doc_in(&d, "plan.md", "Work").unwrap(), "Work/plan.md");
+        assert_eq!(read("notes.md"), "# Notes\n\n[[plan#Goals]] [the plan](Work/plan.md) `[[plan]]`\n");
+        assert_eq!(read("Work/plan.md"), "# Plan\n\n[Notes](../notes.md)\n");
+        // Its folder renamed.
+        assert_eq!(rename_folder_in(&d, "Work", "Office").unwrap(), "Office");
+        assert_eq!(read("notes.md"), "# Notes\n\n[[plan#Goals]] [the plan](Office/plan.md) `[[plan]]`\n");
+        // A new title renames the file.
+        let saved = save_doc_in(&d, "Office/plan.md", "# Project plan\n\n[Notes](../notes.md)\n".into(), None).unwrap();
+        assert_eq!(saved.id, "Office/project-plan.md");
+        assert_eq!(read("notes.md"), "# Notes\n\n[[project-plan#Goals]] [the plan](Office/project-plan.md) `[[plan]]`\n");
         fs::remove_dir_all(&d).unwrap();
     }
 

@@ -1,0 +1,550 @@
+//! Links between documents kept working when documents' paths change (a
+//! move, a folder renamed, a new title renaming the file), in Obsidian's
+//! formats: `[[Name]]`, `[[folder/Name|shown]]`, `[[Name#Heading]]`,
+//! `![[Name]]`, and Markdown links `[text](relative/Name.md#Heading)`. The
+//! command line's copy is cli/links.ts; both run tests/link-vectors.json.
+//! The rules are in MAINTENANCE.md ("Links between documents").
+
+use crate::library::{Staged, DOC_WRITES};
+use regex::{Captures, Regex};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::sync::LazyLock;
+
+// ------------------------------------------------------------- the text
+
+/// Where links may be: the text outside fenced code, code spans and HTML
+/// comments (the app's hidden blocks, notes), as byte ranges.
+fn open_ranges(text: &str) -> Vec<(usize, usize)> {
+    static CLOSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ {0,3}(`+|~+)[ \t]*$").unwrap());
+    static OPEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ {0,3}(`{3,}|~{3,})(.*)$").unwrap());
+    let b = text.as_bytes();
+    let mut open = Vec::new();
+    let mut fence: Option<(u8, usize)> = None;
+    let mut comment = false;
+    let mut at = 0;
+    while at < b.len() {
+        let nl = text[at..].find('\n').map(|n| at + n);
+        let end = nl.map_or(b.len(), |n| n + 1);
+        let line_end = nl.unwrap_or(b.len());
+        let line = &text[at..line_end];
+        if let Some((ch, len)) = fence {
+            if let Some(m) = CLOSE.captures(line) {
+                let run = m[1].as_bytes();
+                if run[0] == ch && run.len() >= len {
+                    fence = None;
+                }
+            }
+            at = end;
+            continue;
+        }
+        if !comment {
+            if let Some(m) = OPEN.captures(line) {
+                let run = m[1].as_bytes();
+                if !(run[0] == b'`' && m[2].contains('`')) {
+                    fence = Some((run[0], run.len()));
+                    at = end;
+                    continue;
+                }
+            }
+        }
+        // Within the line: comments (which may run on) and code spans.
+        let mut i = at;
+        let mut from = at;
+        while i < line_end {
+            if comment {
+                match text[i..line_end].find("-->") {
+                    None => i = line_end,
+                    Some(c) => {
+                        i += c + 3;
+                        comment = false;
+                        from = i;
+                    }
+                }
+                continue;
+            }
+            if text[i..].starts_with("<!--") {
+                if i > from {
+                    open.push((from, i));
+                }
+                comment = true;
+                i += 4;
+                continue;
+            }
+            if b[i] == b'`' {
+                let run = |at: usize| b[at..].iter().take_while(|&&c| c == b'`').count();
+                let n = run(i);
+                let mut j = i + n;
+                let mut close = None;
+                while j < line_end {
+                    if b[j] == b'`' {
+                        let k = run(j);
+                        if k == n {
+                            close = Some(j);
+                            break;
+                        }
+                        j += k;
+                    } else {
+                        j += 1;
+                    }
+                }
+                let Some(close) = close else {
+                    i += n;
+                    continue;
+                };
+                if i > from {
+                    open.push((from, i));
+                }
+                i = close + n;
+                from = i;
+                continue;
+            }
+            i += 1;
+        }
+        if !comment && line_end > from {
+            open.push((from, end));
+        }
+        at = end;
+    }
+    open
+}
+
+static LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(!?)\[\[([^\[\]|#\n]*)(#[^\[\]|\n]*)?(\|[^\[\]\n]*)?\]\]|(!?)\[([^\[\]\n]*)\]\((?:<([^<>\n]*)>|([^()<>\s]+))((?:[ \t]+"[^"\n]*")?)\)"#).unwrap()
+});
+
+// ---------------------------------------------------------- resolving
+
+#[derive(Clone, Copy, PartialEq)]
+enum Style {
+    Name,
+    Root,
+    Relative,
+}
+
+fn folder_of(id: &str) -> &str {
+    id.rsplit_once('/').map_or("", |(f, _)| f)
+}
+
+fn without_md(id: &str) -> &str {
+    if id.len() >= 3 && id.is_char_boundary(id.len() - 3) && id[id.len() - 3..].eq_ignore_ascii_case(".md") {
+        &id[..id.len() - 3]
+    } else {
+        id
+    }
+}
+
+fn stem_of(id: &str) -> &str {
+    without_md(id.rsplit_once('/').map_or(id, |(_, n)| n))
+}
+
+fn has_md(p: &str) -> bool {
+    without_md(p).len() != p.len()
+}
+
+/// A library's ids, looked up the ways links name documents.
+struct Ids {
+    by_lower: HashMap<String, String>,
+    by_stem: HashMap<String, Vec<String>>,
+}
+
+impl Ids {
+    fn new<'a>(ids: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut me = Ids { by_lower: HashMap::new(), by_stem: HashMap::new() };
+        for id in ids {
+            me.by_lower.insert(id.to_lowercase(), id.to_owned());
+            me.by_stem.entry(stem_of(id).to_lowercase()).or_default().push(id.to_owned());
+        }
+        me
+    }
+
+    /// By file name anywhere: the only one, else the only one in `folder`.
+    fn name(&self, stem: &str, folder: &str) -> Option<String> {
+        let all = self.by_stem.get(&stem.to_lowercase())?;
+        if all.len() == 1 {
+            return Some(all[0].clone());
+        }
+        let folder = folder.to_lowercase();
+        let here: Vec<_> = all.iter().filter(|id| folder_of(id).to_lowercase() == folder).collect();
+        (here.len() == 1).then(|| here[0].clone())
+    }
+
+    /// By its path from the library's folder (without .md).
+    fn root(&self, p: &str) -> Option<String> {
+        self.by_lower.get(&format!("{p}.md").to_lowercase()).cloned()
+    }
+
+    /// By the end of its path ("b/plan" finds "a/b/plan"), when only one ends so.
+    fn suffix(&self, p: &str) -> Option<String> {
+        let end = format!("/{p}.md").to_lowercase();
+        let found: Vec<_> = self.by_lower.values().filter(|id| id.to_lowercase().ends_with(&end)).collect();
+        (found.len() == 1).then(|| found[0].clone())
+    }
+
+    /// By a path relative to `folder`.
+    fn relative(&self, folder: &str, p: &str) -> Option<String> {
+        self.root(&join_path(folder, p)?)
+    }
+}
+
+/// `p` taken from `folder`, ".." and "." resolved; None if it leaves the library.
+fn join_path(folder: &str, p: &str) -> Option<String> {
+    let mut parts: Vec<&str> = if folder.is_empty() { vec![] } else { folder.split('/').collect() };
+    for part in p.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// `to` relative to `folder`.
+fn relative_path(folder: &str, to: &str) -> String {
+    let a: Vec<&str> = if folder.is_empty() { vec![] } else { folder.split('/').collect() };
+    let b: Vec<&str> = to.split('/').collect();
+    let mut i = 0;
+    while i < a.len() && i + 1 < b.len() && a[i] == b[i] {
+        i += 1;
+    }
+    let mut out: Vec<&str> = vec![".."; a.len() - i];
+    out.extend(&b[i..]);
+    out.join("/")
+}
+
+/// How a wikilink's target finds its document, and which it finds.
+fn wiki_target(t: &str, folder: &str, ids: &Ids) -> (Style, Option<String>) {
+    if !t.contains('/') {
+        return (Style::Name, ids.name(t, folder));
+    }
+    if t.starts_with("./") || t.starts_with("../") {
+        return (Style::Relative, ids.relative(folder, t));
+    }
+    (Style::Root, ids.root(t).or_else(|| ids.suffix(t)))
+}
+
+/// How a Markdown link's path (decoded, without .md) finds its document.
+fn markdown_target(p: &str, folder: &str, ids: &Ids) -> (Style, Option<String>) {
+    if let Some(rel) = ids.relative(folder, p) {
+        return (Style::Relative, Some(rel));
+    }
+    if !p.contains('/') {
+        return (Style::Name, ids.name(p, folder));
+    }
+    (Style::Root, ids.root(p))
+}
+
+/// The same link found the same way: what it finds now.
+fn find_again(style: Style, p: &str, folder: &str, ids: &Ids, wiki: bool) -> Option<String> {
+    match style {
+        Style::Name => ids.name(p, folder),
+        Style::Relative => ids.relative(folder, p),
+        Style::Root if wiki => ids.root(p).or_else(|| ids.suffix(p)),
+        Style::Root => ids.root(p),
+    }
+}
+
+/// Percent-decoded, as JavaScript's decodeURIComponent (None where it throws).
+fn decode(p: &str) -> Option<String> {
+    let b = p.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = p.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok().filter(|_| hex.bytes().all(|c| c.is_ascii_hexdigit()))?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// `p` encoded as a link that encoded the characters in `encoded` did.
+fn encode(p: &str, encoded: &HashSet<char>) -> String {
+    let mut out = String::new();
+    for c in p.chars() {
+        if matches!(c, ' ' | '%' | '(' | ')' | '<' | '>') || encoded.contains(&c) {
+            let mut buf = [0; 4];
+            for byte in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The characters a link's destination has percent-encoded.
+fn encoded_chars(dest: &str) -> HashSet<char> {
+    static RUN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:%[0-9A-Fa-f]{2})+").unwrap());
+    RUN.find_iter(dest).filter_map(|m| decode(m.as_str())).flat_map(|d| d.chars().collect::<Vec<_>>()).collect()
+}
+
+fn has_scheme(p: &str) -> bool {
+    let mut chars = p.chars();
+    if !chars.next().is_some_and(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    for c in chars {
+        if c == ':' {
+            return true;
+        }
+        if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')) {
+            return false;
+        }
+    }
+    false
+}
+
+/// `text`, the document that was `doc`, with its links to documents whose
+/// ids changed (`moves`: old id -> new id) rewritten, and its own relative
+/// links recomputed if it moved itself. `ids`: every document's id before
+/// the change. A link that finds the same document afterwards, the same
+/// way, is left exactly as it is.
+pub(crate) fn relink(text: &str, doc: &str, moves: &HashMap<String, String>, ids: &[String]) -> String {
+    let moved = |id: &str| moves.get(id).cloned().unwrap_or_else(|| id.to_owned());
+    let before = Ids::new(ids.iter().map(String::as_str));
+    let after_ids: Vec<String> = ids.iter().map(|id| moved(id)).collect();
+    let after = Ids::new(after_ids.iter().map(String::as_str));
+    let from_before = folder_of(doc).to_owned();
+    let doc_after = moved(doc);
+    let from_after = folder_of(&doc_after).to_owned();
+
+    let rewrite = |c: &Captures| -> String {
+        let all = c[0].to_owned();
+        let get = |i: usize| c.get(i).map_or("", |m| m.as_str());
+        if let Some(raw) = c.get(2) {
+            // A wikilink.
+            let t = raw.as_str().trim();
+            if t.is_empty() || t.get(..4).is_some_and(|f| f.eq_ignore_ascii_case("fig:")) {
+                return all;
+            }
+            let p = without_md(t);
+            let (style, was) = wiki_target(p, &from_before, &before);
+            let Some(was) = was else { return all };
+            let target = moved(&was);
+            if find_again(style, p, &from_after, &after, true).as_deref() == Some(&target) {
+                return all;
+            }
+            let out = if style == Style::Name && after.name(stem_of(&target), &from_after).as_deref() == Some(&target) {
+                stem_of(&target).to_owned()
+            } else if style == Style::Relative {
+                let r = relative_path(&from_after, without_md(&target));
+                if r.starts_with("../") { r } else { format!("./{r}") }
+            } else {
+                without_md(&target).to_owned()
+            };
+            return format!("{}[[{out}{}{}{}]]", get(1), if has_md(t) { ".md" } else { "" }, get(3), get(4));
+        }
+        // A Markdown link.
+        let angle = c.get(7).map(|m| m.as_str());
+        let dest = angle.unwrap_or_else(|| get(8));
+        let (raw_path, frag) = dest.find('#').map_or((dest, ""), |h| (&dest[..h], &dest[h..]));
+        if raw_path.is_empty() || has_scheme(raw_path) || raw_path.starts_with('/') {
+            return all;
+        }
+        let Some(decoded) = decode(raw_path) else { return all };
+        if !has_md(&decoded) {
+            return all;
+        }
+        let p = without_md(&decoded);
+        let (style, was) = markdown_target(p, &from_before, &before);
+        let Some(was) = was else { return all };
+        let target = moved(&was);
+        if find_again(style, p, &from_after, &after, false).as_deref() == Some(&target) {
+            return all;
+        }
+        let out = if style == Style::Root {
+            target.clone()
+        } else if style == Style::Name && after.name(stem_of(&target), &from_after).as_deref() == Some(&target) {
+            target.rsplit_once('/').map_or(target.as_str(), |(_, n)| n).to_owned()
+        } else {
+            let r = relative_path(&from_after, &target);
+            if decoded.starts_with("./") && !r.starts_with("../") { format!("./{r}") } else { r }
+        };
+        let written = match angle {
+            Some(_) => format!("<{out}{frag}>"),
+            None => format!("{}{frag}", encode(&out, &encoded_chars(raw_path))),
+        };
+        format!("{}[{}]({written}{})", get(5), get(6), get(9))
+    };
+
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (s, e) in open_ranges(text) {
+        out.push_str(&text[at..s]);
+        out.push_str(&LINK.replace_all(&text[s..e], &rewrite));
+        at = e;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+// ------------------------------------------------------------ the library
+
+/// Every document's id in the library (Templates too; nothing hidden, so not
+/// the trash).
+fn library_ids(root: &Path, dir: &str, depth: usize, out: &mut Vec<String>) {
+    if depth > 8 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root.join(dir)) else { return };
+    for e in entries.flatten() {
+        let Some(name) = e.file_name().to_str().map(str::to_owned) else { continue };
+        if name.starts_with('.') {
+            continue;
+        }
+        let id = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_dir() {
+            library_ids(root, &id, depth + 1, out);
+        } else if kind.is_file() && name.ends_with(".md") {
+            out.push(id);
+        }
+    }
+}
+
+/// The documents now under `folder` (a folder's path), for a folder renamed.
+pub(crate) fn ids_under(root: &Path, folder: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    library_ids(root, folder, folder.split('/').count(), &mut out);
+    out
+}
+
+/// Whether a document's links may need changing for these moves: it moved,
+/// or it mentions a moved document's old or new name (a cheap check, so a
+/// title change doesn't parse every document).
+fn may_link(text: &str, moved: bool, moves: &HashMap<String, String>) -> bool {
+    if moved || text.contains('%') {
+        return true;
+    }
+    let t = text.to_lowercase();
+    moves.iter().flat_map(|(a, b)| [a, b]).any(|id| {
+        let s = stem_of(id).to_lowercase();
+        t.contains(&s) || t.contains(&s.replace(' ', "%20"))
+    })
+}
+
+/// Rewrite one document's links, by the rules of saves: the new text is
+/// staged first, then renamed into place under `DOC_WRITES` only if the file
+/// still holds what was read (else read again, a few times at most), so it
+/// never writes over a save or a sync's merge made meanwhile.
+fn relink_file(file: &Path, doc: &str, moves: &HashMap<String, String>, ids: &[String], moved: bool) -> bool {
+    for _ in 0..3 {
+        let Ok(text) = fs::read_to_string(file) else { return false };
+        if !may_link(&text, moved, moves) {
+            return false;
+        }
+        let next = relink(&text, doc, moves, ids);
+        if next == text {
+            return false;
+        }
+        let Ok(staged) = Staged::new(file, next.as_bytes(), true) else { return false };
+        let _one = crate::lock(&DOC_WRITES);
+        if fs::read(file).ok().as_deref() == Some(text.as_bytes()) {
+            return staged.finish().is_ok();
+        }
+    }
+    false
+}
+
+/// After documents' paths changed on disk (`moves`: old id -> new id), keep
+/// every link to them working, and the moved documents' own relative links.
+/// Documents in the organisation's shared folder are changed only when a
+/// moved document is in it (before or after): a private move never changes
+/// everyone's text. Never fails what moved them. Returns the ids of the
+/// documents rewritten. The window takes a rewritten open document in as an
+/// outside change (watch.rs, doc-saves.ts `changedOnDisk`).
+pub(crate) fn relink_library(root: &Path, moves: &[(String, String)]) -> Vec<String> {
+    let moves: HashMap<String, String> = moves.iter().filter(|(a, b)| a != b).cloned().collect();
+    if moves.is_empty() {
+        return vec![];
+    }
+    let mut now = Vec::new();
+    library_ids(root, "", 0, &mut now);
+    let back: HashMap<&str, &str> = moves.iter().map(|(a, b)| (b.as_str(), a.as_str())).collect();
+    let before: Vec<String> = now.iter().map(|id| back.get(id.as_str()).map_or_else(|| id.clone(), |a| (*a).to_owned())).collect();
+    let org = crate::history::org_folder(root);
+    let under = |id: &str, folder: &str| id.starts_with(&format!("{folder}/"));
+    let org_moved = org.as_deref().is_some_and(|o| moves.iter().any(|(a, b)| under(a, o) || under(b, o)));
+    let mut changed = Vec::new();
+    for (id, old) in now.iter().zip(&before) {
+        if org.as_deref().is_some_and(|o| under(id, o)) && !org_moved {
+            continue;
+        }
+        if relink_file(&root.join(id), old, &moves, &before, back.contains_key(id.as_str())) {
+            changed.push(id.clone());
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// The cases both copies run (tests/link-vectors.json).
+    #[test]
+    fn links_follow_a_document_to_its_new_path() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/link-vectors.json");
+        let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        for c in v["cases"].as_array().unwrap() {
+            let ids: Vec<String> = c["ids"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_owned()).collect();
+            let moves: HashMap<String, String> = c["moves"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned())).collect();
+            let got = relink(c["text"].as_str().unwrap(), c["doc"].as_str().unwrap(), &moves, &ids);
+            assert_eq!(got, c["want"].as_str().unwrap(), "{}", c["name"]);
+        }
+    }
+
+    fn library(tag: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("simplesaurus-links-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for (id, text) in files {
+            let f = root.join(id);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, text).unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn rewrites_the_documents_that_link_to_a_moved_one() {
+        let root = library("moved", &[("work/plan.md", "# Plan\n\n[n](notes.md)\n"), ("notes.md", "[[plan]] [p](plan.md)\n"), ("other.md", "Nothing.\n")]);
+        let mut changed = relink_library(&root, &[("plan.md".into(), "work/plan.md".into())]);
+        changed.sort();
+        assert_eq!(changed, ["notes.md", "work/plan.md"]);
+        assert_eq!(fs::read_to_string(root.join("notes.md")).unwrap(), "[[plan]] [p](work/plan.md)\n");
+        assert_eq!(fs::read_to_string(root.join("work/plan.md")).unwrap(), "# Plan\n\n[n](../notes.md)\n");
+        assert_eq!(fs::read_to_string(root.join("other.md")).unwrap(), "Nothing.\n");
+        assert!(fs::read_dir(&root).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".saving")));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn leaves_the_trash_alone_and_the_organisations_folder_unless_the_move_is_in_it() {
+        let root = library(
+            "org",
+            &[("project-plan.md", "# Project plan\n"), ("Templates/t.md", "[[plan]]\n"), (".trash/123-notes.md", "[[plan]]\n"), ("Acme/shared.md", "[[plan]]\n"), (".simplesaurus/org", "Acme")],
+        );
+        assert_eq!(relink_library(&root, &[("plan.md".into(), "project-plan.md".into())]), ["Templates/t.md"]);
+        assert_eq!(fs::read_to_string(root.join("Templates/t.md")).unwrap(), "[[project-plan]]\n");
+        assert_eq!(fs::read_to_string(root.join(".trash/123-notes.md")).unwrap(), "[[plan]]\n");
+        assert_eq!(fs::read_to_string(root.join("Acme/shared.md")).unwrap(), "[[plan]]\n");
+        fs::write(root.join("Acme/shared.md"), "[[Acme/project-plan]]\n").unwrap();
+        fs::rename(root.join("project-plan.md"), root.join("Acme/project-plan.md")).unwrap();
+        fs::create_dir_all(root.join("Acme/Plans")).unwrap();
+        fs::rename(root.join("Acme/project-plan.md"), root.join("Acme/Plans/project-plan.md")).unwrap();
+        assert_eq!(relink_library(&root, &[("Acme/project-plan.md".into(), "Acme/Plans/project-plan.md".into())]), ["Acme/shared.md"]);
+        assert_eq!(fs::read_to_string(root.join("Acme/shared.md")).unwrap(), "[[Acme/Plans/project-plan]]\n");
+        fs::remove_dir_all(root).unwrap();
+    }
+}

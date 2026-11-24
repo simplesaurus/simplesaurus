@@ -1147,8 +1147,8 @@ async function onLibraryChanged(ids: string[]) {
     }, 250);
     return;
   }
-  if (!saves.id || !ids.includes(saves.id)) return;
-  await saves.changedOnDisk();
+  if (!saves.id) return;
+  await saves.changedOnDisk(ids);
 }
 
 /** The open document's file holds `text`, written from outside the app over
