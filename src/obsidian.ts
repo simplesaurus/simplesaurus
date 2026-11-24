@@ -9,12 +9,16 @@
 //   ![[Diagram.png]]  [[fig:id]] (a figure placeholder, figures.ts)
 //   > [!note] Title   > [!tip]- Folded   (the start of a quote's first line)
 //
+// Maths (`$x^2$`) is also text in the editor (maths.ts) and is written as it
+// is: TeX's backslashes, underscores and brackets aren't Markdown escapes.
+//
 // Only the text writer changes: the editor shows them as plain text. YAML
 // front matter (Obsidian's Properties) is kept by format/meta.ts.
 
 import type { Ctx } from "@milkdown/kit/ctx";
 import { remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import type { Options } from "remark-stringify";
+import { mathSpans } from "./format/maths";
 
 type Handle = NonNullable<NonNullable<Options["handlers"]>["text"]>;
 
@@ -37,7 +41,10 @@ export function obsidianText(base: Handle): Handle {
     if (value.includes("[[")) {
       for (const m of value.matchAll(WIKILINK)) if (!raw.length || m.index! >= raw.at(-1)![1]) raw.push([m.index!, m.index! + m[0].length]);
     }
+    const maths = mathSpans(value);
+    for (const m of maths) if (!raw.some(([a, b]) => m.from < b && m.to > a)) raw.push([m.from, m.to]);
     if (!raw.length) return base(node, parent, state, info);
+    raw.sort((a, b) => a[0] - b[0]);
     // In a table a "|" (a wikilink's alias) is still escaped, as Obsidian writes it.
     const cell = state.stack.includes("tableCell");
     let out = "";
@@ -53,7 +60,8 @@ export function obsidianText(base: Handle): Handle {
     for (const [a, b] of raw) {
       plain(a);
       const piece = value.slice(a, b);
-      out += cell ? piece.replace(/\|/g, "\\|") : piece;
+      // (In maths, a "|" written "\|" in the table stays so.)
+      out += cell ? piece.replace(maths.some((m) => m.from === a) ? /(?<!\\)\|/g : /\|/g, "\\|") : piece;
       at = b;
     }
     plain(value.length);

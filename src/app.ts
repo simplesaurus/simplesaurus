@@ -14,6 +14,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { Crepe } from "./crepe";
+import { maths } from "./maths";
 import { editorViewCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { emoji } from "./emoji";
@@ -708,7 +709,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
-  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(maths)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)

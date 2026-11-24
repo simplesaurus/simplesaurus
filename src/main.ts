@@ -13,8 +13,21 @@ import "@fontsource-variable/arimo/wght.css";
 import "@fontsource-variable/arimo/wght-italic.css";
 import "@fontsource-variable/source-serif-4/wght.css";
 import "@fontsource-variable/source-serif-4/wght-italic.css";
-// All the styles, in this order (ours override the editor's), from the start.
-import "@milkdown/crepe/theme/common/style.css";
+// All the styles, in this order (ours override the editor's), from the start:
+// Crepe's common/style.css without latex.css (KaTeX's styles and fonts load
+// with KaTeX, for a document with maths: maths-render.ts) and without the
+// features the app leaves off (crepe.ts).
+import "@milkdown/crepe/theme/common/prosemirror.css";
+import "@milkdown/crepe/theme/common/reset.css";
+import "@milkdown/crepe/theme/common/block-edit.css";
+import "@milkdown/crepe/theme/common/code-mirror.css";
+import "@milkdown/crepe/theme/common/cursor.css";
+import "@milkdown/crepe/theme/common/link-tooltip.css";
+import "@milkdown/crepe/theme/common/list-item.css";
+import "@milkdown/crepe/theme/common/placeholder.css";
+import "@milkdown/crepe/theme/common/table.css";
+import "@milkdown/crepe/theme/common/top-bar.css";
+import "@milkdown/crepe/theme/common/diff.css";
 import "@milkdown/crepe/theme/frame.css";
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
