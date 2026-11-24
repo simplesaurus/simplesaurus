@@ -1092,11 +1092,36 @@ document.addEventListener("keydown", (e) => {
 // Don't lose the last half-second of typing when the window closes.
 // Closing the window while people are in a shared document asks first; going
 // ahead tells them sharing has ended before the window goes.
+// Saving and committing can take a few seconds (the commit waits for a sync
+// that is talking to the server), so the window says at once that it is
+// closing instead of seeming not to respond.
+let closing = false;
 void getCurrentWindow().onCloseRequested(async (event) => {
+  // A second click on close while the first is still saving: the first
+  // closes the window when it's done.
+  if (closing) return event.preventDefault();
   if (!(await mayEndSharing("close Simplesaurus"))) return event.preventDefault();
-  if (!(await mayLeave())) return event.preventDefault();
-  await invoke("history_commit").catch(() => null);
-  if (hosting) await closeEditor();
+  closing = true;
+  const notice = el("div", "dialog-overlay closing-notice");
+  const card = el("div", "closing-card");
+  card.setAttribute("role", "status");
+  card.append(el("div", "join-spinner"), el("span", "", "Saving your work before closing…"));
+  notice.append(card);
+  document.body.append(notice);
+  try {
+    await flush();
+    // mayLeave asks before dropping a failed save: its dialog shows alone.
+    notice.hidden = saves.failed !== null;
+    if (!(await mayLeave())) {
+      closing = false;
+      return event.preventDefault();
+    }
+    notice.hidden = false;
+    await invoke("history_commit").catch(() => null);
+    if (hosting) await closeEditor();
+  } finally {
+    if (!closing) notice.remove();
+  }
 });
 
 

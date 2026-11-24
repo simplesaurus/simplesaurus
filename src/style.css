@@ -1691,6 +1691,11 @@ body::before {
 .join-card button.primary { padding: 9px 16px; justify-self: end; }
 .join-spinner { width: 22px; height: 22px; border: 3px solid var(--accent-soft); border-top-color: var(--accent); border-radius: 50%; animation: join-spin 0.9s linear infinite; }
 @keyframes join-spin { to { transform: rotate(360deg); } }
+
+/* Shown the moment the window is asked to close, while it saves. */
+.closing-notice { z-index: 450; cursor: progress; }
+.closing-card { display: flex; align-items: center; gap: 14px; padding: 18px 24px; border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .closing-notice .join-spinner { animation-duration: 2.4s; } }
 html.guest .window-controls { display: none; }
 .share-admit { display: grid; grid-template-columns: 150px 64px auto 1fr; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
 .share-code { font: 600 20px/1 var(--font-mono); text-align: center; letter-spacing: 0.12em; padding: 6px 0; width: 64px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); }
