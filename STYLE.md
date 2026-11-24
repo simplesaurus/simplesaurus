@@ -99,6 +99,15 @@ Rules:
 | Toast | 6px | `--shadow-pop` | Dark in both themes, bottom left, one sentence. |
 | Card in settings | 10px | none | `1px solid var(--border)`. |
 
+**Scrolling:** a panel, list, dialog or menu that scrolls just sets
+`overflow: auto`. The shared `::-webkit-scrollbar` rule (style.css, under
+base) gives every scroller a thin scrollbar in `--scrollbar` that takes its
+own room beside the content, so it never covers text (WebKitGTK and macOS
+otherwise draw it over the right edge). Don't set `scrollbar-width` or
+`scrollbar-color` on it: either turns the shared rule off. Two exceptions:
+a row that hides its scrollbar on purpose (`.doc-bar`), and `.editor-root`,
+which keeps the system scrollbar so the page doesn't move.
+
 ## Progress and state
 
 - Long work shows progress where it was started: a thin bar plus

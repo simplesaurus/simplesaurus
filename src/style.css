@@ -8,6 +8,8 @@
   --surface: #ffffff;
   --surface-2: #eef0f3;
   --hover: rgb(60 64 67 / 0.08);
+  --scrollbar: rgb(60 64 67 / 0.3);
+  --scrollbar-hover: rgb(60 64 67 / 0.5);
   --text: #1f2124;
   --muted: #5f6368;
   --faint: #80868b;
@@ -62,6 +64,8 @@
     --surface: #2a2b2f;
     --surface-2: #33353a;
     --hover: rgb(232 234 237 / 0.08);
+    --scrollbar: rgb(232 234 237 / 0.28);
+    --scrollbar-hover: rgb(232 234 237 / 0.45);
     --text: #e8eaed;
     --muted: #a8acb1;
     --faint: #8a8f95;
@@ -105,6 +109,8 @@
   --surface: #2a2b2f;
   --surface-2: #33353a;
   --hover: rgb(232 234 237 / 0.08);
+  --scrollbar: rgb(232 234 237 / 0.28);
+  --scrollbar-hover: rgb(232 234 237 / 0.45);
   --text: #e8eaed;
   --muted: #a8acb1;
   --faint: #8a8f95;
@@ -166,6 +172,19 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 input { font: inherit; color: inherit; }
 .spacer { flex: 1; }
+
+/* Scrollbars, for every scrolling area: thin, in the theme's colours, and
+   beside the content, never over it. WebKitGTK (with GTK's overlay
+   scrollbars) and macOS draw a plain scrollbar over the right edge of the
+   text; a styled ::-webkit-scrollbar takes its own room instead, in WebKit
+   and in Chromium (WebView2). `scrollbar-width` or `scrollbar-color` on an
+   element turns this off (WebKitGTK goes back to the overlay), so don't set
+   them, except `scrollbar-width: none` with `::-webkit-scrollbar { display:
+   none }` on a row that hides its scrollbar on purpose (.doc-bar). */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar) padding-box; border: 2px solid transparent; border-radius: 5px; min-height: 32px; min-width: 32px; }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: var(--scrollbar-hover); }
 
 .icon-button {
   display: inline-grid;
@@ -376,7 +395,13 @@ input { font: inherit; color: inherit; }
 .cite-input:focus { border-color: var(--accent); }
 .cite-input.bad { border-color: var(--danger); }
 
-.editor-root { flex: 1; overflow-y: auto; background: var(--canvas); border-top: 1px solid var(--border); }
+.editor-root { flex: 1; overflow-y: auto; background: var(--canvas); border-top: 1px solid var(--border);   /* The one scroller that keeps the system scrollbar (tinted only;
+     scrollbar-color turns off the shared style above): the page is
+     centred in it and measured against its width (pagination.ts), and
+     always has at least 16px of canvas on its right for an overlay
+     scrollbar to sit on. */
+  scrollbar-color: var(--scrollbar) transparent;
+}
 
 /* Every button answers the moment it's pressed, and shows when it's busy
    with what it started (STYLE.md: Buttons). */
@@ -1777,7 +1802,7 @@ html.guest .window-controls { display: none; }
 
 /* ----------------------------------------------------- folders, as tabs */
 .folder-tabs { margin: 4px 0 16px; }
-.folder-row { display: flex; align-items: flex-end; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
+.folder-row { display: flex; align-items: flex-end; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
 /* A deeper row sits inside the tab chosen above it, like a folder in a folder. */
 .folder-row + .folder-row { background: var(--surface); padding-top: 6px; }
 .folder-tab { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 6px 14px 5px; margin-bottom: -1px; font-size: 13.5px; color: var(--muted); background: var(--hover); border: 1px solid var(--border); border-bottom-color: transparent; border-radius: 9px 9px 0 0; max-width: 220px; }
