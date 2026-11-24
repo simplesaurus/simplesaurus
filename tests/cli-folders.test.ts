@@ -1,0 +1,96 @@
+// The `simplesaurus` command's folders and moves, run as agents run it,
+// against a library in a temporary folder: making and renaming folders, and
+// links between documents kept working when a document's path changes.
+import { beforeAll, describe, expect, it } from "vitest";
+import { buildSync } from "esbuild";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+let bundle = "";
+beforeAll(() => {
+  bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-cli-")), "simplesaurus.mjs");
+  buildSync({ entryPoints: [new URL("../cli/simplesaurus.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, logLevel: "warning" });
+});
+
+function library(files: Record<string, string> = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ss-home-"));
+  const lib = path.join(home, "lib");
+  fs.mkdirSync(path.join(home, "config", "simplesaurus"), { recursive: true });
+  fs.writeFileSync(path.join(home, "config", "simplesaurus", "config.json"), JSON.stringify({ library: lib }));
+  for (const [id, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(lib, id)), { recursive: true });
+    fs.writeFileSync(path.join(lib, id), text);
+  }
+  const run = (...args: string[]) => runWith("", ...args);
+  const runWith = (input: string, ...args: string[]) => {
+    const r = spawnSync(process.execPath, [bundle, ...args], { env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, "config") }, encoding: "utf8", input });
+    return { out: r.stdout, err: r.stderr, code: r.status };
+  };
+  const read = (id: string) => fs.readFileSync(path.join(lib, id), "utf8");
+  return { lib, run, runWith, read };
+}
+
+describe("folders from the command line", () => {
+  it("makes a folder, with its parents, and lists it", () => {
+    const { run, lib } = library();
+    expect(run("folder", "new", "Clients/Acme/")).toMatchObject({ out: "Clients/Acme\n", code: 0 });
+    expect(fs.statSync(path.join(lib, "Clients/Acme")).isDirectory()).toBe(true);
+    expect(run("folders").out).toBe("Clients\nClients/Acme\n");
+  });
+
+  it("refuses names the app refuses", () => {
+    const { run } = library();
+    for (const bad of ["", ".hidden", "Templates", "a/../b", "a:b"]) expect(run("folder", "new", bad).code).toBe(1);
+  });
+
+  it("renames a folder, keeping links to the documents inside working", () => {
+    const { run, read, lib } = library({
+      "Clients/acme.md": "# Acme\n\n[Index](../index.md) [[beta]]\n",
+      "Clients/old/beta.md": "# Beta\n",
+      "index.md": "# Index\n\n[[Clients/acme]] and [A](Clients/acme.md) and [[beta]] and `[[Clients/acme]]`\n",
+    });
+    const r = run("folder", "rename", "Clients", "Customers");
+    expect(r).toMatchObject({ out: "Customers\n", code: 0 });
+    expect(r.err).toContain("index.md");
+    expect(fs.existsSync(path.join(lib, "Clients"))).toBe(false);
+    expect(read("index.md")).toBe("# Index\n\n[[Customers/acme]] and [A](Customers/acme.md) and [[beta]] and `[[Clients/acme]]`\n");
+    expect(read("Customers/acme.md")).toBe("# Acme\n\n[Index](../index.md) [[beta]]\n");
+    // Only the last part is renamed, as in the app.
+    expect(run("folder", "rename", "Customers/old", "Older").out).toBe("Customers/Older\n");
+  });
+
+  it("won't rename onto another folder, Templates, or the organisation's folder", () => {
+    const { run, lib } = library({ "a/x.md": "# X\n", "b/y.md": "# Y\n", "Acme/z.md": "# Z\n", ".simplesaurus/org": "Acme" });
+    expect(run("folder", "rename", "a", "b").code).toBe(1);
+    expect(run("folder", "rename", "a", "Templates").code).toBe(1);
+    expect(run("folder", "rename", "nothing", "c").code).toBe(1);
+    const org = run("folder", "rename", "Acme", "Other");
+    expect(org.code).toBe(1);
+    expect(org.err).toContain("organisation");
+    expect(fs.existsSync(path.join(lib, "Acme/z.md"))).toBe(true);
+  });
+});
+
+describe("links follow a document from the command line", () => {
+  it("a move rewrites links to it and its own relative links, and says where", () => {
+    const { run, read } = library({
+      "plan.md": "# Plan\n\n[Notes](notes.md)\n",
+      "notes.md": "# Notes\n\n[[plan]] [the plan](plan.md#goals) [[fig:plan]]\n",
+    });
+    const r = run("move", "plan", "--to", "Work");
+    expect(r.out).toBe("Work/plan.md\n");
+    expect(r.err).toMatch(/notes\.md/);
+    expect(read("notes.md")).toBe("# Notes\n\n[[plan]] [the plan](Work/plan.md#goals) [[fig:plan]]\n");
+    expect(read("Work/plan.md")).toBe("# Plan\n\n[Notes](../notes.md)\n");
+  });
+
+  it("a new title that renames the file renames links to it", () => {
+    const { runWith, read } = library({ "plan.md": "# Plan\n", "notes.md": "# Notes\n\n[[plan|the plan]] ![[plan#Goals]] [p](plan.md)\n" });
+    const r = runWith("# Project plan\n\nGoals.\n", "write", "plan");
+    expect(r.out).toBe("project-plan.md\n");
+    expect(r.err).toMatch(/notes\.md/);
+    expect(read("notes.md")).toBe("# Notes\n\n[[project-plan|the plan]] ![[project-plan#Goals]] [p](project-plan.md)\n");
+  });
+});

@@ -1,0 +1,157 @@
+{
+  "_": "Links kept working when documents' paths change, run by both copies of the rewrite: vitest (tests/links.test.ts, cli/links.ts) and cargo test (src-tauri/src/links.rs). Each case: the library's document ids before the change, the documents whose ids changed (old -> new), the linking document (its id before), its text, and the text wanted.",
+  "cases": [
+    {
+      "name": "a title change renames wikilinks, keeping headings, blocks, aliases, embeds and .md",
+      "ids": ["plan.md", "notes.md"],
+      "moves": { "plan.md": "project-plan.md" },
+      "doc": "notes.md",
+      "text": "See [[plan]], [[plan|the plan]], [[plan#Goals]], [[Plan#^b1|that]], ![[plan]] and [[plan.md]].\n",
+      "want": "See [[project-plan]], [[project-plan|the plan]], [[project-plan#Goals]], [[project-plan#^b1|that]], ![[project-plan]] and [[project-plan.md]].\n"
+    },
+    {
+      "name": "a move keeps a bare name that is still unique",
+      "ids": ["plan.md", "notes.md"],
+      "moves": { "plan.md": "work/plan.md" },
+      "doc": "notes.md",
+      "text": "[[plan]] and [[Plan#^b1]] and ![[plan|x]]\n",
+      "want": "[[plan]] and [[Plan#^b1]] and ![[plan|x]]\n"
+    },
+    {
+      "name": "a move gives a path-form wikilink the new path in the same style",
+      "ids": ["a/plan.md", "notes.md"],
+      "moves": { "a/plan.md": "b/plan.md" },
+      "doc": "notes.md",
+      "text": "[[a/plan]] and [[a/plan.md|x]] and ![[a/plan#Goals]]\n",
+      "want": "[[b/plan]] and [[b/plan.md|x]] and ![[b/plan#Goals]]\n"
+    },
+    {
+      "name": "a move gives Markdown links in other documents a new relative path",
+      "ids": ["plan.md", "notes.md", "sub/deep.md"],
+      "moves": { "plan.md": "work/plan.md" },
+      "doc": "sub/deep.md",
+      "text": "[the plan](../plan.md#goals) and [again](./../plan.md)\n",
+      "want": "[the plan](../work/plan.md#goals) and [again](../work/plan.md)\n"
+    },
+    {
+      "name": "a Markdown link beside its target follows it into a folder",
+      "ids": ["plan.md", "notes.md"],
+      "moves": { "plan.md": "work/plan.md" },
+      "doc": "notes.md",
+      "text": "[the plan](plan.md#goals) [t](./plan.md)\n",
+      "want": "[the plan](work/plan.md#goals) [t](./work/plan.md)\n"
+    },
+    {
+      "name": "relative links inside the moved document are recomputed from its new folder",
+      "ids": ["notes.md", "ref/a.md", "plan.md"],
+      "moves": { "plan.md": "work/plan.md" },
+      "doc": "plan.md",
+      "text": "[n](notes.md) [a](ref/a.md#top) [[notes]] [[ref/a]]\n",
+      "want": "[n](../notes.md) [a](../ref/a.md#top) [[notes]] [[ref/a]]\n"
+    },
+    {
+      "name": "spaces stay as %20 or in angle brackets, and titles are kept",
+      "ids": ["My plan.md", "notes.md"],
+      "moves": { "My plan.md": "Work stuff/My plan.md" },
+      "doc": "notes.md",
+      "text": "[a](My%20plan.md) [b](<My plan.md#Goals>) [c](My%20plan.md \"The plan\") [[My plan|d]]\n",
+      "want": "[a](Work%20stuff/My%20plan.md) [b](<Work stuff/My plan.md#Goals>) [c](Work%20stuff/My%20plan.md \"The plan\") [[My plan|d]]\n"
+    },
+    {
+      "name": "characters the link encoded stay encoded",
+      "ids": ["café.md", "n.md"],
+      "moves": { "café.md": "x y/café.md" },
+      "doc": "n.md",
+      "text": "[a](caf%C3%A9.md)\n",
+      "want": "[a](x%20y/caf%C3%A9.md)\n"
+    },
+    {
+      "name": "a folder rename changes path-form and relative links to every document inside",
+      "ids": ["Clients/acme.md", "Clients/old/beta.md", "index.md"],
+      "moves": { "Clients/acme.md": "Customers/acme.md", "Clients/old/beta.md": "Customers/old/beta.md" },
+      "doc": "index.md",
+      "text": "[[Clients/acme]] [A](Clients/acme.md) [[beta]] [[Clients/old/beta|B]]\n",
+      "want": "[[Customers/acme]] [A](Customers/acme.md) [[beta]] [[Customers/old/beta|B]]\n"
+    },
+    {
+      "name": "links between documents of a renamed folder stay as they are",
+      "ids": ["Clients/acme.md", "Clients/old/beta.md", "index.md"],
+      "moves": { "Clients/acme.md": "Customers/acme.md", "Clients/old/beta.md": "Customers/old/beta.md" },
+      "doc": "Clients/acme.md",
+      "text": "[b](old/beta.md) [i](../index.md) [[beta]] [[Clients/old/beta]]\n",
+      "want": "[b](old/beta.md) [i](../index.md) [[beta]] [[Customers/old/beta]]\n"
+    },
+    {
+      "name": "a bare name made ambiguous by a move gets the path form",
+      "ids": ["a/plan.md", "a/notes.md", "b/plan.md"],
+      "moves": { "a/plan.md": "c/plan.md" },
+      "doc": "a/notes.md",
+      "text": "[[plan]] and [[plan|the plan]]\n",
+      "want": "[[c/plan]] and [[c/plan|the plan]]\n"
+    },
+    {
+      "name": "a new name taken elsewhere: links to the other document get its path",
+      "ids": ["x/plan.md", "draft.md", "notes.md"],
+      "moves": { "draft.md": "plan.md" },
+      "doc": "notes.md",
+      "text": "[[plan]] and [[draft]]\n",
+      "want": "[[x/plan]] and [[plan]]\n"
+    },
+    {
+      "name": "a bare name that was already ambiguous is left alone",
+      "ids": ["a/plan.md", "b/plan.md", "notes.md"],
+      "moves": { "a/plan.md": "c/plan.md" },
+      "doc": "notes.md",
+      "text": "[[plan]]\n",
+      "want": "[[plan]]\n"
+    },
+    {
+      "name": "a Markdown link by name follows a new name",
+      "ids": ["work/plan.md", "notes.md"],
+      "moves": { "work/plan.md": "work/goal.md" },
+      "doc": "notes.md",
+      "text": "[p](plan.md) [q](work/plan.md)\n",
+      "want": "[p](goal.md) [q](work/goal.md)\n"
+    },
+    {
+      "name": "links to itself follow a renamed document",
+      "ids": ["plan.md"],
+      "moves": { "plan.md": "project-plan.md" },
+      "doc": "plan.md",
+      "text": "# Project plan\n\n[[plan#Goals]] [x](plan.md#goals) [top](#goals) [[#Goals]]\n",
+      "want": "# Project plan\n\n[[project-plan#Goals]] [x](project-plan.md#goals) [top](#goals) [[#Goals]]\n"
+    },
+    {
+      "name": "code spans, fenced code and hidden comments are never touched",
+      "ids": ["plan.md", "notes.md"],
+      "moves": { "plan.md": "project-plan.md" },
+      "doc": "notes.md",
+      "text": "`[[plan]]` and ``[a](plan.md) ` `` and [[plan]]\n\n```\n[[plan]] [a](plan.md)\n```\n\n  ~~~~md\n[[plan]]\n~~~\n~~~~\n\n<!-- simplesaurus:diagram [[plan]]\n[a](plan.md) -->\n<!--note: [[plan]]-->[[plan]]\n",
+      "want": "`[[plan]]` and ``[a](plan.md) ` `` and [[project-plan]]\n\n```\n[[plan]] [a](plan.md)\n```\n\n  ~~~~md\n[[plan]]\n~~~\n~~~~\n\n<!-- simplesaurus:diagram [[plan]]\n[a](plan.md) -->\n<!--note: [[plan]]-->[[project-plan]]\n"
+    },
+    {
+      "name": "figure placeholders, images, web links and other documents are never touched",
+      "ids": ["plan.md", "other.md", "notes.md"],
+      "moves": { "plan.md": "work/plan.md" },
+      "doc": "notes.md",
+      "text": "[[fig:plan]] [[fig: plan]] ![chart](plan.png) ![[plan.png]] [site](https://x.com/plan.md) [m](mailto:plan.md) [[other]] [o](other.md) [[missing]] [gone](missing.md)\n",
+      "want": "[[fig:plan]] [[fig: plan]] ![chart](plan.png) ![[plan.png]] [site](https://x.com/plan.md) [m](mailto:plan.md) [[other]] [o](other.md) [[missing]] [gone](missing.md)\n"
+    },
+    {
+      "name": "a move between folders, from a document in a third folder",
+      "ids": ["a/plan.md", "c/notes.md"],
+      "moves": { "a/plan.md": "b/plan.md" },
+      "doc": "c/notes.md",
+      "text": "[p](../a/plan.md) [[plan]] [[a/plan]]\n",
+      "want": "[p](../b/plan.md) [[plan]] [[b/plan]]\n"
+    },
+    {
+      "name": "nothing to change gives the same text",
+      "ids": ["plan.md", "notes.md"],
+      "moves": { "plan.md": "work/plan.md" },
+      "doc": "notes.md",
+      "text": "No links here. [[\n",
+      "want": "No links here. [[\n"
+    }
+  ]
+}

@@ -12,6 +12,7 @@ import { KINDS, diagramWarnings, type DiagramKind } from "../src/diagrams/render
 import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
 import { moveToTrash, writeWhole } from "./files";
+import { libraryIds, orgFolder, relinkLibrary } from "./links";
 import { checkAddress, checkPublic, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
 import { diagramCaption, entryTitle, figureId, figureMarkdown, figuresIn, rawArchived } from "../src/figures";
@@ -41,8 +42,15 @@ DOCUMENTS
   simplesaurus templates                    List templates, each with what it is for
   simplesaurus read <doc>                   Print a document's Markdown
   simplesaurus folders                      List the library's folders
+  simplesaurus folder new <path>            Make a folder ("Clients/Acme": parents too);
+                                         prints its path
+  simplesaurus folder rename <path> <name>  Rename a folder (its last part); prints its
+                                         new path
   simplesaurus move <doc> --to <folder>     Move a document into a folder ("" for the
                                          library itself); prints its new id
+      Links to a document ([[Name]], [text](path/Name.md)) are kept working when
+      its path changes (move, folder rename, a new title renaming the file);
+      the documents whose links changed are listed on stderr.
   simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]
                                          Create a document; prints its id.
                                          --stdin: body from standard input
@@ -334,7 +342,47 @@ function save(doc: Doc, text: string): string {
   if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
   const id = doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
   noteAgentWrite(id);
+  if (id !== doc.id) relinked(new Map([[doc.id, id]]));
   return id;
+}
+
+/** After documents' paths changed (old id -> new id): links to them in
+ *  other documents, and their own relative links, kept working (links.ts);
+ *  says which documents changed, on stderr. */
+function relinked(moves: Map<string, string>) {
+  const changed = relinkLibrary(library(), moves);
+  for (const id of changed) noteAgentWrite(id);
+  if (changed.length) process.stderr.write(`Updated links in ${changed.length === 1 ? "1 document" : `${changed.length} documents`}: ${changed.join(", ")}\n`);
+}
+
+const BAD_FOLDER = "a folder name can't be empty, start with a dot, or be Templates";
+
+/** Make a folder (and its parents), as the app does (library.rs `create_folder`). */
+function newFolder(want: string): string {
+  const folder = want.trim().replace(/^\/+|\/+$/g, "");
+  if (!folder || !validFolder(folder)) fail(BAD_FOLDER);
+  fs.mkdirSync(path.join(library(), folder), { recursive: true });
+  return folder;
+}
+
+/** Rename a folder's last part, as the app does (library.rs `rename_folder_in`):
+ *  never the organisation's folder or one holding it; links to the documents
+ *  inside follow. */
+function renameFolder(from: string, newName: string): string {
+  const lib = library();
+  const folder = from.trim().replace(/^\/+|\/+$/g, "");
+  const org = orgFolder(lib);
+  if (org && (org === folder || org.startsWith(`${folder}/`))) fail("the organisation's folder can't be renamed here: it is everyone's");
+  const name = newName.trim().replaceAll("/", "-");
+  const parent = folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "";
+  const to = parent ? `${parent}/${name}` : name;
+  if (!folder || !validFolder(folder) || !name || !validFolder(to)) fail(BAD_FOLDER);
+  if (!fs.statSync(path.join(lib, folder), { throwIfNoEntry: false })?.isDirectory()) fail(`no folder “${folder}” (try: simplesaurus folders)`);
+  if (to === folder) return to;
+  if (fs.existsSync(path.join(lib, to))) fail(`there is already a folder called ${name} there`);
+  fs.renameSync(path.join(lib, folder), path.join(lib, to));
+  relinked(new Map(libraryIds(lib, to).map((id) => [folder + id.slice(to.length), id])));
+  return to;
 }
 
 function create(body: string, asTemplate = false, folder = ""): string {
@@ -693,6 +741,13 @@ async function main() {
       for (const f of listFolders()) console.log(f);
       return;
 
+    case "folder": {
+      const [what, folder, name] = rest;
+      if (what === "new" && folder !== undefined) return console.log(newFolder(folder));
+      if (what === "rename" && folder !== undefined && name !== undefined) return console.log(renameFolder(folder, name));
+      return fail("folder new <path>, or folder rename <path> <new name>");
+    }
+
     case "move": {
       const doc = resolveDoc(rest[0]);
       if (doc.id.startsWith("Templates/")) fail("templates stay in Templates");
@@ -708,8 +763,10 @@ async function main() {
       fs.renameSync(doc.file, path.join(dir, name));
       if (moved.text !== text) writeWhole(path.join(dir, name), moved.text);
       tidyImages(library(), moved.old);
-      noteAgentWrite((to ? `${to}/` : "") + name);
-      return console.log((to ? `${to}/` : "") + name);
+      const id = (to ? `${to}/` : "") + name;
+      noteAgentWrite(id);
+      relinked(new Map([[doc.id, id]]));
+      return console.log(id);
     }
 
     case "write": {

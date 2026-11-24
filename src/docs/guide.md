@@ -670,7 +670,11 @@ A hidden block is recognised only when its comment starts a line. Examples in in
 | `simplesaurus path` | Print the library folder. |
 | `simplesaurus list [--templates] [--json]` | List documents, newest first, as tab-separated id and title or as JSON. |
 | `simplesaurus folders` | List the library's folders, parents first. |
+| `simplesaurus folder new <path>` | Make a folder, with its parents (`Clients/Acme`). Prints its path. Names follow the app's rules: not empty, not starting with `.`, not `Templates`. |
+| `simplesaurus folder rename <path> <name>` | Rename a folder (its last part) and print its new path. The organisation's folder, or a folder holding it, can't be renamed. |
 | `simplesaurus move <doc> --to <folder>` | Move a document into a folder. `""` is the top of the library. Prints the new id. |
+
+Links between documents are kept working when a document's path changes: `move`, `folder rename`, and any command whose new title renames the file. The documents whose links changed are listed on standard error.
 | `simplesaurus templates` | List template names for `new --template`, each with its purpose. |
 | `simplesaurus read <doc>` | Print the document's Markdown. |
 | `simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]` | Create a document and print its id. `--folder` puts it in that folder, creating it if needed. `--stdin` reads the body from standard input. |
