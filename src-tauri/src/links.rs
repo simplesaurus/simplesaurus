@@ -64,7 +64,9 @@ fn open_ranges(text: &str) -> Vec<(usize, usize)> {
                 }
                 continue;
             }
-            if text[i..].starts_with("<!--") {
+            // Bytes, not `text[i..]`: `i` steps a byte at a time, so it can be
+            // inside a character wider than one byte ("·", "é").
+            if b[i..].starts_with(b"<!--") {
                 if i > from {
                     open.push((from, i));
                 }
@@ -464,6 +466,14 @@ fn relink_file(file: &Path, doc: &str, moves: &HashMap<String, String>, ids: &[S
 /// documents rewritten. The window takes a rewritten open document in as an
 /// outside change (watch.rs, doc-saves.ts `changedOnDisk`).
 pub(crate) fn relink_library(root: &Path, moves: &[(String, String)]) -> Vec<String> {
+    // Never fails what moved them, a bug here included: a panic would leave
+    // the save or move that called this unanswered, and the window waiting
+    // for it for ever. It is logged (lib.rs `run`'s panic hook) and the
+    // links are left as they were.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| relink_all(root, moves))).unwrap_or_default()
+}
+
+fn relink_all(root: &Path, moves: &[(String, String)]) -> Vec<String> {
     let moves: HashMap<String, String> = moves.iter().filter(|(a, b)| a != b).cloned().collect();
     if moves.is_empty() {
         return vec![];

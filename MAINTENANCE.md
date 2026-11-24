@@ -86,6 +86,28 @@ it caught the old version's AppImage runtime staying alive after a restart
   tables; ProseMirror re-syncing the selection). Smaller pieces don't
   help much; a cheaper way of drawing those blocks would.
 
+## Nothing waits for ever
+
+A command that panics never answers the window: the promise stays pending,
+and whatever is queued behind it (every later save, closing the window)
+waits with it. So:
+
+- **Saves have a time limit** (`SAVE_TIMEOUT_MS` in src/doc-saves.ts, 20 s).
+  Past it the save counts as failed: red status, the usual retry, and the
+  "This document isn't saved" question when leaving. A save that answers
+  late can't write over a newer one: the backend checks `base`.
+- **Closing the window** is bounded at every step: the saves as above;
+  `history_commit` waits at most 10 s for a running sync and then skips
+  (the next commit takes the change in; a commit is never cut short, since
+  git can leave its lock file behind); ending sharing at most 10 s.
+- **Best-effort work after a save or move** (`relink_library`) catches its
+  own panics: it never fails, or hangs, what called it.
+- **Panics are logged** to freeze.log (`run`'s panic hook in lib.rs), in
+  every build: standard error is lost in an installed app.
+
+New work that a person waits on gets a time limit (`inTime` in
+src/doc-saves.ts) or never blocks on the network or another lock.
+
 ## Known issue: a long code block ending at a page boundary
 
 CodeMirror draws only the lines near the visible part of the window and estimates the height of the rest, so the measured height of a long code block can differ by a few tens of pixels depending on what is on screen. When such a block ends right at the foot of a page, its last line can land on the next page at one window size and not at another. Found 18 November 2026 while testing page scaling (`pagination.ts`, `code-pages.ts` `lineTops`). A fix would measure every line of a code block on pages (making CodeMirror draw them all, or measuring from its line heights only once they're all known).

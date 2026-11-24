@@ -42,6 +42,20 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// One at a time: commits and syncs of the library's history.
 static HISTORY: Mutex<()> = Mutex::new(());
 
+/// Lock a mutex if that can be done within `wait`: for something that may be
+/// skipped rather than wait for ever behind a sync stuck on the network.
+pub(crate) fn lock_within<T>(m: &Mutex<T>, wait: std::time::Duration) -> Option<MutexGuard<'_, T>> {
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match m.try_lock() {
+            Ok(g) => return Some(g),
+            Err(std::sync::TryLockError::Poisoned(p)) => return Some(p.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(25)),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        }
+    }
+}
+
 /// The document open live in the organisation's folder, if any (sync.rs
 /// `Live`): set and cleared by the window (`org_live_mark`), added to by
 /// each save. In memory only, so it never outlives the app.
@@ -139,9 +153,21 @@ fn history_set_remote(url: String) -> Result<(), String> {
 
 /// Commit now: when a document is closed, and before the app quits; with
 /// `force`, before Restore, even with version history off.
+///
+/// Without `force` it waits at most 10 seconds for a sync to finish, then
+/// skips: closing a document or the app must never wait for ever behind a
+/// sync stuck on the network, and nothing is lost (the files are saved; the
+/// next commit takes the change in). Never cut short once started: a commit
+/// stopped halfway can leave git's lock file behind.
 #[tauri::command(async)]
 fn history_commit(force: Option<bool>) -> Result<Option<String>, String> {
-    commit_history_if(force.unwrap_or(false))
+    if force.unwrap_or(false) {
+        return commit_history_if(true);
+    }
+    let Some(_one) = lock_within(&HISTORY, std::time::Duration::from_secs(10)) else {
+        return Ok(None);
+    };
+    commit_library(&read_config(), &library_dir()?, false)
 }
 
 /// A document's versions, newest first (following renames and moves).
@@ -376,6 +402,13 @@ fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: S
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A panic is logged where it can be found (freeze.log), as well as on
+    // standard error, which nobody sees in an installed app.
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        freeze_log::panicked(&info.to_string());
+        default(info);
+    }));
     launch_log::start();
     launch_log::mark("process");
     tauri::Builder::default()
@@ -523,6 +556,17 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lock_held_elsewhere_is_given_up_on_after_the_wait() {
+        static M: Mutex<()> = Mutex::new(());
+        let held = lock(&M);
+        let t = std::time::Instant::now();
+        assert!(lock_within(&M, std::time::Duration::from_millis(100)).is_none());
+        assert!(t.elapsed() >= std::time::Duration::from_millis(100));
+        drop(held);
+        assert!(lock_within(&M, std::time::Duration::from_millis(100)).is_some());
+    }
 
     #[test]
     fn only_the_organisations_documents_can_be_cited() {

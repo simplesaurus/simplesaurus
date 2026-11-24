@@ -34,6 +34,21 @@ export type SaveHooks = {
 /** How long after a failed save it is tried again. */
 export const RETRY_MS = 5000;
 
+/** How long a save may take before it counts as failed (and is tried
+ *  again): a save that never answers (a bug in the backend) must not leave
+ *  every save after it, and closing the window, waiting for ever. Generous:
+ *  a slow disk takes seconds, not this. */
+export const SAVE_TIMEOUT_MS = 20000;
+
+/** `promise`, or a failure saying so once `ms` have passed. */
+export function inTime<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} got no answer in ${Math.round(ms / 1000)} seconds`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 /** Why nothing is saved while the document's file has gone. */
 export const GONE = "its file was renamed, moved or deleted outside Simplesaurus";
 
@@ -204,7 +219,7 @@ export class DocSaves {
         const id = this.id;
         this.writing = text;
         try {
-          const saved = await this.hooks.save(id, text, this.disk);
+          const saved = await inTime(this.hooks.save(id, text, this.disk), SAVE_TIMEOUT_MS, "Saving");
           if (session !== this.session) return;
           if (saved.gone) return this.fileGone(session, id, text);
           if (saved.found != null) {
@@ -263,7 +278,7 @@ export class DocSaves {
       const id = this.id;
       this.writing = text;
       try {
-        const saved = await this.hooks.save(id, text, this.disk);
+        const saved = await inTime(this.hooks.save(id, text, this.disk), SAVE_TIMEOUT_MS, "Saving");
         if (session !== this.session) return;
         if (saved.gone) return this.fileGone(session, id, null);
         if (saved.found != null) {

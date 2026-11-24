@@ -3,7 +3,7 @@
 
 import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
-import { DocSaves } from "./doc-saves";
+import { DocSaves, inTime } from "./doc-saves";
 import { wordCounter } from "./word-count";
 import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, confirm, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON } from "./icons";
@@ -13,7 +13,7 @@ import { guestToken } from "./guest-shim";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { Crepe } from "@milkdown/crepe";
+import { Crepe } from "./crepe";
 import { editorViewCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { emoji } from "./emoji";
@@ -644,64 +644,62 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     root,
     // A long document opens with its start; the rest follows (below).
     defaultValue: opening.head,
-    // The fixed top bar replaces the floating selection toolbar, which
-    // otherwise pops up over the top bar's own menus.
-    // Image blocks are off: they rewrite an image's alt text to a size ratio
-    // on save ("![1.00](…)"), and upload local files. Images stay ordinary
-    // Markdown images; new ones come in as figures (archived copies).
-    features: { [Crepe.Feature.AI]: false, [Crepe.Feature.TopBar]: true, [Crepe.Feature.Toolbar]: false, [Crepe.Feature.ImageBlock]: false },
-    featureConfigs: {
-      [Crepe.Feature.TopBar]: {
-        buildTopBar: (builder) => {
-          builder.getGroup("insert").addItem("figure", {
-            icon: FIGURE_ICON,
-            active: () => false,
-            onRun: (ctx) => openFigureDialog(ctx.get(editorViewCtx)),
-          });
-          builder.getGroup("insert").addItem("local-image", {
-            icon: IMAGE_ICON,
-            active: () => false,
-            onRun: (ctx) => void insertImageFromComputer(ctx.get(editorViewCtx)),
-          });
-        },
+    // Features (crepe.ts): the fixed top bar replaces the floating
+    // selection toolbar, which otherwise pops up over the top bar's own
+    // menus. Image blocks are off: they rewrite an image's alt text to a
+    // size ratio on save ("![1.00](…)"), and upload local files. Images stay
+    // ordinary Markdown images; new ones come in as figures (archived
+    // copies). Maths is maths.ts, not Crepe's LaTeX.
+    topBar: {
+      buildTopBar: (builder) => {
+        builder.getGroup("insert").addItem("figure", {
+          icon: FIGURE_ICON,
+          active: () => false,
+          onRun: (ctx) => openFigureDialog(ctx.get(editorViewCtx)),
+        });
+        builder.getGroup("insert").addItem("local-image", {
+          icon: IMAGE_ICON,
+          active: () => false,
+          onRun: (ctx) => void insertImageFromComputer(ctx.get(editorViewCtx)),
+        });
       },
-      // Our own code colours, readable in both themes (code-theme.ts).
-      [Crepe.Feature.CodeMirror]: { theme: codeTheme },
-      [Crepe.Feature.Placeholder]: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
-      [Crepe.Feature.BlockEdit]: {
-        buildMenu: (builder) => {
-          const figures = builder.addGroup("figures", "Figures");
-          figures.addItem("figure", {
-            label: "Figure from a source",
-            icon: FIGURE_ICON,
+    },
+    // Our own code colours, readable in both themes (code-theme.ts).
+    codeMirror: { theme: codeTheme },
+    placeholder: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
+    blockEdit: {
+      buildMenu: (builder) => {
+        const figures = builder.addGroup("figures", "Figures");
+        figures.addItem("figure", {
+          label: "Figure from a source",
+          icon: FIGURE_ICON,
+          onRun: (ctx) => {
+            const view = ctx.get(editorViewCtx);
+            clearSlashText(view);
+            openFigureDialog(view);
+          },
+        });
+        figures.addItem("local-image", {
+          label: "Image from this computer",
+          icon: IMAGE_ICON,
+          onRun: (ctx) => {
+            const view = ctx.get(editorViewCtx);
+            clearSlashText(view);
+            void insertImageFromComputer(view);
+          },
+        });
+        const group = builder.addGroup("diagrams", "Diagrams");
+        for (const k of KINDS) {
+          group.addItem(`diagram-${k.kind}`, {
+            label: `${k.name} diagram`,
+            icon: ICON.diagram.replace(/width="20" height="20"/, 'width="24" height="24"'),
             onRun: (ctx) => {
               const view = ctx.get(editorViewCtx);
               clearSlashText(view);
-              openFigureDialog(view);
+              openDiagramEditor(view, null, k.kind);
             },
           });
-          figures.addItem("local-image", {
-            label: "Image from this computer",
-            icon: IMAGE_ICON,
-            onRun: (ctx) => {
-              const view = ctx.get(editorViewCtx);
-              clearSlashText(view);
-              void insertImageFromComputer(view);
-            },
-          });
-          const group = builder.addGroup("diagrams", "Diagrams");
-          for (const k of KINDS) {
-            group.addItem(`diagram-${k.kind}`, {
-              label: `${k.name} diagram`,
-              icon: ICON.diagram.replace(/width="20" height="20"/, 'width="24" height="24"'),
-              onRun: (ctx) => {
-                const view = ctx.get(editorViewCtx);
-                clearSlashText(view);
-                openDiagramEditor(view, null, k.kind);
-              },
-            });
-          }
-        },
+        }
       },
     },
   });
@@ -1114,9 +1112,14 @@ void getCurrentWindow().onCloseRequested(async (event) => {
   const notice = el("div", "dialog-overlay closing-notice");
   const card = el("div", "closing-card");
   card.setAttribute("role", "status");
-  card.append(el("div", "join-spinner"), el("span", "", "Saving your work before closing…"));
+  const said = el("span", "", "Saving your work before closing…");
+  card.append(el("div", "join-spinner"), said);
   notice.append(card);
   document.body.append(notice);
+  // Every step below has a time limit (a save: SAVE_TIMEOUT_MS, then the
+  // "isn't saved" question; the commit: 10 s, then skipped), so this never
+  // waits for ever. Said, so a long wait reads as working, not stuck.
+  const slow = setTimeout(() => (said.textContent = "Still saving… a save that doesn't finish soon is reported, and you can close without it."), 6000);
   try {
     await flush();
     // mayLeave asks before dropping a failed save: its dialog shows alone.
@@ -1127,8 +1130,11 @@ void getCurrentWindow().onCloseRequested(async (event) => {
     }
     notice.hidden = false;
     await invoke("history_commit").catch(() => null);
-    if (hosting) await closeEditor();
+    // Ending sharing tells the others; if the network doesn't answer, the
+    // window goes anyway (they see the connection drop).
+    if (hosting) await inTime(closeEditor(), 10000, "Ending sharing").catch(() => {});
   } finally {
+    clearTimeout(slow);
     if (!closing) notice.remove();
   }
 });

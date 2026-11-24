@@ -133,6 +133,12 @@ pub fn freeze_watch(app: AppHandle) -> bool {
     true
 }
 
+/// A panic, in every build: a command that panics never answers the window,
+/// so this is what says why something stopped.
+pub fn panicked(text: &str) {
+    write(&format!("panic: {text}"));
+}
+
 /// A line from the window's watcher.
 #[tauri::command(async)]
 pub fn freeze_note(text: String) {

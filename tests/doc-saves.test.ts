@@ -1,7 +1,7 @@
 // Saving the open document (src/doc-saves.ts), with the backend's save_doc
 // stood in for.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DocSaves, RETRY_MS } from "../src/doc-saves";
+import { DocSaves, RETRY_MS, SAVE_TIMEOUT_MS } from "../src/doc-saves";
 
 type Call = { id: string; content: string };
 
@@ -93,6 +93,26 @@ describe("saving the open document", () => {
     await saves.flush();
     await vi.advanceTimersByTimeAsync(RETRY_MS * 2);
     expect(calls.filter((c) => c.id === "b.md")).toEqual([]);
+  });
+
+  it("counts a save that never answers as failed, so the saves after it, and leaving, don't wait for ever", async () => {
+    let editor = "# A\n\nTyped.\n";
+    const { saves, calls, statuses, failures, state } = setup({ editor: () => editor });
+    saves.open("a.md", "# A\n");
+    state.hold = new Promise(() => {}); // a backend bug: the save never answers
+    saves.edit(editor);
+    const leaving = saves.flush();
+    await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS);
+    await leaving; // flush (and so closing the window) is over
+    expect(saves.failed).toMatch(/no answer/);
+    expect(failures).toHaveLength(1);
+    expect(statuses.at(-1)).toMatchObject({ failed: true });
+    // The backend answers again: the next try saves the text as it is then.
+    state.hold = null;
+    editor = "# A\n\nTyped. More.\n";
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(calls.at(-1)).toEqual({ id: "a.md", content: "# A\n\nTyped. More.\n" });
+    expect(saves.failed).toBeNull();
   });
 
   it("tries a failed save again after a pause, with the editor's text as it is then", async () => {

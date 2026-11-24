@@ -176,6 +176,14 @@
       "doc": "notes.md",
       "text": "No links here. [[\n",
       "want": "No links here. [[\n"
+    },
+    {
+      "name": "text with characters wider than one byte (·, é, emoji, CJK) before and between links, code spans and comments",
+      "ids": ["plan.md", "notes.md"],
+      "moves": { "plan.md": "project-plan.md" },
+      "doc": "notes.md",
+      "text": "Café · naïve 🦖 [[plan]] · `code·[[plan]]` 中文 <!-- note · [[plan]] --> é[p](plan.md)·\n",
+      "want": "Café · naïve 🦖 [[project-plan]] · `code·[[plan]]` 中文 <!-- note · [[plan]] --> é[p](project-plan.md)·\n"
     }
   ]
 }
