@@ -25,7 +25,7 @@ Simplesaurus is a Markdown editor with a word-processor interface. There is no s
 These rules apply throughout:
 
 1. **A document is one `.md` file.** Its text, notes, suggestions and citations are all in it. There is no database; the hidden folders in the library (section 2.1) hold attachments, images, history and records the app can rebuild.
-2. **Files read correctly anywhere.** Simplesaurus keeps its own data in HTML comments, which GitHub, VS Code, Obsidian and other Markdown viewers don't display.
+2. **Files read correctly anywhere.** Simplesaurus keeps its own data in HTML comments, which GitHub, VS Code, Obsidian and other Markdown viewers don't display. Links and callouts in notes from Obsidian are saved as Obsidian wrote them (section 20.1).
 3. **The folder is the source of truth.** The app watches the library folder and shows changes made by other programs, including the `simplesaurus` command.
 
 ## 2. The library
@@ -628,6 +628,16 @@ Speed on a laptop without a graphics card: a phrase in a second or two at most, 
 | `<!-- simplesaurus:not-claims` … `-->` | Sentences marked **Not a claim** (section 7.2) | Own line, end of file |
 
 A hidden block is recognised only when its comment starts a line. Examples in inline code, as in this table, are not.
+
+### 20.1 Obsidian notes
+
+A folder of Obsidian notes can be a Simplesaurus library, or be opened from one. What Obsidian writes comes back as it was when Simplesaurus saves the note:
+
+- **Wikilinks and embeds**: `[[Name]]`, `[[folder/Name|shown text]]`, `[[Name#Heading]]`, `[[Name#^block]]` and `![[image.png]]` stay as written. They show as plain text in the editor. In a table, the `|` before shown text is written `\|`, as Obsidian writes it.
+- **Callouts**: `> [!note] Title`, with any type and a `+` or `-` fold marker, stay callouts. They show as quotes in the editor.
+- `==highlights==`, `#tags`, `%%comments%%`, `^block-ids`, `$math$` and `$$` blocks, Mermaid code blocks, footnotes and task lists (`- [ ]`) are kept as they are.
+
+Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as it is, so Obsidian reads it as a link.
 
 ## 21. Keyboard shortcuts
 
