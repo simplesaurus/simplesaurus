@@ -9,7 +9,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { STYLES, isAuthorDate, type CitationStyle } from "./citestyle";
-import { PRESETS, buildDocument, type PaperSpec, type PresetId } from "./print";
+import { PRESETS, buildDocument, type PaperSpec, type PresetId, type PrintMaths } from "./print";
+import { mayHaveMaths } from "./format/maths";
+import { exportMaths } from "./maths-render";
 import { toast, openOverlay, fromHtml, onPress } from "./ui";
 import { isLocal } from "./local-images";
 
@@ -207,6 +209,9 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   // and into Markdown when asked.
   const linked = src.doc ? localImages(src.markdown(effective())) : [];
   let images: Awaited<ReturnType<typeof readImages>> | null = null;
+  // Maths, drawn by KaTeX with its fonts written into the page: loaded once,
+  // for a document with maths (till then the preview shows its TeX).
+  let maths: PrintMaths | null = null;
   // Saving and copying wait for them.
   let reading: Promise<void> = Promise.resolve();
   const output = (): string => {
@@ -215,7 +220,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     if (o.format === "markdown" || o.format === "pandoc") return images && o.embedImages ? embedImages(md, images.data) : md;
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown.
-    const page = buildDocument(md, { title: src.title, preset: o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf" });
+    const page = buildDocument(md, { title: src.title, preset: o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths });
     // HTML and PDF have their images in them: there's nowhere else to find them.
     return images ? embedImagesInHtml(page, images.data) : page;
   };
@@ -303,7 +308,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
     if (o.format === "pdf") {
       const paper = paperFor(o.paper, src.layout, o.preset);
-      const built = buildDocument(src.markdown(effective()), { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false });
+      const built = buildDocument(src.markdown(effective()), { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false, maths });
       const html = images ? embedImagesInHtml(built, images.data) : built;
       go.disabled = true;
       go.textContent = "Making the PDF…";
@@ -341,6 +346,15 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
       images = r;
       if (dialog.isConnected) refresh();
     });
+  }
+  if (mayHaveMaths(src.markdown(effective()))) {
+    const drawn = exportMaths()
+      .then((m) => {
+        maths = m;
+        if (dialog.isConnected) refresh();
+      })
+      .catch(() => {});
+    reading = Promise.all([reading, drawn]).then(() => {});
   }
   (dialog.querySelector<HTMLInputElement>("input[name=format]:checked") ?? go).focus();
 }

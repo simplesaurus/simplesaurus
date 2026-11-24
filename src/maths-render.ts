@@ -2,6 +2,8 @@
 // its styles and (as the styles ask for them) its fonts, all files of the
 // app, so it works offline. Nothing here runs for a document without maths.
 
+import type { PrintMaths } from "./print";
+
 type Katex = typeof import("katex").default;
 
 let katex: Katex | null = null;
@@ -62,4 +64,11 @@ export async function katexStylesInline(): Promise<string> {
     const data = fonts.get(m[1].replace(/^["']|["']$/g, ""));
     return data ? `src:url(${data}) format("woff2")` : all;
   });
+}
+
+/** Maths for an exported page (print.ts): KaTeX loaded, its styles with
+ *  their fonts. */
+export async function exportMaths(): Promise<PrintMaths> {
+  const [css] = await Promise.all([katexStylesInline(), loadKatex()]);
+  return { css, render: (tex, display) => renderTex(tex, display).html ?? null };
 }

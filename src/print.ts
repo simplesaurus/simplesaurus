@@ -24,7 +24,9 @@
 
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
+import type { CompileContext, HtmlExtension, Token } from "micromark-util-types";
 import { withoutFrontMatter } from "./format/meta";
+import { mathSyntax } from "./format/maths";
 
 export type PresetId = "simplesaurus" | "academic" | "report" | "book" | "compact";
 
@@ -283,6 +285,12 @@ export const PRESETS: Preset[] = [
   },
 ];
 
+/** Maths on the page: displayed maths too wide for the text scrolls on a
+ *  web page and is never split across pages. */
+const MATHS_CSS = `
+  .math-display { overflow-x: auto; overflow-y: hidden; break-inside: avoid; }
+`;
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 export interface PrintOptions {
@@ -294,6 +302,70 @@ export interface PrintOptions {
   authorDate: boolean;
   /** The preview: pages on a grey desk. */
   preview?: boolean;
+  /** Maths drawn (KaTeX, loaded by the caller for a document with maths),
+   *  and KaTeX's styles with their fonts. Without it, maths shows as its
+   *  TeX. */
+  maths?: PrintMaths | null;
+}
+
+export interface PrintMaths {
+  /** TeX as HTML, or null when it can't be drawn. */
+  render(tex: string, display: boolean): string | null;
+  css: string;
+}
+
+/** Maths as HTML: drawn, or its TeX as code when it can't be. */
+function mathsHtml(maths: PrintMaths | null | undefined): HtmlExtension {
+  const out = (tex: string, display: boolean) => {
+    const html = maths?.render(tex, display);
+    if (html) return html;
+    const code = `<code class="math-source">${esc(display ? `$$${tex}$$` : `$${tex}$`)}</code>`;
+    return display ? `<pre>${code}</pre>` : code;
+  };
+  // As micromark-extension-math's own (its html.js), which draws with
+  // KaTeX imported at the start.
+  return {
+    enter: {
+      mathFlow(this: CompileContext) {
+        this.lineEndingIfNeeded();
+      },
+      mathFlowFenceMeta(this: CompileContext) {
+        this.buffer();
+      },
+      mathText(this: CompileContext) {
+        this.buffer();
+      },
+    },
+    exit: {
+      mathFlow(this: CompileContext) {
+        const value = this.resume();
+        this.tag(`<div class="math-display">${out(value.replace(/(?:\r?\n|\r)$/, ""), true)}</div>`);
+        this.setData("mathFlowOpen");
+        this.setData("slurpOneLineEnding");
+      },
+      mathFlowFence(this: CompileContext) {
+        if (!this.getData("mathFlowOpen")) {
+          this.setData("mathFlowOpen", true);
+          this.setData("slurpOneLineEnding", true);
+          this.buffer();
+        }
+      },
+      mathFlowFenceMeta(this: CompileContext) {
+        this.resume();
+      },
+      mathFlowValue(this: CompileContext, token: Token) {
+        this.raw(this.sliceSerialize(token));
+      },
+      mathText(this: CompileContext, token: Token) {
+        const value = this.resume();
+        // $$…$$ in a line is displayed.
+        this.tag(out(value, this.sliceSerialize(token).startsWith("$$")));
+      },
+      mathTextData(this: CompileContext, token: Token) {
+        this.raw(this.sliceSerialize(token));
+      },
+    },
+  };
 }
 
 /** Markdown to the document: references and figure captions marked up for
@@ -301,7 +373,7 @@ export interface PrintOptions {
 export function buildDocument(md: string, o: PrintOptions): string {
   const preset = PRESETS.find((p) => p.id === o.preset) ?? PRESETS[0];
   // Front matter (Properties) has no place on the page.
-  let body = sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm()], htmlExtensions: [gfmHtml()] }))
+  let body = sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm(), mathSyntax()], htmlExtensions: [gfmHtml(), mathsHtml(o.maths)] }))
     .replace(/<p>(?:&nbsp;|\u00a0)<\/p>/g, '<div class="page-break"></div>')
     // A figure's caption: the paragraph that starts "*Figure N.*".
     .replace(/<p><em>(Figure \d+\.)<\/em>/g, '<p class="figure-caption"><em>$1</em>')
@@ -337,7 +409,7 @@ export function buildDocument(md: string, o: PrintOptions): string {
 <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${n}'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(o.title)}</title>
-<style>${css}</style>
+<style>${css}${o.maths ? MATHS_CSS + o.maths.css : ""}</style>
 </head>
 <body>
 <main class="doc" id="pl-src">
@@ -397,15 +469,18 @@ function nonce(): string {
  *  and the window can't reach into: once laid out, the page scales its
  *  sheet down to fit the frame (only the preview; printing is 1:1), and it
  *  prints itself when the window sends "print". After PAGINATE, so its
- *  load listener runs once the pages exist. */
+ *  load listener runs once the pages exist (or when they do: "pl-paged"). */
 const PREVIEW = String.raw`
 (() => {
-  window.addEventListener("load", () => {
+  const fit = () => {
     const root = document.documentElement;
     root.style.zoom = "1";
     const sheet = (document.querySelector(".page")?.offsetWidth ?? document.body.offsetWidth) + 32;
     root.style.zoom = String(Math.min(1, window.innerWidth / sheet));
-  });
+  };
+  window.addEventListener("load", fit);
+  // (Pages laid out once maths' fonts came in.)
+  window.addEventListener("pl-paged", fit);
   window.addEventListener("message", (e) => {
     if (e.source !== parent || e.data !== "print") return;
     window.focus();
@@ -520,7 +595,7 @@ const SORT_REFERENCES = `(() => {
 })();`;
 
 /** Runs in the exported document: lays the content out on pages. */
-const PAGINATE = String.raw`window.addEventListener("load", () => {
+const PAGINATE = String.raw`function plLayout() {
   const cfg = JSON.parse(document.getElementById("pl-cfg").textContent);
   const src = document.getElementById("pl-src");
   const mm = cfg.mm;
@@ -800,4 +875,9 @@ const PAGINATE = String.raw`window.addEventListener("load", () => {
   });
   src.remove();
   document.documentElement.dataset.pages = String(total);
+}
+// Maths is measured once its fonts are in (they load as it is first drawn).
+window.addEventListener("load", () => {
+  if (document.querySelector("#pl-src .katex") && document.fonts) document.fonts.ready.then(() => { plLayout(); window.dispatchEvent(new Event("pl-paged")); });
+  else plLayout();
 });`;
