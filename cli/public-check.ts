@@ -68,7 +68,15 @@ export function asksNotToArchive(header: string | null, html: string): boolean {
 
 export const hasPasswordField = (html: string) => /type=["']?password\b/i.test(html);
 
+/** A link to a document in the library (a relative link to a .md file,
+ *  as an organisation document's entry has), not a web address. */
+export function isDocumentLink(raw: string): boolean {
+  const t = raw.trim();
+  return !/^[a-z][a-z0-9+.-]*:/i.test(t) && !/\s/.test(t) && /\.md(?:#.*)?$/i.test(t);
+}
+
 export async function checkPublic(raw: string): Promise<PublicCheck> {
+  if (isDocumentLink(raw)) return blocked("This links to a document in the library (an organisation document, say): only people with the library can open it.");
   let url: URL;
   try {
     url = new URL(raw.trim());

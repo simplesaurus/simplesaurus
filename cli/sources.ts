@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Citation } from "./core";
 import type { CodeRef } from "./code-source";
+import type { OrgVersion } from "../src/org-cite";
 
 export interface Source {
   id: string;
@@ -37,6 +38,9 @@ export interface Source {
   docs?: string[];
   /** Lines of a file in a git repository: text is line-numbered. */
   code?: CodeRef & { entry: string };
+  /** A document in the organisation's shared folder, at one version: its
+   *  entry links to it relative to the citing document (org-cite.ts). */
+  org?: OrgVersion;
 }
 
 /** Characters per page: well under what agent tools truncate. */

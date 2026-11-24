@@ -13,11 +13,13 @@ import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
 import { moveToTrash, writeWhole } from "./files";
 import { libraryIds, orgFolder, relinkLibrary } from "./links";
-import { checkAddress, checkPublic, isPrivate, workspace } from "./public-check";
+import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
 import { diagramCaption, entryTitle, figureId, figureMarkdown, figuresIn, rawArchived } from "../src/figures";
 import { hash as diagramHash } from "../src/diagrams/format";
 import { commitRef, codeEntry, codeRef, numbered, parseRef, permalink } from "./code-source";
+import { pinOrgVersion } from "./org-source";
+import { ORG_KIND, orgCitation, orgText } from "../src/org-cite";
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
 import { STYLES, type CitationStyle } from "../src/citestyle";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
@@ -105,6 +107,17 @@ SOURCES AND CITATIONS (a source must be read in full before it can be cited)
                                          nothing is fetched or sent anywhere, and
                                          the entry reads "Owner (Year). *DM-5068:
                                          title* [Jira issue]. <link>"
+  simplesaurus source add <doc>             A document in the organisation's shared
+                                         folder (its path, id or title), pinned
+                                         to its version in the folder's history
+                                         (changes not yet committed are committed
+                                         first). The entry reads "Author (Year).
+                                         *Title* [Organisation document].
+                                         [Acme/plan.md](../Acme/plan.md) (version
+                                         3f2a1c9)", linked relative to the citing
+                                         document. Nothing is fetched or sent
+                                         anywhere. Documents in your own library
+                                         are refused: readers couldn't open them
   simplesaurus source add <repo> --commit <sha>
                                          A commit: its message and the files it
                                          changed, with a link to the commit
@@ -138,7 +151,7 @@ SOURCES AND CITATIONS (a source must be read in full before it can be cited)
                                          record the copy (public: web.archive.org).
                                          Refuses links that aren't public (private
                                          address, login, credentials, workspace
-                                         apps like Jira). Share links need
+                                         apps like Jira, organisation documents). Share links need
                                          --confirm-public, given only when the
                                          user has said the page may be public.
 
@@ -493,13 +506,18 @@ async function lookUp(source: string, useCitoid: boolean): Promise<Citation> {
 /** The document's bibliography key for a source: the existing entry when
  *  it already cites it, otherwise a new key (the entry is then to be added
  *  with setEntry, which also leaves an existing entry as it is). */
-function ensureEntry(md: string, s: Source): { key: string; isNew: boolean; entry: string } {
-  const entry = s.code ? s.code.entry : entryText(s.citation);
+function ensureEntry(md: string, s: Source, citing: string): { key: string; isNew: boolean; entry: string } {
+  // An organisation document's entry links to it from where the citing
+  // document is, so it is written for that document.
+  const entry = s.code ? s.code.entry : s.org ? entryText(orgCitation(s.org, citing)) : entryText(s.citation);
   const existing = citedKey(md, s.url) ?? [...entries(md)].find(([, t]) => t === entry)?.[0] ?? null;
   if (existing) return { key: existing, isNew: false, entry: entries(md).get(existing) ?? entry };
   // A commit's key is its source id ("commit-31f79309"); a line range's, the
   // file and lines; anything else, from its address.
-  const base = s.code && !s.code.file ? s.id : s.code ? `${path.basename(s.code.file).replace(/\.\w+$/, "")}-${s.code.from}-${s.code.to}` : keyForUrl(s.url);
+  const base = s.code && !s.code.file ? s.id
+    : s.code ? `${path.basename(s.code.file).replace(/\.\w+$/, "")}-${s.code.from}-${s.code.to}`
+    : s.org ? path.basename(s.org.id).replace(/\.md$/i, "")
+    : keyForUrl(s.url);
   return { key: flag("key") ?? freeKey(md, base), isNew: true, entry };
 }
 
@@ -571,6 +589,56 @@ function addPrivateSource(url: string): Source {
   return source;
 }
 
+/** The library's document `ref` names (its file's path, its id or its
+ *  title), or null when it names none: a file outside the library, an
+ *  address. */
+function libraryDoc(ref: string): Doc | null {
+  if (/^(https?:|10\.\d{4,}\/)/.test(ref)) return null;
+  const lib = library();
+  const abs = path.resolve(ref);
+  if (fs.existsSync(abs)) {
+    const rel = path.relative(lib, abs);
+    if (!fs.statSync(abs).isFile() || rel.startsWith("..") || path.isAbsolute(rel) || !/\.md$/i.test(rel)) return null;
+    const id = rel.split(path.sep).join("/");
+    return listDocs(false).find((d) => d.file === abs) ?? { id, file: abs, title: titleOf(fs.readFileSync(abs, "utf8")) ?? path.basename(abs, ".md"), modified: 0 };
+  }
+  const all = listDocs(false);
+  return all.find((d) => d.id === ref || d.id === `${ref}.md`) ?? all.find((d) => d.title.toLowerCase() === ref.toLowerCase()) ?? null;
+}
+
+/** A document in the organisation's shared folder: its version in the
+ *  folder's history (changes not yet committed are committed first), as
+ *  Markdown without Simplesaurus's hidden blocks or front matter. Nothing
+ *  is fetched or sent anywhere. Any other document in the library is
+ *  refused: people reading the citing document couldn't open it. */
+function addOrgSource(doc: Doc): Source {
+  const lib = library();
+  const org = orgFolder(lib);
+  if (!org || !doc.id.startsWith(`${org}/`))
+    fail(
+      `${doc.id} is in your own library${org ? `, not in ${org}/, the organisation's shared folder` : " (this library has no organisation)"}: people reading the document that cites it couldn't open it, so it can't be a source. ` +
+        (org ? `Only documents in ${org}/ can be cited; move it there first if everyone in the organisation may read it.` : "Only documents in an organisation's shared folder can be cited."),
+    );
+  if (flag("lines")) fail("a document is cited whole: leave out --lines");
+  let v;
+  try {
+    v = pinOrgVersion(lib, org, doc.id.slice(org.length + 1), String(readConfig().shareName ?? ""), doc.title);
+  } catch (e) {
+    fail(`couldn't read ${doc.id}'s history: ${(e as Error).message}`);
+  }
+  const text = orgText(v.text);
+  if (!text) fail(`${doc.id} is empty in its latest version, so there is nothing to cite`);
+  const title = titleOf(v.text) ?? path.basename(doc.id, ".md");
+  const version = { id: doc.id, commit: v.commit, author: v.author, time: v.time, title };
+  const source = addSourceFrom(doc.id, title, text, { ...orgCitation(version, doc.id), url: doc.id, kind: ORG_KIND });
+  source.id = `${path.basename(doc.id, ".md").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "document"}-${v.commit.slice(0, 7)}`;
+  source.org = version;
+  source.private = true;
+  saveSource(source);
+  process.stderr.write(`Pinned to the version of ${new Date(v.time).toISOString().slice(0, 10)} by ${v.author} (${v.commit.slice(0, 7)}) in the organisation's history.\n`);
+  return source;
+}
+
 async function addSource(ref: string, useCitoid: boolean, lines = flag("lines")): Promise<Source> {
   if (flag("commit")) {
     // A commit: its message and diffstat, linked on the repository's host.
@@ -585,6 +653,9 @@ async function addSource(ref: string, useCitoid: boolean, lines = flag("lines"))
     if (!/^https?:\/\//.test(ref)) fail("source add --private needs the record's address (its link), so readers of the document can open it");
     return addPrivateSource(ref);
   }
+  // A document in the library: only the organisation's can be cited.
+  const doc = libraryDoc(ref);
+  if (doc) return addOrgSource(doc);
   // A file inside a git repository is cited as code, pinned to its commit.
   const parsed = parseRef(ref, lines);
   // One argument holding "path --lines A-B" (a shell variable under zsh,
@@ -861,7 +932,7 @@ async function main() {
     case "source": {
       const sub = rest[0];
       if (sub === "add") {
-        const ref = rest[1] ?? fail("source add needs a web address, DOI or file path");
+        const ref = rest[1] ?? fail("source add needs a web address, DOI, file path, or a document in the organisation's shared folder");
         // Several ranges ("--lines 1-8,231-240"): one source each.
         const ranges = flag("lines")?.split(",").map((r) => r.trim()).filter(Boolean) ?? [undefined];
         const forDoc = flag("for") ? resolveDoc(flag("for")!, true).id : null;
@@ -926,7 +997,7 @@ async function main() {
         const e = evaluateText(s.text.replace(/⟦[^⟧]*⟧/g, " "), has("accurate"));
         return console.log(has("json") ? JSON.stringify(e, null, 2) : evaluationText(e));
       }
-      fail("source add <url|doi|file> [--for <doc>] · source read <id> [<id> …] [--page N | --find TEXT] · source list [--doc <doc>] · source check-ai <id> [--accurate]");
+      fail("source add <url|doi|file|org doc> [--for <doc>] · source read <id> [<id> …] [--page N | --find TEXT] · source list [--doc <doc>] · source check-ai <id> [--accurate]");
     }
 
     case "cite": {
@@ -954,7 +1025,7 @@ async function main() {
         saveSource(s);
       }
       let md = fs.readFileSync(doc.file, "utf8");
-      const { key, isNew, entry } = ensureEntry(md, s);
+      const { key, isNew, entry } = ensureEntry(md, s, doc.id);
       md = citeAfter(setEntry(md, key, entry), after, key, has("narrative"));
       save(doc, md);
       if (!s.verified) saveSource({ ...s, verified: true });
@@ -993,7 +1064,7 @@ async function main() {
       process.stderr.write("Finding or making the Internet Archive's copy of the image…\n");
       const archived = await archivedImage(image.url);
       let md = fs.readFileSync(doc.file, "utf8");
-      const { key, isNew, entry } = ensureEntry(md, s);
+      const { key, isNew, entry } = ensureEntry(md, s, doc.id);
       md = setEntry(md, key, entry);
       const id = flag("id") ?? figureId(caption, figuresIn(md).map((f) => f.id));
       if (figuresIn(md).some((f) => f.id === id)) fail(`${doc.id} already has a figure “${id}”`);
@@ -1177,6 +1248,10 @@ async function main() {
 
     case "archive": {
       const url = rest[0];
+      // An organisation document (its source id, its path, or the link in
+      // its entry) is private: only the organisation's members can read it.
+      if (url && !/^https?:\/\//.test(url) && (loadSource(url)?.org || isDocumentLink(url) || libraryDoc(url)))
+        fail(`not archived: ${url} is a document in the library (an organisation document): only people with the library can open it, and Simplesaurus never sends it anywhere`);
       if (!url || !/^https?:\/\//.test(url)) fail("archive needs a web address (https://…)");
       const doc = resolveDoc(flag("into") ?? fail("archive needs --into <doc>"), true);
       // A copy in the archive is public and effectively permanent.

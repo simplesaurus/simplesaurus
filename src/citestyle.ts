@@ -231,8 +231,15 @@ export interface Citation {
   date?: string;
   url: string;
   doi?: string;
-  /** What kind of record, for internal ones: "Jira issue", "Confluence page". */
+  /** What kind of record, for internal ones: "Jira issue", "Confluence page",
+   *  "Organisation document". */
   kind?: string;
+  /** The link's text, when it isn't the address itself (an organisation
+   *  document's path in the library: org-cite.ts). */
+  label?: string;
+  /** The version cited, for a source pinned to one (an organisation
+   *  document's commit): written in place of the "accessed" date. */
+  version?: string;
   /** Where the details came from (the app's lookups). */
   source?: "citoid" | "page" | "none";
   /** "Accessed" date as written ("18 Nov 2026"); today if unset. */
@@ -266,16 +273,23 @@ export function entryParts(c: Citation): EntryPart[] {
   if (site) add(`${site}. `);
   const href = c.doi ? `https://doi.org/${c.doi}` : c.url;
   if (href) {
-    add(href, { href });
-    add(` (accessed ${c.accessed?.trim() || dayMonthYear()})`);
+    add(c.label?.trim() || href, { href });
+    add(c.version ? ` (version ${c.version})` : ` (accessed ${c.accessed?.trim() || dayMonthYear()})`);
   }
   return out;
 }
 
-/** The entry as Markdown, as it is kept in the file. */
+/** The entry as Markdown, as it is kept in the file. A web address is
+ *  written as itself (<https://…>); a link with other text, or to a
+ *  document in the library, as [text](address). */
 export const entryMarkdown = (c: Citation) =>
   entryParts(c)
-    .map((p) => (p.title ? `*${p.text.replace(/\*/g, "\\*")}*` : p.href ? `<${p.href}>` : p.text))
+    .map((p) =>
+      p.title ? `*${p.text.replace(/\*/g, "\\*")}*`
+      : p.href && p.text === p.href && /^[a-z][a-z0-9+.-]*:/i.test(p.href) ? `<${p.href}>`
+      : p.href ? `[${p.text.replace(/[[\]\\]/g, "\\$&")}](${p.href})`
+      : p.text,
+    )
     .join("");
 
 /** Does an entry that links `urls` cite `address`? Archived copies don't count. */

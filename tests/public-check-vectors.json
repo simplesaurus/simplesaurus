@@ -22,6 +22,13 @@
     ["http://[::ffff:1.1.1.1]/", null],
     ["https://1.1.1.1/", null]
   ],
+  "document": [
+    ["../Acme/plan.md", true],
+    ["Acme/launch%20plan.md#Goals", true],
+    ["plan.md", true],
+    ["https://example.com/readme.md", false],
+    ["notes about a plan", false]
+  ],
   "private": [
     ["10.0.0.1", true], ["172.20.1.1", true], ["192.168.1.1", true], ["127.0.0.1", true], ["169.254.1.1", true],
     ["100.100.1.1", true], ["0.0.0.0", true], ["198.18.0.1", true], ["224.0.0.1", true], ["255.255.255.255", true],

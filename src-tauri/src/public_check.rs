@@ -186,8 +186,20 @@ async fn resolves_publicly(host: &str, port: u16) -> Result<(), PublicCheck> {
     Ok(())
 }
 
+/// A link to a document in the library (a relative link to a .md file, as
+/// an organisation document's entry has), not a web address.
+pub fn is_document_link(raw: &str) -> bool {
+    let t = raw.trim();
+    let scheme = t.split_once(':').is_some_and(|(s, _)| !s.is_empty() && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)));
+    let path = t.split_once('#').map_or(t, |(p, _)| p);
+    !scheme && !t.chars().any(char::is_whitespace) && path.to_ascii_lowercase().ends_with(".md")
+}
+
 /// The whole check. Network problems err on the side of not sending.
 pub async fn check(raw: &str) -> PublicCheck {
+    if is_document_link(raw) {
+        return blocked("This links to a document in the library (an organisation document, say): only people with the library can open it.");
+    }
     let Ok(mut url) = Url::parse(raw.trim()) else { return blocked("That isn't a web address.") };
     let client = match reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -283,6 +295,21 @@ mod tests {
         }
         for c in cases("password") {
             assert_eq!(Value::Bool(has_password_field(c[0].as_str().unwrap())), c[1], "password {}", c[0]);
+        }
+        for c in cases("document") {
+            assert_eq!(Value::Bool(is_document_link(c[0].as_str().unwrap())), c[1], "document {}", c[0]);
+        }
+    }
+
+    /// A link to a document in the library (an organisation document's entry)
+    /// is private, and nothing is loaded to say so.
+    #[tokio::test]
+    async fn document_links_stay_private() {
+        let v: Value = serde_json::from_str(include_str!("../../tests/public-check-vectors.json")).unwrap();
+        for c in v["document"].as_array().unwrap().iter().filter(|c| c[1] == Value::Bool(true)) {
+            let r = check(c[0].as_str().unwrap()).await;
+            assert_eq!(serde_json::to_value(r.verdict).unwrap(), "blocked", "{}", c[0]);
+            assert!(r.reason.contains("library"), "{}", r.reason);
         }
     }
 }

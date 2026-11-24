@@ -146,6 +146,22 @@
       "want": "[p](../b/plan.md) [[plan]] [[b/plan]]\n"
     },
     {
+      "name": "a bibliography entry's link to an organisation document follows it when it moves or is renamed",
+      "ids": ["Acme/plan.md", "Reports/q4.md"],
+      "moves": { "Acme/plan.md": "Acme/2026/launch plan.md" },
+      "doc": "Reports/q4.md",
+      "text": "We launch in March.[^plan]\n\n[^plan]: Lovelace, A. (2026). *Launch plan* [Organisation document]. [Acme/plan.md](../Acme/plan.md) (version 3f2a1c9)\n",
+      "want": "We launch in March.[^plan]\n\n[^plan]: Lovelace, A. (2026). *Launch plan* [Organisation document]. [Acme/plan.md](../Acme/2026/launch%20plan.md) (version 3f2a1c9)\n"
+    },
+    {
+      "name": "a bibliography entry's link to an organisation document stays right when the citing document moves",
+      "ids": ["Acme/plan.md", "q4.md"],
+      "moves": { "q4.md": "Reports/2026/q4.md" },
+      "doc": "q4.md",
+      "text": "[^plan]: Lovelace, A. (2026). *Launch plan* [Organisation document]. [Acme/plan.md](Acme/plan.md) (version 3f2a1c9)\n",
+      "want": "[^plan]: Lovelace, A. (2026). *Launch plan* [Organisation document]. [Acme/plan.md](../../Acme/plan.md) (version 3f2a1c9)\n"
+    },
+    {
       "name": "nothing to change gives the same text",
       "ids": ["plan.md", "notes.md"],
       "moves": { "plan.md": "work/plan.md" },

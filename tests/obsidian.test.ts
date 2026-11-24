@@ -132,3 +132,8 @@ describe("front matter", () => {
     expect(metaToEnd(`${front}\n<!-- simplesaurus:layout a4 -->\n\nText.\n`)).toBe(`${front}\nText.\n\n<!-- simplesaurus:layout a4 -->\n`);
   });
 });
+
+describe("links to other documents", () => {
+  it("an organisation document's reference keeps its relative link, which Obsidian follows", () =>
+    roundTrip("We launch in March[^plan].\n\n[^plan]: Lovelace, A. (2025). *Launch plan* [Organisation document]. [Acme/plan.md](../Acme/launch%20plan.md) (version 3f2a1c9)\n"));
+});
