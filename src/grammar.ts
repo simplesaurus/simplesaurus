@@ -8,6 +8,7 @@
 // Problems are underlined (red: correctness, blue: clarity); resting on one
 // opens a card with the explanation, fixes, Ignore and Add to dictionary.
 
+import { mathSpans } from "./format/maths";
 import { toast } from "./ui";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
@@ -89,15 +90,21 @@ export function checkableText(block: PMNode): string {
   return checkable(block).text;
 }
 
-/** The checkable text, and the ranges blanked out of it (code, links,
- *  struck-out text): issues touching those are about the blanks, not words. */
+/** The checkable text, and the ranges blanked out of it (code, maths,
+ *  links, struck-out text): issues touching those are about the blanks, not
+ *  words. */
 export function checkable(block: PMNode): { text: string; skipped: [number, number][] } {
   let text = "";
   const skipped: [number, number][] = [];
   block.forEach((c) => {
     const skip = !c.isText || c.marks.some((m) => m.type.name === "inlineCode" || m.type.name === DEL);
     if (skip) skipped.push([text.length, text.length + c.nodeSize]);
-    text += skip ? " ".repeat(c.nodeSize) : c.text!;
+    let t = skip ? " ".repeat(c.nodeSize) : c.text!;
+    for (const m of skip ? [] : mathSpans(t)) {
+      skipped.push([text.length + m.from, text.length + m.to]);
+      t = t.slice(0, m.from) + " ".repeat(m.to - m.from) + t.slice(m.to);
+    }
+    text += t;
   });
   text = text.replace(/\b(?:https?:\/\/|www\.)\S+/g, (u, at: number) => {
     skipped.push([at, at + u.length]);

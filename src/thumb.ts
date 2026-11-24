@@ -8,6 +8,7 @@
 
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
+import { mathHtml, mathSyntax } from "./format/maths";
 import { stripMeta, withoutFrontMatter } from "./format/meta";
 import { stripReview } from "./review/format";
 
@@ -24,8 +25,9 @@ function html(text: string): string {
     // micromark escapes raw HTML by default, so this is safe to inject.
     // Hidden comments (writing guidance, template details) are not shown.
     out = micromark(stripReview(withoutFrontMatter(stripMeta(text))).replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/\{\{date\}\}/g, "—"), {
-      extensions: [gfm()],
-      htmlExtensions: [gfmHtml()],
+      // Maths as its TeX: KaTeX isn't loaded for the home page.
+      extensions: [gfm(), mathSyntax()],
+      htmlExtensions: [gfmHtml(), mathHtml(null)],
     });
     if (drawn.size >= KEEP) drawn.delete(drawn.keys().next().value!);
   } else drawn.delete(text);

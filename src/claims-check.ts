@@ -3,6 +3,7 @@
 // claim. The check stays on while you edit, so citing a sentence clears it.
 // "Not a claim" goes in a hidden block at the end of the file.
 
+import { mathSpans } from "./format/maths";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
@@ -78,7 +79,8 @@ function scan(doc: PMNode): { flags: Flag[]; pending: string[] } {
     if (node.isTextblock) {
       if (!isProse(doc, pos, node)) return false;
       // The paragraph's text with a document position for each character.
-      // Detection reads code as blanks; the sentence is fingerprinted as written.
+      // Detection reads code and maths as blanks; the sentence is
+      // fingerprinted as written.
       let text = "";
       let said = "";
       const at: number[] = [];
@@ -87,9 +89,10 @@ function scan(doc: PMNode): { flags: Flag[]; pending: string[] } {
         const start = pos + 1 + off;
         if (child.isText) {
           const code = child.marks.some((m) => m.type.name === "inlineCode");
+          const maths = code ? [] : mathSpans(child.text!);
           const link = child.marks.some((m) => m.type.name === "link");
           for (let i = 0; i < child.text!.length; i++) {
-            text += code ? " " : child.text![i];
+            text += code || maths.some((m) => i >= m.from && i < m.to) ? " " : child.text![i];
             said += child.text![i];
             at.push(start + i);
             cited.push(link);

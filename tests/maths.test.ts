@@ -19,6 +19,8 @@ import { metaHide } from "../src/meta-blocks";
 import { obsidianStringify } from "../src/obsidian";
 import { maths } from "../src/maths";
 import { mathSpans } from "../src/format/maths";
+import { countWords } from "../src/word-count";
+import { checkable, checkableBlocks } from "../src/grammar";
 
 async function open(file: string) {
   const root = document.createElement("div");
@@ -157,5 +159,23 @@ describe("in a live room", () => {
     const roomDoc = yXmlFragmentToProseMirrorRootNode(other.getXmlFragment("prosemirror"), joiner.view.state.schema);
     joiner.view.dispatch(joiner.view.state.tr.replaceWith(0, joiner.view.state.doc.content.size, roomDoc.content));
     expect(joiner.file()).toBe(file);
+  });
+});
+
+describe("maths in counts and checks", () => {
+  it("a formula counts as one word, inline or a block", async () => {
+    const { view } = await open("Energy $E = mc^2$ is famous, as is $\\sum_{i=1}^n i$.\n\n$$\na + b = c\n$$\n");
+    // Energy, (formula), is, famous, as, is, (formula), (block)
+    expect(countWords(view.state.doc, "numeric" as never).text).toBe(8);
+  });
+
+  it("spelling and grammar skip maths, inline and blocks", async () => {
+    const { view } = await open("We sett $\\mathrm{teh}\\,x$ here.\n\n$$\n\\mathrm{recieve}\n$$\n");
+    const para = view.state.doc.firstChild!;
+    const { text, skipped } = checkable(para);
+    const tex = "$\\mathrm{teh}\\,x$";
+    expect(text).toBe(`We sett ${" ".repeat(tex.length)} here.`);
+    expect(skipped).toEqual([[8, 8 + tex.length]]);
+    expect(checkableBlocks(view.state.doc).map((b) => b.text)).toEqual([text]);
   });
 });

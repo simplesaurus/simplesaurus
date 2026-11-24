@@ -15,7 +15,7 @@
 // an ordinary paragraph, so "$$$ for the premium tier" never swallows what
 // follows; `$$x$$` alone on a line is inline displayed maths.
 
-import type { Code, Construct, Effects, Extension, State, TokenizeContext } from "micromark-util-types";
+import type { Code, CompileContext, Construct, Effects, Extension, HtmlExtension, State, Token, TokenizeContext } from "micromark-util-types";
 import { math } from "micromark-extension-math";
 import { markdownLineEnding, markdownSpace } from "micromark-util-character";
 
@@ -161,6 +161,64 @@ const mathBlock: Construct = {
 /** The micromark extension: maths as this file describes. */
 export function mathSyntax(): Extension {
   return { flow: { [DOLLAR]: mathBlock }, text: { [DOLLAR]: mathText } };
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** The micromark extension's HTML: maths drawn by `render` (KaTeX, for
+ *  exports), or its TeX as code when it can't be or there is no `render`
+ *  (thumbnails on the home page, which never load KaTeX). */
+export function mathHtml(render: ((tex: string, display: boolean) => string | null) | null): HtmlExtension {
+  const out = (tex: string, display: boolean) => {
+    const html = render?.(tex, display);
+    if (html) return html;
+    const code = `<code class="math-source">${escapeHtml(display ? `$$${tex}$$` : `$${tex}$`)}</code>`;
+    return display ? `<pre>${code}</pre>` : code;
+  };
+  // As micromark-extension-math's own (its html.js), which draws with
+  // KaTeX imported at the start.
+  return {
+    enter: {
+      mathFlow(this: CompileContext) {
+        this.lineEndingIfNeeded();
+      },
+      mathFlowFenceMeta(this: CompileContext) {
+        this.buffer();
+      },
+      mathText(this: CompileContext) {
+        this.buffer();
+      },
+    },
+    exit: {
+      mathFlow(this: CompileContext) {
+        const value = this.resume();
+        this.tag(`<div class="math-display">${out(value.replace(/(?:\r?\n|\r)$/, ""), true)}</div>`);
+        this.setData("mathFlowOpen");
+        this.setData("slurpOneLineEnding");
+      },
+      mathFlowFence(this: CompileContext) {
+        if (!this.getData("mathFlowOpen")) {
+          this.setData("mathFlowOpen", true);
+          this.setData("slurpOneLineEnding", true);
+          this.buffer();
+        }
+      },
+      mathFlowFenceMeta(this: CompileContext) {
+        this.resume();
+      },
+      mathFlowValue(this: CompileContext, token: Token) {
+        this.raw(this.sliceSerialize(token));
+      },
+      mathText(this: CompileContext, token: Token) {
+        const value = this.resume();
+        // $$…$$ in a line is displayed.
+        this.tag(out(value, this.sliceSerialize(token).startsWith("$$")));
+      },
+      mathTextData(this: CompileContext, token: Token) {
+        this.raw(this.sliceSerialize(token));
+      },
+    },
+  };
 }
 
 // ------------------------------------------------------ in the editor's text

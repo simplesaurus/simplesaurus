@@ -3,7 +3,11 @@
 // reference list, apart, so an assignment's limit can be checked with or
 // without them. Shown under the title ("1,234 words", "120 of 1,234 words"
 // with a selection); click it for the breakdown and what to include.
+//
+// A formula, `$…$` in a line or a block of maths, counts as one word,
+// however long its TeX.
 
+import { mathSpans } from "./format/maths";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
@@ -43,6 +47,10 @@ export function countWords(doc: PMNode, style: CitationStyle, range?: { from: nu
     }
     if (metaOf(node)) return false;
     if (!node.isTextblock) return true;
+    if (node.type.name === "math_block") {
+      if (node.textContent.trim()) n.text++;
+      return false;
+    }
     let text = "";
     node.forEach((c, off) => {
       const at = pos + 1 + off;
@@ -52,7 +60,10 @@ export function countWords(doc: PMNode, style: CitationStyle, range?: { from: nu
         return void (text += " ");
       }
       if (!c.isText || c.marks.some((m) => m.type.name === DEL)) return void (text += " ");
-      text += range ? c.text!.slice(Math.max(0, range.from - at), Math.max(0, range.to - at)) : c.text!;
+      // Each formula: one word ("x" in its place, as long as it was).
+      let t = c.text!;
+      if (!c.marks.some((m) => m.type.name === "inlineCode")) for (const m of mathSpans(t)) t = `${t.slice(0, m.from)} x${" ".repeat(m.to - m.from - 2)}${t.slice(m.to)}`;
+      text += range ? t.slice(Math.max(0, range.from - at), Math.max(0, range.to - at)) : t;
     });
     n.text += wordsIn(text);
     return false;

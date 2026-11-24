@@ -535,6 +535,7 @@ fn preview_of(markdown: &str) -> String {
     let mut out = String::new();
     let mut skipped_title = false;
     let mut in_fence = false;
+    let mut in_maths = false;
     let mut in_comment = false;
     for line in markdown.lines() {
         let stripped = if line.trim_start().starts_with("<!--") && !line.contains("-->") { line.to_owned() } else { strip_inline_comments(line) };
@@ -544,15 +545,21 @@ fn preview_of(markdown: &str) -> String {
         }
         // Code blocks (including diagrams) and HTML comments (diagram
         // sources) don't make useful previews.
-        if line.starts_with("```") || line.starts_with("~~~") {
+        if !in_maths && (line.starts_with("```") || line.starts_with("~~~")) {
             in_fence = !in_fence;
+            continue;
+        }
+        // Blocks of maths too: a line of only `$$` opens and closes one
+        // (src/format/maths.ts). Maths in a line stays as written.
+        if !in_fence && line.len() >= 2 && line.bytes().all(|b| b == b'$') {
+            in_maths = !in_maths;
             continue;
         }
         if in_comment || line.starts_with("<!--") {
             in_comment = !line.ends_with("-->");
             continue;
         }
-        if in_fence || line.starts_with("[^") {
+        if in_fence || in_maths || line.starts_with("[^") {
             continue;
         }
         if !skipped_title && line.starts_with("# ") {
@@ -1173,6 +1180,12 @@ mod tests {
     fn preview_skips_code_comments_and_footnotes() {
         let md = "# T\n\nIntro text.\n\n```text\n┌─┐\n```\n\nMore[^a].\n\n[^a]: Source\n\n<!-- simplesaurus:diagram flow 00\nA -> B\n-->\n";
         assert_eq!(preview_of(md), "Intro text. More[^a].");
+    }
+
+    #[test]
+    fn preview_skips_maths_blocks_and_keeps_inline_maths_as_written() {
+        let md = "# T\n\nArea $A = \\pi r^2$ costs $5.\n\n$$\n\\int_0^1 x\\,dx\n$$\n\nAfter.\n\n$$$ is not a block.\n";
+        assert_eq!(preview_of(md), "Area $A = \\pi r^2$ costs $5. After. $$$ is not a block.");
     }
 
     #[test]
