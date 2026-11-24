@@ -301,7 +301,12 @@ export function claimsCheck(onCite: (view: EditorView) => void) {
               next.addEventListener("click", () => {
                 const all = findFlags(view.state.doc);
                 if (!all.length) return;
-                index = (index + 1) % all.length;
+                // The next one after where you are (the card shown, else the
+                // cursor), round to the first after the last: never the one
+                // already in front of you, unless it's the only one.
+                const here = shown?.from ?? view.state.selection.from;
+                const after = all.findIndex((x) => x.from > here);
+                index = after === -1 ? 0 : after;
                 const f = all[index];
                 view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, f.from)).scrollIntoView());
                 requestAnimationFrame(() => show(f));

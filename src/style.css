@@ -398,13 +398,12 @@ input { font: inherit; color: inherit; }
 .cite-input:focus { border-color: var(--accent); }
 .cite-input.bad { border-color: var(--danger); }
 
-.editor-root { flex: 1; overflow-y: auto; background: var(--canvas); border-top: 1px solid var(--border);   /* The one scroller that keeps the system scrollbar (tinted only;
-     scrollbar-color turns off the shared style above): the page is
-     centred in it and measured against its width (pagination.ts), and
-     always has at least 16px of canvas on its right for an overlay
-     scrollbar to sit on. */
-  scrollbar-color: var(--scrollbar) transparent;
-}
+/* The document's scroller has the shared scrollbar like every other (a
+   tinted system one was an overlay in WebKitGTK that hid until the pointer
+   came near: it read as no scrollbar at all). `scroll`, not `auto`: its room
+   is always there, so the page doesn't move or rewrap when a document gets
+   long enough to scroll, and pagination.ts measures one width. */
+.editor-root { flex: 1; overflow-y: scroll; background: var(--canvas); border-top: 1px solid var(--border); }
 
 /* Every button answers the moment it's pressed, and shows when it's busy
    with what it started (STYLE.md: Buttons). */
