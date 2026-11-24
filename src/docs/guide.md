@@ -187,7 +187,7 @@ This documentation is read-only, and so are documents you can only view: in the 
 
 The count under the title ("1,234 words") updates as you type. With text selected it shows "120 of 1,234 words". Click it or press **Ctrl+Shift+C** for the breakdown:
 
-- **Your text**: headings, paragraphs, lists, tables and captions. Hidden metadata, diagram boxes and suggested deletions don't count; suggested additions do.
+- **Your text**: headings, paragraphs, lists, tables and captions. Each formula counts as one word, however long its TeX (section 4.7). Hidden metadata, diagram boxes and suggested deletions don't count; suggested additions do.
 - **In-text citations**: the words your citation style puts in the text, such as "(IBM, 2024)" in APA. Numbered styles add no words.
 - **Reference list**: the entries at the end.
 
@@ -204,6 +204,25 @@ By default the count includes your text and in-text citations and leaves out the
 - **Moving a document** to another folder takes its images along, into that folder's `images` folder. The old copy is removed unless another document in the old folder, or one in the trash, still uses it. If the new folder already has a different image with the same name, the moved one gets a new name and the link is updated. `simplesaurus move` does the same.
 - An `images` folder with no documents in it isn't listed as a folder on the home page.
 - **Exporting.** HTML and PDF exports contain the images. A Markdown export links to them, and says so: the images show only where the `images` folder goes with the file. **Embed images in the text** writes them into the Markdown instead, and shows how much text that adds (about a third more than the images' size).
+
+### 4.7 Maths
+
+Maths is written in TeX between dollar signs, as in Obsidian and Pandoc, and drawn as you write.
+
+| To get | Type |
+| --- | --- |
+| Maths in a line | `$x^2 + y^2 = r^2$` |
+| A block of maths, shown on its own line | `$$` and **Enter** on an empty line, then the TeX; or **/** → *Maths*, or **Σ** in the formatting bar |
+| Maths displayed in a line | `$$E = mc^2$$` |
+| A dollar sign that's never maths | `\$` |
+
+- **Drawn until you edit it.** Maths shows drawn. Click it, or move the cursor into it with the arrow keys, and its TeX shows for editing; it's drawn again when the cursor leaves. In a block, the drawing stays under the TeX while you type. **Enter** in a block starts a new line; **Esc** or **Ctrl+Enter** leaves it.
+- **Prices aren't maths.** An opening `$` must have a character other than a space right after it, and a closing `$` a character other than a space right before it and no digit right after it (Pandoc's rule). So `It costs $5 and $10`, `$5–$10` and `USD$20` stay text, and are saved as you typed them. `$5$` is maths.
+- **TeX that can't be drawn** (a missing `}`, an unknown command) shows as its TeX with a dotted red underline. Rest the pointer on it to see why.
+- **In the file** it is saved exactly as written: `$…$` in the text, and a block as a `$$` line, the TeX, and a `$$` line. Obsidian, Pandoc and Quarto read the same maths. A code block marked `latex` stays a code block.
+- Maths is drawn with KaTeX, which comes with Simplesaurus and is loaded only when a document has maths. Most LaTeX maths commands work; see katex.org for the list.
+- **Screen readers** read a formula in the editor by its TeX; HTML and PDF exports also carry it as MathML.
+- **Elsewhere:** find and replace finds maths by its TeX. Spelling, grammar and the check for uncited claims skip it. HTML and PDF exports draw it (section 14). The home page shows its TeX.
 
 ## 5. Find and replace
 
@@ -497,6 +516,8 @@ Options (not for Simplesaurus Markdown):
 - **Paper** (PDF): follows the document's page layout. *A4 portrait* and *A4 landscape* print at that size, and *US Letter* is also offered. Each style has its own margins, and the PDF lays out its own pages; with **Page breaks** on, the editor's page breaks are kept as forced breaks. *A4 book* prints facing pages with mirrored margins, wider on the inside. *Book page, 6 × 9 in* and *A5* are book sizes with facing pages; the Book style uses 6 × 9 in unless you choose another paper. On paper without facing pages, a Book export leaves out the blank page after the title. *Page* and *Full width* have no pages and use the style's own A4 settings. You can choose another paper for one export; the editor's page breaks are then left out. The preview shows the text at the paper's width.
 - **Page breaks** (A4 layouts only): Markdown gets an empty line (`&nbsp;`) at each page break. HTML and PDF get a real page break.
 
+Maths (section 4.7) is drawn in HTML and PDF, with the fonts it needs written into the file, so the page shows it anywhere, offline too. Markdown exports keep it as `$…$` and `$$` blocks, which Pandoc and Quarto read.
+
 The clean formats leave out notes, figure and diagram metadata, archived-link and layout tags. Front matter (section 20.1) stays at the top of Markdown and is left out of HTML and PDF. Figures keep their image, caption and credit line. References to figures read "Figure N". Highlights (`<mark>`) and footnotes are kept.
 
 **⋮ → Copy as Markdown** copies clean Markdown with the current settings, without opening the window.
@@ -643,7 +664,8 @@ A folder of Obsidian notes can be a Simplesaurus library, or be opened from one.
 - **Front matter** (Obsidian's Properties): a YAML block at the very top, between `---` lines. Simplesaurus keeps it byte for byte at the top of the file and doesn't show it in the editor; a small *Properties* line at the top of the page lists its keys. It isn't edited in Simplesaurus. It isn't part of the title (a `title:` property doesn't change the title), the word count, the home page's preview, pages, or HTML and PDF exports; Markdown export and the `simplesaurus` command keep it at the top. `simplesaurus write` keeps a document's front matter unless the new text starts with its own. A `---` line at the top followed by a blank line or a sentence is a horizontal rule, not front matter.
 - **Wikilinks and embeds**: `[[Name]]`, `[[folder/Name|shown text]]`, `[[Name#Heading]]`, `[[Name#^block]]` and `![[image.png]]` stay as written. They show as plain text in the editor. In a table, the `|` before shown text is written `\|`, as Obsidian writes it.
 - **Callouts**: `> [!note] Title`, with any type and a `+` or `-` fold marker, stay callouts. They show as quotes in the editor.
-- `==highlights==`, `#tags`, `%%comments%%`, `^block-ids`, `$math$` and `$$` blocks, Mermaid code blocks, footnotes and task lists (`- [ ]`) are kept as they are.
+- **Maths**: `$…$` and `$$` blocks are drawn, and kept as written (section 4.7). A dollar sign written `\$` stays so.
+- `==highlights==`, `#tags`, `%%comments%%`, `^block-ids`, Mermaid code blocks, footnotes and task lists (`- [ ]`) are kept as they are.
 
 Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as it is, so Obsidian reads it as a link.
 
@@ -669,6 +691,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | [^ | Cite |
 | → at the end of formatted text | Leave the formatting |
 | Enter, Tab, Shift+Tab, Ctrl+Enter | Table navigation (section 4.2) |
+| `$$` then Enter | A block of maths; Esc or Ctrl+Enter leaves it (section 4.7) |
 | Escape | Close a menu, card or dialog |
 
 ## 22. The `simplesaurus` command

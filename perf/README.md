@@ -28,8 +28,9 @@ not the disk.
 - **Opening a long document** (the guide, 11,000 words): when its text shows,
   and the longest the window couldn't answer while the rest went in.
 - **Opening a document with maths** (120 sections, 360 formulas in the text
-  and 120 blocks): until every formula is drawn (KaTeX loads only for a
-  document with maths), and the longest the window couldn't answer.
+  and 120 blocks): until the formulas on screen are drawn (KaTeX loads
+  only for a document with maths), and the longest the window couldn't
+  answer until every formula is.
 - **Typing in a long document**, at a fast typist's pace, in the default
   layout and in A4: each key to the frame that shows it (90th percentile).
 - **Pressing Settings** (after resting on it, as a person does): to the frame

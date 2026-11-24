@@ -47,6 +47,7 @@ Simplesaurus files must read well in any Markdown viewer, so they stay plain GFM
 - **Citations come from `simplesaurus cite`**: GFM footnotes (`[^key]` with a `[^key]: …` entry). The app numbers them and renders the user's citation style, so in-text forms like "(Smith, 2024)" never appear in the file.
 - **Diagrams come from `simplesaurus diagram`.** Hand-drawn art has no source, so the user can't edit it in the app.
 - **Hidden comments are the app's metadata** (`<!--note: …-->`, `<!--add: …-->`, `<!-- simplesaurus:diagram …-->`, `<!-- simplesaurus:figure …-->`, `<!-- simplesaurus:archive …-->`): keep them byte for byte, and add new ones only through the commands.
+- **Maths is TeX between dollar signs**, as Obsidian and Pandoc read it: `$x^2$` in a line, and a block as a line of `$$`, the TeX, and a line of `$$`. Never a ```` ```latex ```` fence or `\(…\)`. Prices need nothing (`$5 and $10` isn't maths: an opening `$` is followed by a non-space, a closing one is preceded by a non-space and not followed by a digit); write `\$` only where two dollar signs would otherwise pair up into maths.
 - **The first `# Heading` is the title** and names the file; `write` and `section` print the id, which changes when the title does.
 
 ## Gotchas
