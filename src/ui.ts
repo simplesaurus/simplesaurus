@@ -37,6 +37,31 @@ export function h<K extends keyof HTMLElementTagNameMap>(
  *  move focus, so a dialog it opens keeps its own. The keyboard (Enter,
  *  Space) clicks as usual. Not in the editor (its own controls), and not
  *  on what can be dragged. Installed once, by main.ts. */
+/** Bars that scroll sideways when their contents don't fit. */
+const SIDE_BARS = ".folder-row, .template-strip, .doc-bar, .milkdown-top-bar, .settings-nav";
+
+/** Over a bar that scrolls sideways, the wheel scrolls the bar and never the
+ *  page: up and down move it sideways, and at its end nothing moves (the page
+ *  scrolling instead would jump away from what the pointer is on). A bar
+ *  whose contents fit doesn't scroll, so the wheel scrolls the page as usual.
+ *  Not tables or code in a document: there the page must keep scrolling.
+ *  Installed once, by main.ts. */
+export function installSideScroll() {
+  document.addEventListener(
+    "wheel",
+    (e) => {
+      const bar = (e.target as Element).closest?.(SIDE_BARS) as HTMLElement | null;
+      if (!bar || bar.scrollWidth <= bar.clientWidth + 1) return;
+      e.preventDefault();
+      // Lines or pages, not pixels: about a line of text each.
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? bar.clientWidth : 1;
+      const step = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      bar.scrollLeft += step * unit;
+    },
+    { passive: false },
+  );
+}
+
 export function installFastPress() {
   let handled = false;
   document.addEventListener(

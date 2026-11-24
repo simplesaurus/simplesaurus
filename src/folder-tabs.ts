@@ -76,15 +76,9 @@ export function folderTabs(opts: {
     const row = el("div", "folder-row");
     row.setAttribute("role", "tablist");
     // More tabs than fit: the row scrolls sideways with no scrollbar (one
-    // would sit between the tabs and the line they stand on), so the wheel
-    // scrolls it too, and the chosen tab is scrolled into view.
-    row.addEventListener("wheel", (e) => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      const room = row.scrollWidth - row.clientWidth;
-      if (room <= 0 || (e.deltaY < 0 && row.scrollLeft <= 0) || (e.deltaY > 0 && row.scrollLeft >= room)) return;
-      e.preventDefault();
-      row.scrollLeft += e.deltaY;
-    }, { passive: false });
+    // would sit between the tabs and the line they stand on); the wheel
+    // scrolls it (installSideScroll in ui.ts), and the chosen tab is
+    // scrolled into view.
     requestAnimationFrame(() => {
       const on = row.querySelector<HTMLElement>('[aria-selected="true"]');
       if (!on || row.scrollWidth <= row.clientWidth) return;

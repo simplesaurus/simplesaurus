@@ -21,7 +21,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { loadSettings } from "./settings";
 import { renderHome, setNav } from "./home";
 import { installWindowFrame } from "./window";
-import { installFastPress, nextPaint, placeholder } from "./ui";
+import { installFastPress, installSideScroll, nextPaint, placeholder } from "./ui";
 import { watchForFreezes } from "./freeze-log";
 
 /** A step of the launch, for the launch log (src-tauri launch_log.rs);
@@ -34,6 +34,7 @@ if (!guestToken) void watchForFreezes();
 const page = document.getElementById("app")!;
 installWindowFrame();
 installFastPress();
+installSideScroll();
 
 /** The interface's and documents' fonts loaded (files in the app, so a
  *  moment), for the first frame to be drawn with them; at most 300 ms. */
