@@ -476,6 +476,35 @@ export function figureProblems(md: string): string[] {
   return out;
 }
 
+/** For Pandoc and Quarto (export --pandoc): each figure written as their
+ *  cross-references have it (quarto.org, "Cross References"): an image as
+ *  `![caption](image){#fig-id}`, a drawing as a `::: {#fig-id}` div with
+ *  the caption as its last paragraph, and references as `@fig-id`. Quarto
+ *  numbers them, so the "Figure N." labels go. Ids get the `fig-` prefix
+ *  Quarto needs if they lack it. */
+export function pandocFigures(md: string): string {
+  const { figures } = readFigures(md);
+  const label = (id: string) => (id.startsWith("fig-") ? id : `fig-${id}`);
+  const ids = new Set(figures.map((f) => f.id));
+  let out = md;
+  for (const f of [...figures].sort((a, b) => b.caption.at - a.caption.at)) {
+    const c = f.caption;
+    const img = c.above && "image" in c.above ? c.above.image : null;
+    let block: string;
+    let from = c.at;
+    if (img && !f.diagram && c.aboveAt !== null) {
+      block = `![${c.text}](${img}){#${label(f.id)}}`;
+      from = c.aboveAt;
+    } else if (f.diagram && c.above && "code" in c.above && c.aboveAt !== null) {
+      block = `::: {#${label(f.id)}}\n\n${md.slice(c.aboveAt, c.at).trim()}\n\n${c.text}\n\n:::`;
+      from = c.aboveAt;
+    } else block = `::: {#${label(f.id)}}\n\n${c.text}\n\n:::`;
+    out = out.slice(0, from) + block + out.slice(c.end);
+  }
+  const ref = (id: string, whole: string) => (ids.has(id) ? `@${label(id)}` : whole);
+  return out.replace(REF_RE, (m, _n: string, id: string) => ref(id, m)).replace(PLACEHOLDER_RE, (m, id: string) => ref(id, m));
+}
+
 /** The Internet Archive's raw copy of a capture: "/web/<ts>/" -> "/web/<ts>id_/". */
 export function rawArchived(snapshot: string): string {
   return snapshot.replace(/^http:/, "https:").replace(/\/web\/(\d+)(?:[a-z]{2}_)?\//, "/web/$1id_/");

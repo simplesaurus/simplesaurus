@@ -6,7 +6,7 @@
 // written in the app. No file or network access here: see simplesaurus.ts.
 
 import { render, type DiagramKind } from "../src/diagrams/render";
-import { figureProblems, figuresToEnd, renumberFigures } from "../src/figures";
+import { figureProblems, figuresToEnd, pandocFigures, renumberFigures } from "../src/figures";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
@@ -348,9 +348,11 @@ export function setArchive(md: string, url: string, copy: string): string {
 // ---------------------------------------------------------------- export
 
 /** Clean Markdown for other tools: no Simplesaurus metadata, pending
- *  suggestions not applied, in-text citations written out in `style`. */
-export function exportMarkdown(md: string, style: CitationStyle): string {
-  let out = md;
+ *  suggestions not applied, in-text citations written out in `style`.
+ *  `pandoc`: figures and references to them as Pandoc and Quarto write
+ *  them (figures.ts pandocFigures). */
+export function exportMarkdown(md: string, style: CitationStyle, o: { pandoc?: boolean } = {}): string {
+  let out = o.pandoc ? pandocFigures(figuresToEnd(md)) : md;
   if (isAuthorDate(style)) {
     const defs = entries(md);
     const order = [...new Set([...stripSources(md).matchAll(/\[\^([^\]\s]+)\](?!:)/g)].map((m) => m[1]))];

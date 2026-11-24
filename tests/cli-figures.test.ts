@@ -1,7 +1,8 @@
 // Figures from the command line, run as agents run it, against a library in
 // a temporary folder: an old file (details in the body) is read and saved in
 // the new form (details at the end, tied to captions by key); captions
-// edited by the command keep their figure; check, list and tie.
+// edited by the command keep their figure; check, list and tie; and the
+// Pandoc/Quarto export.
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
@@ -92,5 +93,28 @@ describe("figures from the command line", () => {
     expect(read("report.md")).toContain(DETAILS(key(CAP.replace("Latency by size", "Latency, by size of cache"))));
     expect(read("report.md")).toContain("*Figure 1.* Latency, by size of cache.");
     expect(run("", "figure", "list", "report").out).toMatch(/^Figure 1\tfig-a\t/);
+  });
+
+  it("export --pandoc writes figures and references as Pandoc and Quarto read them", () => {
+    const { run } = library({ "report.md": NEW });
+    expect(run("A -> B", "diagram", "flow", "--caption", "The steps", "--into", "report", "--section", "End").code).toBe(0);
+    expect(run("", "replace", "report", "--old", "Done.", "--new", "Done, see [[fig:fig-the-steps]].").code).toBe(0);
+    expect(run("", "export", "report", "--pandoc", "--style", "apa").out).toBe(
+      [
+        "# Report",
+        "## Results",
+        "As @fig-a shows.",
+        `![Latency by size. From *Valkey*, Linux Foundation (2024)[^valkey].](${IMG}){#fig-a}`,
+        "## End",
+        "Done, see @fig-the-steps.",
+        "::: {#fig-the-steps}",
+        ART,
+        "The steps.",
+        ":::",
+        REFS,
+      ].join("\n\n") + "\n",
+    );
+    // Without --pandoc, as before.
+    expect(run("", "export", "report", "--style", "apa").out).toContain(`![Latency](${IMG})\n\n*Figure 1.* Latency by size. From *Valkey*, Linux Foundation (2024)[^valkey].`);
   });
 });

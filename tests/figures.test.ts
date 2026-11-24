@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { captionKey, diagramCaption, dropDeletedFigures, entryTitle, figureId, figureMarkdown, figureProblems, figuresIn, figuresToEnd, plainCaption, rawArchived, readFigures, renumberFigures, stripFigures, tieFigure } from "../src/figures";
+import { captionKey, diagramCaption, dropDeletedFigures, entryTitle, figureId, figureMarkdown, figureProblems, figuresIn, figuresToEnd, pandocFigures, plainCaption, rawArchived, readFigures, renumberFigures, stripFigures, tieFigure } from "../src/figures";
 import { metaToEnd, cleanMarkdown, forEditor } from "../src/format/meta";
 
 const IMG = "https://web.archive.org/web/20261117093000id_/https://example.com/a.png";
@@ -240,6 +240,18 @@ describe("figure details at the end of the file", () => {
     const md = `# Doc\n\n${ART}\n\n${diagramCaption("fig-b", "Timings")}\n`;
     expect(md).toContain(B_NEW());
     expect(renumberFigures(metaToEnd(md))).toBe(`# Doc\n\n${ART}\n\n*Figure 1.* Timings.\n\n${B_NEW()}\n`);
+  });
+});
+
+describe("Pandoc and Quarto figures", () => {
+  it("an image with {#fig-id}, a drawing in a div, references as @fig-id", () => {
+    const out = cleanMarkdown(pandocFigures(NEW));
+    expect(out).toBe(
+      `# Doc\n\nAs @fig-b shows, and @fig-a.\n\n![First. From *Valkey 8.0 performance*, [^valkey].](${IMG}){#fig-a}\n\n::: {#fig-b}\n\n${ART}\n\nTimings.\n\n:::\n\n${REFS}\n`,
+    );
+    // The old form too, and ids get the prefix Quarto needs.
+    expect(cleanMarkdown(pandocFigures(figuresToEnd(OLD)))).toBe(out);
+    expect(pandocFigures(NEW.replace(/fig-b/g, "timing"))).toContain("::: {#fig-timing}");
   });
 });
 

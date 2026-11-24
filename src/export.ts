@@ -15,7 +15,7 @@ import { isLocal } from "./local-images";
 
 export { PRESETS };
 
-export type ExportFormat = "markdown" | "simplesaurus" | "html" | "pdf";
+export type ExportFormat = "markdown" | "pandoc" | "simplesaurus" | "html" | "pdf";
 
 export interface ExportOptions {
   format: ExportFormat;
@@ -121,6 +121,7 @@ async function readImages(doc: string, srcs: string[]): Promise<{ data: Map<stri
 
 const FORMATS: { id: ExportFormat; name: string; hint: string; ext: string; mime: string }[] = [
   { id: "markdown", name: "Markdown", hint: "For other tools: citations written out, no Simplesaurus data, notes left out.", ext: "md", mime: "text/markdown" },
+  { id: "pandoc", name: "Pandoc or Quarto Markdown", hint: "Clean Markdown with figures as Quarto numbers them: {#fig-id} on each, and references written @fig-id.", ext: "md", mime: "text/markdown" },
   { id: "simplesaurus", name: "Simplesaurus Markdown", hint: "The file exactly as Simplesaurus saves it, with notes, suggestions and diagram sources.", ext: "md", mime: "text/markdown" },
   { id: "html", name: "HTML", hint: "A standalone web page.", ext: "html", mime: "text/html" },
   { id: "pdf", name: "PDF", hint: "Download it as a file, or print it.", ext: "pdf", mime: "application/pdf" },
@@ -211,7 +212,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   const output = (): string => {
     if (o.format === "simplesaurus") return src.file();
     const md = src.markdown(effective());
-    if (o.format === "markdown") return images && o.embedImages ? embedImages(md, images.data) : md;
+    if (o.format === "markdown" || o.format === "pandoc") return images && o.embedImages ? embedImages(md, images.data) : md;
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown.
     const page = buildDocument(md, { title: src.title, preset: o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf" });
@@ -238,7 +239,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     // Markdown with images from this computer: say they're only linked, and
     // what writing them into the text would add.
     const n = linked.length;
-    $(".export-images").hidden = o.format !== "markdown" || !n;
+    $(".export-images").hidden = (o.format !== "markdown" && o.format !== "pandoc") || !n;
     $(".export-images-warning").textContent = `This document has ${n === 1 ? "an image" : `${n} images`} from this computer. As links, ${n === 1 ? "it shows" : "they show"} only where the images folder goes with the file.`;
     $<HTMLInputElement>(".export-embed-input").checked = o.embedImages;
     $(".export-embed-size").textContent = !images

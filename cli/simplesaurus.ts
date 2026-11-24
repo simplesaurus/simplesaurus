@@ -65,8 +65,14 @@ DOCUMENTS
                                          says whether it is on screen (exit 2 if
                                          the app isn't running)
   simplesaurus delete <doc>                 Move a document to the library's .trash
-  simplesaurus export <doc> [--style S]     Clean Markdown for other tools: no
-                                         Simplesaurus metadata, in-text citations
+  simplesaurus export <doc> [--style S] [--pandoc]
+                                         Clean Markdown for other tools: no
+                                         Simplesaurus metadata, in-text citations.
+                                         --pandoc: figures in Quarto's cross-
+                                         reference form: ![caption](image){#fig-id},
+                                         a diagram in a ::: {#fig-id} div, and
+                                         references as @fig-id (Quarto numbers
+                                         them; citations stay footnotes)
 
 DIAGRAMS (box-drawing art, editable in the app)
   simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading"]]
@@ -888,7 +894,7 @@ async function main() {
     }
 
     case "export":
-      return void process.stdout.write(exportMarkdown(fs.readFileSync(resolveDoc(rest[0]).file, "utf8"), citationStyle()));
+      return void process.stdout.write(exportMarkdown(fs.readFileSync(resolveDoc(rest[0]).file, "utf8"), citationStyle(), { pandoc: has("pandoc") }));
 
     case "diagram": {
       if (flag("redraw")) {

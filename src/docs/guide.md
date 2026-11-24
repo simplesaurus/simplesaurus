@@ -478,6 +478,7 @@ The layout button in the top bar sets the document's layout. The file stores it 
 | Format | What you get |
 | --- | --- |
 | Markdown | Clean Markdown for other tools (below). **Copy**, or **Save as…** a `.md` file. |
+| Pandoc or Quarto Markdown | Clean Markdown with figures in Quarto's cross-reference form: each image figure is `![caption](image){#fig-id}`, a diagram figure is a `::: {#fig-id}` block holding the drawing with its caption last, and a reference to a figure is `@fig-id`. Quarto numbers them and writes "Figure N" for each reference. Pandoc on its own makes the figures and captions but reads `@fig-id` as a citation. Citations are the same footnotes as in Markdown. |
 | Simplesaurus Markdown | The file as Simplesaurus saves it, with notes, suggestions and diagram sources. |
 | HTML | A standalone web page in one file, with styles, made from the clean Markdown. It keeps the style's opening: a title block or coloured banner, with the details line under it. |
 | PDF | The pages as previewed. On Linux, **Download PDF** saves them to a file you choose, at the document's paper size. On other systems it opens the print dialog. **Print…** opens the print dialog, for a printer or its Save as PDF. |
@@ -701,7 +702,7 @@ Links between documents are kept working when a document's path changes: `move`,
 | `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |
 | `simplesaurus open <doc>` | Show the document in the app by writing `.simplesaurus-open`. Says whether it is on screen. If the app isn't running, it says so with exit status 2. The document opens when the app next starts. |
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
-| `simplesaurus export <doc> [--style S]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. |
+| `simplesaurus export <doc> [--style S] [--pandoc]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--pandoc` gives the Pandoc or Quarto Markdown format of section 14. |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
 
 ### 22.3 Long documents
