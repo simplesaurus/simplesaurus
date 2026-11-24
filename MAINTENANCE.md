@@ -108,6 +108,15 @@ waits with it. So:
 New work that a person waits on gets a time limit (`inTime` in
 src/doc-saves.ts) or never blocks on the network or another lock.
 
+## The minimap (src/minimap.ts)
+
+Off by default (`minimap` in settings.ts; Settings → General and the ⋮ menu). It is in `QUIET`, so switching it doesn't make the document check and measure itself again; `update` sends `simplesaurus:minimap` instead.
+
+- **What it draws:** a canvas, from the document's top-level blocks (`shapesOf`, per document node) at their measured places (`nodeDOM` → `getBoundingClientRect`), scaled so the whole scroll height fits the strip (at most 0.15). Headings (with their words where they fit), text lines, code, figures (images, and code blocks of box-drawing characters), tables, quotes, maths, rules. Marks in a lane at the right edge: flagged claims while the check is on (`findFlags`), notes and suggestions (`collectItems`), find results (`findMatches`). The box over the part on screen is an element moved on scroll, not a redraw.
+- **Where:** absolutely placed in `.editor-center`, right of the page and of the notes beside it, left of the root's scrollbar, below the formatting bar and above the citations corner button; 40–96 px wide, hidden when there's less room, when the root scrolls sideways (book layout) and at phone width.
+- **When it redraws:** 300 ms after the last change to the document, the claims check or the find query, then in an idle callback (a timeout in WebKit, which has none); also on resizes of the root or the document, and theme changes. A long document is measured a slice at a time in idle moments; a change meanwhile starts it again. Off, the plugin view has no `update` hook (it's added and removed with the setting), so ProseMirror doesn't call it, and nothing else listens.
+- **Speed check:** "typing, long document, minimap on" in `perf/checks.mjs`, with the same budgets as typing with it off.
+
 ## Known issue: a long code block ending at a page boundary
 
 CodeMirror draws only the lines near the visible part of the window and estimates the height of the rest, so the measured height of a long code block can differ by a few tens of pixels depending on what is on screen. When such a block ends right at the foot of a page, its last line can land on the next page at one window size and not at another. Found 18 November 2026 while testing page scaling (`pagination.ts`, `code-pages.ts` `lineTops`). A fix would measure every line of a code block on pages (making CodeMirror draw them all, or measuring from its line heights only once they're all known).

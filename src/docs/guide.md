@@ -224,6 +224,16 @@ Maths is written in TeX between dollar signs, as in Obsidian and Pandoc, and dra
 - **Screen readers** read a formula in the editor by its TeX; HTML and PDF exports also carry it as MathML.
 - **Elsewhere:** find and replace finds maths by its TeX. Spelling, grammar and the check for uncited claims skip it. HTML and PDF exports draw it (section 14). The home page shows its TeX.
 
+### 4.8 The minimap
+
+**⋮ → Show minimap**, or **Settings → General → Show a minimap**, shows a small picture of the whole document in a strip at the right of the window, beside the scrollbar. It is off until you turn it on, and stays on for every document until **⋮ → Hide minimap**.
+
+- **What it shows:** headings in dark type (their words where there is room), text as grey lines, code as grey boxes, figures, images and diagrams as blue boxes, and tables as outlined grids. A shaded box marks the part on screen.
+- **Marks** along its right edge: sentences flagged by **Check for uncited claims** while the check is on (red), notes (yellow), suggestions (green) and find results (blue).
+- **Moving:** click a point to go there, drag the box, or turn the mouse wheel over it.
+- **When it's hidden:** in a window too narrow to fit it beside the page (and the notes beside the page), in the book layout, and on a phone.
+- It is redrawn a moment after you stop typing, so it never slows typing. Screen readers skip it: it shows what the scrollbar does.
+
 ## 5. Find and replace
 
 **Ctrl+F**, **Ctrl+H** or **Ctrl+Alt+F** opens the find bar over the document, with its replace field. **⇄** hides the replace field until you show it again. Selected text is searched for at once.
@@ -596,6 +606,7 @@ Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the 
 | General | Theme | System, Light, Dark |
 | General | Document font | Sans, Serif |
 | General | Text size | Small (0.875×), Default, Large (1.125×), Larger (1.25×) |
+| General | Show a minimap | Off, on: a small picture of the whole document beside it (section 4.8). Also **⋮ → Show minimap** |
 | Writing | Check spelling and grammar | On, off |
 | Writing | Complete words as you type | On, off (section 11) |
 | Writing | English | British, American, Australian, Canadian |
