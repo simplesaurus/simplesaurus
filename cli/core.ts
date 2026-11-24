@@ -6,7 +6,7 @@
 // written in the app. No file or network access here: see simplesaurus.ts.
 
 import { render, type DiagramKind } from "../src/diagrams/render";
-import { figureProblems, renumberFigures } from "../src/figures";
+import { figureProblems, figuresToEnd, renumberFigures } from "../src/figures";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
@@ -49,7 +49,8 @@ export function freeName(taken: Set<string>, slug: string, current?: string): st
 /** Normalise before writing: hidden blocks (diagram sources, archived
  *  links) at the very end, one trailing newline. */
 export function normalise(md: string): string {
-  return renumberFigures(metaToEnd(orderReferences(md.replace(/\r\n/g, "\n")))).trimEnd() + "\n";
+  // Figures' details first: old-form ones are tied to the caption above them.
+  return renumberFigures(metaToEnd(orderReferences(figuresToEnd(md.replace(/\r\n/g, "\n"))))).trimEnd() + "\n";
 }
 
 const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|\n(?=\[\^)|$))+)$/;

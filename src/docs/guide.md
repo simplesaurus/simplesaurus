@@ -309,18 +309,21 @@ The bar at the bottom counts the sentences left. **Next** steps through them and
 
 ## 8. Figures
 
-A figure is an image from a source with a numbered caption and a credit line, in the citation style's format. In the file it is three paragraphs:
+A figure is an image from a source with a numbered caption and a credit line, in the citation style's format. In the body of the file it is two paragraphs of ordinary Markdown:
 
 - The image: `![Request latency by cache size](https://web.archive.org/web/20261117093000id_/https://example.com/latency.png)`
 - The caption and credit line: `*Figure 2.* Request latency by cache size. Adapted from *Valkey 8.0 performance*, [^valkey]<!--cite: narrative-->.`
-- Its details, hidden: `<!-- simplesaurus:figure fig-request-latency-cache source=valkey adapted original=https://example.com/latency.png -->`
+
+Its details are a hidden line at the end of the file, with the other hidden blocks: `<!-- simplesaurus:figure fig-request-latency-cache 3f9a1c07 source=valkey adapted original=https://example.com/latency.png -->`. The hex number is worked out from the caption's words, and ties the details to their caption.
 
 - **Adding:** right-click → **Add figure…**, the **Figure** button in the formatting bar, or **/** then *Figure from a source*. Paste the address of an image, or of its page and then pick an image. Right-clicking a link offers **Make figure from this link…**.
 - **The image is the Internet Archive's copy**, so it can't change or disappear. It goes through the public-link check (section 12.2) and a confirmation first. If the archive doesn't have it yet, Simplesaurus archives it. Figures never use a copy on this computer, so images from non-public pages can't be figures (an image from this computer can go in as an ordinary image, section 4.6).
 - **The credit line** reads "From *Title*, Author (Year)". With *Adapted* ticked (cropped, redrawn, or only part of the data) it reads "Adapted from…". The author and year are a narrative citation, so they follow the citation style and the source appears in the reference list. Publishing someone else's figure may still need the copyright holder's permission.
 - **Numbers are automatic.** Figures are numbered in order. Adding, removing or moving one renumbers all captions and references.
 - **Referring to a figure:** type **[^** and pick it from the list of sources and figures. The text reads "Figure 2" and is stored as `Figure 2<!--fig: id-->`. A reference to a removed figure reads "Figure ?".
-- **Other viewers** show the image, the caption and the credit line, without the hidden comment and markers.
+- **Other viewers** show the image, the caption and the credit line, without the hidden lines and markers.
+- **Editing a caption** in Simplesaurus keeps its figure. In another editor, a caption you change stays tied to its figure while it is in the same place, between the same figures and under the same image or drawing. A caption that is changed and also moved or swapped in another editor loses its figure: its number stays as it was, references to it read "Figure ?", and its details are kept at the end of the file. `simplesaurus check` says which figure lost its caption, and `simplesaurus figure tie` ties it again. Deleting a figure in Simplesaurus deletes its details; cutting and pasting it keeps them.
+- **Older files** with each figure's details on the line after its caption still open as before; the next save moves the details to the end of the file.
 
 ## 9. Diagrams and charts
 
@@ -618,7 +621,7 @@ Speed on a laptop without a graphics card: a phrase in a second or two at most, 
 | `[^key]` / `[^key]: …` | Citation and its reference | Inline / end of document |
 | `<!--cite: narrative-->` | The preceding citation is narrative | Inline |
 | `Figure 2<!--fig: ID-->` | A reference to a figure | Inline |
-| `<!-- simplesaurus:figure ID source=KEY [adapted] original=URL -->` | A figure's details: its source's reference key and the image's original address | Own line, after the figure's caption |
+| `<!-- simplesaurus:figure ID HASH source=KEY [adapted] original=URL -->` | A figure's details: its source's reference key and the image's original address. `HASH` is worked out from its caption's words and ties the two. A diagram figure's reads `ID HASH diagram`. Older files have it without `HASH`, on the line after the caption | End of document, in the figures' order |
 | `<mark>…</mark>` | Highlight from other editors, kept unchanged | Inline |
 | `<!--note: …-->…<!--/note-->` | Note on the enclosed text | Inline |
 | `<!--add: …-->` | Suggested insertion | Inline |
@@ -758,7 +761,8 @@ Agents can cite sources with the command. A source can be cited only after **all
 | `simplesaurus cite <id> --into <doc> --after "text" --quote "…" --receipt R [--narrative]` | Cite the source in the document right after `text`. |
 | `simplesaurus archive <url> --into <doc> [--confirm-public]` | Archive a page and record the copy in the document (section 12). |
 | `simplesaurus figure add <id> --image N --caption "…" --into <doc> [--section "Heading" \| --after "text"] [--adapted] [--receipt R] [--confirm-public]` | Add image N of a source (its `⟦image N⟧` marker) as a figure, with a credit and citation. Like `cite`, needs the source read in full (`--receipt` if it hasn't been cited yet). The image must pass the public-link check; `--confirm-public` only when the user has said it may be public. |
-| `simplesaurus figure list <doc>` | List figures with their numbers and ids. In text written with the command, `[[fig:ID]]` becomes "Figure N". |
+| `simplesaurus figure list <doc>` | List figures with their numbers and ids, and any that lost their caption ("no caption"). In text written with the command, `[[fig:ID]]` becomes "Figure N". |
+| `simplesaurus figure tie <doc> <figure-id> --caption "…"` | Tie a figure that lost its caption (section 8) to the caption that contains these words and has no figure. |
 
 **Receipts (proof of reading).** A source's text is split into pages of up to 12,000 characters. Receipt parts are spread through the pages, for example `⟦receipt part 3 of 6: 9f2c⟧`. There are two per page, at least four in all, each four hex digits. The parts come from a random salt stored with the source, so they can only be found by reading it. The first citation of a source needs `--receipt` with every part in order, joined by `-`. Later citations of the same source don't.
 

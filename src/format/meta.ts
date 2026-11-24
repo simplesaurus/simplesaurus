@@ -15,6 +15,7 @@
 //   k3j9a 1x0p2
 //   -->
 //   <!-- simplesaurus:layout a4 -->                 the page layout
+//   <!-- simplesaurus:figure fig-x 3f9a1c07 diagram -->  a figure's details (figures.ts)
 //
 // YAML front matter (Obsidian's Properties, "---" … "---" at the top) is
 // kept byte for byte at the top of the file. The editor never sees it as
@@ -27,9 +28,9 @@
 // command imports it.
 
 import { stripReview } from "../review/format";
-import { stripFigures } from "../figures";
+import { figuresToEnd, stripFigures } from "../figures";
 
-export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties"] as const;
+export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
 
 export interface Meta {
@@ -40,7 +41,9 @@ export interface Meta {
   body: string;
 }
 
-const KINDS = META_KINDS.join("|");
+// A figure's details are a block only in their keyed form (figures.ts):
+// the old form stays where it is, after its caption, until figuresToEnd.
+const KINDS = META_KINDS.map((k) => (k === "figure" ? "figure(?=[ \\t]+[a-z0-9][a-z0-9-]*[ \\t]+[0-9a-f]{8}(?:[ \\t]|-->))" : k)).join("|");
 /** One block, as a whole string. */
 const ONE = new RegExp(`^<!--\\s*simplesaurus:(${KINDS})(?:[ \\t]+([^\\n]*?))?[ \\t]*(?:\\n([\\s\\S]*?))?\\n?-->\\s*$`);
 /** Every block in a file. Always at the start of a line, so an example in
@@ -83,6 +86,7 @@ const withBlocks = (body: string, blocks: string[]) => (blocks.length ? `${body.
 /** Move every hidden block to the end of the file, and the properties
  *  block (front matter, in the editor) back to the top. Run on save. */
 export function metaToEnd(md: string): string {
+  md = figuresToEnd(md);
   const found = metaBlocks(md);
   if (!found.length) return md;
   const props = found.map(parseMeta).filter((m) => m?.kind === "properties").at(-1);
@@ -133,9 +137,11 @@ export const withoutFrontMatter = (md: string): string => {
   return front ? body.replace(/^\r?\n/, "").replace(/^(?:[ \t]*\r?\n)+/, "") : md;
 };
 
-/** File text as the editor takes it: front matter as a hidden properties
- *  block at the end (its head is the number of blank lines after it). */
+/** File text as the editor takes it: figures' details at the end, in the
+ *  keyed form (figures.ts), and front matter as a hidden properties block
+ *  at the end (its head is the number of blank lines after it). */
 export function forEditor(md: string): string {
+  md = figuresToEnd(md);
   const { front, body } = splitFrontMatter(md);
   if (!front) return md;
   const blank = Math.max(0, (/^(?:\r?\n)*/.exec(body)![0].match(/\n/g)?.length ?? 0) - 1);

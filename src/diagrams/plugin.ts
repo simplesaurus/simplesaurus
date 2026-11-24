@@ -20,8 +20,8 @@ import { Mapping } from "@milkdown/kit/prose/transform";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { KINDS, render, type DiagramKind } from "./render";
 
-import { figureComment, figureId } from "../figures";
-import { figuresOf } from "../figure-plugin";
+import { captionKey, figureComment, figureId } from "../figures";
+import { figureIdsOf, figuresOf, plainOf } from "../figure-plugin";
 import { RENDERER, hash, makeComment, parseComment, type Source } from "./format";
 import { isRemote } from "../collab";
 export { hash, makeComment };
@@ -102,25 +102,32 @@ export function diagramFigure(doc: PMNode, blockPos: number) {
 }
 
 /** Give a diagram a caption (making it a numbered figure), change it, or
- *  with an empty caption, remove it. */
+ *  with an empty caption, remove it. The caption goes under the drawing;
+ *  its details (figures.ts) at the end of the document. */
 export function setDiagramCaption(view: EditorView, blockPos: number, caption: string) {
   const { state } = view;
   const { schema } = state;
   const fig = diagramFigure(state.doc, blockPos);
   const text = caption.trim().replace(/\.$/, "");
-  const para = (id: string) => [
-    schema.nodes.paragraph.create(null, [schema.text("Figure 0.", [schema.marks.emphasis.create()]), schema.text(` ${text}.`)]),
-    schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: figureComment({ id, source: "", adapted: false, original: "", diagram: true }) })),
-  ];
-  let tr = state.tr;
+  const para = schema.nodes.paragraph.create(null, [schema.text("Figure 0.", [schema.marks.emphasis.create()]), schema.text(` ${text}.`)]);
+  const tr = state.tr;
   if (fig) {
-    const end = fig.commentPos + state.doc.nodeAt(fig.commentPos)!.nodeSize;
-    const from = fig.captionPos ?? fig.commentPos;
-    tr = text ? tr.replaceWith(from, end, para(fig.id)) : tr.delete(from, end);
+    const cap = state.doc.nodeAt(fig.captionPos)!;
+    const entry = state.doc.nodeAt(fig.commentPos)!;
+    if (text) {
+      // In place, so the tie is kept (the key follows: figure-plugin.ts).
+      tr.replaceWith(fig.captionPos + 1, fig.captionPos + cap.nodeSize - 1, para.content);
+    } else {
+      const parts: [number, number][] = [[fig.captionPos, fig.captionPos + cap.nodeSize], [fig.commentPos, fig.commentPos + entry.nodeSize]];
+      for (const [from, to] of parts.sort((a, b) => b[0] - a[0])) tr.delete(from, to);
+    }
   } else if (text) {
     const block = state.doc.nodeAt(blockPos);
     if (!block) return;
-    tr = tr.insert(blockPos + block.nodeSize, para(figureId(text, figuresOf(state.doc).map((f) => f.id))));
+    const id = figureId(text, figureIdsOf(state.doc));
+    tr.insert(blockPos + block.nodeSize, para);
+    const details = figureComment({ id, source: "", adapted: false, original: "", diagram: true }, captionKey(plainOf(para)));
+    tr.insert(tr.doc.content.size, schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: details })));
   } else return;
   view.dispatch(tr);
 }

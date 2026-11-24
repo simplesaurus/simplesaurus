@@ -1,0 +1,96 @@
+// Figures from the command line, run as agents run it, against a library in
+// a temporary folder: an old file (details in the body) is read and saved in
+// the new form (details at the end, tied to captions by key); captions
+// edited by the command keep their figure; check, list and tie.
+import { beforeAll, describe, expect, it } from "vitest";
+import { buildSync } from "esbuild";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { captionKey, plainCaption } from "../src/figures";
+
+let bundle = "";
+beforeAll(() => {
+  bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-cli-")), "simplesaurus.mjs");
+  buildSync({ entryPoints: [new URL("../cli/simplesaurus.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, logLevel: "warning" });
+});
+
+function library(files: Record<string, string>) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ss-home-"));
+  const lib = path.join(home, "lib");
+  fs.mkdirSync(path.join(home, "config", "simplesaurus"), { recursive: true });
+  fs.writeFileSync(path.join(home, "config", "simplesaurus", "config.json"), JSON.stringify({ library: lib }));
+  fs.mkdirSync(lib, { recursive: true });
+  for (const [id, text] of Object.entries(files)) fs.writeFileSync(path.join(lib, id), text);
+  const run = (input: string, ...args: string[]) => {
+    const r = spawnSync(process.execPath, [bundle, ...args], { env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, "config") }, encoding: "utf8", input });
+    return { out: r.stdout, err: r.stderr, code: r.status };
+  };
+  const read = (id: string) => fs.readFileSync(path.join(lib, id), "utf8");
+  const write = (id: string, text: string) => fs.writeFileSync(path.join(lib, id), text);
+  return { run, read, write };
+}
+
+const key = (caption: string) => captionKey(plainCaption(caption));
+const IMG = "https://web.archive.org/web/20261117093000id_/https://example.com/a.png";
+const CAP = "Latency by size. From *Valkey*, [^valkey]<!--cite: narrative-->.";
+const DETAILS = (k = key(CAP)) => `<!-- simplesaurus:figure fig-a ${k} source=valkey original=https://example.com/a.png -->`;
+const REFS = "[^valkey]: Linux Foundation (2024). *Valkey*. <https://valkey.io>";
+const BODY = `# Report\n\n## Results\n\nAs Figure 1<!--fig: fig-a--> shows.\n\n![Latency](${IMG})\n\n*Figure 1.* ${CAP}`;
+const OLD = `${BODY}\n\n<!-- simplesaurus:figure fig-a source=valkey original=https://example.com/a.png -->\n\n## End\n\nDone.\n\n${REFS}\n`;
+const NEW = `${BODY}\n\n## End\n\nDone.\n\n${REFS}\n\n${DETAILS()}\n`;
+const ART = "```text\n┌───┐\n│ A │\n└─┬─┘\n  │\n  ▼\n┌───┐\n│ B │\n└───┘\n```";
+
+describe("figures from the command line", () => {
+  it("an old file is listed as before and saved in the new form by any write", () => {
+    const { run, read } = library({ "report.md": OLD });
+    expect(run("", "figure", "list", "report").out).toBe("Figure 1\tfig-a\t[^valkey]\thttps://example.com/a.png\n");
+    expect(run("", "check", "report").out).toBe("OK: report.md has no problems.\n");
+    expect(run("More.", "section", "report", "End", "--append").code).toBe(0);
+    expect(read("report.md")).toBe(NEW.replace("Done.", "Done.\n\nMore."));
+  });
+
+  it("a captioned diagram goes in with its details at the end, numbered after the image", () => {
+    const { run, read } = library({ "report.md": NEW });
+    const r = run("A -> B", "diagram", "flow", "--caption", "The steps", "--into", "report", "--section", "Results");
+    expect(r.code).toBe(0);
+    const md = read("report.md");
+    expect(md).toContain(`*Figure 1.* ${CAP}\n\n${ART}\n\n*Figure 2.* The steps.\n\n## End`);
+    expect(md.endsWith(`${DETAILS()}\n\n<!-- simplesaurus:figure fig-the-steps ${key("The steps.")} diagram -->\n`)).toBe(true);
+    expect(run("", "figure", "list", "report").out).toBe("Figure 1\tfig-a\t[^valkey]\thttps://example.com/a.png\nFigure 2\tfig-the-steps\tdiagram or chart\n");
+    expect(run("", "check", "report").out).toBe("OK: report.md has no problems.\n");
+  });
+
+  it("a caption changed with replace keeps its figure, with a new key", () => {
+    const { run, read } = library({ "report.md": NEW });
+    expect(run("", "replace", "report", "--old", "Latency by size", "--new", "Request latency by cache size").code).toBe(0);
+    expect(read("report.md")).toContain(DETAILS(key(CAP.replace("Latency by size", "Request latency by cache size"))));
+    expect(run("", "figure", "list", "report").out).toMatch(/^Figure 1\tfig-a\t/);
+  });
+
+  it("a figure deleted by the command takes its details with it", () => {
+    const { run, read } = library({ "report.md": NEW });
+    expect(run("Nothing to show.", "section", "report", "Results", "--write").code).toBe(0);
+    expect(read("report.md")).toBe(`# Report\n\n## Results\n\nNothing to show.\n\n## End\n\nDone.\n\n${REFS}\n`);
+  });
+
+  it("a caption moved and changed elsewhere loses its number until tied again", () => {
+    const { run, read, write } = library({ "report.md": NEW });
+    // Another editor moves the figure to the end and rewrites its caption.
+    const fig = `![Latency](${IMG})\n\n*Figure 1.* ${CAP}`;
+    write("report.md", NEW.replace(`${fig}\n\n`, "").replace("Done.", `Done.\n\n![Other](https://web.archive.org/web/20261117093000id_/https://example.com/other.png)\n\n*Figure 1.* Something new.\n\n${fig.replace("Latency by size", "Latency, by size of cache")}`));
+    expect(run("", "figure", "list", "report").out).toBe(
+      "no caption\tfig-a\t[^valkey]\thttps://example.com/a.png\t(tie it again: simplesaurus figure tie report.md fig-a --caption \"…\")\n",
+    );
+    const check = run("", "check", "report").out;
+    expect(check).toContain("Figure “fig-a” has lost its caption");
+    // Kept through a save by the command.
+    expect(run("More.", "section", "report", "End", "--append").code).toBe(0);
+    expect(read("report.md")).toContain(DETAILS());
+    expect(run("", "figure", "tie", "report", "fig-a", "--caption", "of cache").code).toBe(0);
+    expect(read("report.md")).toContain(DETAILS(key(CAP.replace("Latency by size", "Latency, by size of cache"))));
+    expect(read("report.md")).toContain("*Figure 1.* Latency, by size of cache.");
+    expect(run("", "figure", "list", "report").out).toMatch(/^Figure 1\tfig-a\t/);
+  });
+});

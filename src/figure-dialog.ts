@@ -10,8 +10,8 @@ import type { EditorView } from "@milkdown/kit/prose/view";
 import { DEF, REF, analyze, entryFor, entryUrl, fillFromUrl, freeKey, keyForUrl } from "./references";
 import { NARRATIVE } from "./review/model";
 import { confirmArchive } from "./archive-confirm";
-import { figureComment, figureId, rawArchived } from "./figures";
-import { figuresOf } from "./figure-plugin";
+import { captionKey, figureComment, figureId, rawArchived } from "./figures";
+import { figureIdsOf, plainOf } from "./figure-plugin";
 import { toast, openOverlay, fromHtml } from "./ui";
 
 interface PageImage { url: string; alt: string }
@@ -193,7 +193,7 @@ function insertFigure(
       return n.type.name !== DEF;
     });
   }
-  const id = figureId(f.caption, figuresOf(state.doc).map((x) => x.id));
+  const id = figureId(f.caption, figureIdsOf(state.doc));
   const em = schema.marks.emphasis;
   const ref = schema.nodes[REF].create({ label: key }, null, [schema.marks[NARRATIVE].create()]);
   const captionPara = schema.nodes.paragraph.create(null, [
@@ -204,12 +204,14 @@ function insertFigure(
     schema.text("."),
   ]);
   const imagePara = schema.nodes.paragraph.create(null, schema.nodes.image.create({ src: f.archived, alt: f.caption, title: "" }));
-  const comment = schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: figureComment({ id, source: key, adapted: f.adapted, original: f.image }) }));
+  // Its details go at the end, tied to the caption by its words' key.
+  const comment = schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: figureComment({ id, source: key, adapted: f.adapted, original: f.image }, captionKey(plainOf(captionPara))) }));
 
   // After the top-level block that holds `at`.
   const $at = state.doc.resolve(Math.min(at, state.doc.content.size));
   const after = $at.depth > 0 ? $at.after(1) : $at.pos;
-  let tr = state.tr.insert(after, [imagePara, captionPara, comment]);
+  let tr = state.tr.insert(after, [imagePara, captionPara]);
+  tr = tr.insert(tr.doc.content.size, comment);
   if (isNew && !analyze(state.doc).defs.has(key)) tr = tr.insert(tr.doc.content.size, schema.nodes[DEF].create({ label: key }, schema.nodes.paragraph.create()));
   view.dispatch(tr.scrollIntoView());
   if (isNew) void fillFromUrl(view, key, f.page);

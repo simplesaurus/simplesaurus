@@ -122,6 +122,14 @@
       "want": "# Project plan\n\n[[project-plan#Goals]] [x](project-plan.md#goals) [top](#goals) [[#Goals]]\n"
     },
     {
+      "name": "a figure's caption follows a moved document; its details at the end are never touched",
+      "ids": ["plan.md", "notes.md"],
+      "moves": { "plan.md": "work/plan.md" },
+      "doc": "notes.md",
+      "text": "![Chart](https://web.archive.org/web/20261117093000id_/https://e.com/a.png)\n\n*Figure 1.* As in [the plan](plan.md).\n\n<!-- simplesaurus:figure fig-a 1234abcd source=plan original=plan.md -->\n",
+      "want": "![Chart](https://web.archive.org/web/20261117093000id_/https://e.com/a.png)\n\n*Figure 1.* As in [the plan](work/plan.md).\n\n<!-- simplesaurus:figure fig-a 1234abcd source=plan original=plan.md -->\n"
+    },
+    {
       "name": "code spans, fenced code and hidden comments are never touched",
       "ids": ["plan.md", "notes.md"],
       "moves": { "plan.md": "project-plan.md" },

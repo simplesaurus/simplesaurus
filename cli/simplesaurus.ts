@@ -15,7 +15,7 @@ import { moveToTrash, writeWhole } from "./files";
 import { libraryIds, orgFolder, relinkLibrary } from "./links";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
-import { diagramCaption, entryTitle, figureId, figureMarkdown, figuresIn, rawArchived } from "../src/figures";
+import { diagramCaption, dropDeletedFigures, entryTitle, figureId, figureIds, figureMarkdown, figuresIn, rawArchived, readFigures, tieFigure } from "../src/figures";
 import { hash as diagramHash } from "../src/diagrams/format";
 import { commitRef, codeEntry, codeRef, numbered, parseRef, permalink } from "./code-source";
 import { pinOrgVersion } from "./org-source";
@@ -146,7 +146,13 @@ SOURCES AND CITATIONS (a source must be read in full before it can be cited)
       Internet Archive's copy: never local, so only public images. Refer to
       a figure in text as [[fig:<id>]]: it becomes "Figure N" and is
       renumbered when figures move.
-  simplesaurus figure list <doc>            Figures, numbers and ids
+  simplesaurus figure list <doc>            Figures, numbers and ids (and any whose
+                                         caption was changed or moved outside
+                                         Simplesaurus: "no caption")
+  simplesaurus figure tie <doc> <figure-id> --caption "words from it"
+                                         Tie such a figure's details again to
+                                         its caption (a paragraph starting
+                                         *Figure N.* that has no figure)
   simplesaurus archive <url> --into <doc>   Save the page to the Internet Archive and
                                          record the copy (public: web.archive.org).
                                          Refuses links that aren't public (private
@@ -348,7 +354,9 @@ function noteAgentWrite(id: string) {
 /** Write a document; like the app, rename the file to match its title.
  *  Returns the (possibly new) id. */
 function save(doc: Doc, text: string): string {
-  const body = normalise(text);
+  // A figure deleted by this write takes its details with it (figures.ts).
+  const before = fs.existsSync(doc.file) ? fs.readFileSync(doc.file, "utf8") : "";
+  const body = normalise(dropDeletedFigures(before, text));
   const dir = path.dirname(doc.file);
   const current = path.basename(doc.file);
   const taken = new Set(fs.readdirSync(dir));
@@ -905,7 +913,7 @@ async function main() {
       // With a caption, the diagram is a numbered figure ("Figure N").
       let figId: string | null = null;
       if (flag("caption")) {
-        const taken = flag("into") ? figuresIn(fs.readFileSync(resolveDoc(flag("into")!, true).file, "utf8")).map((f) => f.id) : [];
+        const taken = flag("into") ? figureIds(fs.readFileSync(resolveDoc(flag("into")!, true).file, "utf8")) : [];
         figId = flag("id") ?? figureId(flag("caption")!, taken);
         const fence = "```text\n" + art + "\n```";
         markdown = markdown.replace(fence, `${fence}\n\n${diagramCaption(figId, flag("caption")!)}`);
@@ -1039,12 +1047,28 @@ async function main() {
       const sub = rest[0];
       if (sub === "list") {
         const doc = resolveDoc(rest[1] ?? fail("figure list <doc>"), true);
-        const figs = figuresIn(fs.readFileSync(doc.file, "utf8"));
-        if (!figs.length) return console.log(`${doc.id} has no figures.`);
-        figs.forEach((f, i) => console.log(f.diagram ? `Figure ${i + 1}\t${f.id}\tdiagram or chart` : `Figure ${i + 1}\t${f.id}\t[^${f.source}]${f.adapted ? "\tadapted" : ""}\t${f.original}`));
+        const { figures, orphans } = readFigures(fs.readFileSync(doc.file, "utf8"));
+        if (!figures.length && !orphans.length) return console.log(`${doc.id} has no figures.`);
+        const what = (f: { diagram?: boolean; source: string; adapted: boolean; original: string }) => (f.diagram ? "diagram or chart" : `[^${f.source}]${f.adapted ? "\tadapted" : ""}\t${f.original}`);
+        figures.forEach((f) => console.log(`Figure ${f.number}\t${f.id}\t${what(f)}`));
+        // Details whose caption was changed or moved elsewhere: no number.
+        orphans.forEach((f) => console.log(`no caption\t${f.id}\t${what(f)}\t(tie it again: simplesaurus figure tie ${doc.id} ${f.id} --caption "…")`));
         return;
       }
-      if (sub !== "add") fail('figure add <source-id> --image N --caption "…" --into <doc> [--section "Heading" | --after "text"] [--adapted] · figure list <doc>');
+      if (sub === "tie") {
+        const doc = resolveDoc(rest[1] ?? fail('figure tie <doc> <figure-id> --caption "words from its caption"'), true);
+        const id = rest[2] ?? fail('figure tie <doc> <figure-id> --caption "words from its caption"');
+        const words = flag("caption") ?? fail('figure tie needs --caption "words from the caption" (a caption starting *Figure N.* that has no figure)');
+        const md = fs.readFileSync(doc.file, "utf8");
+        if (!readFigures(md).orphans.some((o) => o.id === id))
+          fail(figuresIn(md).some((f) => f.id === id) ? `figure “${id}” already has its caption` : `${doc.id} has no figure “${id}” (simplesaurus figure list ${doc.id})`);
+        const tied = tieFigure(md, id, words) ?? fail(`no caption without a figure contains “${words}” (a caption is a paragraph starting *Figure N.*)`);
+        const saved = save(doc, tied);
+        const n = figuresIn(fs.readFileSync(resolveDoc(saved, true).file, "utf8")).find((f) => f.id === id)?.number;
+        process.stderr.write(`Tied figure “${id}” to its caption: it is Figure ${n ?? "?"} in ${saved}.\n`);
+        return;
+      }
+      if (sub !== "add") fail('figure add <source-id> --image N --caption "…" --into <doc> [--section "Heading" | --after "text"] [--adapted] · figure list <doc> · figure tie <doc> <figure-id> --caption "…"');
       const s = loadSource(rest[1] ?? "") ?? fail(`no source “${rest[1] ?? ""}” (simplesaurus source list)`);
       // As for a citation: the source must have been read in full.
       if (!s.verified || flag("receipt")) {
@@ -1066,8 +1090,8 @@ async function main() {
       let md = fs.readFileSync(doc.file, "utf8");
       const { key, isNew, entry } = ensureEntry(md, s, doc.id);
       md = setEntry(md, key, entry);
-      const id = flag("id") ?? figureId(caption, figuresIn(md).map((f) => f.id));
-      if (figuresIn(md).some((f) => f.id === id)) fail(`${doc.id} already has a figure “${id}”`);
+      const id = flag("id") ?? figureId(caption, figureIds(md));
+      if (figureIds(md).includes(id)) fail(`${doc.id} already has a figure “${id}”`);
       const block = figureMarkdown({ id, source: key, adapted: has("adapted"), original: image.url }, archived, caption, entryTitle(md, key));
       if (flag("section")) md = writeSection(md, flag("section")!, block, "append");
       else if (flag("after")) md = insertAfterParagraph(md, flag("after")!, block);
