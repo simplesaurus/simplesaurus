@@ -37,6 +37,9 @@ const CHECKS = {
   "typing, long document: key to screen (p90)": { budget: [{ chromium: 50, webkit: 80 }, 150], run: (u, s) => typing(u, s, "") },
   // (WebKit's slower checks after a pause in typing land on a key now and then.)
   "typing, long document, A4: key to screen (p90)": { budget: [{ chromium: 80, webkit: 120 }, 200], run: (u, s) => typing(u, s, "a4") },
+  // The minimap redraws only once typing pauses (minimap.ts): typing costs
+  // what it does with it off.
+  "typing, long document, minimap on: key to screen (p90)": { budget: [{ chromium: 50, webkit: 80 }, 150], run: (u, s) => typing(u, s, "", { minimap: true }) },
   "Settings: press to screen": { budget: [80, 150], run: (u, s) => action(u, s, "button[title='Settings']", ".settings-dialog") },
   // A press may land while a piece is going in: as much as the longest
   // freeze allows (above), and no more.
@@ -103,15 +106,16 @@ async function openMathsNow(url, s) {
   return { drawn: { value: drawn, errors }, freeze: { value: gaps[0] ?? 0, errors } };
 }
 
-async function typing(url, s, layout) {
+async function typing(url, s, layout, settings = {}) {
   const open = layout ? `${GUIDE}\n\n<!-- simplesaurus:layout ${layout} -->\n` : GUIDE;
-  const { page, context, errors } = await appPage(s.browser, url, { docs: someDocs(3), open, cpu: s.cpu });
+  const { page, context, errors } = await appPage(s.browser, url, { docs: someDocs(3), open, settings, cpu: s.cpu });
   await until(page, ".home:not(.launch-frame) .doc-title");
   await page.evaluate(() => document.querySelector(".doc-card:not(.guide-card)").click());
   await page.waitForFunction(() => document.querySelector(".ProseMirror")?.getAttribute("contenteditable") === "true", null, { timeout: 60000 });
   // Once the first checks of the newly opened document (grammar's first
   // pass) are done: typing alone. Opening is the opening checks' business.
   await page.waitForTimeout(3000);
+  if (settings.minimap) await until(page, ".minimap:not([hidden])");
   // At the end of a paragraph in the middle.
   await page.evaluate(() => {
     const ps = [...document.querySelectorAll(".ProseMirror > p")].filter((p) => p.offsetParent);

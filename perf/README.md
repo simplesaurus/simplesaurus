@@ -32,7 +32,8 @@ not the disk.
   only for a document with maths), and the longest the window couldn't
   answer until every formula is.
 - **Typing in a long document**, at a fast typist's pace, in the default
-  layout and in A4: each key to the frame that shows it (90th percentile).
+  layout, in A4 and with the minimap on: each key to the frame that shows
+  it (90th percentile).
 - **Pressing Settings** (after resting on it, as a person does): to the frame
   that shows it.
 - **Back while a long document opens:** to the frame showing the home page.
