@@ -1813,7 +1813,9 @@ html.guest .window-controls { display: none; }
 .folder-tab:hover { color: var(--text); background: var(--surface); }
 .folder-tab[aria-selected="true"] { color: var(--text); font-weight: 500; background: var(--surface); border-bottom-color: var(--surface); position: relative; z-index: 1; }
 .folder-row + .folder-row .folder-tab[aria-selected="true"] { background: var(--page); border-bottom-color: var(--page); }
-.folder-row + .folder-row .folder-tab { background: var(--app-bg); }
+/* Unchosen tabs are grey in every row (in light mode --app-bg, --surface and
+   --page are all white, so a solid colour can't set them apart). */
+.folder-row + .folder-row .folder-tab { background: var(--hover); }
 .folder-row + .folder-row .folder-tab:hover { background: var(--page); }
 .folder-tab.all .folder-tab-name { font-style: normal; }
 .folder-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
