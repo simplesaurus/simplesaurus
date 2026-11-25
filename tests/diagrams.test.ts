@@ -275,3 +275,19 @@ describe("diagram fixes from testing", () => {
     expect(diagramWarnings("tree", "root\n  a\n    b\n  c")).toEqual([]);
   });
 });
+
+describe("joined arrows and nearby lines", () => {
+  it("labels of arrows that join sit on each box's own line, above the join", () => {
+    const rows = stateDiagram("[*] -> A\nA -> B: go\n[*] -> C\nC -> B: go").split("\n");
+    const at = rows.findIndex((r) => /│ go +│ go/.test(r));
+    expect(at).toBeGreaterThan(0);
+    expect(rows[at + 1]).toMatch(/├─+┘/);
+    const three = flowchart("a -> b: one\nc -> b: two\nd -> b: three\nb -> e");
+    expect(three).toMatch(/│ one +│ two +│ three/);
+  });
+
+  it("a line into a box never runs one column beside the line it comes from", () => {
+    const art = stateDiagram("[*] -> Queued\nQueued -> Running: pick up\nRunning -> Running: next batch\nRunning -> Succeeded: done\nRunning -> Failed: error\nFailed -> Queued: retry\nRunning -> Cancelled: cancel\nQueued -> Cancelled: cancel\nSucceeded -> [*]\nCancelled -> [*]");
+    expect(art).not.toMatch(/┬┴|┴┬/);
+  });
+});

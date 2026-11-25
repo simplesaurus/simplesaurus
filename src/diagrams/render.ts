@@ -298,14 +298,19 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   // Room for the labels on arrows into a box: the first label is drawn to
   // the right of its arrow (from centre + 2), the second to the left (ending
   // at centre - 2). A box's footprint includes them, plus one space.
-  const incoming = (n: FNode) => final.filter((e) => e.to === n.id && e.label);
+  // Arrows from different boxes into one join on a line before its arrow
+  // head, where a label would read as all of theirs: there, each label goes
+  // on its own box's line, above the join (when the box has no other arrow
+  // in that line).
+  const onStem = (e: FEdge) => !!e.label && final.filter((g) => g.to === e.to).length > 1 && succs(nodes[e.from]).length === 1;
+  const incoming = (n: FNode) => final.filter((e) => e.to === n.id && e.label && !onStem(e));
   const offL = (n: FNode) => {
     const second = incoming(n)[1];
     return second ? Math.max(0, strWidth(second.label) + 3 - Math.floor(n.w / 2)) : 0;
   };
   const labelRoomR = (n: FNode) => {
-    const first = incoming(n)[0];
-    return first ? Math.max(0, 2 + strWidth(first.label) + 1 - (n.w - 1 - Math.floor(n.w / 2))) : 0;
+    const room = (e: FEdge | undefined) => (e ? Math.max(0, 2 + strWidth(e.label) + 1 - (n.w - 1 - Math.floor(n.w / 2))) : 0);
+    return Math.max(room(incoming(n)[0]), room(final.find((e) => e.from === n.id && onStem(e))));
   };
   // A state's side lines start this many columns past its right edge: two,
   // or past the label on the arrow into its top, which their lines cross.
@@ -342,6 +347,33 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     for (let l = 1; l < depth; l++) place(layers[l], preds);
     for (let l = depth - 2; l >= 0; l--) place(layers[l], succs);
   }
+  // A line into a box one column from the line out of the box above it
+  // reads as two lines side by side (┬┴): line the box up under it, pushing
+  // its neighbours along a column when they're in the way. A routing point
+  // (a long arrow passing) is moved a column further off instead, so lines
+  // never merge.
+  const shift = (layer: FNode[], i: number, by: number) => {
+    layer[i].x += by;
+    if (by > 0)
+      for (let j = i + 1; j < layer.length; j++) {
+        const min = layer[j - 1].x + layer[j - 1].w - 1 + offR(layer[j - 1]) + GAP + offL(layer[j]);
+        if (layer[j].x >= min) break;
+        layer[j].x = min;
+      }
+    else
+      for (let j = i - 1; j >= 0; j--) {
+        const max = layer[j + 1].x - offL(layer[j + 1]) - GAP - offR(layer[j]) - (layer[j].w - 1);
+        if (layer[j].x <= max) break;
+        layer[j].x = max;
+      }
+  };
+  for (let l = 1; l < depth; l++) {
+    const layer = layers[l];
+    layer.forEach((n, i) => {
+      const p = preds(n).find((q) => Math.abs(centre(q) - centre(n)) === 1);
+      if (p) shift(layer, i, n.dummy ? centre(n) - centre(p) : centre(p) - centre(n));
+    });
+  }
   const minX = Math.min(...nodes.map((n) => n.x - offL(n)));
   for (const n of nodes) n.x -= minX;
 
@@ -358,7 +390,7 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   const taken: [number, number, number][] = [];
   // Columns that already have a label, by row (one row of labels a gap).
   const labelled = new Set<string>();
-  const pendingLabels: { e: FEdge; cc: number; row: number }[] = [];
+  const pendingLabels: { e: FEdge; cc: number; row: number; stem?: boolean }[] = [];
   let top = inCount(0);
   for (let l = 0; l < depth; l++) {
     const H = Math.max(...layers[l].map((n) => n.h));
@@ -383,8 +415,10 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     });
     const rowEnds = [...new Set(rowOf)];
     const gapEdges = final.filter((e) => nodes[e.from].layer === l);
-    const hasLabel = gapEdges.some((e) => e.label);
-    const busTop = top + H + outCount(l) + inCount(l + 1);
+    const hasLabel = gapEdges.some((e) => e.label && !onStem(e));
+    // A row for labels on boxes' own lines, above where they join.
+    const stemRow = gapEdges.some(onStem) ? 1 : 0;
+    const busTop = top + H + outCount(l) + inCount(l + 1) + stemRow;
     const arrowRow = busTop + rowEnds.length + (hasLabel ? 1 : 0);
     const nextTop = arrowRow + 1;
 
@@ -400,7 +434,8 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
           cv.put(arrowRow, cc, "▼");
         }
         const e = gapEdges.find((g) => g.from === s.p.id && g.to === c.id);
-        if (e?.label) pendingLabels.push({ e, cc, row: arrowRow - 1 });
+        if (e && onStem(e)) pendingLabels.push({ e, cc: centre(s.p), row: busTop - 1, stem: true });
+        else if (e?.label) pendingLabels.push({ e, cc, row: arrowRow - 1 });
       }
     }
     top = nextTop;
@@ -480,11 +515,12 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   {
     const free = (row: number, a: number, b: number) =>
       a >= 0 && ![...Array(b - a + 1).keys()].some((k) => cv.has(row, a + k)) && !taken.some(([r, x, y]) => r === row && a <= y + 1 && b >= x - 1);
-    for (const { e, cc, row } of pendingLabels) {
+    for (const { e, cc, row, stem } of pendingLabels) {
       const w = strWidth(e.label);
       // The same sides the layout made room for: the first labelled arrow
-      // into a box on the right, the second on the left.
-      const second = incoming(nodes[e.to]).indexOf(e) === 1 || labelled.has(`${row}:${cc}`);
+      // into a box on the right, the second on the left; on a box's own
+      // line, the right.
+      const second = !stem && (incoming(nodes[e.to]).indexOf(e) === 1 || labelled.has(`${row}:${cc}`));
       const sides = second ? [cc - 2 - w + 1, cc + 2] : [cc + 2, cc - 2 - w + 1];
       const col = sides.find((c) => free(row, c, c + w - 1));
       if (col === undefined) {
