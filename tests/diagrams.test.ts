@@ -372,3 +372,11 @@ describe("two-way lines into a crowded box", () => {
     expect(art).not.toMatch(/┌─*┴┐|┌┴─*┐/);
   });
 });
+
+describe("labels and lines", () => {
+  it("a state machine's label keeps a space from every line", () => {
+    const art = stateDiagram("[*] -> Queued\nQueued -> Running: pick up\nRunning -> Running: next batch\nRunning -> Succeeded: done\nRunning -> Failed: error\nFailed -> Queued: retry\nRunning -> Cancelled: cancel\nQueued -> Cancelled: cancel\nSucceeded -> [*]\nCancelled -> [*]");
+    expect(art).not.toMatch(/[a-z][│┤├┼]/);
+    expect(art).not.toMatch(/[│┤├┼][a-z]/);
+  });
+});

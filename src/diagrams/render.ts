@@ -744,7 +744,8 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       // The same sides the layout made room for: the first labelled arrow
       // into a box on the right, the second on the left; on a box's own
       // line, the right; on a special line, over its box.
-      const fits = (c: number) => ls.every((l, k) => free(row + k, c, c + strWidth(l) - 1));
+      // (In a state machine, with a space each side, so it never touches a line.)
+      const fits = (c: number) => ls.every((l, k) => (states ? c >= 0 && free(row + k, Math.max(0, c - 1), c + strWidth(l)) : free(row + k, c, c + strWidth(l) - 1)));
       // Past the right edge, left instead, if that keeps it well clear of
       // other labels (side by side, two would read as one).
       const apart = (c: number) => ls.every((l, k) => !taken.some(([r, x, y]) => r === row + k && c <= y + 4 && c + strWidth(l) - 1 >= x - 4));
