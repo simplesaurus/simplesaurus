@@ -321,9 +321,10 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   const sideRoomR = (n: FNode) => {
     const s = side.get(n.id);
     if (!s) return 0;
-    const b = sideStart(n);
-    let last = b + Math.max(s.ins.length, s.outs.length, 1) - 1;
-    if (s.self?.label) last = Math.max(last, b + 1 + strWidth(s.self.label));
+    // Arrows coming in from above start past the label over the box; arrows
+    // out and a loop, two columns from it.
+    let last = Math.max(s.ins.length ? sideStart(n) + s.ins.length - 1 : 0, 2 + Math.max(s.outs.length, 1) - 1);
+    if (s.self?.label) last = Math.max(last, 3 + strWidth(s.self.label));
     return last + 1;
   };
   const offR = (n: FNode) => Math.max(labelRoomR(n), sideRoomR(n));
@@ -383,8 +384,16 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   const cv = new Canvas();
   const unplaced: FEdge[] = [];
   const across = loops.filter((e) => e.from !== e.to);
-  const outCount = (l: number) => across.filter((e) => nodes[e.from].layer === l).length;
-  const inCount = (l: number) => across.filter((e) => nodes[e.to].layer === l).length;
+  // With no box to its right, an arrow back up leaves its box, and comes
+  // into the other, straight along the box's own row. Otherwise it goes by
+  // a row of its own in the gap below (or above) the layer, round the boxes.
+  // (A start or end marker is one cell on its layer's first or last row,
+  // which these never use.)
+  const clearRight = (n: FNode) => !layers[n.layer].some((m) => m.kind === "box" && m.x > n.x);
+  const straightOut = new Set(across.filter((e) => clearRight(nodes[e.from])));
+  const straightIn = new Set(across.filter((e) => clearRight(nodes[e.to])));
+  const outCount = (l: number) => across.filter((e) => nodes[e.from].layer === l && !straightOut.has(e)).length;
+  const inCount = (l: number) => across.filter((e) => nodes[e.to].layer === l && !straightIn.has(e)).length;
   const layerTop: number[] = [];
   const layerH: number[] = [];
   const taken: [number, number, number][] = [];
@@ -454,7 +463,9 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     const colIn = (e: FEdge) => right(nodes[e.to]) + sideStart(nodes[e.to]) + s(nodes[e.to]).ins.indexOf(e);
     const colOut = (e: FEdge) => {
       const f = s(nodes[e.from]);
-      return right(nodes[e.from]) + sideStart(nodes[e.from]) + f.outs.length - 1 - f.outs.indexOf(e);
+      // Arrows out and loops run below the label above the box: only arrows
+      // coming down past it start beyond it.
+      return right(nodes[e.from]) + 2 + f.outs.length - 1 - f.outs.indexOf(e);
     };
     const rowIn = (e: FEdge) => layerTop[nodes[e.to].layer] + 1 + s(nodes[e.to]).ins.indexOf(e);
     const rowOut = (e: FEdge) => {
@@ -467,9 +478,9 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     const outY = new Map<FEdge, number>();
     const inY = new Map<FEdge, number>();
     for (let l = 0; l < depth; l++) {
-      const leaving = across.filter((e) => nodes[e.from].layer === l).sort((a, b) => nodes[b.from].x - nodes[a.from].x || s(nodes[a.from]).outs.indexOf(a) - s(nodes[b.from]).outs.indexOf(b));
+      const leaving = across.filter((e) => nodes[e.from].layer === l && !straightOut.has(e)).sort((a, b) => nodes[b.from].x - nodes[a.from].x || s(nodes[a.from]).outs.indexOf(a) - s(nodes[b.from]).outs.indexOf(b));
       leaving.forEach((e, i) => outY.set(e, layerTop[l] + layerH[l] + i));
-      const arriving = across.filter((e) => nodes[e.to].layer === l).sort((a, b) => nodes[a.to].x - nodes[b.to].x || s(nodes[a.to]).ins.indexOf(a) - s(nodes[b.to]).ins.indexOf(b));
+      const arriving = across.filter((e) => nodes[e.to].layer === l && !straightIn.has(e)).sort((a, b) => nodes[a.to].x - nodes[b.to].x || s(nodes[a.to]).ins.indexOf(a) - s(nodes[b.to]).ins.indexOf(b));
       const first = l === 0 ? 0 : layerTop[l - 1] + layerH[l - 1] + outCount(l - 1);
       arriving.forEach((e, i) => inY.set(e, first + i));
     }
@@ -477,7 +488,11 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     for (const e of [...across].sort((a, b) => laneRank.get(a)! - laneRank.get(b)!)) {
       const F = nodes[e.from];
       const T = nodes[e.to];
-      const [rf, cf, yo, yi, ct, rt] = [rowOut(e), colOut(e), outY.get(e)!, inY.get(e)!, colIn(e), rowIn(e)];
+      const [rf, rt] = [rowOut(e), rowIn(e)];
+      const [out, into] = [straightOut.has(e), straightIn.has(e)];
+      // Where the arrow runs right to its lane, and back left from it.
+      const [yo, yi] = [out ? rf : outY.get(e)!, into ? rt : inY.get(e)!];
+      const [cf, ct] = [out ? right(F) : colOut(e), into ? right(T) : colIn(e)];
       let x = Math.max(...extent.slice(T.layer, F.layer + 1)) + 2;
       for (const l of lanes) if (l.top <= yo && l.bottom >= yi) x = Math.max(x, l.x + 2);
       // The label: " event " where its row is clear, with a line each side.
@@ -486,13 +501,17 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       while (text && [...Array(strWidth(text) + 2).keys()].some((k) => cv.has(yo, at - 1 + k))) at++;
       if (text) x = Math.max(x, at + strWidth(text) + 1);
       lanes.push({ top: yi, bottom: yo, x });
-      cv.hline(rf, right(F), cf);
-      cv.vline(cf, rf, yo);
+      if (!out) {
+        cv.hline(rf, right(F), cf);
+        cv.vline(cf, rf, yo);
+      }
       cv.hline(yo, cf, x);
       cv.vline(x, yi, yo);
       cv.hline(yi, ct, x);
-      cv.vline(ct, yi, rt);
-      cv.hline(rt, right(T), ct);
+      if (!into) {
+        cv.vline(ct, yi, rt);
+        cv.hline(rt, right(T), ct);
+      }
       cv.put(rt, right(T) + 1, "◀");
       if (text) cv.put(yo, at, text);
     }
@@ -500,7 +519,7 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       if (!f.self) continue;
       const n = nodes[id];
       const a = layerTop[n.layer] + 1 + f.ins.length;
-      const c = right(n) + sideStart(n);
+      const c = right(n) + 2;
       cv.hline(a, right(n), c);
       cv.vline(c, a, a + 1);
       cv.hline(a + 1, right(n), c);

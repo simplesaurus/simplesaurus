@@ -234,11 +234,17 @@ describe("state machines", () => {
   });
 
   it("draw an arrow back up round the right, into the earlier state's side", () => {
-    const rows = stateDiagram("A -> B\nB -> A: retry").split("\n");
-    expect(rows.join("\n")).not.toContain("↺");
-    expect(rows.some((r) => /│ A ├◀─*┘/.test(r))).toBe(true);
-    expect(rows.some((r) => /│ B ├─*┐/.test(r))).toBe(true);
-    expect(rows.some((r) => r.includes(" retry "))).toBe(true);
+    // Nothing to the right of either box: straight along their own rows.
+    expect(stateDiagram("A -> B\nB -> A: retry").split("\n")).toEqual([
+      "┌───┐", "│ A ├◀────────┐", "└─┬─┘         │", "  │           │", "  ▼           │", "┌───┐         │", "│ B ├─ retry ─┘", "└───┘",
+    ]);
+  });
+
+  it("go round below a box that has another box to its right, and straight in where nothing is", () => {
+    const rows = stateDiagram("[*] -> Queued\nQueued -> Running\nRunning -> Failed: error\nRunning -> Cancelled: cancel\nFailed -> Queued: retry").split("\n");
+    expect(rows.some((r) => /│ Queued ├◀─+┐/.test(r))).toBe(true);
+    expect(rows.some((r) => /│ Failed ├─┐/.test(r))).toBe(true);
+    expect(rows.some((r) => /└─ retry ─/.test(r))).toBe(true);
   });
 
   it("keep two arrows into one state from crossing", () => {
