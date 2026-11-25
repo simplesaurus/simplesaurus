@@ -61,6 +61,21 @@ export function barWarnings(src: string): string[] {
 
 const MARKERS = ["●", "○", "◆", "▲", "■", "✕"];
 const SHARED = "◉";
+
+// The lines between points: one unbroken line a series, flat runs, climbs
+// and rounded turns, in a style of its own (light, heavy, double, dashed),
+// so two series stay apart where they cross even without colour. Pieces
+// are joins of up (1), down (2), left (4) and right (8).
+const [UP, DOWN, LEFT, RIGHT] = [1, 2, 4, 8];
+const STYLES: Record<number, string>[] = [
+  { [LEFT | RIGHT]: "─", [UP | DOWN]: "│", [DOWN | RIGHT]: "╭", [DOWN | LEFT]: "╮", [UP | RIGHT]: "╰", [UP | LEFT]: "╯" },
+  { [LEFT | RIGHT]: "━", [UP | DOWN]: "┃", [DOWN | RIGHT]: "┏", [DOWN | LEFT]: "┓", [UP | RIGHT]: "┗", [UP | LEFT]: "┛" },
+  { [LEFT | RIGHT]: "═", [UP | DOWN]: "║", [DOWN | RIGHT]: "╔", [DOWN | LEFT]: "╗", [UP | RIGHT]: "╚", [UP | LEFT]: "╝" },
+  { [LEFT | RIGHT]: "╌", [UP | DOWN]: "╎", [DOWN | RIGHT]: "╭", [DOWN | LEFT]: "╮", [UP | RIGHT]: "╰", [UP | LEFT]: "╯" },
+];
+/** A piece with only one end (where a line starts or stops): a flat one. */
+const piece = (style: Record<number, string>, bits: number) =>
+  style[bits] ?? (bits & (UP | DOWN) && !(bits & (LEFT | RIGHT)) ? style[UP | DOWN] : style[LEFT | RIGHT]);
 export const LINE_HEIGHT = 12;
 
 interface LineData { xs: string[]; series: { name: string; ys: (number | null)[] }[] }
@@ -104,19 +119,39 @@ export function lineChart(src: string): string {
   const grid: string[][] = Array.from({ length: H }, () => Array(W).fill(" "));
   const rowOf = (y: number) => H - 1 - Math.round(((y - lo) / (hi - lo)) * (H - 1));
 
-  series.forEach((s, si) => {
-    const mark = MARKERS[si % MARKERS.length];
-    // Lines first, then markers on top.
+  // Lines first, every series (the first over the others), then the
+  // markers on top.
+  [...series.entries()].reverse().forEach(([si, s]) => {
+    const bits = new Map<number, number>();
+    const join = (r: number, c: number, b: number) => bits.set(r * W + c, (bits.get(r * W + c) ?? 0) | b);
     for (let i = 0; i + 1 < xs.length; i++) {
       const a = s.ys[i];
       const b = s.ys[i + 1];
       if (a === null || a === undefined || b === null || b === undefined) continue;
-      for (let c = 1; c < step; c++) {
-        const y = a + ((b - a) * c) / step;
-        const cell = grid[rowOf(y)]?.[i * step + c];
-        if (cell === " ") grid[rowOf(y)][i * step + c] = "·";
+      // Column by column: right along its row, and where the next column's
+      // row differs, up or down in that column to it.
+      for (let c = 0; c < step; c++) {
+        const [r0, r1] = [rowOf(a + ((b - a) * c) / step), rowOf(a + ((b - a) * (c + 1)) / step)];
+        const x = i * step + c;
+        join(r0, x, RIGHT);
+        join(r0, x + 1, LEFT);
+        if (r1 !== r0) {
+          const dir = r1 > r0 ? DOWN : UP;
+          join(r0, x + 1, dir);
+          for (let r = r0 + (r1 > r0 ? 1 : -1); r !== r1; r += r1 > r0 ? 1 : -1) join(r, x + 1, UP | DOWN);
+          join(r1, x + 1, dir === DOWN ? UP : DOWN);
+        }
+        // The line goes on from the row it reached.
+        if (c + 1 < step) join(r1, x + 1, RIGHT);
       }
     }
+    const style = STYLES[si % STYLES.length];
+    // The first series is drawn last, on top: it's usually the one the
+    // chart is about.
+    for (const [k, b] of bits) if (grid[Math.floor(k / W)][k % W] === " " || si === 0) grid[Math.floor(k / W)][k % W] = piece(style, b);
+  });
+  series.forEach((s, si) => {
+    const mark = MARKERS[si % MARKERS.length];
     s.ys.forEach((y, i) => {
       if (y === null || i >= xs.length) return;
       const here = grid[rowOf(y)][i * step];
@@ -140,7 +175,7 @@ export function lineChart(src: string): string {
   out.push(`${" ".repeat(yW + 2)}${labels}`.trimEnd());
   if (series.length > 1 || series[0].name) {
     const shared = grid.some((r) => r.includes(SHARED)) ? `   ${SHARED} more than one` : "";
-    out.push("", `${" ".repeat(yW + 2)}${series.map((s, i) => `${MARKERS[i % MARKERS.length]} ${s.name}`).join("   ")}${shared}`);
+    out.push("", `${" ".repeat(yW + 2)}${series.map((s, i) => `${MARKERS[i % MARKERS.length]}${STYLES[i % STYLES.length][LEFT | RIGHT].repeat(2)} ${s.name}`).join("   ")}${shared}`);
   }
   return out.join("\n");
 }

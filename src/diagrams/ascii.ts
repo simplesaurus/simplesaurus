@@ -20,8 +20,10 @@ const PLAIN: Record<string, string> = {
   "█": "#", "▉": "#", "▊": "#", "▋": "#", "▌": "#", "▍": " ", "▎": " ", "▏": " ",
   // Line charts' and timelines' markers.
   "●": "*", "○": "o", "◆": "+", "■": "#", "✕": "x", "◉": "@",
-  // Line charts' dotted lines between points.
-  "·": ".",
+  // Line charts' lines: light, heavy, double and dashed, with rounded turns.
+  "·": ".", "╭": ".", "╮": ".", "╰": "'", "╯": "'", "╎": ":",
+  "━": "-", "┃": "|", "┏": ".", "┓": ".", "┗": "'", "┛": "'",
+  "═": "=", "║": "|", "╔": ".", "╗": ".", "╚": "'", "╝": "'",
 };
 
 const DRAWING = new RegExp(`[${Object.keys(PLAIN).join("")}]`, "g");

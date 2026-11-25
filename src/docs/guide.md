@@ -367,7 +367,7 @@ Diagrams are drawn with Unicode box-drawing characters in a fenced `text` code b
 | Layers (`layers`) | One layer per line, top to bottom; `A \| B \| C` splits a layer into side-by-side boxes. |
 | Timeline (`timeline`) | `when: what`, one event per line. |
 | Bar chart (`bar`) | `Label: value`, one bar per line. A unit after the number is shown (`Postgres: 120 ms`). Bars are to scale, in eighths of a character. The largest is 40 characters. |
-| Line chart (`line`) | `x: 1, 2, 4, 8` for the x values, then one series per line: `Name: y1, y2, y3, y4`. Each series has a marker (● ○ ◆ ▲ ■ ✕, ◉ where two meet), listed under the chart. The x values are spaced evenly in their order, whatever their values. The y axis runs from zero to a round number, or from a round number below the values when they're far from zero. |
+| Line chart (`line`) | `x: 1, 2, 4, 8` for the x values, then one series per line: `Name: y1, y2, y3, y4`. Each series is one unbroken line with a marker on each value (● ○ ◆ ▲ ■ ✕, ◉ where two meet); the lines are light, heavy, double and dashed in turn, so they stay apart where they cross. Both are listed under the chart; the first series is drawn on top. The x values are spaced evenly in their order, whatever their values. The y axis runs from zero to a round number, or from a round number below the values when they're far from zero. |
 
 - **Creating:** **Diagram** in the top bar, or **/** then a diagram kind. Each kind has a **Form** and a **Text** editor for the same source.
 - **Tree from a folder:** **Generate from folder…** lists a folder's contents, folders first. It respects `.gitignore` and skips hidden files.

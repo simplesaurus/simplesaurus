@@ -200,9 +200,18 @@ describe("charts", () => {
   it("draws line charts with axes, markers and a legend", () => {
     const art = render("line", "x: 1, 2, 3\nUp: 0, 5, 10\nFlat: 2, 2, 2");
     expect(art).toContain("└┬");
-    expect(art).toContain("● Up   ○ Flat");
-    expect(art.split("\n")[0]).toMatch(/^10 ┤ [ ·]+●$/);
+    expect(art).toContain("●── Up   ○━━ Flat");
+    expect(art.split("\n")[0]).toMatch(/^10 ┤ +╭─*●$/);
     expect(diagramWarnings("line", "x: 1, 2\nA: 1")).toEqual([expect.stringContaining("1 values for 2 x values")]);
+  });
+  it("draws each series as one unbroken line, in a style of its own", () => {
+    const rows = render("line", "x: 1, 2, 3\nA: 0, 10, 0\nB: 5, 5, 5").split("\n").slice(0, 11);
+    // A climbs and falls in light pieces; B runs flat in heavy ones.
+    expect(rows.join("\n")).toMatch(/╭/);
+    expect(rows.join("\n")).toMatch(/╯|╰/);
+    expect(rows.some((r) => /━{5,}/.test(r))).toBe(true);
+    // Every column between the first and last point has a line in it.
+    for (let c = 4; c < rows[0].length - 1; c++) expect(rows.some((r) => r[c] && r[c] !== " ")).toBe(true);
   });
   it("starts a line chart's axis near values far from zero, with the middle tick on its points' row", () => {
     const rows = render("line", "x: 1, 2, 3, 4\nLatency: 28, 41, 60, 35").split("\n");
