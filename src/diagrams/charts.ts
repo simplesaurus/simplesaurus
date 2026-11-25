@@ -91,8 +91,12 @@ export function lineChart(src: string): string {
   if (!series.length || !xs.length) return "";
   const all = series.flatMap((s) => s.ys.filter((y): y is number => y !== null));
   if (!all.length) return "";
-  const lo = Math.min(0, ...all);
-  const hi = niceMax(Math.max(...all) - lo) + lo;
+  // From zero, unless the values are far enough from it that zero would
+  // leave most of the chart empty: then from a round number below them.
+  const [min, max] = [Math.min(...all), Math.max(...all)];
+  const unit = 10 ** Math.floor(Math.log10(Math.max(max - min, Number.EPSILON)));
+  const lo = min > 0 && min > (max - min) / 2 ? Math.floor(min / unit) * unit : Math.min(0, min);
+  const hi = niceMax(max - lo) + lo;
   const H = LINE_HEIGHT;
   // About 48 columns wide, and room for every x label.
   const step = Math.max(3, Math.floor(48 / Math.max(1, xs.length - 1)), ...xs.map((x) => strWidth(x) + 1));
@@ -121,7 +125,8 @@ export function lineChart(src: string): string {
     });
   });
 
-  const ticks = new Map([[0, fmt(hi)], [Math.round((H - 1) / 2), fmt((hi + lo) / 2)], [H - 1, fmt(lo)]]);
+  // The middle tick on the row a point at its value is drawn on.
+  const ticks = new Map([[0, fmt(hi)], [rowOf((hi + lo) / 2), fmt((hi + lo) / 2)], [H - 1, fmt(lo)]]);
   const yW = Math.max(...[...ticks.values()].map((t) => t.length));
   const out = grid.map((row, r) => `${(ticks.get(r) ?? "").padStart(yW)} ${ticks.has(r) ? "┤" : "│"}${row.join("")}`.trimEnd());
   const axis = Array(W).fill("─");

@@ -24,6 +24,7 @@ import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, 
 import { STYLES, type CitationStyle } from "../src/citestyle";
 import { TARGETS, compatFor, type Target } from "../src/format/targets";
 import { plainArt } from "../src/diagrams/ascii";
+import { strWidth } from "../src/diagrams/canvas";
 import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
@@ -958,6 +959,9 @@ async function main() {
       // The drawing alone, for a chat or a terminal: nothing to edit later.
       if (has("art")) {
         if (flag("into") || flag("caption")) fail("--art prints the drawing alone: leave out --into and --caption");
+        // In a document a wide drawing is scaled to fit; a terminal wraps it.
+        const wide = Math.max(...art.split("\n").map(strWidth));
+        if (wide > 100) process.stderr.write(`warning: the drawing is ${wide} columns wide, and a terminal narrower than that wraps it, which breaks the drawing. Shorten labels or lay it out top to bottom.\n`);
         return void process.stdout.write((has("ascii") ? plainArt(art) : art) + "\n");
       }
       if (flag("into")) {

@@ -59,7 +59,7 @@ export const KINDS: KindInfo[] = [
   {
     kind: "line",
     name: "Line chart",
-    help: "x: the x values, comma-separated. Then one series per line — Name: y1, y2, … (one y per x).",
+    help: "x: the x values, comma-separated, spaced evenly in their order whatever their values. Then one series per line — Name: y1, y2, … (one y per x).",
     example: "x: 1, 2, 4, 8, 16\nMeasured: 1, 1.9, 3.4, 5.8, 8.1\nIdeal: 1, 2, 4, 8, 16",
   },
 ];
@@ -111,11 +111,22 @@ export function stateDiagram(src: string): string {
 
 /** Problems a reader of the source would want to know about: arrow labels
  *  the layout had no room to show. */
+/** Arrows people type that the diagrams don't read: -> and ..> are the ones. */
+const ARROW_TYPO = /-->|=>|→|⇒|<-|—>|–>/;
+
 export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "bar") return barWarnings(src);
   if (kind === "line") return lineWarnings(src);
-  if (kind !== "flow" && kind !== "state") return [];
-  return flowchartReport(src, kind === "state").lost.map((l) => `The label “${l}) couldn't be shown: a box has room for labels on two incoming arrows. Drop or shorten a label, or give that arrow its own box. (Arrows between the same two boxes are combined into one, with all their labels.)`);
+  if (kind === "tree") return treeWarnings(src);
+  if (kind !== "flow" && kind !== "state" && kind !== "sequence") return [];
+  // Something like an arrow that isn't one is drawn as a box's name, and
+  // nothing else would say so.
+  const typos = lines(src).flatMap((l, i) => {
+    const m = ARROW_TYPO.exec(l);
+    return m ? [`Line ${i + 1}: “${m[0]}” isn't an arrow the diagram reads, so “${l.trim()}” isn't drawn as you meant. Write ->${kind === "sequence" ? " (or ..> for a dashed reply)" : ""}.`] : [];
+  });
+  if (kind === "sequence") return typos;
+  return typos.concat(flowchartReport(src, kind === "state").lost.map((l) => `The label “${l}) couldn't be shown: a box has room for labels on two incoming arrows. Drop or shorten a label, or give that arrow its own box. (Arrows between the same two boxes are combined into one, with all their labels.)`));
 }
 
 function flowchartReport(src: string, states = false): { art: string; lost: string[] } {
@@ -188,16 +199,21 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   }
 
   // Long edges get a chain of dummy nodes so every edge spans one layer.
+  // A long edge's label goes on its first stretch, by the box it leaves:
+  // its last stretch can share a line with other arrows into the same box,
+  // and a label there reads as theirs.
   const final: FEdge[] = [];
   for (const e of edges) {
     let prev = e.from;
+    let label = e.label;
     for (let l = nodes[e.from].layer + 1; l < nodes[e.to].layer; l++) {
       const d = node("", true);
       d.layer = l;
-      final.push({ from: prev, to: d.id, label: "" });
+      final.push({ from: prev, to: d.id, label });
+      label = "";
       prev = d.id;
     }
-    final.push({ from: prev, to: e.to, label: e.label });
+    final.push({ from: prev, to: e.to, label });
   }
 
   const depth = Math.max(...nodes.map((n) => n.layer)) + 1;
@@ -644,6 +660,21 @@ export function sequence(src: string): string {
 
 // --------------------------------------------------------------------- tree
 
+/** A line indented to no level used above it: the tree guesses its depth. */
+function treeWarnings(src: string): string[] {
+  const out: string[] = [];
+  const stack: number[] = [];
+  lines(src).forEach((l, i) => {
+    const indent = /^\s*/.exec(l.replace(/\t/g, "    "))![0].length;
+    let popped = -1;
+    while (stack.length && stack[stack.length - 1] >= indent) popped = stack.pop()!;
+    if (popped > indent && stack.length && stack[stack.length - 1] < indent)
+      out.push(`Line ${i + 1} (“${l.trim()}”) is indented ${indent} space${indent === 1 ? "" : "s"}, between the ${stack[stack.length - 1]} and ${popped} of the lines above, so its place in the tree is a guess. Indent children by the same amount throughout (a tab counts as four spaces).`);
+    stack.push(indent);
+  });
+  return out;
+}
+
 export function tree(src: string): string {
   const items = lines(src).map((l) => {
     const indent = (/^\s*/.exec(l.replace(/\t/g, "    "))?.[0].length ?? 0);
@@ -691,24 +722,47 @@ export function layers(src: string): string {
   let top = 0;
   let prevCentres: number[] = [];
   for (const row of rows) {
-    // Share the width out, giving any remainder to the leftmost boxes.
+    // Share the width out equally when every label fits with a space each
+    // side, any remainder to the leftmost boxes; otherwise each box is its
+    // label's width, and what's left is shared out the same way.
     const free = W - (row.length - 1);
-    const base = Math.floor(free / row.length);
+    const need = row.map((t) => strWidth(t) + 4);
+    const equal = Math.floor(free / row.length);
+    const fits = need.every((n) => n <= equal);
+    const spare = fits ? free - equal * row.length : free - need.reduce((s, n) => s + n, 0);
+    const extra = (i: number) => Math.floor(spare / row.length) + (i < spare % row.length ? 1 : 0);
     let x = 0;
     const centres: number[] = [];
     row.forEach((t, i) => {
-      const w = base + (i < free % row.length ? 1 : 0);
+      const w = fits ? equal + (i < spare ? 1 : 0) : need[i] + extra(i);
       cv.labelBox(top, x, t, w);
       centres.push(x + Math.floor(w / 2));
       x += w + 1;
     });
     if (prevCentres.length) {
-      // Single box above or below: one arrow in the middle. Otherwise
-      // connect each box above to the box directly below it.
-      const from = prevCentres.length === 1 || centres.length === 1 ? [Math.floor(W / 2)] : prevCentres;
-      for (const c of from) {
-        cv.vline(c, top - 3, top - 1);
-        cv.put(top - 1, c, "▼");
+      if (prevCentres.length === 1 || centres.length === 1) {
+        // One box above or below a row of several: a line joins all of
+        // them, from the middle of the one box.
+        const one = Math.floor(W / 2);
+        const many = prevCentres.length === 1 ? centres : prevCentres;
+        const [lo, hi] = [Math.min(one, ...many), Math.max(one, ...many)];
+        if (prevCentres.length === 1 && centres.length === 1) {
+          cv.vline(one, top - 3, top - 1);
+          cv.put(top - 1, one, "▼");
+        } else {
+          for (const c of prevCentres.length === 1 ? [one] : prevCentres) cv.vline(c, top - 3, top - 2);
+          cv.hline(top - 2, lo, hi);
+          for (const c of centres.length === 1 ? [one] : centres) {
+            cv.vline(c, top - 2, top - 1);
+            cv.put(top - 1, c, "▼");
+          }
+        }
+      } else {
+        // Several above and below: each box above to the one directly below.
+        for (const c of prevCentres) {
+          cv.vline(c, top - 3, top - 1);
+          cv.put(top - 1, c, "▼");
+        }
       }
     }
     prevCentres = centres;

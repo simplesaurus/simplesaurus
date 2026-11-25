@@ -202,6 +202,13 @@ describe("charts", () => {
     expect(art.split("\n")[0]).toMatch(/^10 ┤ [ ·]+●$/);
     expect(diagramWarnings("line", "x: 1, 2\nA: 1")).toEqual([expect.stringContaining("1 values for 2 x values")]);
   });
+  it("starts a line chart's axis near values far from zero, with the middle tick on its points' row", () => {
+    const rows = render("line", "x: 1, 2, 3, 4\nLatency: 28, 41, 60, 35").split("\n");
+    expect(rows[0]).toMatch(/^70 ┤/);
+    expect(rows[11]).toMatch(/^20 ┤/);
+    const mid = render("line", "x: 1, 2, 3\nA: 0, 1, 2").split("\n");
+    expect(mid.find((r) => r.startsWith("1 ┤"))).toContain("●");
+  });
 });
 
 describe("state machines", () => {
@@ -238,3 +245,33 @@ describe("state machines", () => {
 });
 
 const KINDS_STATE = "[*] -> Idle\nIdle -> Running: start\nRunning -> Paused: pause\nPaused -> Running: resume\nRunning -> Running: tick\nRunning -> Idle: stop\nRunning -> [*]: crash";
+
+describe("diagram fixes from testing", () => {
+  it("layers: one box above a split row joins all of its boxes", () => {
+    const rows = layers("Top\nL | R\nBottom").split("\n");
+    expect(rows[2]).toBe("└─────────┬────────┘");
+    expect(rows[3]).toBe("     ┌────┴────┐");
+    expect(rows[7]).toBe("└────┬───┘ └───┬───┘");
+    expect(rows[8]).toBe("     └────┬────┘");
+    expect(rows.join("\n")).not.toMatch(/┘│└/);
+  });
+
+  it("layers: every label has a space each side", () => {
+    expect(layers("API | Worker").split("\n")[1]).toBe("│ API  │ │ Worker  │");
+    expect(layers("Browser\nAuth | Masking | Reports")).toContain("│ Masking │");
+  });
+
+  it("flowchart: a long arrow's label is by the box it leaves", () => {
+    const art = flowchart("Request -> Cache hit?\nCache hit? -> Return cached: yes\nCache hit? -> Query DB: no\nQuery DB -> Store in cache -> Return cached");
+    expect(art).toMatch(/│ no +│ yes/);
+  });
+
+  it("warn about arrows the diagrams don't read, and trees indented unevenly", () => {
+    expect(diagramWarnings("sequence", "A => B: hi")[0]).toContain("“=>” isn't an arrow");
+    expect(diagramWarnings("flow", "A --> B")[0]).toContain("“-->” isn't an arrow");
+    expect(diagramWarnings("sequence", "A -> B: x\nB ..> A: y\nparticipant C")).toEqual([]);
+    expect(diagramWarnings("flow", "Lonely box")).toEqual([]);
+    expect(diagramWarnings("tree", "root\n\ta\n   b")[0]).toContain("indented 3 spaces");
+    expect(diagramWarnings("tree", "root\n  a\n    b\n  c")).toEqual([]);
+  });
+});
