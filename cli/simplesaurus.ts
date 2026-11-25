@@ -23,6 +23,7 @@ import { ORG_KIND, orgCitation, orgText } from "../src/org-cite";
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
 import { STYLES, type CitationStyle } from "../src/citestyle";
 import { TARGETS, compatFor, type Target } from "../src/format/targets";
+import { plainArt } from "../src/diagrams/ascii";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import {
@@ -84,12 +85,14 @@ DOCUMENTS
                                          lists, headings to level 3, ☐ ☑)
 
 DIAGRAMS (box-drawing art, editable in the app)
-  simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading"]]
+  simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading"]] [--art [--ascii]]
       kinds: ${KINDS.map((k) => k.kind).join(", ")} (bar and line are charts).
       Source from stdin or --file. --caption makes it a numbered figure,
       referred to in text as [[fig:<id>]].
       Prints the Markdown to paste; with --into, appends it to the document
       (with --section, to the end of that section).
+      --art: print the drawing alone (no fence, no hidden source), to show in
+      a chat or a terminal; add --ascii for . ' - | > in place of lines.
   simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
   simplesaurus diagram --redraw <doc> [--force]
                                          Redraw a document's diagrams from their
@@ -940,6 +943,11 @@ async function main() {
         markdown = markdown.replace(fence, `${fence}\n\n${diagramCaption(figId, flag("caption")!)}`);
       }
       for (const w of diagramWarnings(kind, source)) process.stderr.write(`warning: ${w}\n`);
+      // The drawing alone, for a chat or a terminal: nothing to edit later.
+      if (has("art")) {
+        if (flag("into") || flag("caption")) fail("--art prints the drawing alone: leave out --into and --caption");
+        return void process.stdout.write((has("ascii") ? plainArt(art) : art) + "\n");
+      }
       if (flag("into")) {
         const doc = resolveDoc(flag("into"), true);
         const md = fs.readFileSync(doc.file, "utf8");

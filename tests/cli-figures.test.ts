@@ -1,8 +1,8 @@
 // Figures from the command line, run as agents run it, against a library in
 // a temporary folder: an old file (details in the body) is read and saved in
 // the new form (details at the end, tied to captions by key); captions
-// edited by the command keep their figure; check, list and tie; and the
-// Pandoc/Quarto export.
+// edited by the command keep their figure; check, list and tie; the
+// Pandoc/Quarto export; and a diagram drawn alone (--art).
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
@@ -116,5 +116,22 @@ describe("figures from the command line", () => {
     );
     // Without --pandoc, as before.
     expect(run("", "export", "report", "--style", "apa").out).toContain(`![Latency](${IMG})\n\n*Figure 1.* Latency by size. From *Valkey*, Linux Foundation (2024)[^valkey].`);
+  });
+});
+
+describe("diagram --art", () => {
+  it("prints the drawing alone, for a chat or a terminal, with plain characters on asking", () => {
+    const { run } = library({});
+    const r = run("A -> B", "diagram", "flow", "--art");
+    expect(r.code).toBe(0);
+    expect(r.out).toBe("┌───┐\n│ A │\n└─┬─┘\n  │\n  ▼\n┌───┐\n│ B │\n└───┘\n");
+    expect(run("A -> B", "diagram", "flow", "--art", "--ascii").out).toBe(".---.\n| A |\n'-.-'\n  |\n  v\n.---.\n| B |\n'---'\n");
+  });
+
+  it("refuses to go into a document, which needs the hidden source", () => {
+    const { run } = library({ "report.md": "# Report\n" });
+    const r = run("A -> B", "diagram", "flow", "--art", "--into", "report");
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("--art prints the drawing alone");
   });
 });
