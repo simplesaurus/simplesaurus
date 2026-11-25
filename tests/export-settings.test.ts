@@ -96,3 +96,42 @@ describe("Pandoc or Quarto figures", () => {
     expect(q(".export-preview").textContent).toContain("PANDOC");
   });
 });
+
+describe("For: Markdown's target", () => {
+  const pick = (q: <T extends HTMLElement>(sel: string) => T, t: string) => {
+    const sel = q<HTMLSelectElement>(".export-target-select");
+    sel.value = t;
+    sel.dispatchEvent(new Event("change"));
+  };
+
+  it("sets the target's settings, and the preview follows", () => {
+    const { q } = open();
+    expect(q(".export-preview").textContent).toContain("┌──┐");
+    pick(q, "discord");
+    expect(q<HTMLInputElement>(".export-plain-input").checked).toBe(true);
+    expect(q(".export-preview").textContent).toContain(".--.");
+    expect(q(".export-target-hint").textContent).toContain("2,000 characters");
+  });
+
+  it("shows only the settings that would change this document", () => {
+    const { q } = open();
+    expect(q(".export-plain").hidden).toBe(false);
+    expect(q(".export-tables").hidden).toBe(true);
+    expect(q(".export-maths").hidden).toBe(true);
+  });
+
+  it("keeps Obsidian chosen, though its settings are Standard Markdown's", () => {
+    const { q } = open();
+    pick(q, "obsidian");
+    expect(q<HTMLSelectElement>(".export-target-select").value).toBe("obsidian");
+  });
+
+  it("says the settings are your own once one is changed", () => {
+    const { q } = open();
+    pick(q, "confluence");
+    const box = q<HTMLInputElement>(".export-plain-input");
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    expect(q<HTMLSelectElement>(".export-target-select").value).toBe("custom");
+  });
+});

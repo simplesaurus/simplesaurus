@@ -19,14 +19,18 @@ import { mayHaveMaths } from "./format/maths";
 import { exportMaths } from "./maths-render";
 import { toast, openOverlay, fromHtml, onPress } from "./ui";
 import { isLocal } from "./local-images";
-import { plainDiagrams } from "./diagrams/ascii";
+import { COMPAT_KEYS, TARGETS, applies, compatFor, forTarget, targetOf, type Compat, type Target } from "./format/targets";
 
 export { PRESETS };
 
 export type ExportFormat = "markdown" | "simplesaurus" | "html" | "pdf";
 
-export interface ExportOptions {
+/** With Markdown's settings for where it's going (format/targets.ts). */
+export interface ExportOptions extends Compat {
   format: ExportFormat;
+  /** Markdown: the target last chosen in For (Obsidian and Standard
+   *  Markdown have the same settings, so the settings can't say which). */
+  target?: Target;
   style: CitationStyle;
   /** Pending suggestions: as before them, or applied. */
   suggestions: "original" | "accepted";
@@ -40,12 +44,6 @@ export interface ExportOptions {
   /** Markdown: images from this computer written into the text (base64),
    *  so the file works on its own. HTML and PDF always have them. */
   embedImages: boolean;
-  /** Markdown: diagrams drawn with . ' - | > instead of box-drawing
-   *  characters, which some sites' code fonts lack (diagrams/ascii.ts). */
-  plainDiagrams: boolean;
-  /** Markdown: figures and references to them as Pandoc and Quarto write
-   *  them (figures.ts pandocFigures), as `export --pandoc` does. */
-  pandoc: boolean;
 }
 
 export type Paper = "document" | "a4" | "a4-landscape" | "a4-book" | "letter" | "trade" | "a5";
@@ -140,12 +138,30 @@ const FORMATS: { id: ExportFormat; name: string; hint: string; ext: string; mime
   { id: "pdf", name: "PDF", hint: "Download it as a file, or print it.", ext: "pdf", mime: "application/pdf" },
 ];
 
+/** Markdown's settings for where it's going, each with its tick box's class. */
+const COMPAT: Record<keyof Compat, { cls: string; name: string; hint: string }> = {
+  pandoc: { cls: "export-pandoc", name: "Pandoc or Quarto figures", hint: "{#fig-id} on each, references as @fig-id" },
+  plainDiagrams: { cls: "export-plain", name: "Diagrams in plain characters", hint: ". ' - | &gt; for lines some code fonts lack" },
+  tablesAsLists: { cls: "export-tables", name: "Tables as lists", hint: "" },
+  footnotesAsList: { cls: "export-notes", name: "References as a list", hint: "at the end, in place of footnotes" },
+  mathsAsCode: { cls: "export-maths", name: "Maths as code", hint: "" },
+  imagesAsLinks: { cls: "export-links", name: "Images as links", hint: "" },
+  shallowHeadings: { cls: "export-headings", name: "Headings to level 3", hint: "deeper ones bold; no horizontal lines" },
+  plainTasks: { cls: "export-tasks", name: "Tick boxes as ☐ and ☑", hint: "" },
+  noFrontMatter: { cls: "export-front", name: "Leave out the properties (front matter)", hint: "" },
+};
+
 // Markdown's own settings. Each format's own settings come first in the
 // Settings panel, above the shared ones: lower down, people didn't scroll to find them.
+// "For" picks the settings a target needs; each can still be changed, and
+// only those that would change this document are shown.
 const MARKDOWN_OPTIONS = `
   <div class="export-md">
-    <label class="check export-pandoc"><input type="checkbox" class="export-pandoc-input"><span>Pandoc or Quarto figures<small>(each figure marked {#fig-id} and references written @fig-id, which Quarto numbers as "Figure N")</small></span></label>
-    <label class="check export-plain"><input type="checkbox" class="export-plain-input"><span>Diagrams in plain characters<small>(. ' - | &gt; instead of lines and arrows, for Confluence and other sites whose code font doesn't line them up)</small></span></label>
+    <label class="field export-target">For
+      <select class="export-target-select">${TARGETS.map((t) => `<option value="${t.id}">${t.name}</option>`).join("")}<option value="custom" hidden>Your own settings</option></select>
+    </label>
+    <p class="export-target-hint"></p>
+    ${COMPAT_KEYS.map((k) => `<label class="check ${COMPAT[k].cls}"><input type="checkbox" class="${COMPAT[k].cls}-input" data-key="${k}"><span>${COMPAT[k].name}${COMPAT[k].hint ? `<small>${COMPAT[k].hint}</small>` : ""}</span></label>`).join("")}
     <div class="export-images" hidden>
       <p class="export-images-warning"></p>
       <label class="check"><input type="checkbox" class="export-embed-input"><span>Embed images in the text<small class="export-embed-size"></small></span></label>
@@ -163,7 +179,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   }
   // Pandoc or Quarto was a format of its own: a choice remembered from then is Markdown with the option on.
   if ((remembered.format as string) === "pandoc") remembered = { ...remembered, format: "markdown", pandoc: true };
-  const o: ExportOptions = { format: "markdown", style: defaults.style, suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, plainDiagrams: false, pandoc: false, ...remembered, paper: "document" };
+  const o: ExportOptions = { format: "markdown", style: defaults.style, suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...compatFor("standard"), ...remembered, paper: "document" };
   if (!FORMATS.some((f) => f.id === o.format)) o.format = "markdown";
   if (!PRESETS.some((p) => p.id === o.preset)) o.preset = "simplesaurus";
   if (!src.paged) o.pageBreaks = false;
@@ -242,8 +258,10 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   // and into Markdown when asked.
   const first = src.markdown(effective());
   const linked = src.doc ? localImages(first) : [];
-  // Diagrams (or trees) drawn with lines: the plain-characters option.
-  const drawn = plainDiagrams(first) !== first;
+  // The settings that would change this document; the others are hidden.
+  const plain = src.markdown({ ...effective(), pandoc: false });
+  const shown = applies(plain);
+  if (src.markdown({ ...effective(), pandoc: true }) === plain) shown.delete("pandoc");
   let images: Awaited<ReturnType<typeof readImages>> | null = null;
   // Maths, drawn by KaTeX with its fonts written into the page: loaded once,
   // for a document with maths (till then the preview shows its TeX).
@@ -254,8 +272,8 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     if (o.format === "simplesaurus") return src.file();
     const md = src.markdown(effective());
     if (o.format === "markdown") {
-      const text = o.plainDiagrams ? plainDiagrams(md) : md;
-      return images && o.embedImages ? embedImages(text, images.data) : text;
+      const text = forTarget(md, o, { authorDate: isAuthorDate(o.style) });
+      return images && o.embedImages && !o.imagesAsLinks ? embedImages(text, images.data) : text;
     }
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown.
@@ -285,12 +303,17 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     // what writing them into the text would add.
     const n = linked.length;
     $(".export-md").hidden = o.format !== "markdown";
-    $<HTMLInputElement>(".export-pandoc-input").checked = o.pandoc;
-    $(".export-images").hidden = !n;
+    const target: Target | "custom" = o.target && targetOf(o) === targetOf(compatFor(o.target)) ? o.target : (targetOf(o) ?? "custom");
+    $<HTMLSelectElement>(".export-target-select").value = target;
+    $(".export-target-hint").textContent = target === "custom" ? "Settings of your own choosing." : TARGETS.find((t) => t.id === target)!.hint;
+    for (const k of COMPAT_KEYS) {
+      // One that's on stays shown, so it can be turned off.
+      $(`.${COMPAT[k].cls}`).hidden = !shown.has(k) && !o[k];
+      $<HTMLInputElement>(`.${COMPAT[k].cls}-input`).checked = o[k];
+    }
+    $(".export-images").hidden = !n || o.imagesAsLinks;
     $(".export-images-warning").textContent = `This document has ${n === 1 ? "an image" : `${n} images`} from this computer. As links, ${n === 1 ? "it shows" : "they show"} only where the images folder goes with the file.`;
     $<HTMLInputElement>(".export-embed-input").checked = o.embedImages;
-    $(".export-plain").hidden = !drawn;
-    $<HTMLInputElement>(".export-plain-input").checked = o.plainDiagrams;
     $(".export-embed-size").textContent = !images
       ? "(working out the size…)"
       : `(adds about ${sizeText(embeddedSize(images.bytes, images.data.size))} of text${images.missing ? `; ${images.missing} couldn't be read and stay${images.missing === 1 ? "s" : ""} a link` : ""})`;
@@ -305,7 +328,8 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     if (rendered) frame.srcdoc = text;
     else pre.textContent = text;
     $(".export-preview-title").textContent = rendered ? `Preview: the ${f.name === "PDF" ? "page to print" : "web page"}` : "Preview: the file's text";
-    size.textContent = `${text.length.toLocaleString()} characters`;
+    // Discord: a message holds 2,000 characters (4,000 with Nitro).
+    size.textContent = `${text.length.toLocaleString()} characters${o.format === "markdown" && target === "discord" && text.length > 2000 ? ": more than one Discord message" : ""}`;
     copyBtn.hidden = o.format === "pdf";
     copyBtn.textContent = o.format === "html" ? "Copy HTML" : "Copy";
     // PDF: Download PDF (straight to a file) or Print… (the print dialog).
@@ -335,8 +359,14 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   sugSel.addEventListener("change", () => ((o.suggestions = sugSel.value as ExportOptions["suggestions"]), refresh()));
   breaks.addEventListener("change", () => ((o.pageBreaks = breaks.checked), refresh()));
   $<HTMLInputElement>(".export-embed-input").addEventListener("change", (e) => ((o.embedImages = (e.target as HTMLInputElement).checked), refresh()));
-  $<HTMLInputElement>(".export-plain-input").addEventListener("change", (e) => ((o.plainDiagrams = (e.target as HTMLInputElement).checked), refresh()));
-  $<HTMLInputElement>(".export-pandoc-input").addEventListener("change", (e) => ((o.pandoc = (e.target as HTMLInputElement).checked), refresh()));
+  dialog.querySelectorAll<HTMLInputElement>(".export-md input[data-key]").forEach((box) =>
+    box.addEventListener("change", () => ((o[box.dataset.key as keyof Compat] = box.checked), refresh())),
+  );
+  $<HTMLSelectElement>(".export-target-select").addEventListener("change", (e) => {
+    const t = (e.target as HTMLSelectElement).value;
+    if (t !== "custom") Object.assign(o, compatFor(t as Target), { target: t });
+    refresh();
+  });
 
   copyBtn.addEventListener("click", async () => {
     await reading;

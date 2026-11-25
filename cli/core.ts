@@ -9,7 +9,7 @@ import { render, type DiagramKind } from "../src/diagrams/render";
 import { figureProblems, figuresToEnd, pandocFigures, renumberFigures } from "../src/figures";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
-import { plainDiagrams } from "../src/diagrams/ascii";
+import { forTarget, type Compat } from "../src/format/targets";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
@@ -352,7 +352,8 @@ export function setArchive(md: string, url: string, copy: string): string {
  *  suggestions not applied, in-text citations written out in `style`.
  *  `pandoc`: figures and references to them as Pandoc and Quarto write
  *  them (figures.ts pandocFigures). */
-export function exportMarkdown(md: string, style: CitationStyle, o: { pandoc?: boolean; ascii?: boolean } = {}): string {
+/** Clean Markdown with citations in `style`, for its target (`o`: format/targets.ts). */
+export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Compat> = {}): string {
   let out = o.pandoc ? pandocFigures(figuresToEnd(md)) : md;
   if (isAuthorDate(style)) {
     const defs = entries(md);
@@ -379,7 +380,7 @@ export function exportMarkdown(md: string, style: CitationStyle, o: { pandoc?: b
       out = out.replace(re, (_m, a: string, y: string, b: string) => `${a}${y}${y === "n.d." ? "-" : ""}${letter[2]}${b}`);
     }
   }
-  return o.ascii ? plainDiagrams(cleanMarkdown(out)) : cleanMarkdown(out);
+  return forTarget(cleanMarkdown(out), o, { authorDate: isAuthorDate(style) });
 }
 
 // ----------------------------------------------------------------- tree

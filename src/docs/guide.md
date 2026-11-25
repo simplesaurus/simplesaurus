@@ -511,9 +511,24 @@ The layout button in the top bar sets the document's layout. The file stores it 
 | HTML | A standalone web page in one file, with styles, made from the clean Markdown. It keeps the style's opening: a title block or coloured banner, with the details line under it. |
 | PDF | The pages as previewed. On Linux, **Download PDF** saves them to a file you choose, at the document's paper size. On other systems it opens the print dialog. **Print…** opens the print dialog, for a printer or its Save as PDF. |
 
-Markdown settings (at the top of Settings when Markdown is chosen):
+Markdown settings (at the top of Settings when Markdown is chosen). **For** says where the Markdown is going and sets the tick boxes it needs; you can change any of them after, and **For** then says *Your own settings*. Only the tick boxes that would change this document are shown.
 
-- **Pandoc or Quarto figures:** figures in Quarto's cross-reference form: each image figure is `![caption](image){#fig-id}`, a diagram figure is a `::: {#fig-id}` block holding the drawing with its caption last, and a reference to a figure is `@fig-id`. Quarto numbers them and writes "Figure N" for each reference. Pandoc on its own makes the figures and captions but reads `@fig-id` as a citation. Citations are the same footnotes either way.
+| For | Sets |
+| --- | --- |
+| Standard Markdown | Nothing: GitHub, GitLab, VS Code and most Markdown tools read it all. |
+| Obsidian | Nothing: Obsidian reads footnotes, maths, tables, front matter, wikilinks and callouts. |
+| Confluence | Diagrams in plain characters, References as a list, Maths as code, Images as links, Leave out the properties. For `sj page-create`, or pasting. |
+| Discord | Those, and Tables as lists, Headings to level 3 and Tick boxes as ☐ and ☑: a Discord message shows none of those. The size above the preview says when it's more than one message (2,000 characters). |
+| Pandoc or Quarto | Pandoc or Quarto figures. |
+
+- **Tables as lists:** each row is a list item: with two columns, `**first**: second`; with more, each cell after the first is named by its column.
+- **References as a list:** the footnotes become a **References** list at the end. With numbered footnotes, a citation is `[1]` and the list is numbered in order of first citing; in an author-date style the in-text citation stays, the marker goes, and the list is alphabetical.
+- **Maths as code:** `$…$` becomes inline code, TeX and all, and a `$$` block a `latex` code block.
+- **Images as links:** an image on the Internet becomes a link to it; one from this computer becomes `[Image: its description]`.
+- **Headings to level 3:** level 4 to 6 headings become bold lines, and horizontal lines are left out.
+- **Tick boxes as ☐ and ☑:** a task list's `[ ]` and `[x]`.
+- **Leave out the properties:** the front matter at the top.
+- **Pandoc or Quarto figures** (when the document has figures): figures in Quarto's cross-reference form: each image figure is `![caption](image){#fig-id}`, a diagram figure is a `::: {#fig-id}` block holding the drawing with its caption last, and a reference to a figure is `@fig-id`. Quarto numbers them and writes "Figure N" for each reference. Pandoc on its own makes the figures and captions but reads `@fig-id` as a citation. Citations are the same footnotes either way.
 - **Diagrams in plain characters** (when the document has a diagram): draws diagrams and trees with `. ' - | >` instead of lines and arrows. Turn it on for Confluence, and other sites whose code font lacks the line characters: there they come from another font of a different width, so a line with many of them ends short and the columns after it don't line up. Each character is swapped for one, so the layout stays the same.
 - **Embed images in the text** (when the document has images from this computer): section 4.6.
 
@@ -741,7 +756,7 @@ Links between documents are kept working when a document's path changes: `move`,
 | `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |
 | `simplesaurus open <doc>` | Show the document in the app by writing `.simplesaurus-open`. Says whether it is on screen. If the app isn't running, it says so with exit status 2. The document opens when the app next starts. |
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
-| `simplesaurus export <doc> [--style S] [--pandoc] [--ascii]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--pandoc` gives the Pandoc or Quarto Markdown format of section 14. `--ascii` draws diagrams in plain characters, for Confluence (section 14). |
+| `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds Pandoc or Quarto figures and `--ascii` diagrams in plain characters to any of them. |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
 
 ### 22.3 Long documents

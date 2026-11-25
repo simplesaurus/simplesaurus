@@ -22,6 +22,7 @@ import { pinOrgVersion } from "./org-source";
 import { ORG_KIND, orgCitation, orgText } from "../src/org-cite";
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
 import { STYLES, type CitationStyle } from "../src/citestyle";
+import { TARGETS, compatFor, type Target } from "../src/format/targets";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import {
@@ -65,7 +66,7 @@ DOCUMENTS
                                          says whether it is on screen (exit 2 if
                                          the app isn't running)
   simplesaurus delete <doc>                 Move a document to the library's .trash
-  simplesaurus export <doc> [--style S] [--pandoc] [--ascii]
+  simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii]
                                          Clean Markdown for other tools: no
                                          Simplesaurus metadata, in-text citations.
                                          --pandoc: figures in Quarto's cross-
@@ -74,7 +75,13 @@ DOCUMENTS
                                          references as @fig-id (Quarto numbers
                                          them; citations stay footnotes)
                                          --ascii: diagrams drawn with . ' - | >,
-                                         which line up in Confluence's code font
+                                         which line up in Confluence's code font.
+                                         --for: what the Markdown is for, as the
+                                         Export window's For: ${TARGETS.map((t) => t.id).join(", ")}
+                                         (confluence: plain diagrams, references
+                                         as a list, maths as code, images as
+                                         links; discord: those, and tables as
+                                         lists, headings to level 3, ☐ ☑)
 
 DIAGRAMS (box-drawing art, editable in the app)
   simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading"]]
@@ -895,8 +902,14 @@ async function main() {
       return console.log(`Moved ${doc.id} to the trash (restore it from the trash icon on Simplesaurus's home page)`);
     }
 
-    case "export":
-      return void process.stdout.write(exportMarkdown(fs.readFileSync(resolveDoc(rest[0]).file, "utf8"), citationStyle(), { pandoc: has("pandoc"), ascii: has("ascii") }));
+    case "export": {
+      const target = flag("for");
+      if (target !== undefined && !TARGETS.some((t) => t.id === target)) throw new Error(`--for takes ${TARGETS.map((t) => t.id).join(", ")}`);
+      const compat = { ...(target ? compatFor(target as Target) : {}) };
+      if (has("pandoc")) compat.pandoc = true;
+      if (has("ascii")) compat.plainDiagrams = true;
+      return void process.stdout.write(exportMarkdown(fs.readFileSync(resolveDoc(rest[0]).file, "utf8"), citationStyle(), compat));
+    }
 
     case "diagram": {
       if (flag("redraw")) {

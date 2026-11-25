@@ -1547,6 +1547,7 @@ body::before {
 .export-heading { font-size: 13px; color: var(--muted); }
 .export-nothing { margin: 0; font-size: 13px; color: var(--muted); }
 .export-md { display: grid; gap: 10px; }
+.export-target-hint { margin: -4px 0 2px; font-size: 12px; color: var(--muted); }
 .export-md[hidden] { display: none; }
 .export-options fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
 .export-options legend, .export-options .field { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
