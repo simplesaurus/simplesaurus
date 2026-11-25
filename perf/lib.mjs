@@ -5,7 +5,10 @@ import { chromium, webkit } from "playwright-core";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const GUIDE = fs.readFileSync(fileURLToPath(new URL("../src/docs/guide.md", import.meta.url)), "utf8");
+/** The long document the checks open: a copy of the guide as it was on
+ *  2026-11-25 (15,000 words), kept as it is so that a longer guide doesn't
+ *  read as slower code. */
+export const GUIDE = fs.readFileSync(fileURLToPath(new URL("./long-doc.md", import.meta.url)), "utf8");
 
 /** A long document full of maths (`n` sections): each has a paragraph
  *  with three formulas in it (and a price, which isn't maths) and a block

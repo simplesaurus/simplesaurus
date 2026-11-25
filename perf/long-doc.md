@@ -1,0 +1,880 @@
+# Simplesaurus documentation
+
+Reference for Simplesaurus: the editor, what it stores where, and all commands of the `simplesaurus` command-line tool. This document is read-only and built into the app. Open it from its card at the end of the documents list, the **Docs** button on the home page, or **F1**.
+
+## 1. Overview
+
+Simplesaurus is a Markdown editor with a word-processor interface. There is no source view. You edit the formatted document, and Simplesaurus saves it as CommonMark with the GitHub extensions: tables, task lists, strikethrough and footnotes.
+
+```text
+┌───────────────────────────────────────────────┐
+│ Simplesaurus app and the simplesaurus command │
+└───────────────────────┬───────────────────────┘
+                        │
+                        ▼
+┌───────────────────────────────────────────────┐
+│     Library folder: plain Markdown files      │
+└───────────────────────┬───────────────────────┘
+                        │
+                        ▼
+┌───────────────────────────────────────────────┐
+│      Any Markdown viewer or text editor       │
+└───────────────────────────────────────────────┘
+```
+
+These rules apply throughout:
+
+1. **A document is one `.md` file.** Its text, notes, suggestions and citations are all in it. There is no database; the hidden folders in the library (section 2.1) hold attachments, images, history and records the app can rebuild.
+2. **Files read correctly anywhere.** Simplesaurus keeps its own data in HTML comments, which GitHub, VS Code, Obsidian and other Markdown viewers don't display. Notes from Obsidian open and save without changes to their front matter, links or callouts (section 20.1).
+3. **The folder is the source of truth.** The app watches the library folder and shows changes made by other programs, including the `simplesaurus` command.
+
+## 2. The library
+
+### 2.1 Location and layout
+
+```text
+~/Simplesaurus/
+├── my-report.md
+├── notes.md
+├── Templates/
+│   └── spike-report.md
+├── .trash/
+└── .simplesaurus-open
+```
+
+| Path | Contents |
+| --- | --- |
+| `<library>/*.md`, `<library>/<folder>/*.md` | Documents, in folders up to eight deep. Hidden folders are skipped. |
+| `<library>/Templates/*.md` | Templates. |
+| `<library>/.trash/` | Deleted documents, templates and folders, until restored or deleted for good in the app. `.index.json` records where each came from. |
+| `<library>/.simplesaurus-open` | A request from `simplesaurus open`. The app opens the named document and removes the file. |
+| `<library>/.attachments/` | Attached files and the text read from each (section 6). |
+| `<folder>/images/` | Images from this computer, beside the documents that use them (section 4.6). |
+| `<library>/.simplesaurus/` | Version history (section 16), and the organisation's shared folder's history and clashes (section 17). |
+| `<library>/.simplesaurus-pages/` | Where each document's pages start, for `simplesaurus pages`. Rebuilt whenever the document is laid out on pages. |
+
+The library defaults to `Simplesaurus` in your Documents folder (set by `XDG_DOCUMENTS_DIR`), or `~/Simplesaurus` without one. Change it in **Settings → General**. This doesn't move any files.
+
+### 2.2 File names
+
+A document's file name is made from its title:
+
+- **The title** is the first level-1 heading (`# `). Without one, it is the first non-empty line, minus any leading `#`.
+- **The name** is the title in lower case, with each run of characters other than letters and digits replaced by one `-`. It is cut to 60 characters. "Spike: Redis vs. Valkey!" becomes `spike-redis-vs-valkey.md`. A title with no letters or digits gives `untitled.md`.
+- **Clashes** get a number: `notes.md`, `notes-2.md`, `notes-3.md`.
+- **Renaming.** A save that changes the title writes the file, then renames it to match.
+- **Ids.** A document's id is its path in the library: `notes.md`, or `2026/notes.md` in a folder. A template's id is `Templates/<name>`.
+
+### 2.3 Templates
+
+A template is an ordinary document in `Templates/`. A document made from a template gets a copy of its text, with each `{{date}}` replaced by today's local date (`YYYY-MM-DD`). **Save as template** copies a document into `Templates/` without filling in `{{date}}`.
+
+Simplesaurus has 25 built-in templates in three groups:
+
+| Group | Templates |
+| --- | --- |
+| Study | Essay, Literature review, Lab report, Research proposal, Case study, Reflection, Lecture notes, Reading notes |
+| Work | Memo, Project plan, Meeting notes, Status report, Options shortlist, Decision record, Retrospective, Product requirements, Investigation, How-to or runbook |
+| Engineering | Design proposal, Spike report, Code review or audit, Explainer, Incident postmortem, Merge request, Jira ticket |
+
+- **Updates.** Built-in templates are added to every library. A newer version replaces a built-in you have not edited. Edited built-ins are not replaced, and removed ones are not added back. `Templates/.builtin` records which built-ins a library has received.
+- **Template details.** A hidden line under a built-in's title gives its name: `<!-- simplesaurus:template name="Essay" category="Study" -->`. Documents made from the template don't get this line. A template without it is listed under **Your templates** by its title.
+- **Writing guidance.** An italic paragraph under each heading says what to write in that section. The one under the title says what the template is and is not for. The template gallery shows its first sentence. Replace guidance as you write. `simplesaurus check` reports any guidance left in.
+- **Optional sections.** Their guidance starts "Optional:" and says when they apply. When they don't, delete the section and its guidance.
+- **Unknowns.** Where only a person knows the answer, write `[NEEDS INPUT: what is needed]` instead of guessing. `simplesaurus check` lists each one until it is replaced.
+
+### 2.4 The home page
+
+- **Start a new document** shows Blank document, four templates and **All templates**. The four are those you used most recently, then your own, then Essay, Lecture notes, Meeting notes, Memo, Project plan and Design proposal.
+- **All templates** opens a gallery with a search box, grouped into Your templates, Study, Work and Engineering. Each card shows a thumbnail of the first 1,500 characters and what the template is for. **Edit** opens the template.
+- **Documents** lists every document, with this documentation's card last. The menu beside the heading sets the order, and the date on each card matches it:
+  - **Last edited**: file modification time.
+  - **Last opened**: when you last opened it in Simplesaurus. Documents never opened go last.
+  - **Created**: file creation time, or modification time if the filesystem doesn't record creation.
+- **Folders** are tabs along the top of the document list. The first row is **All files**, **New** and the library's top-level folders. Each tab shows how many documents it holds.
+- **New** holds documents in no folder, which on disk are at the top of the library.
+- **Choosing a folder** adds a row for its subfolders, starting with **All of** that folder, which shows everything inside it. **+** at the end of the last row makes a folder there.
+- **New documents** go in the chosen folder, or in **New** if none is chosen. The choice is remembered. A card shows its folder name when you are viewing a different folder.
+- **Moving a document:** drag its card onto a folder's tab, or use **Move to…** in its menu (**⋮** or right-click the card). **Move to…** lists New and every folder. Drop on **New** to take it out of all folders, or on **All of 2026** to put it in 2026 itself.
+- **While dragging**, hold the card near the top or bottom of the window to scroll. Hold it over a folder's tab for about a second to open that folder and drop into a subfolder.
+- **Rename** and **Delete** a folder by right-clicking its tab, or with **⋯** on the chosen one. Deleting asks first, then moves the folder and its contents to the trash.
+- **Links** to a document from other documents keep working when it moves or its folder is renamed (section 4.3).
+- Folders are ordinary folders in the library, up to eight deep. Hidden ones (starting with `.`) and `Templates` aren't shown.
+- **Trash.** Deleted documents, templates and folders go to the trash. Open it from the bin at the bottom left of the home page, which shows a count. Each item shows where it came from and when it was deleted.
+- **Restore** puts an item back in its folder, and makes the folder again if it has gone. The item is renamed if its name is taken. **Delete for good** and **Empty trash** ask, then delete permanently.
+- On disk the trash is the library's `.trash` folder. `.trash/.index.json` records where each item came from. `simplesaurus delete` also writes it.
+- **Search** matches titles and an excerpt of each document's text, case-insensitively.
+- The list refreshes 250 ms after the library folder changes.
+
+## 3. Saving and outside changes
+
+```text
+┌────────┐               ┌─────────┐       ┌──────┐   ┌─────────┐
+│ Editor │               │ Backend │       │ Disk │   │ Watcher │
+└────┬───┘               └────┬────┘       └───┬──┘   └────┬────┘
+     ├──┐ typing stops        │                │           │
+     ├◀─┘                     │                │           │
+     │                        │                │           │
+     │        save_doc        │                │           │
+     ├───────────────────────▶┤                │           │
+     │                        │                │           │
+     │                        │  write, rename │           │
+     │                        ├───────────────▶┤           │
+     │                        │                │           │
+     │                        │                │  changed  │
+     │                        │                ├╌╌╌╌╌╌╌╌╌╌▶┤
+     │                        │                │           │
+     │                   library-changed       │           │
+     ├◀╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┤
+     │                        │                │           │
+┌────┴───┐               ┌────┴────┐       ┌───┴──┐   ┌────┴────┐
+│ Editor │               │ Backend │       │ Disk │   │ Watcher │
+└────────┘               └─────────┘       └──────┘   └─────────┘
+```
+
+- **Saving is automatic.** The document is saved as Markdown less than a second after you stop typing. **Ctrl+S** saves at once. Leaving or switching documents, or closing the window, saves any pending change first.
+- **Before writing**, Simplesaurus moves its hidden blocks (diagram sources, archived links, page layout) to the end of the file, so the body stays readable in other tools.
+- **Outside changes.** If the open document's file changes on disk and you have no unsaved edits, the editor reloads it at the same scroll position. It shows "Updated with changes made outside Simplesaurus". If you have unsaved edits, the outside change is merged with them: "Changes made outside Simplesaurus were merged with yours". Where both changed the same words, your text stays and the outside change shows as a suggestion, and the clashes open to resolve (section 17). Simplesaurus doesn't reload for its own saves. A save never writes over a change it hasn't seen: if the file changed after Simplesaurus last read or saved it, the change is merged in first, as above. If the file is renamed, moved or deleted outside Simplesaurus while the document is open (by an agent's new title, say), a bar says so and nothing is saved, so the document isn't made again under its old name. Find it on the home page, or press **Save it here again**.
+- **Deleting** (**⋮ → Move to trash**) moves the file to `.trash/`. **Restore** in the trash puts it back (section 2.4).
+
+## 4. Editing
+
+### 4.1 Blocks and formatting
+
+| To get | Type, or use |
+| --- | --- |
+| A block (heading, list, table, code, quote, maths, image, diagram) | **/** at the start of an empty line, or **+** beside a line |
+| Heading 1–6 | `#` to `######` and a space, or the block type menu in the formatting bar |
+| Bold, italic, strikethrough, inline code | **Ctrl+B**, **Ctrl+I**, the formatting bar, or `**…**`, `*…*`, `~~…~~`, `` `…` `` |
+| Bullet and numbered lists | `- `, `1. ` (task lists from the formatting bar) |
+| Quote | `> ` |
+| Emoji | `:` and a name, such as `:rocket:`. Saved as the Unicode character |
+
+- **Moving blocks:** drag the handle (⠿) to the left of a block.
+- **→** at the end of a paragraph leaves bold, italic, strikethrough, inline code or a suggested insertion. A grey underscore after the cursor shows that the next characters will be unformatted.
+- **Clicking below the last block** puts the cursor at the end of the document.
+- **Selected text** is marked in yellow, one highlighter stroke per line. This adds nothing to the document.
+- **Highlights from other editors** (`<mark>…</mark>`) are shown and kept unchanged. Simplesaurus has no tool for adding them.
+- **Code blocks** are plain text with syntax colouring; formatting doesn't apply inside them.
+
+### 4.2 Tables
+
+| Key | In a table |
+| --- | --- |
+| Enter | Move to the cell below; in the last row, add a row |
+| Tab / Shift+Tab | Next / previous cell; in the last cell, add a row |
+| Ctrl+Enter | Leave the table for a new paragraph after it |
+
+Right-click a cell to insert rows and columns, delete them, align a column, or delete the table. Drag the handles beside a row or above a column to reorder.
+
+### 4.3 Links
+
+- **Images** are ordinary Markdown images. Their alt text is kept unchanged. Add images from this computer as in section 4.6, and images from a source as figures (section 8).
+- **Pasting a web address** makes a link.
+- **A plain-text web address** gets a dashed underline. Resting on it offers:
+  - **Make link**.
+  - **Use page title**: fetches the page's title as the link text.
+  - **Make all N links**: links every plain-text address in the document. Shown when there is more than one.
+- **Resting on a link** for 450 ms opens its menu: open, copy, **Edit** (text and address separately), remove, **Archive**. Links open in your default browser.
+- **Archived links** get an archive icon and are listed in an *Archived links* section at the end of the document (section 12).
+- **Links between documents**, written as in Obsidian (`[[Name]]`, `[[folder/Name|shown text]]`, `[[Name#Heading]]`, `![[Name]]`, or `[text](folder/Name.md)` relative to the document), keep working when a document's path changes: moving it to another folder, renaming its folder, or a new title renaming its file. Simplesaurus rewrites the links in the other documents (and the moved document's own relative links), keeping the heading, shown text and style of each. A bare `[[Name]]` stays as it is while the name is still unique, and gets the folder path when it isn't. Links in code, in hidden comments and in the trash are left alone, as are links in the organisation's shared folder unless the moved document is in it. Simplesaurus doesn't follow these links when clicked yet.
+
+### 4.4 Read-only documents
+
+This documentation is read-only, and so are documents you can only view: in the organisation's shared folder with the view role, or opened as a viewer through a share link. They show a **Viewing** badge. Editing tools are hidden and typing is ignored. This documentation is not saved or spell-checked. **⋮ → Copy as Markdown** works.
+
+### 4.5 Word count
+
+The count under the title ("1,234 words") updates as you type. With text selected it shows "120 of 1,234 words". Click it or press **Ctrl+Shift+C** for the breakdown:
+
+- **Your text**: headings, paragraphs, lists, tables and captions. Each formula counts as one word, however long its TeX (section 4.7). Hidden metadata, diagram boxes and suggested deletions don't count; suggested additions do.
+- **In-text citations**: the words your citation style puts in the text, such as "(IBM, 2024)" in APA. Numbered styles add no words.
+- **Reference list**: the entries at the end.
+
+By default the count includes your text and in-text citations and leaves out the reference list, as most assignments do. Switch either on or off in the breakdown. The choice applies to every document.
+
+### 4.6 Images from this computer
+
+- **Adding.** Paste an image (a screenshot, say), drop an image file on the document, or choose **Image from this computer** in the formatting bar or the **/** menu.
+- **Where it's kept.** The image is copied into an `images` folder in the document's folder. The document links to it with a relative path, such as `![Survey results](images/survey-results-3fa9c1e2.png)`, so other Markdown apps show it too.
+- **The file name** is the image's name and a code from its content. The same image added twice is kept once.
+- **Types and size:** PNG, JPG, GIF, WebP, SVG, AVIF and BMP, up to 25 MB.
+- **Description.** An image is described by its file name, or "Pasted image". Right-click it and choose **Describe image…** to say what it shows. Screen readers, exports and agents read the description.
+- **Syncing.** The images sync and are kept in version history with the documents. In your organisation's shared folder (section 17), they reach everyone. An image whose file hasn't arrived yet shows its description in a dashed box.
+- **Moving a document** to another folder takes its images along, into that folder's `images` folder. The old copy is removed unless another document in the old folder, or one in the trash, still uses it. If the new folder already has a different image with the same name, the moved one gets a new name and the link is updated. `simplesaurus move` does the same.
+- An `images` folder with no documents in it isn't listed as a folder on the home page.
+- **Exporting.** HTML and PDF exports contain the images. A Markdown export links to them, and says so: the images show only where the `images` folder goes with the file. **Embed images in the text** writes them into the Markdown instead, and shows how much text that adds (about a third more than the images' size).
+
+### 4.7 Maths
+
+Maths is written in TeX between dollar signs, as in Obsidian and Pandoc, and drawn as you write.
+
+| To get | Type |
+| --- | --- |
+| Maths in a line | `$x^2 + y^2 = r^2$` |
+| A block of maths, shown on its own line | `$$` and **Enter** on an empty line, then the TeX; or **/** → *Maths*, or **Σ** in the formatting bar |
+| Maths displayed in a line | `$$E = mc^2$$` |
+| A dollar sign that's never maths | `\$` |
+
+- **Drawn until you edit it.** Maths shows drawn. Click it, or move the cursor into it with the arrow keys, and its TeX shows for editing; it's drawn again when the cursor leaves. In a block, the drawing stays under the TeX while you type. **Enter** in a block starts a new line; **Esc** or **Ctrl+Enter** leaves it.
+- **Prices aren't maths.** An opening `$` must have a character other than a space right after it, and a closing `$` a character other than a space right before it and no digit right after it (Pandoc's rule). So `It costs $5 and $10`, `$5–$10` and `USD$20` stay text, and are saved as you typed them. `$5$` is maths.
+- **TeX that can't be drawn** (a missing `}`, an unknown command) shows as its TeX with a dotted red underline. Rest the pointer on it to see why.
+- **In the file** it is saved exactly as written: `$…$` in the text, and a block as a `$$` line, the TeX, and a `$$` line. Obsidian, Pandoc and Quarto read the same maths. A code block marked `latex` stays a code block.
+- Maths is drawn with KaTeX, which comes with Simplesaurus and is loaded only when a document has maths. Most LaTeX maths commands work; see katex.org for the list.
+- **Screen readers** read a formula in the editor by its TeX; HTML and PDF exports also carry it as MathML.
+- **Elsewhere:** find and replace finds maths by its TeX. Spelling, grammar and the check for uncited claims skip it. HTML and PDF exports draw it (section 14). The home page shows its TeX.
+
+### 4.8 The minimap
+
+**⋮ → Show minimap**, or **Settings → General → Show a minimap**, shows a small picture of the whole document in a strip at the right of the window, beside the scrollbar. It is off until you turn it on, and stays on for every document until **⋮ → Hide minimap**.
+
+- **What it shows:** headings in dark type (their words where there is room), text as grey lines, code as grey boxes, figures, images and diagrams as blue boxes, and tables as outlined grids. A shaded box marks the part on screen.
+- **Marks** along its right edge: sentences flagged by **Check for uncited claims** while the check is on (red), notes (yellow), suggestions (green) and find results (blue).
+- **Moving:** click a point to go there, drag the box, or turn the mouse wheel over it.
+- **When it's hidden:** in a window too narrow to fit it beside the page (and the notes beside the page), in the book layout, and on a phone.
+- It is redrawn a moment after you stop typing, so it never slows typing. Screen readers skip it: it shows what the scrollbar does.
+
+## 5. Find and replace
+
+**Ctrl+F**, **Ctrl+H** or **Ctrl+Alt+F** opens the find bar over the document, with its replace field. **⇄** hides the replace field until you show it again. Selected text is searched for at once.
+
+- **Results:** matches are highlighted and counted ("2 of 7"). **Enter** goes to the next match, **Shift+Enter** to the previous one, and **Esc** closes the bar.
+- **Options**, remembered between documents:
+  - **Aa** matches case.
+  - **ab** matches whole words only.
+  - **.\*** searches by regular expression. The replacement can use `$1`, `$2` and `$&`.
+  - **≈ Fuzzy** ignores typos, accents and spelling variants: "recieve" finds "receive", "cafe" finds "café", "anonymisation" finds "anonymization". It allows one mistake per five letters, at most three, and ignores case even with **Aa** on. Two swapped letters count as one mistake. Words shorter than four letters must match exactly.
+- **Always, except with .\*:** curly and straight quotes and dashes match each other.
+- **Replace** changes the current match. **Replace all** changes every match, and one **Ctrl+Z** undoes it. In Suggesting mode, replacements become suggestions.
+- **Never matched or replaced:** citations and hidden metadata.
+
+## 6. Attachments
+
+Attach files such as an assignment brief, marking rubric or reading to a document. The **paperclip** at the bottom left of the document opens the attachments panel on the left. Its badge counts the document's attachments.
+
+- **Adding:** **Attach a file…**, **+**, or drop files on the open panel.
+- **The assignment brief** is the first file, or one named like a brief ("brief", "assignment", "task", "instructions"). The panel opens it first. **⋮ → Mark as the assignment brief** changes it.
+- **What shows:**
+  - **PDFs:** page by page, with text you can select and copy.
+  - **Word (.docx):** with its headings, lists and tables.
+  - **Images and text files:** as they are.
+  - **Anything else:** **Open in its app**.
+- **Switching and removing:** the list at the top of the panel switches between attachments. **⋮** renames one, opens it in its own app, or removes it from the document. A removed file stays in the library, in case another document uses it.
+- **Remembered:** if you left the panel open, it opens again with the document. Drag its right edge to resize it.
+- **Storage:** files up to 25 MB each are copied into the library's hidden `.attachments` folder. They sync and are kept in version history with your documents. A file attached twice is stored once.
+- **Attachment list:** a hidden block at the end of the document (`<!-- simplesaurus:attachments … -->`) lists its attachments. Exports leave it out.
+- **Text:** when a file is attached, its text is saved to `.attachments/<file>.txt`. Agents read it with `simplesaurus attachments <doc> --read`.
+- **Sharing:** people you share with can view the document's attachments and no other files.
+
+## 7. Citations and references
+
+Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` definition. Simplesaurus shows the definitions as a References list at the end of the document.
+
+- **Citing:** type `[^`, then pick an existing source, name a new one, or paste a web address or DOI to look it up.
+- **The citation window.** **Cite** in the top bar opens it. The citation goes at the cursor. Add a source in one of these ways:
+  - **Link or DOI:** Simplesaurus looks up the details.
+  - **Code on this computer:** choose a file and click a line. Shift-click another line for a range. If the file's git repository has a GitHub or GitLab remote, including self-hosted GitLab, the citation links to those lines at the current commit. The window warns if the lines have uncommitted changes or the commit isn't pushed. The link shows the committed version and works once the commit is pushed.
+  - **Organisation** (only when the library has an organisation's shared folder, section 17): pick a document in the shared folder, or search by title or path. The citation is to the document as it is now: if it has changes not yet in the folder's version history, they are recorded first, so everyone can open that version later. The reference reads `Lovelace, A. (2025). *Launch plan* [Organisation document]. Acme/plan.md (version 3f2a1c9)`: the person who made that version, its year, the title, and a link to the document from the one citing it, which works in Obsidian too and is kept working when either document moves or is renamed (section 4.3). Nothing is looked up or sent anywhere. Documents outside the shared folder can't be cited this way, because others reading your document couldn't open them. Citing a newer version of the same document adds a second reference.
+  - **By hand.**
+
+  Every detail is an editable field. The preview shows the citation in the text, in the chosen citation style, and its line in the references.
+- **The citations list.** The list icon at the bottom right of the window opens it: every source in numbered order, then the figures. It shares the right-hand side with an open source.
+  - **Sources:**
+    - **Click one** to open its edit window. **Cite** cites it at the cursor. **Open** shows the source in the panel, and **‹ Citations** returns to the list. **Remove** asks, then deletes the source and its citations in the text. Ctrl+Z undoes it.
+    - **Marked "Not cited yet"** when nothing in the text cites it.
+    - **The AI-writing result** shows next to each checked source (Settings → Local AI).
+  - **Check for uncited claims** underlines sentences that look like claims but cite nothing. It is the same as ⋮ → Check for uncited claims (section 7.2). While the check is on, it reads **Stop checking claims**.
+  - **Check all sources for AI** (only when Settings → Local AI → Source evaluator is on) checks each unchecked web source in turn, showing progress and results as they arrive. Press it again to stop, or to retry sources that couldn't be checked.
+  - **Figures:** **Refer** writes "Figure N" at the cursor. Click a figure to scroll to it.
+  - **+ New** adds a citation at the cursor. The box at the top filters the list.
+- **No duplicates.** A source appears once in the references, however often it's cited. Citing an address already listed cites the existing entry. This applies in the citation window (**Cite [^key] again**), when pasting after `[^`, and for a figure's credit. Addresses that differ only in `http`/`https`, `www.`, a trailing slash, tracking parameters (`utm_…`) or `doi.org` are the same source. Different lines of the same code file are different sources. `simplesaurus check` reports a source listed twice.
+- **Citations typed by hand.** Text like "(Smith, 2024)", "(Smith & Lee 2024, p. 3)", "Smith et al. (2024)" or, in numbered styles, "[3]", gets a wavy underline when its author and year match a source in the references. Click it and choose **Link it** to make the text a citation of that source, with its style, numbering and reference entry. If two sources share an author and year, pick one. **Leave as text** hides the underline for this session.
+- **Editing a citation:** **Edit** on a citation's hover card, or the pencil at the end of its reference, opens the citation window on its details. Changing the **key** renames it everywhere it's cited. An entry not written by Simplesaurus opens as text. **Edit as fields** switches to fields.
+- **Lookup:** Simplesaurus first sends a web address or DOI to Wikipedia's Citoid service, which returns author, date, title and publisher. If Citoid fails or is turned off, or the link isn't public (section 12), Simplesaurus fetches the page itself. It reads the page's `citation_*` tags (used by journals and scholarly sites), Dublin Core tags, Open Graph tags and title.
+- **In-text form:** the editor shows citations in the style chosen in **Settings → Citations**. The file stores only `[^key]`. A narrative citation adds `<!--cite: narrative-->` after it.
+
+| Style | Parenthetical | Narrative |
+| --- | --- | --- |
+| APA 7 | (Smith & Lee, 2024) | Smith and Lee (2024) |
+| Harvard | (Smith and Lee 2024) | Smith and Lee (2024) |
+| Chicago author-date | (Smith and Lee 2024) | Smith and Lee (2024) |
+| MLA 9 | (Smith and Lee) | Smith and Lee |
+| IEEE | [1] | [1] |
+| Numbered footnotes | text¹ | text¹ |
+
+- **Same author and year:** works are distinguished as 2024a, 2024b, in order of first citation.
+- **Checks:** a citation with no definition is underlined in red. A definition never cited is dimmed.
+- **Hovering a citation** for 450 ms shows its reference, its links (including any archived copy) and a switch between parenthetical and narrative.
+
+### 7.1 Reading a source beside the document
+
+**Open beside** on a citation's card, or the panel icon shown on hover at the end of a reference, opens the source in a panel right of the document. Drag the panel's left edge to resize it. The width is remembered. While the panel is open, the source's citations and its reference are highlighted.
+
+- **Live**, the default, shows the site itself in a browser view over the panel. Scripts run, links work, and you can sign in to sites such as GitLab and Jira. Sign-ins are remembered. The view is hidden while a menu or dialog is open. It isn't a frame, so sites that refuse to be framed still show.
+- **Copy** shows a copy of the page, loaded by this computer, with no scripts running. A clicked link loads in the panel, and **←** goes back. Ctrl+click opens the link in your browser. Sites you've signed in to in Live or a Simplesaurus window use that sign-in.
+- **Text** shows the text saved by `simplesaurus source add`, which is what an agent read and quoted. Without saved text, it shows the page's main text.
+- **Current / Archived** appears when the source has an archived copy, which shows the page as it was when cited.
+- **Private sources**, added with `--private` (such as Jira issues), open on their saved text. Choose **Live** to see the site itself.
+- **Open in your browser** (↗) and **Open in a Simplesaurus window** (the window button) open the current page, including one reached from a link in Live. PDFs and other files open in your browser.
+- **Neither Live nor the Simplesaurus window** can use Simplesaurus's functions. On Linux, pages in them that ask for the camera, microphone, location, notifications or similar are refused without a prompt, as in Simplesaurus's own window.
+- **In a shared document's browser view**, as a guest or on a phone, **Copy** shows the site itself in a frame. A site that refuses framing stays blank. Open it in a new tab. **Text** isn't offered.
+
+### 7.2 Claims without a source
+
+**⋮ → Check for uncited claims** underlines sentences that look like factual claims but have no citation or link:
+- **Figures:** percentages, sums of money, "3 times faster", "1 in 10".
+- **Attribution:** "studies show", "according to", "it is widely accepted".
+- **Superlatives:** "the fastest", "the most popular".
+- **History:** years a few back or more ("in 2018").
+- **Research language:** "has been shown to", "is linked to".
+
+The writer's own results ("we measured", "in our tests", "this change") aren't flagged, except when they credit someone else. A citation at the end of a paragraph covers the paragraph.
+
+Click an underlined sentence to see why it was flagged:
+- **Cite…** opens the citation window with the cursor at the end of the sentence. Once cited, the underline goes.
+- **Not a claim** stops flagging that sentence. The file records this in a hidden `<!-- simplesaurus:not-claims … -->` block at the end, which exports leave out. Changing the sentence brings the flag back.
+
+The bar at the bottom counts the sentences left. **Next** steps through them and **Done** ends the check. The check runs on this computer with fixed rules, which miss claims that read like ordinary sentences. With **Citation prediction** on (section 19), a local model also reads the sentences the rules passed, and the bar shows its progress. `simplesaurus check` lists the same sentences, and `simplesaurus not-claim` marks one.
+
+## 8. Figures
+
+A figure is an image from a source with a numbered caption and a credit line, in the citation style's format. In the body of the file it is two paragraphs of ordinary Markdown:
+
+- The image: `![Request latency by cache size](https://web.archive.org/web/20261117093000id_/https://example.com/latency.png)`
+- The caption and credit line: `*Figure 2.* Request latency by cache size. Adapted from *Valkey 8.0 performance*, [^valkey]<!--cite: narrative-->.`
+
+Its details are a hidden line at the end of the file, with the other hidden blocks: `<!-- simplesaurus:figure fig-request-latency-cache 3f9a1c07 source=valkey adapted original=https://example.com/latency.png -->`. The hex number is worked out from the caption's words, and ties the details to their caption.
+
+- **Adding:** right-click → **Add figure…**, the **Figure** button in the formatting bar, or **/** then *Figure from a source*. Paste the address of an image, or of its page and then pick an image. Right-clicking a link offers **Make figure from this link…**.
+- **The image is the Internet Archive's copy**, so it can't change or disappear. It goes through the public-link check (section 12.2) and a confirmation first. If the archive doesn't have it yet, Simplesaurus archives it. Figures never use a copy on this computer, so images from non-public pages can't be figures (an image from this computer can go in as an ordinary image, section 4.6).
+- **The credit line** reads "From *Title*, Author (Year)". With *Adapted* ticked (cropped, redrawn, or only part of the data) it reads "Adapted from…". The author and year are a narrative citation, so they follow the citation style and the source appears in the reference list. Publishing someone else's figure may still need the copyright holder's permission.
+- **Numbers are automatic.** Figures are numbered in order. Adding, removing or moving one renumbers all captions and references.
+- **Referring to a figure:** type **[^** and pick it from the list of sources and figures. The text reads "Figure 2" and is stored as `Figure 2<!--fig: id-->`. A reference to a removed figure reads "Figure ?".
+- **Other viewers** show the image, the caption and the credit line, without the hidden lines and markers.
+- **Editing a caption** in Simplesaurus keeps its figure. In another editor, a caption you change stays tied to its figure while it is in the same place, between the same figures and under the same image or drawing. A caption that is changed and also moved or swapped in another editor loses its figure: its number stays as it was, references to it read "Figure ?", and its details are kept at the end of the file. `simplesaurus check` says which figure lost its caption, and `simplesaurus figure tie` ties it again. Deleting a figure in Simplesaurus deletes its details; cutting and pasting it keeps them.
+- **Older files** with each figure's details on the line after its caption still open as before; the next save moves the details to the end of the file.
+
+## 9. Diagrams and charts
+
+Diagrams are drawn with Unicode box-drawing characters in a fenced `text` code block, so they display in any Markdown viewer and in plain text. The editable source is kept in a hidden comment at the end of the file, linked to the drawing by the drawing's hash.
+
+| Kind | Source syntax |
+| --- | --- |
+| Flowchart (`flow`) | One arrow per line: `A -> B`. Chains: `A -> B -> C`. Label the last arrow: `A -> B: yes`. Several arrows between the same two boxes are drawn as one, with their labels joined. A box shows labels on up to two incoming arrows. |
+| Sequence (`sequence`) | `A -> B: message`, `A ..> B: reply` (dashed), `A -> A: self call`. Columns follow first mention. `participant Name` lines set the order. |
+| Tree (`tree`) | One item per line; indent children with spaces or tabs. |
+| Layers (`layers`) | One layer per line, top to bottom; `A \| B \| C` splits a layer into side-by-side boxes. |
+| Timeline (`timeline`) | `when: what`, one event per line. |
+| Bar chart (`bar`) | `Label: value`, one bar per line. A unit after the number is shown (`Postgres: 120 ms`). Bars are to scale, in eighths of a character. The largest is 40 characters. |
+| Line chart (`line`) | `x: 1, 2, 4, 8` for the x values, then one series per line: `Name: y1, y2, y3, y4`. Each series has a marker (● ○ ◆ ▲ ■ ✕, ◉ where two meet), listed under the chart. The y axis runs from zero to a round number. |
+
+- **Creating:** **Diagram** in the top bar, or **/** then a diagram kind. Each kind has a **Form** and a **Text** editor for the same source.
+- **Tree from a folder:** **Generate from folder…** lists a folder's contents, folders first. It respects `.gitignore` and skips hidden files.
+- **Hovering a diagram** shows **Edit** and **Make plain text**, which removes the source and leaves the drawing as ordinary text.
+- **Edits to the drawing by hand**, in Simplesaurus or elsewhere, are kept. The diagram is labelled "edited by hand". Editing its source redraws it.
+- **After an update** that changes how diagrams are drawn, existing drawings stay as they are until their source is edited or `simplesaurus diagram --redraw` is run. They are not labelled as edited by hand.
+- **Warnings** appear in the editor when a source can't be drawn completely, such as an arrow to an empty name.
+- **Captions:** a diagram or chart with a caption, set in its dialog or with `--caption`, becomes a numbered figure. It shares numbering with image figures. Refer to it with **[^**. It has no credit line.
+
+## 10. Notes and suggested edits
+
+The mode switch in the top bar selects **Editing** or **Suggesting**. In Editing, changes apply directly. In Suggesting, each insertion and deletion is recorded as a suggestion. In either mode, select text and use the note button in the top bar, or right-click for **Add note** (**Ctrl+Alt+M**), **Suggest an edit…** and **Suggest deleting**.
+
+| In the editor | In the file |
+| --- | --- |
+| Inserted text, green | `<!--add: inserted text-->` |
+| Deleted text, red and struck through | `<!--del-->deleted text<!--/del-->` |
+| A note on some text, highlighted | `<!--note: the note-->text<!--/note-->` |
+
+- **Cards** for notes and suggestions appear beside the page, level with their text. **✓** accepts a suggestion and **✕** rejects it. A note's card has **✓** to resolve it, and buttons to edit or delete it. **⋮ → Accept all / Reject all** acts on all suggestions.
+- **Narrow windows and book layout:** when there's no room beside the page, the cards move into a panel that slides out from a tab on the right edge.
+- **In other viewers** the document shows as it was before the suggestions. Comments are hidden, deleted text still shows, and insertions don't.
+- **Encoding:** `--` inside a note or insertion is written as `-&#45;` so it can't end the comment early. A marker at the start of a line is preceded by a zero-width space (U+200B), so other Markdown tools don't treat the line as an HTML block.
+
+## 11. Spelling and grammar
+
+Checking uses Harper, an open-source checker compiled to WebAssembly and run in a background worker. No text leaves your computer.
+
+- **Red underline:** correctness (spelling, grammar, punctuation, agreement, capitalisation, word order).
+- **Blue underline:** clarity and style (repetition, wordiness, word choice).
+- **Resting on an underline** for 450 ms opens a card with the explanation, up to four fixes and **Ignore** (for this session). Spelling cards also offer **Add to dictionary**, which takes any word-like term, including identifiers such as `utf8` or `jsonb`.
+- **Right-clicking an underline** puts the same choices at the top of the menu: up to three fixes, **Add to dictionary** and **Ignore**.
+- **Settings → Writing → Dictionary** lists the words you've added. Remove one with ✕. Type words to add them, several at once, separated by spaces.
+- **Not checked:** code blocks, inline code, diagrams, reference definitions, web addresses, text suggested for deletion.
+- **Names** aren't marked as misspelt: words with capitals inside them (DataMasque, PostgreSQL), all-capital acronyms, words with digits or underscores, capitalised words in mid-sentence (Informix), and a capitalised word at the start of a sentence that the document uses as a name elsewhere. Lower-case words are always checked. Use **Add to dictionary** for anything else.
+- **Settings → Writing** turns checking off and chooses British, American, Australian or Canadian English. With checking off, the system spell checker is used.
+
+- **Word completion.** While you type, the rest of a likely word shows in grey after the cursor. **Tab** takes it and **Esc** hides it. Suggestions come from this document first, then your library and dictionary, in the case you typed. Completion runs on this computer, and the grey text is not in the document until you take it.
+- **When completion shows:** after three letters, for words of five letters or more. It doesn't show in code or links, or after pasting. It's off on touch screens, whose keyboards have their own. Turn it off in **Settings → Writing**.
+
+## 12. The Internet Archive and other online services
+
+### 12.1 What leaves your computer
+
+| Feature | Sends | To |
+| --- | --- | --- |
+| Archive (link menu, `simplesaurus archive`) | The link's address. The archive then fetches and publishes the page | web.archive.org |
+| Citation lookup, Use page title | The link's address, only if it passes the public-link check | Wikipedia's Citoid service |
+| Citation lookup without Citoid | A normal request for the page | The page's own server |
+| Citing an internal address (Jira, Confluence, private network) | Nothing: the entry is made from the address alone | — |
+| Citing a document in the organisation's shared folder | Nothing: its text stays on this computer, and its link can't be archived | — |
+| Spelling and grammar, diagrams, saving, code citations | Nothing | — |
+| The Live source view (section 7.1) | A normal visit to the cited page, as in a browser | The page's own server |
+| Update checks (section 18; off in copies built without an update address) | A request for the list of releases, once a day | The update server the release was built with |
+| Local AI model downloads (section 19) | Requests for the model files, when you download one | Hugging Face |
+| Syncing (section 16.2) and the organisation's shared folder (section 17) | Your library's history, or the shared folder's | The remote or server you set up |
+
+### 12.2 The public-link check
+
+A copy saved to the Internet Archive is public and effectively permanent. Simplesaurus checks the link from this computer before sending anything, so the check sends nothing to a third party. The backend repeats the check before archiving, so the dialog can't be bypassed.
+
+```text
+         ┌─────────────────┐
+         │ Archive clicked │
+         └────────┬────────┘
+                  │
+                  ▼
+          ┌───────────────┐
+          │ Address check │
+          └───────┬───────┘
+                  │
+                  ▼
+            ┌───────────┐
+            │ DNS check │
+            └─────┬─────┘
+                  │
+                  ▼
+         ┌─────────────────┐
+         │ Anonymous fetch │
+         └────────┬────────┘
+                  │
+                  ▼
+           ┌─────────────┐
+           │ Share link? │
+           └──────┬──────┘
+           ┌──────┴─────┐
+           │ yes        │
+           ▼            │
+┌────────────────────┐  │
+│ Extra confirmation │  │
+└──────────┬─────────┘  │
+           │            │
+           ├────────────┘
+           │ no
+           ▼
+┌────────────────────┐
+│ Show exact address │
+└──────────┬─────────┘
+           │
+           ▼
+┌─────────────────────┐
+│ Send to the archive │
+└─────────────────────┘
+```
+
+| Check | Blocks |
+| --- | --- |
+| Address | Non-web schemes; a username or password in the address; parameters such as `token`, `key`, `signature`, `sig`, `session`, `code` and AWS, Google Cloud and Azure signed-link parameters; `localhost`, single-word hosts, and `.local`, `.internal`, `.corp`, `.lan` and similar domains; private IP addresses |
+| Workspace apps | Jira and Confluence (`atlassian.net`), Slack, Notion, Linear, Trello, Asana, monday.com, ClickUp, Airtable, Coda, Zendesk, ServiceNow, Salesforce, HubSpot, Teams, Outlook, Gmail, Google Calendar, the AWS, Azure and Google Cloud consoles, Datadog, Sentry, Grafana Cloud |
+| DNS | A host that doesn't resolve, or resolves to any private address: 10/8, 172.16/12, 192.168/16, 100.64/10 (carrier-grade NAT and Tailscale), loopback, link-local, IPv6 unique-local and link-local |
+| Anonymous fetch | Runs without cookies and follows up to five redirects, re-checking each. Blocks on a 401, 403 or 407 response, any other error status, a redirect to a sign-in page (Okta, Microsoft, Google, Atlassian, Auth0, OneLogin, Duo, Ping, JumpCloud, or paths such as `/login` and `/sso`), or a `noarchive`, `noindex` or `none` robots instruction |
+
+Two results are not blocked but need an extra confirmation: a page containing a password field, and a share link (Google Docs and Drive, Dropbox, OneDrive, SharePoint, Box, published Notion pages, GitHub gists, HackMD, Loom, WeTransfer, Pastebin, Figma, Miro). Every link that passes shows its exact address before it is sent.
+
+The check can't be certain. A page that is public only on your office or VPN network passes the anonymous fetch. The archive then can't reach the page, but it does receive the address.
+## 13. Page layout
+
+The layout button in the top bar sets the document's layout. The file stores it as `<!-- simplesaurus:layout NAME -->` at the end. The default, Page, stores nothing.
+
+| Layout | `NAME` | Display |
+| --- | --- | --- |
+| Page | `page` | One continuous sheet |
+| Full width | `full` | No sheet; text fills the window |
+| A4 portrait | `a4` | 210 × 297 mm pages, 25 mm margins, page numbers |
+| A4 landscape | `a4-landscape` | 297 × 210 mm pages |
+| A4 book | `a4-book` | A4 portrait pages in side-by-side pairs, scrolling down. Needs a wide window. |
+
+**Page breaks** are calculated from the rendered height of each block. A heading stays on the same page as the block after it. A table breaks between rows (its header row stays with the row after it), a list between items, and a code block or diagram between lines; other blocks move to the next page whole. Text size (**Settings → General**: Small, Default, Large, Larger) applies to every document and changes where pages break.
+
+- If the window is narrower than the page, or than two pages in book layout, the pages are scaled down to fit. Page breaks stay where they are at full size.
+- **Wide diagrams** shrink to the text width in every layout. On pages, wide code shrinks too, because it can't be split sideways. Elsewhere, code scrolls sideways.
+- **Exports** are never wider than the text: in PDF and HTML, a wide diagram shrinks to fit, wide code shrinks a little and then wraps, and a long link or word breaks onto the next line.
+
+## 14. Exporting
+
+**Export** in the top bar, **⋮ → Export…** or **Ctrl+Shift+E** opens the Export window. Options are on the left. The right shows a preview of the export: the file's text for Markdown, with long lines wrapped, or the page for HTML and PDF. Your last choices are remembered. Images from this computer are in HTML and PDF exports, and linked or embedded in Markdown (section 4.6).
+
+| Format | What you get |
+| --- | --- |
+| Markdown | Clean Markdown for other tools (below). **Copy**, or **Save as…** a `.md` file. |
+| Pandoc or Quarto Markdown | Clean Markdown with figures in Quarto's cross-reference form: each image figure is `![caption](image){#fig-id}`, a diagram figure is a `::: {#fig-id}` block holding the drawing with its caption last, and a reference to a figure is `@fig-id`. Quarto numbers them and writes "Figure N" for each reference. Pandoc on its own makes the figures and captions but reads `@fig-id` as a citation. Citations are the same footnotes as in Markdown. |
+| Simplesaurus Markdown | The file as Simplesaurus saves it, with notes, suggestions and diagram sources. |
+| HTML | A standalone web page in one file, with styles, made from the clean Markdown. It keeps the style's opening: a title block or coloured banner, with the details line under it. |
+| PDF | The pages as previewed. On Linux, **Download PDF** saves them to a file you choose, at the document's paper size. On other systems it opens the print dialog. **Print…** opens the print dialog, for a printer or its Save as PDF. |
+
+Options (not for Simplesaurus Markdown):
+
+- **Citations:** the in-text citation style, written before each footnote marker. It defaults to the style in Settings.
+- **Suggestions:** *as before the suggestions* keeps deletions and drops insertions; *with all suggestions applied* applies them. The document is not changed.
+- **Style** (HTML and PDF):
+  - *Simplesaurus*: a modern technical document, like AWS whitepapers. Sans-serif type, tinted table heads, the title at the top of each page, and the section and page number at the foot.
+  - *Academic*: an APA 7 paper. A title page, Times 12 pt, double spacing, centred level-1 headings, the page number top right, and a References page (with an author-date citation style: hanging indents, in alphabetical order).
+  - *Report*: a consulting report, like McKinsey Global Institute. A full-bleed cover, coloured section heads, tinted tables, and the title and page number in the footer.
+  - *Book*: a novel. A title page (the title, with a subtitle or author under it) and a blank back, so the text starts on a right-hand page. Each level 2 heading is a chapter: it starts a new page, a little way down, and its first letter is a drop cap with the rest of the line in small caps. Text is justified and hyphenated, with indented paragraphs and no space between them; a horizontal line is a scene break (`* * *`). The title runs across the top of left-hand pages and the chapter across right-hand ones, with the page number at the foot. The HTML export reads the same way on one long page.
+  - *Compact*: a dense technical reference. Small type, a header with the title and date, and a footer with the section and "page N of M" on every page.
+- **Pages** (PDF): the preview shows the pages as they print. A heading never ends a page. Tables break between rows and repeat their header row. Lists break between items. Paragraphs break between lines and never leave a single line behind. A figure stays with its caption; one that doesn't fit moves to the top of the next page and the text continues. In author-date citation styles the reference list is alphabetical, without footnote numbers. Scripts, frames and event attributes in a document's own HTML are left out.
+- **Paper** (PDF): follows the document's page layout. *A4 portrait* and *A4 landscape* print at that size, and *US Letter* is also offered. Each style has its own margins, and the PDF lays out its own pages; with **Page breaks** on, the editor's page breaks are kept as forced breaks. *A4 book* prints facing pages with mirrored margins, wider on the inside. *Book page, 6 × 9 in* and *A5* are book sizes with facing pages; the Book style uses 6 × 9 in unless you choose another paper. On paper without facing pages, a Book export leaves out the blank page after the title. *Page* and *Full width* have no pages and use the style's own A4 settings. You can choose another paper for one export; the editor's page breaks are then left out. The preview shows the text at the paper's width.
+- **Page breaks** (A4 layouts only): Markdown gets an empty line (`&nbsp;`) at each page break. HTML and PDF get a real page break.
+
+Maths (section 4.7) is drawn in HTML and PDF, with the fonts it needs written into the file, so the page shows it anywhere, offline too. Markdown exports keep it as `$…$` and `$$` blocks, which Pandoc and Quarto read.
+
+The clean formats leave out notes, figure and diagram metadata, archived-link and layout tags. Front matter (section 20.1) stays at the top of Markdown and is left out of HTML and PDF. Figures keep their image, caption and credit line. References to figures read "Figure N". Highlights (`<mark>`) and footnotes are kept.
+
+**⋮ → Copy as Markdown** copies clean Markdown with the current settings, without opening the window.
+
+## 15. Sharing on your network
+
+**Share** in a document's top bar lets people on your network open the document in their browser while you have it open. They don't need Simplesaurus.
+
+- **Start sharing** gives three links:
+  - **Can edit**: changes go in directly.
+  - **Can suggest**: their edits become suggestions for you to accept or reject. They can't switch to editing.
+  - **Can view**: read and follow along. The server refuses changes from view links.
+- Each link has a **Code** switch, on by default for edit and suggest links. With it on, someone who opens the link gets a two-digit code and waits. You aren't notified. They tell you the code, and you type it under **Let someone in**. With it off, anyone with the link gets in, including anyone already waiting.
+- **Working together.** Everyone's changes appear as they type, with each person's cursor and name. Their initials show in the top bar. Simplesaurus saves the file on your computer as usual, including other people's edits. A guest's undo undoes only their own changes.
+- **People** in the Share dialog lists who is in. **Remove** sends someone out.
+- **Stopping.** **Stop sharing**, closing the document or quitting Simplesaurus ends the session. If anyone is in, Simplesaurus asks first (“Sam is still in this document”), with **Keep sharing** as the default. Guests are told, and their copy stops changing.
+- **After stopping**, the links stop working. For 30 minutes after the last share stops, opening one on this network shows a page saying the document isn't shared any more. Simplesaurus then stops its sharing server. Sharing again gives new links, on the same port if it's free.
+- **Changes from outside** while sharing, from the `simplesaurus` command or another editor, reach everyone as one change.
+- Guests can use editing, notes, suggestions, citations (looked up through your computer), diagrams, spelling and Export. Spelling uses their own dictionary, kept in their browser. They can't use the library, settings, archiving or saving files.
+- **Across networks**, use your organisation's shared folder on a Simplesaurus Server (section 17). Its documents are in everyone's Simplesaurus and are edited together live.
+- **On a phone**, the link works in the browser. On a screen under 760 px wide, the text fits the screen width; the document's page layout is kept. The top bar and the formatting bar each fit on one row that scrolls sideways. The source panel fills the screen. Tap a citation or an underlined word to open its card; tap elsewhere to close it.
+- **Security.**
+  - Links are long random addresses that work only while you share. Codes keep out people who have only seen a link. The sharing server enforces view-only links.
+  - Guests can't read your files or use Simplesaurus's functions. They can ask your computer for citation details and images from a web page. Only people you let in can do this, and only for public web addresses. Requests to your computer, your network or any private address are refused, including through redirects. At most 50 people can be in a document.
+  - **The connection isn't encrypted** (plain HTTP). Anyone on the same network can read and alter what passes. Share on networks you trust. On a café or conference network, use your organisation's server over HTTPS (section 17).
+
+## 16. Version history and syncing
+
+### 16.1 Version history
+
+Simplesaurus keeps a history of the library. It saves a version a minute after you stop typing, at least every ten minutes while you type, when you close a document, and before Simplesaurus quits.
+
+- **Version history…** in a document's ⋮ menu lists its versions, newest first. Each shows when it was saved, what changed ("Edited Caching notes", "Moved January report to 2026") and who. The name is the one from the Share dialog, with "with an agent" when the `simplesaurus` command made the change. Renames and moves keep a document's history.
+- **Choosing a version** shows the changes since it: added text in green, removed text in red. Long unchanged stretches are collapsed.
+- **Restore this version** puts it back. The text it replaces is saved as a version first, even with version history turned off. Stop sharing first if the document is shared.
+- The history is a git repository in the library's hidden `.simplesaurus/history.git` folder, with the library as its working folder. It is not named `.git`, so it doesn't clash with a library inside your own git repository. The trash and hidden files aren't included, except attachments (`.attachments/`), which are kept and synced like documents. Git doesn't need to be installed.
+- **Settings → History & sync → Keep version history** turns it off.
+
+### 16.2 Syncing with a remote
+
+**Settings → History & sync → Sync with** takes the address of a git remote: a private GitHub or GitLab repository, your own git server, or a folder on a USB drive or network share. With a remote set, Simplesaurus syncs a minute after changes and every five minutes. **Sync now** syncs immediately.
+
+- **Several computers.** Give each the same remote. A computer with no history yet takes the library from the remote. Documents already in its folder are kept beside it; where one has the same path as a document on the remote, the one already there is kept.
+- **Working offline.** You can edit on any computer without a connection. The next sync merges the changes, document by document.
+  - Changes to different parts of a document combine.
+  - If the same lines changed on two computers, this computer's text stays. The other computer's change appears as a suggested edit, in red and green. A bar above the document says so. **Resolve…** opens the conflict editor (section 17, **Clashes**).
+  - A document deleted on one computer but edited on the other is kept.
+- **Safe while you type.** If a document changes during a sync, the sync stops before changing anything and retries a little later.
+- **A Simplesaurus Server as the remote.** When you are connected to one (section 17), **Use the server** makes it the remote. Your library's history is kept on it privately. Syncing signs in with your access key, which is sent with each sync and never stored in the address.
+- **Sign-in.** Syncing runs this computer's `git` program, which must be installed. It uses the sign-in git already has for the remote: an SSH key, or `gh auth login` for GitHub. Simplesaurus never asks for or stores a password.
+- Simplesaurus tells you when documents arrive from another computer and when overlapping edits become suggestions. If a sync fails, it says so once.
+
+## 17. Working with your organisation
+
+A **Simplesaurus Server** holds organisations. Each organisation has one **shared folder**. Every member has it in their library, and Simplesaurus keeps it in sync. Documents outside it stay yours.
+
+- **Connecting.** Your organisation's admin gives you the server's address and your access key. Enter both in **Settings → Organisation** and press **Connect**. The shared folder appears on the home page as a tab with the organisation's name and a people icon. **Disconnect** stops syncing. You keep the documents as your own.
+- **Roles.** The admin sets whether each member **can edit**, **can suggest** or **can view**. A suggester can't switch to editing. Settings shows your role. A badge beside a document's name shows when you suggest or view. If you can view, Simplesaurus never saves or sends changes to the shared folder's documents: you see everyone's changes as they type, or your synced copy when nobody who can edit has the document open.
+- **Syncing.** The folder syncs through the server every minute and after each change. **Settings → Organisation** shows the last sync. **Sync now** syncs immediately.
+- **Editing together.** Several people can edit a shared-folder document at once. Everyone's changes appear as they type, with names beside cursors and initials in the top bar. Each person's Simplesaurus saves its own copy, and those copies sync without being shown as clashes with each other. The first person to open it syncs the folder first, so everyone starts from the latest synced version. Changes that sync in while it is open live are merged into it. Changing its title while others have it open keeps everyone in the same document.
+- **Offline.** Everything works without the server. You edit your copy, and it syncs when the server is back. Meanwhile **Settings → Organisation** shows "Offline". If you edited a document offline and then open it while others edit it live, your changes are merged in. If the connection drops while you have a document open live, you keep editing your copy, Simplesaurus reconnects by itself (after a few seconds, then less often), and what you typed meanwhile is merged in.
+- **Moving documents in and out.** Dragging a document onto the shared folder's tab shares it with everyone. Moving one out, or to the trash, removes it from everyone's folder, and so does deleting a folder inside it. Simplesaurus asks first. A removed document stays in the folder's history. The shared folder itself can't be renamed or deleted. If it goes missing from your library (moved or renamed outside Simplesaurus), it stops syncing until it is back: it is never removed for everyone.
+- **Clashes.** When two people change the same lines apart (offline, or between syncs), your text stays and the other person's shows as suggestions. A bar above the document says “Sam's changes overlap yours in 2 places”. **Resolve…** opens the conflict editor. For each place it shows the text before either change, and yours and theirs side by side. Choose **Keep mine**, **Keep Sam's**, **Keep both**, or **Edit…** to write the text yourself. Each choice goes into the document at once. A place already fixed by hand is left as it is.
+- **Citing a shared document.** A document in the shared folder can be cited from any document, like any other source: **Organisation** in the citation window (section 7), or `simplesaurus source add <doc>` for agents. The citation is pinned to one version of it in the folder's history. Documents that are only yours can't be cited, since nobody else could open them.
+- **History.** The shared folder has its own version history in `.simplesaurus/org.git`, separate from your library's. **Version history…** works the same way, for members who can edit.
+- **Administering.** Admins see **Administer…** in **Settings → Organisation**. It shows the server's health and storage, and the documents open live, which admins can close. Server admins also see the organisations and can add them. Admins manage members: add one and give them the access key, which is shown once; change roles and admins; make a new key; remove a member. Admins see names, sizes and dates, never document titles or contents.
+- **Running a server.** One small program serves any number of organisations. See `server/README.md` in Simplesaurus's source.
+
+## 18. Settings
+
+Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the platform's configuration folder elsewhere.
+
+| Section | Setting | Values |
+| --- | --- | --- |
+| General | Documents folder | Any folder |
+| General | Theme | System, Light, Dark |
+| General | Document font | Sans, Serif |
+| General | Text size | Small (0.875×), Default, Large (1.125×), Larger (1.25×) |
+| General | Show a minimap | Off, on: a small picture of the whole document beside it (section 4.8). Also **⋮ → Show minimap** |
+| Writing | Check spelling and grammar | On, off |
+| Writing | Complete words as you type | On, off (section 11) |
+| Writing | English | British, American, Australian, Canadian |
+| Writing | Dictionary | Words never marked as misspelt |
+| Citations | Citation style | See section 7 |
+| Citations | Look up URLs with Citoid | On, off |
+| History & sync | Keep version history | On, off (section 16) |
+| History & sync | Sync with | A git remote, or none (section 16.2) |
+| Sharing | Your name | Shown to people you work with and on versions in the history |
+| Organisation | Server, Your organisation | The server's address and your access key; your organisation, role and how the shared folder syncs (section 17) |
+| Local AI | Text prediction, Citation prediction, Source evaluator | Download the model, then on or off (section 19) |
+| Local AI | Source evaluator: use the larger model | On, off (needs the 4.7 GB model) |
+| Updates | Check now | Looks for a newer version. If there is one, **Update** downloads and installs it, and **Restart** opens it. A copy built without an update address (a development build, or one built from source) doesn't update itself and says so here. |
+| Updates | Check for updates by itself | On (once a day, after Simplesaurus opens; it asks before installing anything), off |
+| Claude | Connect to Claude | Checks that the `simplesaurus` command runs as an agent runs it and sees this library. Installs the command in `~/.local/bin` if missing (needs Node.js). Installs the Simplesaurus skill in `~/.claude/skills/simplesaurus/`, keeping a different older copy as `SKILL.md.bak`. |
+| Claude | Copy skill | Copies the skill's text, for a Claude project or another agent |
+
+The same file also holds your dictionary, the home-page ordering and when each document was last opened.
+
+## 19. Local AI tools
+
+**Settings → Local AI** has writing tools that run small language models on this computer. They send nothing you write or read anywhere. Each tool needs its model downloaded once and can be turned on or off. Downloads can be paused and resumed. The tools need a processor with AVX2 (most from 2015 on); without one they stay off, and Settings says why. Models (Qwen2.5, Apache 2.0, from Hugging Face) are kept in Simplesaurus's data folder (`~/.local/share/simplesaurus/models` on Linux), outside your library, so they are not synced or put in version history. **Delete** removes a model.
+
+| Tool | Model | What it does |
+| --- | --- | --- |
+| Text prediction | Qwen2.5 0.5B (491 MB) | When you pause, suggests the next few words in grey, from the text before the cursor. **Tab** takes them; typing carries on as normal. It shows only guesses it's fairly sure of, and none in headings, code or links. |
+| Citation prediction | Qwen2.5 1.5B (1.1 GB) | Adds the model's judgement to **Check for uncited claims** (section 7.2). It also flags sentences that state a fact needing a source but don't match the rules ("Remote work increases productivity"). Sentences about your own work are still skipped. While it runs, the bottom bar shows a progress bar and "Checking 12 of 40 sentences", with the number found so far. "No claims without a source found" appears only when it has finished. |
+| Source evaluator | Qwen2.5 1.5B (shared with citation prediction), or 7B (4.7 GB) for more accuracy | Shows how much of a source's text reads like AI-generated writing. Run it with **Check for AI writing** at the top of the source panel, or in the citation window when adding or editing. In the citation window it turns the tool on if the model is downloaded, or offers to download it. |
+
+**The source evaluator** uses Fast-DetectGPT (Bao et al., 2024). It measures how much more predictable each word is than the model expects. AI-written text is unusually predictable. It reads up to about 1,500 words and needs at least 150. The result is one of:
+- **Reads like typical human writing** (score below 0);
+- **Some of this reads like AI-generated text** (0 to 1);
+- **Much of this reads like AI-generated text** (1 or more).
+
+It also shows the highest-scoring passages. The result is saved on this computer and shown with the source next time.
+
+Treat the result as a reason to look closer, not as proof. Detectors misjudge some human writing, especially by non-native English writers and very formulaic text. Edited AI text can pass as human. Also consider who published the source and whether its claims check out.
+
+Speed on a laptop without a graphics card: a phrase in a second or two at most, a sentence's citation check in about half a second, and a source in a few seconds with the 1.5B model, much longer with the 7B.
+
+## 20. The file format
+
+| In the file | Meaning | Where |
+| --- | --- | --- |
+| `[^key]` / `[^key]: …` | Citation and its reference | Inline / end of document |
+| `<!--cite: narrative-->` | The preceding citation is narrative | Inline |
+| `Figure 2<!--fig: ID-->` | A reference to a figure | Inline |
+| `<!-- simplesaurus:figure ID HASH source=KEY [adapted] original=URL -->` | A figure's details: its source's reference key and the image's original address. `HASH` is worked out from its caption's words and ties the two. A diagram figure's reads `ID HASH diagram`. Older files have it without `HASH`, on the line after the caption | End of document, in the figures' order |
+| `<mark>…</mark>` | Highlight from other editors, kept unchanged | Inline |
+| `<!--note: …-->…<!--/note-->` | Note on the enclosed text | Inline |
+| `<!--add: …-->` | Suggested insertion | Inline |
+| `<!--del-->…<!--/del-->` | Suggested deletion | Inline |
+| `<!-- simplesaurus:diagram KIND HASH rN` … `-->` | Diagram source. `HASH` links it to its drawing. `rN` is the version of the drawing code that made it; none means 1. | Own line, end of file |
+| `<!-- simplesaurus:archive` … `-->` | Archived copies, one `address archived-address` pair per line | Own line, end of file |
+| `<!-- simplesaurus:layout NAME -->` | Page layout | Own line, end of file |
+| `<!-- simplesaurus:template name="…" category="…" -->` | A built-in template's name and group (section 2.3) | Own line, under the title |
+| `<!-- simplesaurus:attachments` … `-->` | The document's attachments, one per line (section 6) | Own line, end of file |
+| `<!-- simplesaurus:not-claims` … `-->` | Sentences marked **Not a claim** (section 7.2) | Own line, end of file |
+
+A hidden block is recognised only when its comment starts a line. Examples in inline code, as in this table, are not.
+
+### 20.1 Obsidian notes
+
+A folder of Obsidian notes can be a Simplesaurus library, or be opened from one. What Obsidian writes comes back as it was when Simplesaurus saves the note:
+
+- **Front matter** (Obsidian's Properties): a YAML block at the very top, between `---` lines. Simplesaurus keeps it byte for byte at the top of the file and doesn't show it in the editor; a small *Properties* line at the top of the page lists its keys. It isn't edited in Simplesaurus. It isn't part of the title (a `title:` property doesn't change the title), the word count, the home page's preview, pages, or HTML and PDF exports; Markdown export and the `simplesaurus` command keep it at the top. `simplesaurus write` keeps a document's front matter unless the new text starts with its own. A `---` line at the top followed by a blank line or a sentence is a horizontal rule, not front matter.
+- **Wikilinks and embeds**: `[[Name]]`, `[[folder/Name|shown text]]`, `[[Name#Heading]]`, `[[Name#^block]]` and `![[image.png]]` stay as written. They show as plain text in the editor. In a table, the `|` before shown text is written `\|`, as Obsidian writes it.
+- **Callouts**: `> [!note] Title`, with any type and a `+` or `-` fold marker, stay callouts. They show as quotes in the editor.
+- **Maths**: `$…$` and `$$` blocks are drawn, and kept as written (section 4.7). A dollar sign written `\$` stays so.
+- `==highlights==`, `#tags`, `%%comments%%`, `^block-ids`, Mermaid code blocks, footnotes and task lists (`- [ ]`) are kept as they are.
+
+Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as it is, so Obsidian reads it as a link.
+
+## 21. Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+N | New document |
+| Ctrl+S | Save now |
+| Ctrl+W | Back to the home page |
+| Ctrl+, | Settings |
+| Ctrl+Shift+E | Export |
+| Ctrl+Shift+C | Word count |
+| F1 | This documentation |
+| Ctrl+F | Find |
+| Ctrl+H (or Ctrl+Alt+F) | Find and replace |
+| Tab | Take the suggested end of a word |
+| Ctrl+B / Ctrl+I | Bold / italic |
+| Ctrl+Alt+M | Add a note |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
+| / | Block menu |
+| : | Emoji |
+| [^ | Cite |
+| → at the end of formatted text | Leave the formatting |
+| Enter, Tab, Shift+Tab, Ctrl+Enter | Table navigation (section 4.2) |
+| `$$` then Enter | A block of maths; Esc or Ctrl+Enter leaves it (section 4.7) |
+| Escape | Close a menu, card or dialog |
+
+## 22. The `simplesaurus` command
+
+`simplesaurus` creates and edits library documents from a terminal, a script or an AI agent. It writes the same files as the app. The app shows changes as they happen. Run `simplesaurus help` for a summary.
+
+### 22.1 Conventions
+
+- **`<doc>`** is a document's id (`my-report.md`), its name without `.md`, its title, or a path to a file in the library.
+- **Text input** comes from standard input, or from `--file F` where shown.
+- **Output:** results go to standard output. Messages and previews go to standard error. Errors print `simplesaurus: …` and exit with status 1.
+- **Library:** the app's library, read from `$XDG_CONFIG_HOME/simplesaurus/config.json` (default `~/.config`).
+- **Installing:** `npm run install:cli` in the Simplesaurus project builds and installs the command as `~/.local/bin/simplesaurus`.
+
+### 22.2 Documents
+
+| Command | Does |
+| --- | --- |
+| `simplesaurus path` | Print the library folder. |
+| `simplesaurus list [--templates] [--json]` | List documents, newest first, as tab-separated id and title or as JSON. |
+| `simplesaurus folders` | List the library's folders, parents first. |
+| `simplesaurus folder new <path>` | Make a folder, with its parents (`Clients/Acme`). Prints its path. Names follow the app's rules: not empty, not starting with `.`, not `Templates`. |
+| `simplesaurus folder rename <path> <name>` | Rename a folder (its last part) and print its new path. The organisation's folder, or a folder holding it, can't be renamed. |
+| `simplesaurus move <doc> --to <folder>` | Move a document into a folder. `""` is the top of the library. Prints the new id. |
+
+Links between documents are kept working when a document's path changes: `move`, `folder rename`, and any command whose new title renames the file (section 4.3). The documents whose links changed are listed on standard error.
+| `simplesaurus templates` | List template names for `new --template`, each with its purpose. |
+| `simplesaurus read <doc>` | Print the document's Markdown. |
+| `simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]` | Create a document and print its id. `--folder` puts it in that folder, creating it if needed. `--stdin` reads the body from standard input. |
+| `simplesaurus write <doc> [--file F]` | Replace the whole text and print the id. A new title changes the id. Front matter at the top is kept unless the new text has its own. |
+| `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |
+| `simplesaurus open <doc>` | Show the document in the app by writing `.simplesaurus-open`. Says whether it is on screen. If the app isn't running, it says so with exit status 2. The document opens when the app next starts. |
+| `simplesaurus delete <doc>` | Move the document to `.trash/`. |
+| `simplesaurus export <doc> [--style S] [--pandoc]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--pandoc` gives the Pandoc or Quarto Markdown format of section 14. |
+| `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
+
+### 22.3 Long documents
+
+| Command | Does |
+| --- | --- |
+| `simplesaurus outline <doc>` | Headings with word counts. |
+| `simplesaurus section <doc> "Heading"` | Print one section: the heading and everything up to the next heading of the same or higher level. |
+| `simplesaurus section <doc> "Heading" --write [--file F]` | Replace a section's body. If the text starts with the same heading, that line is dropped. |
+| `simplesaurus section <doc> "Heading" --append [--file F]` | Add to the end of a section. |
+| `simplesaurus section <doc> "New heading" --create [--after "Heading"] [--level N]` | Add a section, with its body from standard input. `--after` puts it after that section and its subsections, at the same level. Otherwise it goes at the end, at level 2. |
+| `simplesaurus replace <doc> --old "text" --new "text"` | Change wording directly, without a suggestion. The old text must occur exactly once. Citations and hidden comments are kept. |
+| `simplesaurus pages <doc> [--json]` | Where each page starts in the app's on-screen layout: the line in the file, what is there (a heading, a paragraph, row N of a table, item N of a list, line N of a diagram), the section, and pages that end early. The app saves the layout in the library's hidden `.simplesaurus-pages` folder each time it lays the document out. If the document changed since, the command waits briefly for the app. Failing that, it asks for `simplesaurus open <doc>` first. Change the layout with `simplesaurus layout`. |
+| `simplesaurus check <doc>` | List what keeps the document from being finished. Exit status 1 if anything is found. |
+| `simplesaurus claims <doc>` | A second opinion after `check`: the Citation prediction model (section 19) reads each uncited sentence the rules didn't flag and lists those it thinks need a source. Exit status 1 if any, 2 if the model isn't downloaded. |
+| `simplesaurus not-claim <doc> "text"` | The flagged sentence containing the text isn't a claim: `check` and `claims` stop listing it. |
+| `simplesaurus attachments <doc> [--read]` | The document's attachments (section 6), and with `--read` their text, the brief first. |
+
+`check` reports:
+
+- a missing title
+- `[NEEDS INPUT: …]` markers
+- placeholders (`<topic>`, `<title>`, `{{date}}`, `DM-NNNN`, `TODO`, `TBD`, lorem ipsum)
+- lines unchanged from the template
+- empty sections and empty list items. A section with only writing guidance counts as empty.
+- citations without references, references never cited, and empty references
+- diagrams whose source no longer draws completely, drawings edited by hand, and drawings that are missing
+- figure problems, and the same source cited under two keys
+- sentences that look like claims with no citation (section 7.2)
+
+### 22.4 Diagrams
+
+| Command | Does |
+| --- | --- |
+| `simplesaurus diagram KIND [--file F] [--caption "…"] [--into <doc> [--section "Heading"]]` | Draw a diagram from source (section 9). Prints the drawing and its hidden source as Markdown. `--caption` makes it a numbered figure. `--into` appends it to the document. `--section` appends it to the end of that section. |
+| `simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]` | Draw a folder as a tree, folders first. Skips files in `.gitignore`. `--hidden` includes hidden files and ignored ones. |
+| `simplesaurus diagram --redraw <doc> [--force]` | Redraw a document's diagrams from their sources. Drawings from older Simplesaurus versions are redrawn. Hand-edited drawings are redrawn only with `--force`. |
+| `simplesaurus diagram --help` | Source syntax and an example for every kind. |
+
+The drawing matches the app's. You can edit it in the app afterwards.
+
+### 22.5 Sources and citations
+
+Agents can cite sources with the command. A source can be cited only after **all** of it has been read. Every citation needs a supporting **quote** from the source.
+
+| Command | Does |
+| --- | --- |
+| `simplesaurus source add <url\|doi> [--no-citoid] [--for <doc>]` | Fetch a web page or DOI and print a source id. Stores its text and reference details. `--no-citoid` skips Citoid. `--for` lists the source under a document. |
+| `simplesaurus source add <file> [--lines A-B[,C-D…]] [--author NAME]` | A local file, or lines of it. Ranges can also be written `file:A-B` or `file#LA-LB`. Each comma-separated range makes one source. A range past the end of the file is shortened, with a notice. |
+| `simplesaurus source add <url> --private (--stdin \| --file F) [--title T] [--author A] [--date YYYY]` | An internal record, such as a Jira issue, Confluence page or private page. You supply its text. Its address is never sent to any service. The entry reads `Owner (Year). *DM-5068: title* [Jira issue]. <link>`. A Jira issue's JSON from its REST API is read as is: summary, status, description and comments, word for word. Adding an internal address without `--private` is refused with this suggestion. |
+| `simplesaurus source add <doc>` | A document in the organisation's shared folder (its path, id or title), as its version in the folder's history. Changes not yet in the history are committed first, in your name. Its text leaves out the hidden blocks and front matter. The entry reads `Lovelace, A. (2025). *Launch plan* [Organisation document]. [Acme/plan.md](../Acme/plan.md) (version 3f2a1c9)`, linked relative to the citing document. Nothing is sent anywhere, and `archive` refuses it. A document elsewhere in the library is refused, since others couldn't open it. |
+| `simplesaurus source add <repo> --commit <sha>` | A commit: its message and changed files, with a link to the commit on the repository's host. A merge is compared against its first parent. |
+| `simplesaurus source read <id> [<id> …] [--page N]` | Print a source's text one page at a time. With several ids, prints page 1 of each. |
+| `simplesaurus source read <id> --find "text"` | Print the page that contains the text, ignoring case and spacing. Citing still needs the full receipt. |
+| `simplesaurus source check-ai <id> [--accurate] [--json]` | How much of a source's text reads like AI-generated writing, using the Source evaluator (section 19); `--accurate` uses the 7B model. Exit status 2 if the model isn't downloaded. |
+| `simplesaurus source list [--doc <doc>]` | List sources fetched so far and mark those not yet read in full. `--doc` lists only those added for or cited in that document. |
+| `simplesaurus cite <id> --into <doc> --after "text" --quote "…" --receipt R [--narrative]` | Cite the source in the document right after `text`. |
+| `simplesaurus archive <url> --into <doc> [--confirm-public]` | Archive a page and record the copy in the document (section 12). |
+| `simplesaurus figure add <id> --image N --caption "…" --into <doc> [--section "Heading" \| --after "text"] [--adapted] [--receipt R] [--confirm-public]` | Add image N of a source (its `⟦image N⟧` marker) as a figure, with a credit and citation. Like `cite`, needs the source read in full (`--receipt` if it hasn't been cited yet). The image must pass the public-link check; `--confirm-public` only when the user has said it may be public. |
+| `simplesaurus figure list <doc>` | List figures with their numbers and ids, and any that lost their caption ("no caption"). In text written with the command, `[[fig:ID]]` becomes "Figure N". |
+| `simplesaurus figure tie <doc> <figure-id> --caption "…"` | Tie a figure that lost its caption (section 8) to the caption that contains these words and has no figure. |
+
+**Receipts (proof of reading).** A source's text is split into pages of up to 12,000 characters. Receipt parts are spread through the pages, for example `⟦receipt part 3 of 6: 9f2c⟧`. There are two per page, at least four in all, each four hex digits. The parts come from a random salt stored with the source, so they can only be found by reading it. The first citation of a source needs `--receipt` with every part in order, joined by `-`. Later citations of the same source don't.
+
+**Quotes.** `--quote` must appear in the source after both are normalised. Normalising means Unicode NFKC, lower case, plain quotes and dashes, and collapsed whitespace. For a web page or document, the quote must be at least six words. For code and data files, it must be a whole line or at least 12 non-space characters. Line numbers copied from `source read` are ignored.
+
+**Placement.** `--after` is matched against the document's prose, skipping code blocks and comments. The first match is used, so include enough of the sentence to be unambiguous. The citation goes after the match, before any closing punctuation. When the text isn't found, the error shows the nearest text in the document. It is usually the same words with Markdown formatting between them. The reference is added at the first citation of a source and reused afterwards. `--narrative` makes the citation narrative.
+
+**Code sources** in a git repository are pinned to the repository's current commit. The reference reads: `Owner (Year). *path/to/file.py*, lines 120–148 [Source code]. git.example.com/group/repo, commit d091886ea7. <permalink>`
+
+- **Owner** is the owner or group in the repository's `origin` remote, unless `--author` is given. **Year** is the commit's year.
+- **The permalink** uses the host's format: GitHub `…/blob/COMMIT/path#L120-L148`, GitLab and most self-hosted forges `…/-/blob/COMMIT/path#L120-148`.
+- **Uncommitted changes:** a file with uncommitted changes is marked "with uncommitted changes". It gets no permalink, because its lines are not in any commit.
+- **Prose files** in a repository (`.md`, `.txt`, `.rst`, `.adoc`) are not labelled "[Source code]".
+- **Files outside git**, such as benchmark output, notes and experiment results, are pinned by the SHA-256 of their contents: `Folder (2026). *~/bench/out.tsv*, lines 1–3 [Data]. Local file, modified 2026-11-17, SHA-256 `e7e791c3fb1b`.` Data files (`.txt`, `.log`, `.csv`, `.tsv`, `.json`, `.out`) are labelled "[Data]".
+- **Crates in Cargo's registry** (`~/.cargo/registry/src/…/NAME-VERSION/…`) are cited as that crate version, with a link to the same lines on docs.rs.
+
+**Storage.** Sources are stored in `$XDG_CACHE_HOME/simplesaurus/sources/` (default `~/.cache`), one JSON file per source.
+
+### 22.6 Review
+
+| Command | Does |
+| --- | --- |
+| `simplesaurus note <doc> --on "exact text" --text "the note"` | Add a note on the text. |
+| `simplesaurus suggest <doc> --replace "old" --with "new"` | Suggest replacing text. |
+| `simplesaurus suggest <doc> --delete "text"` | Suggest deleting text. |
+| `simplesaurus suggest <doc> --after "text" --insert "new"` | Suggest inserting text. |
+
+The target text is matched like `cite --after`: the first match in the prose is used. Notes and suggestions appear as cards in the app. Accept or reject them there.
+
+### 22.7 The Claude skill
+
+`~/.claude/skills/simplesaurus/SKILL.md` teaches Claude to write documents with this command: plan, read sources in full, draft section by section, add diagrams, cite with quotes, run `check`, and open the result. Claude uses it for reports, summaries, notes and diagrams meant for you.
+
+## 23. Window
+
+Simplesaurus draws its own title bar. Drag the bar to move the window. Double-click it to maximise. The buttons at the right minimise, maximise and close. The window has rounded corners, a shadow and an outline. While a dialog is open, the page behind it doesn't scroll.
+
+## 24. Troubleshooting
+
+| Problem | Cause and fix |
+| --- | --- |
+| A document is missing from the list | Only `.md` files are listed, in folders up to eight deep and not in hidden folders. Check **Settings → General** points where you expect. |
+| A citation is underlined in red | Its `[^key]: …` definition is missing or misspelt. |
+| Archive says the link can't be archived | The link failed the public-link check (section 12.2). The dialog shows which part failed. |
+| A citation lookup returns only the address | Neither Citoid nor the page gave reference details. Edit the reference by hand. |
+| A diagram says "edited by hand" | Its drawing differs from its source. Editing the diagram redraws it from the source. |
+| Pages break in odd places | Breaks follow the rendered height, which depends on text size and font. Only tables, lists, code blocks and diagrams are split across pages; other blocks move to the next page whole. |
+| `simplesaurus open` does nothing | The app isn't running. The document opens on its next start. |
+| `simplesaurus cite` says the receipt doesn't match | Read every page with `simplesaurus source read ID --page N` and join all the parts in order. |
+
+<!-- simplesaurus:diagram layers bf85c2a4
+Simplesaurus app and the simplesaurus command
+Library folder: plain Markdown files
+Any Markdown viewer or text editor
+-->
+
+<!-- simplesaurus:diagram tree ed42ac63
+~/Simplesaurus/
+  my-report.md
+  notes.md
+  Templates/
+    spike-report.md
+  .trash/
+  .simplesaurus-open
+-->
+
+<!-- simplesaurus:diagram sequence 7bbcd3e4
+Editor -> Editor: typing stops
+Editor -> Backend: save_doc
+Backend -> Disk: write, rename
+Disk ..> Watcher: changed
+Watcher ..> Editor: library-changed
+-->
+
+<!-- simplesaurus:diagram flow ab1c1eaf
+Archive clicked -> Address check -> DNS check -> Anonymous fetch -> Share link?
+Share link? -> Extra confirmation: yes
+Share link? -> Show exact address: no
+Extra confirmation -> Show exact address -> Send to the archive
+-->

@@ -25,7 +25,8 @@ not the disk.
 ## What's checked
 
 - **Launch:** the home page drawn, from the page starting.
-- **Opening a long document** (the guide, 11,000 words): when its text shows,
+- **Opening a long document** (`long-doc.md`, a copy of the guide as it was
+  on 2026-11-25, 15,000 words): when its text shows,
   and the longest the window couldn't answer while the rest went in.
 - **Opening a document with maths** (120 sections, 360 formulas in the text
   and 120 blocks): until the formulas on screen are drawn (KaTeX loads
@@ -47,6 +48,11 @@ them by chance, tight enough to catch a change that makes something wait on
 the whole document again. A check over budget prints `SLOW`. When one fails,
 look at what changed before raising its budget, and say why in the commit
 that raises it.
+
+The long document is a fixed copy, not the guide itself, so the checks
+measure the code against the same text every time: when the guide grew 5%
+the freeze opening it grew with it, which read as a slowdown. Replace the
+copy only on purpose, in a commit of its own, and note the new times.
 
 ## Things learnt about measuring
 
