@@ -354,3 +354,15 @@ describe("adversarial round", () => {
     expect(diagramWarnings("timeline", "2026: Start\nno colon")).toEqual([expect.stringContaining("no “when: what”")]);
   });
 });
+
+describe("two-way lines into a crowded box", () => {
+  it("keep both labels where another line comes into the same box", () => {
+    const src = "[*] -> Closed\nClosed -> Open: failures > 5\nOpen -> HalfOpen: timeout\nHalfOpen -> Closed: success\nHalfOpen -> Open: failure";
+    const art = stateDiagram(src);
+    expect(art).toContain("▼ timeout");
+    expect(art).toContain("▲ failure");
+    expect(diagramWarnings("state", src)).toEqual([]);
+    // Lines join a wide box two columns from its corners.
+    expect(art).not.toMatch(/┌─*┴┐|┌┴─*┐/);
+  });
+});

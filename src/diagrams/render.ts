@@ -317,7 +317,11 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   const incoming = (n: FNode) => final.filter((e) => e.to === n.id && !e.special && e.label && !onStem(e));
   const offL = (n: FNode) => {
     const second = incoming(n)[1];
-    return second ? Math.max(0, strWidth(second.label) + 3 - Math.floor(n.w / 2)) : 0;
+    // Two special lines into one box can leave one's labels no room on the
+    // right: keep room on the left too.
+    const specials = final.filter((e) => e.to === n.id && e.special);
+    const left = specials.length > 1 ? Math.max(0, ...specials.flatMap((e) => specialText(e).map(strWidth))) : 0;
+    return Math.max(second ? Math.max(0, strWidth(second.label) + 3 - Math.floor(n.w / 2)) : 0, left);
   };
   const labelRoomR = (n: FNode) => {
     const room = (w: number) => (w ? Math.max(0, 2 + w + 1 - (n.w - 1 - Math.floor(n.w / 2))) : 0);
@@ -417,8 +421,10 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   // Columns that already have a label, by row (one row of labels a gap).
   const labelled = new Set<string>();
   const pendingLabels: { e: FEdge; cc: number; row: number; stem?: boolean; text?: string }[] = [];
-  /** The columns a line can join a box at: inside its corners. */
-  const span = (n: FNode): [number, number] => (n.kind === "box" ? [n.x + 1, n.x + n.w - 2] : [n.x, n.x]);
+  const lostText = new Map<FEdge, string[]>();
+  /** The columns a line can join a box at: inside its corners, and two
+   *  from them when the box is wide enough. */
+  const span = (n: FNode): [number, number] => (n.kind !== "box" ? [n.x, n.x] : n.w >= 7 ? [n.x + 2, n.x + n.w - 3] : [n.x + 1, n.x + n.w - 2]);
   let top = 0;
   for (let l = 0; l < depth; l++) {
     const H = Math.max(...layers[l].map((n) => n.h));
@@ -454,25 +460,36 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     // A column near `near`, a column clear of the other lines; failing that,
     // beside one. With `toward`, first on that side of every line in the
     // range, so a jog that way crosses none of them.
-    const pick = (lo: number, hi: number, near: number, toward?: number) => {
+    // With `room`, first where its labels (that wide, to its right) are
+    // clear of the other lines too.
+    const pick = (lo: number, hi: number, near: number, toward?: number, room = 0) => {
       const cs = [...Array(Math.max(0, hi - lo + 1)).keys()].map((k) => lo + k).sort((a, b) => Math.abs(a - near) - Math.abs(b - near) || a - b);
       const inRange = avoid.filter((a) => a >= lo && a <= hi);
       const beyond = toward === undefined || !inRange.length ? cs : cs.filter((c) => (toward > c ? c > Math.max(...inRange) : c < Math.min(...inRange)));
       const clear = (c: number) => avoid.every((a) => Math.abs(a - c) > 1);
       const off = (c: number) => !avoid.includes(c);
-      return beyond.find(clear) ?? beyond.find(off) ?? cs.find(clear) ?? cs.find(off);
+      const roomy = (c: number) => !room || avoid.every((a) => a <= c || a > c + 2 + room);
+      return beyond.find((c) => clear(c) && roomy(c)) ?? cs.find((c) => clear(c) && roomy(c)) ?? beyond.find(clear) ?? beyond.find(off) ?? cs.find(clear) ?? cs.find(off);
+    };
+    // Lines that can run straight down take their columns first; then each
+    // that jogs ends where its labels fit beside it.
+    const overlaps = (e: FEdge) => {
+      const [[pl, ph], [cl, ch]] = [span(nodes[e.from]), span(nodes[e.to])];
+      return Math.max(pl, cl) <= Math.min(ph, ch);
     };
     const routes = gapEdges
       .filter((e) => e.special)
+      .sort((a, b) => Number(overlaps(b)) - Number(overlaps(a)))
       .map((e) => {
         const [P, C] = [nodes[e.from], nodes[e.to]];
         const [[pl, ph], [cl, ch]] = [span(P), span(C)];
         const [lo, hi] = [Math.max(pl, cl), Math.min(ph, ch)];
-        let x1 = lo <= hi ? pick(lo, hi, Math.round((lo + hi) / 2)) : undefined;
+        const room = Math.max(0, ...specialText(e).map(strWidth));
+        let x1 = lo <= hi ? pick(lo, hi, Math.round((lo + hi) / 2), undefined, room) : undefined;
         let x2 = x1;
         if (x1 === undefined) {
           x1 = pick(pl, ph, Math.min(ph, Math.max(pl, centre(C))), centre(C)) ?? Math.min(ph, Math.max(pl, centre(C)));
-          x2 = pick(cl, ch, Math.min(ch, Math.max(cl, x1)), x1) ?? Math.min(ch, Math.max(cl, x1));
+          x2 = pick(cl, ch, Math.min(ch, Math.max(cl, x1)), x1, room) ?? Math.min(ch, Math.max(cl, x1));
         }
         avoid.push(x1, x2!);
         return { e, P, C, x1, x2: x2!, jog: x1 !== x2 };
@@ -565,7 +582,8 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       const sides = second ? [cc - 2 - w + 1, cc + 2] : [cc + 2, cc - 2 - w + 1];
       const col = sides.find((c) => free(row, c, c + w - 1));
       if (col === undefined) {
-        unplaced.push(e);
+        if (!unplaced.includes(e)) unplaced.push(e);
+        lostText.set(e, [...(lostText.get(e) ?? []), text.replace(/^[▼▲] /, "")]);
         continue;
       }
       cv.put(row, col, text);
@@ -582,7 +600,14 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   // An arrow spanning layers runs through hidden routing points: name the
   // box it starts from.
   const origin = (n: FNode): FNode => (n.dummy ? origin(preds(n)[0] ?? n) : n);
-  const lost = unplaced.map((e) => `${e.label}” (${origin(nodes[e.from]).label} → ${nodes[e.to].label}`);
+  // A two-way line's labels are named each with the way it goes.
+  const lost = unplaced.flatMap((e) =>
+    (lostText.get(e) ?? [e.label]).map((t) => {
+      const up = e.special && (e.up || t === e.upLabel);
+      const [a, b] = [origin(nodes[e.from]).label, nodes[e.to].label];
+      return `${t}” (${up ? `${b} → ${a}` : `${a} → ${b}`}`;
+    }),
+  );
   return { art, lost };
 }
 
