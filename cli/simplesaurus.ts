@@ -760,6 +760,7 @@ async function archiveCopy(url: string): Promise<{ url: string; fresh: boolean }
 
 /** A folder as Tree-diagram source: folders first, .gitignore respected. */
 function folderTree(root: string, maxDepth: number, hidden: boolean): string {
+  if (!fs.existsSync(root)) fail(`there's no folder at ${root}`);
   if (!fs.statSync(root).isDirectory()) fail(`${root} is not a folder`);
   const PER_FOLDER = 25;
   let budget = 400;

@@ -308,3 +308,47 @@ describe("joined arrows and nearby lines", () => {
     expect(art).not.toMatch(/┬┴|┴┬/);
   });
 });
+
+describe("adversarial round", () => {
+  it("sequence: a label sits in the gap its arrow leaves by, off other lifelines", () => {
+    const rows = sequence("participant C\nA -> B: hi\nB -> C: yo").split("\n");
+    const label = rows.find((r) => r.includes("yo"))!;
+    expect(label).toMatch(/│ +│ +yo +│/);
+  });
+
+  it("sequence: a dashed self-call is dashed", () => {
+    expect(sequence("A ..> A: x").split("\n").slice(3, 5)).toEqual(["  ├╌╌┐ x", "  ├◀╌┘"]);
+  });
+
+  it("layers: rows split differently are joined through one line, every box connected", () => {
+    const rows = layers("Top\nL1 | L2\nR1 | R2 | R3\nBottom").split("\n");
+    expect(rows[8]).toBe("   ┌─┴────┬────┴─┐");
+    expect(rows[9]).toBe("   ▼      ▼      ▼");
+  });
+
+  it("bar: numbers as people write them, shown as written, and a warning for mixed units", () => {
+    const rows = render("bar", "A: 1,000\nB: 1_000\nC: 2e3\nD: 0.001\nE: 1,5").split("\n");
+    expect(rows[2]).toMatch(/^C │█{40} 2e3$/);
+    expect(rows[0]).toMatch(/│█{20} +1,000$/);
+    expect(rows[1]).toMatch(/│█{20} +1_000$/);
+    expect(rows[3]).toMatch(/ 0\.001$/);
+    expect(diagramWarnings("bar", "A: 10 ms\nB: 2 s")).toEqual([expect.stringContaining("different units (ms, s)")]);
+  });
+
+  it("line: an empty value is a gap, and the values after it stay in place", () => {
+    const rows = render("line", "x: 1, 2, 3\nA: 1, , 3").split("\n").slice(0, 12);
+    // The 3 is at x = 3 (the last column), the 1 at x = 1, and nothing between.
+    const width = Math.max(...rows.map((r) => r.length));
+    expect(rows.filter((r) => r.length === width && r.endsWith("●"))).toHaveLength(1);
+    expect(rows.filter((r) => /[┤│]●/.test(r))).toHaveLength(1);
+    expect(rows.join("")).not.toMatch(/[─│╭╮╰╯]{3}/);
+    expect(diagramWarnings("line", "x: 1, 2, 3\nA: 1, , 3")).toEqual([]);
+    expect(diagramWarnings("line", "x: 1\nA: 1\nB: 1\nC: 1\nD: 1\nE: 1")).toEqual([expect.stringContaining("5 series")]);
+  });
+
+  it("flow: an empty label is no label, and an arrow with an empty end is warned about", () => {
+    expect(flowchart("A -> B: ")).toBe(flowchart("A -> B"));
+    expect(diagramWarnings("flow", "-> C\nD ->")).toHaveLength(2);
+    expect(diagramWarnings("timeline", "2026: Start\nno colon")).toEqual([expect.stringContaining("no “when: what”")]);
+  });
+});

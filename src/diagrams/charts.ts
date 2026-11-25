@@ -15,13 +15,25 @@ const lines = (src: string) =>
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("#"));
 
-/** "Label: value rest" -> [label, value, rest]. */
-function splitValue(line: string): [string, number | null, string] {
+/** A number as people write one: 1,000 and 1_000 (thousands), 1.5 and
+ *  1,5 (decimals), 1e6. The value, and the text it was written as. */
+const NUMBER = /^-?(?:\d{1,3}(?:[,_]\d{3})+|\d+)(?:[.,]\d+)?(?:e[+-]?\d+)?(?![\d.,_])/i;
+function readNumber(s: string): [number, string] | null {
+  const m = NUMBER.exec(s.trim());
+  if (!m) return null;
+  const grouped = /^-?\d{1,3}(?:[,_]\d{3})+/.exec(m[0]);
+  const whole = grouped ? grouped[0].replace(/[,_]/g, "") + m[0].slice(grouped[0].length) : m[0];
+  return [Number(whole.replace(",", ".")), m[0]];
+}
+
+/** "Label: value rest" -> [label, value, rest, the value as written]. */
+function splitValue(line: string): [string, number | null, string, string] {
   const i = line.lastIndexOf(":");
-  if (i < 0) return [line, null, ""];
+  if (i < 0) return [line, null, "", ""];
   const label = line.slice(0, i).trim();
-  const m = /^\s*(-?\d+(?:[.,]\d+)?)\s*(.*)$/.exec(line.slice(i + 1));
-  return m ? [label, Number(m[1].replace(",", ".")), m[2].trim()] : [label, null, ""];
+  const after = line.slice(i + 1).trim();
+  const n = readNumber(after);
+  return n ? [label, n[0], after.slice(n[1].length).trim(), n[1]] : [label, null, "", ""];
 }
 
 const pad = (s: string, w: number) => s + " ".repeat(Math.max(0, w - strWidth(s)));
@@ -33,15 +45,16 @@ const EIGHTHS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
 export const BAR_WIDTH = 40;
 
 export function barChart(src: string): string {
-  const rows = lines(src).map(splitValue).filter(([l, v]) => l && v !== null) as [string, number, string][];
+  const rows = lines(src).map(splitValue).filter(([l, v]) => l && v !== null) as [string, number, string, string][];
   if (!rows.length) return "";
   const max = Math.max(...rows.map(([, v]) => Math.max(0, v)));
   const labelW = Math.max(...rows.map(([l]) => strWidth(l)));
   return rows
-    .map(([label, v, unit]) => {
+    .map(([label, v, unit, written]) => {
       const eighths = max > 0 ? Math.round((Math.max(0, v) / max) * BAR_WIDTH * 8) : 0;
       const bar = "█".repeat(Math.floor(eighths / 8)) + EIGHTHS[eighths % 8];
-      return `${pad(label, labelW)} │${pad(bar, BAR_WIDTH)} ${fmt(v)}${unit ? ` ${unit}` : ""}`.trimEnd();
+      // The value as it was written: 0.001 stays 0.001, 1,000 stays 1,000.
+      return `${pad(label, labelW)} │${pad(bar, BAR_WIDTH)} ${written}${unit ? ` ${unit}` : ""}`.trimEnd();
     })
     .join("\n");
 }
@@ -54,6 +67,8 @@ export function barWarnings(src: string): string[] {
     else if (!label) out.push(`A bar with the value ${v} has no label.`);
     else if (v < 0) out.push(`“${label}” is negative (${v}); bars start at zero, so it is drawn empty.`);
   }
+  const units = [...new Set(lines(src).map(splitValue).filter(([, v]) => v !== null).map(([, , unit]) => unit))];
+  if (units.length > 1) out.push(`The bars have different units (${units.map((u) => u || "none").join(", ")}), and are drawn by their numbers alone: give them all the same unit.`);
   return out;
 }
 
@@ -78,7 +93,7 @@ const piece = (style: Record<number, string>, bits: number) =>
   style[bits] ?? (bits & (UP | DOWN) && !(bits & (LEFT | RIGHT)) ? style[UP | DOWN] : style[LEFT | RIGHT]);
 export const LINE_HEIGHT = 12;
 
-interface LineData { xs: string[]; series: { name: string; ys: (number | null)[] }[] }
+interface LineData { xs: string[]; series: { name: string; ys: (number | null)[]; empty: number }[] }
 
 function parseLine(src: string): LineData {
   const data: LineData = { xs: [], series: [] };
@@ -86,9 +101,11 @@ function parseLine(src: string): LineData {
     const i = l.indexOf(":");
     if (i < 0) continue;
     const name = l.slice(0, i).trim();
-    const vals = l.slice(i + 1).split(/[,;]|\s{2,}|\t/).map((v) => v.trim()).filter((v) => v !== "");
-    if (/^x$/i.test(name)) data.xs = vals;
-    else data.series.push({ name, ys: vals.map((v) => (/^-?\d+(?:\.\d+)?$/.test(v) ? Number(v) : null)) });
+    const vals = l.slice(i + 1).split(/[,;]|\s{2,}|\t/).map((v) => v.trim());
+    // An empty value in a series is a gap there; trailing ones are nothing.
+    while (vals.length && vals[vals.length - 1] === "") vals.pop();
+    if (/^x$/i.test(name)) data.xs = vals.filter((v) => v !== "");
+    else data.series.push({ name, ys: vals.map((v) => (/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(v) ? Number(v) : null)), empty: vals.filter((v) => v === "").length });
   }
   if (!data.xs.length && data.series.length) data.xs = data.series[0].ys.map((_, i) => String(i + 1));
   return data;
@@ -186,9 +203,9 @@ export function lineWarnings(src: string): string[] {
   if (!series.length) out.push("No series: add a line like “Speedup: 1, 1.9, 3.5”.");
   for (const s of series) {
     if (s.ys.length !== xs.length) out.push(`“${s.name}” has ${s.ys.length} values for ${xs.length} x values.`);
-    if (s.ys.some((y) => y === null)) out.push(`“${s.name}” has a value that isn't a number.`);
+    if (s.ys.filter((y) => y === null).length > s.empty) out.push(`“${s.name}” has a value that isn't a number, drawn as a gap.`);
   }
-  if (series.length > MARKERS.length) out.push(`More than ${MARKERS.length} series share markers; consider splitting the chart.`);
+  if (series.length > 4) out.push(`${series.length} series are hard to tell apart in text, and their lines tangle: four at most reads well, so consider splitting the chart.`);
   return out;
 }
 

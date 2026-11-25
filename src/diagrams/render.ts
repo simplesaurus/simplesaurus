@@ -70,8 +70,10 @@ const lines = (src: string) =>
     .map((l) => l.replace(/\s+$/, ""))
     .filter((l) => l.trim() && !l.trim().startsWith("#"));
 
-/** Split "X: label" on the first ": " (a colon followed by a space). */
+/** Split "X: label" on the first ": " (a colon followed by a space). A
+ *  colon with nothing after it is an empty label, not part of the name. */
 function splitLabel(s: string): [string, string] {
+  if (/:\s*$/.test(s) && !/:\s/.test(s.replace(/:\s*$/, ""))) return [s.replace(/:\s*$/, "").trim(), ""];
   const i = s.search(/:\s/);
   return i < 0 ? [s.trim(), ""] : [s.slice(0, i).trim(), s.slice(i + 1).trim()];
 }
@@ -118,6 +120,8 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "bar") return barWarnings(src);
   if (kind === "line") return lineWarnings(src);
   if (kind === "tree") return treeWarnings(src);
+  if (kind === "timeline")
+    return lines(src).flatMap((l, i) => (/:\s/.test(l) ? [] : [`Line ${i + 1} (“${l.trim()}”) has no “when: what”, so it's drawn as a date with nothing happening.`]));
   if (kind !== "flow" && kind !== "state" && kind !== "sequence") return [];
   // Something like an arrow that isn't one is drawn as a box's name, and
   // nothing else would say so.
@@ -125,6 +129,8 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
     const m = ARROW_TYPO.exec(l);
     return m ? [`Line ${i + 1}: “${m[0]}” isn't an arrow the diagram reads, so “${l.trim()}” isn't drawn as you meant. Write ->${kind === "sequence" ? " (or ..> for a dashed reply)" : ""}.`] : [];
   });
+  // An arrow with nothing at one end draws only the other end, alone.
+  for (const [i, l] of lines(src).entries()) if (/^\s*(->|\.\.>)|(->|\.\.>)\s*(:.*)?$/.test(l)) typos.push(`Line ${i + 1} (“${l.trim()}”) has an arrow with nothing at one end, so only the other end is drawn.`);
   if (kind === "sequence") return typos;
   return typos.concat(flowchartReport(src, kind === "state").lost.map((l) => `The label “${l}) couldn't be shown: a box has room for labels on two incoming arrows (an arrow whose box has no other arrow has its label on its own line instead). Drop or shorten a label, or give that arrow its own box. (Arrows between the same two boxes are combined into one, with all their labels.)`));
 }
@@ -673,7 +679,12 @@ export function sequence(src: string): string {
     if (m.from === m.to) {
       if (m.from + 1 < actors.length) need(m.from, m.from + 1, w + 7 + Math.ceil(boxW[m.from + 1] / 2));
       else selfRight = Math.max(selfRight, w + 6);
-    } else need(Math.min(m.from, m.to), Math.max(m.from, m.to), w + 4);
+    } else {
+      // The label goes in the first gap the arrow crosses, beside where it
+      // leaves: past that it could sit on another participant's lifeline.
+      const first = m.to > m.from ? m.from : m.from - 1;
+      need(first, first + 1, w + 4);
+    }
   }
   const centres: number[] = [];
   let x = Math.floor(boxW[0] / 2);
@@ -696,6 +707,10 @@ export function sequence(src: string): string {
         cv.hline(r, c, c + 3);
         cv.vline(c + 3, r, r + 1);
         cv.hline(r + 1, c, c + 3);
+        if (m.dashed) {
+          cv.put(r, c + 1, "╌╌");
+          cv.put(r + 1, c + 2, "╌");
+        }
         cv.put(r + 1, c + 1, "◀");
         cv.put(r, c + 5, m.text);
       });
@@ -706,8 +721,10 @@ export function sequence(src: string): string {
     const b = centres[m.to];
     const lo = Math.min(a, b);
     const hi = Math.max(a, b);
+    // The label's gap: from the lifeline the arrow leaves to the next one.
+    const [glo, ghi] = b > a ? [a, centres[m.from + 1]] : [centres[m.from - 1], a];
     body.push(() => {
-      if (m.text) cv.put(r, lo + Math.max(2, Math.floor((hi - lo - strWidth(m.text)) / 2) + 1), m.text);
+      if (m.text) cv.put(r, glo + Math.max(2, Math.floor((ghi - glo - strWidth(m.text)) / 2) + 1), m.text);
       cv.hline(r + 1, a, b);
       if (m.dashed) for (let c = lo + 1; c < hi; c++) if (!centres.includes(c)) cv.put(r + 1, c, "╌");
       cv.put(r + 1, b > a ? b - 1 : b + 1, b > a ? "▶" : "◀");
@@ -796,10 +813,12 @@ export function layers(src: string): string {
     const extra = (i: number) => Math.floor(spare / row.length) + (i < spare % row.length ? 1 : 0);
     let x = 0;
     const centres: number[] = [];
+    const boxes: [number, number][] = [];
     row.forEach((t, i) => {
       const w = fits ? equal + (i < spare ? 1 : 0) : need[i] + extra(i);
       cv.labelBox(top, x, t, w);
       centres.push(x + Math.floor(w / 2));
+      boxes.push([x, w]);
       x += w + 1;
     });
     if (prevCentres.length) {
@@ -820,10 +839,20 @@ export function layers(src: string): string {
             cv.put(top - 1, c, "▼");
           }
         }
-      } else {
-        // Several above and below: each box above to the one directly below.
+      } else if (prevCentres.length === centres.length && prevCentres.every((c, i) => c > boxes[i][0] && c < boxes[i][0] + boxes[i][1] - 1)) {
+        // As many above as below, each over its own: straight down.
         for (const c of prevCentres) {
           cv.vline(c, top - 3, top - 1);
+          cv.put(top - 1, c, "▼");
+        }
+      } else {
+        // Rows split differently: every box above into one line, and from
+        // it to every box below, as with a single box.
+        const all = [...prevCentres, ...centres];
+        for (const c of prevCentres) cv.vline(c, top - 3, top - 2);
+        cv.hline(top - 2, Math.min(...all), Math.max(...all));
+        for (const c of centres) {
+          cv.vline(c, top - 2, top - 1);
           cv.put(top - 1, c, "▼");
         }
       }
