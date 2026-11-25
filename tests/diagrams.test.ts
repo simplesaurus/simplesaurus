@@ -233,23 +233,25 @@ describe("state machines", () => {
     expect(stateDiagram("A -> A: tick").split("\n")).toEqual(["┌───┐", "│ A ├─┐ tick", "│   ├◀┘", "└───┘"]);
   });
 
-  it("draw an arrow back up round the right, into the earlier state's side", () => {
-    // Nothing to the right of either box: straight along their own rows.
-    expect(stateDiagram("A -> B\nB -> A: retry").split("\n")).toEqual([
-      "┌───┐", "│ A ├◀────────┐", "└─┬─┘         │", "  │           │", "  ▼           │", "┌───┐         │", "│ B ├─ retry ─┘", "└───┘",
-    ]);
+  it("draw an arrow and its reverse as one line, with a head at each end", () => {
+    expect(stateDiagram("A -> B: go\nB -> A: back").split("\n")).toEqual(["┌───┐", "│ A │", "└───┘", "  ▲", "  │ ▼ go", "  │ ▲ back", "  ▼", "┌───┐", "│ B │", "└───┘"]);
+    expect(stateDiagram("A -> B\nB -> A: retry").split("\n")).toEqual(["┌───┐", "│ A │", "└───┘", "  ▲", "  │ ▲ retry", "  ▼", "┌───┐", "│ B │", "└───┘"]);
   });
 
-  it("go round below a box that has another box to its right, and straight in where nothing is", () => {
-    const rows = stateDiagram("[*] -> Queued\nQueued -> Running\nRunning -> Failed: error\nRunning -> Cancelled: cancel\nFailed -> Queued: retry").split("\n");
-    expect(rows.some((r) => /│ Queued ├◀─+┐/.test(r))).toBe(true);
-    expect(rows.some((r) => /│ Failed ├─┐/.test(r))).toBe(true);
-    expect(rows.some((r) => /└─ retry ─/.test(r))).toBe(true);
+  it("draw an arrow back up several rows with its head under the state it goes to, through the rows between", () => {
+    const art = stateDiagram("[*] -> Queued\nQueued -> Running\nRunning -> Failed: error\nRunning -> Cancelled: cancel\nFailed -> Queued: retry");
+    const rows = art.split("\n");
+    const queued = rows.findIndex((r) => r.includes("│ Queued │"));
+    expect(rows[queued + 2]).toContain("▲");
+    expect(art).toContain(" retry");
+    expect(art).not.toMatch(/◀|↺/);
   });
 
-  it("keep two arrows into one state from crossing", () => {
-    const art = stateDiagram("[*] -> Draft\nDraft -> Review: submit\nReview -> Draft: changes\nReview -> Done: approve\nDone -> Draft: edit");
+  it("lay out a machine whose states all return to one without crossings", () => {
+    const art = stateDiagram("[*] -> running\nrunning -> draining: stop intake\nrunning -> vpn-down: GitLab gone\nrunning -> stopped: usage limit, or stop\nrunning -> silent: no beat\ndraining -> running: start intake\nvpn-down -> running: VPN back\nstopped -> running: driver restarted\nsilent -> running: beat again\nvpn-down -> stale: 30 min down\nsilent -> stale: 30 min silent\nstopped -> stale\nstale -> [*]: others take its tickets");
     expect(art).not.toContain("┼");
+    for (const label of ["▼ stop intake", "▲ start intake", "▼ no beat", "▲ beat again", "30 min silent", "others take its tickets"]) expect(art).toContain(label);
+    expect(Math.max(...art.split("\n").map((l) => [...l].length))).toBeLessThan(125);
   });
 
   it("start from the top row, with the start state's ● on it", () => {
@@ -298,7 +300,7 @@ describe("joined arrows and nearby lines", () => {
     const rows = stateDiagram("[*] -> A\nA -> B: go\n[*] -> C\nC -> B: go").split("\n");
     const at = rows.findIndex((r) => /│ go +│ go/.test(r));
     expect(at).toBeGreaterThan(0);
-    expect(rows[at + 1]).toMatch(/├─+┘/);
+    expect(rows[at + 1]).toMatch(/└─+┬─+┘/);
     const three = flowchart("a -> b: one\nc -> b: two\nd -> b: three\nb -> e");
     expect(three).toMatch(/│ one +│ two +│ three/);
   });

@@ -26,7 +26,7 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | Kind | Source |
 |---|---|
 | `flow` | One arrow per line, `A -> B`; chain them, `A -> B -> C`; label the last arrow with `: text`. |
-| `state` | `A -> B: event`, one transition per line; `[*] -> A` is the start, `A -> [*]` an end, `A -> A: event` a loop. Arrows back to earlier states are drawn round the right. |
+| `state` | `A -> B: event`, one transition per line; `[*] -> A` is the start, `A -> [*]` an end, `A -> A: event` a loop. Arrows back to earlier states point up; an arrow and its reverse are one two-way line. |
 | `sequence` | `A -> B: message`, `A ..> B: reply` (dashed), `A -> A: self call`. Columns follow first mention; list `participant Name` lines first to set the order. |
 | `tree` | One item per line; indent children with spaces. `--from-folder DIR` draws a real folder. |
 | `layers` | One layer per line, top to bottom; split a layer into boxes side by side with `\|`. |
