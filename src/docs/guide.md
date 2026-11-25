@@ -756,7 +756,6 @@ Links between documents are kept working when a document's path changes: `move`,
 | `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |
 | `simplesaurus open <doc>` | Show the document in the app by writing `.simplesaurus-open`. Says whether it is on screen. If the app isn't running, it says so with exit status 2. The document opens when the app next starts. |
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
-| `simplesaurus diagram <kind> --art [--ascii]` | Print the drawing alone, with no code fence and no hidden source, to show in a chat or a terminal. `--ascii` draws it with `. ' - \| >`. |
 | `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds Pandoc or Quarto figures and `--ascii` diagrams in plain characters to any of them. |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
 
@@ -793,6 +792,7 @@ Links between documents are kept working when a document's path changes: `move`,
 | Command | Does |
 | --- | --- |
 | `simplesaurus diagram KIND [--file F] [--caption "…"] [--into <doc> [--section "Heading"]]` | Draw a diagram from source (section 9). Prints the drawing and its hidden source as Markdown. `--caption` makes it a numbered figure. `--into` appends it to the document. `--section` appends it to the end of that section. |
+| `simplesaurus diagram KIND --art [--ascii]` | Print the drawing alone, with no code fence and no hidden source, to show in a chat or a terminal. `--ascii` draws it with `. ' - \| >`. |
 | `simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]` | Draw a folder as a tree, folders first. Skips files in `.gitignore`. `--hidden` includes hidden files and ignored ones. |
 | `simplesaurus diagram --redraw <doc> [--force]` | Redraw a document's diagrams from their sources. Drawings from older Simplesaurus versions are redrawn. Hand-edited drawings are redrawn only with `--force`. |
 | `simplesaurus diagram --help` | Source syntax and an example for every kind. |
