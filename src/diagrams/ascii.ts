@@ -2,14 +2,18 @@
 // box-drawing characters (Confluence, some Jira and email clients). There the
 // browser takes ─ │ ┌ ▶ from another font whose characters are a different
 // width, so a line with many of them ends short and the columns after it
-// don't line up. + - | > are in every code font, at its own width.
+// don't line up. . ' - | > are in every code font, at its own width.
 //
 // Each character becomes one character, so every column stays where it was.
 // Shared by the app's Export window and `simplesaurus export --ascii`.
 
 const PLAIN: Record<string, string> = {
   "─": "-", "│": "|", "╌": ".",
-  "┌": "+", "┐": "+", "└": "+", "┘": "+", "├": "+", "┤": "+", "┬": "+", "┴": "+", "┼": "+",
+  // Corners rounded: . at the top, ' at the bottom. A line that meets or
+  // crosses an upright one leaves it upright, so arrows just touch their
+  // lifelines; one that leaves a box's edge downwards (┬) or reaches it from
+  // above (┴) shows as a corner of the edge.
+  "┌": ".", "┐": ".", "└": "'", "┘": "'", "┬": ".", "┴": "'", "├": "|", "┤": "|", "┼": "|",
   "▶": ">", "◀": "<", "▼": "v", "▲": "^",
   // Bar charts: a full block, and part of one (an eighth to seven eighths);
   // under half a block is left out.

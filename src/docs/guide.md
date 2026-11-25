@@ -516,7 +516,7 @@ Options (not for Simplesaurus Markdown):
 
 - **Citations:** the in-text citation style, written before each footnote marker. It defaults to the style in Settings.
 - **Suggestions:** *as before the suggestions* keeps deletions and drops insertions; *with all suggestions applied* applies them. The document is not changed.
-- **Diagrams in plain characters** (Markdown, when the document has a diagram): draws diagrams and trees with `+ - | > .` instead of lines and arrows. Use it for Confluence, and other sites whose code font lacks the line characters: there they come from another font of a different width, so a line with many of them ends short and the columns after it don't line up. Each character is swapped for one, so the layout stays the same.
+- **Diagrams in plain characters** (Markdown, when the document has a diagram): draws diagrams and trees with `. ' - | >` instead of lines and arrows. Use it for Confluence, and other sites whose code font lacks the line characters: there they come from another font of a different width, so a line with many of them ends short and the columns after it don't line up. Each character is swapped for one, so the layout stays the same.
 - **Style** (HTML and PDF):
   - *Simplesaurus*: a modern technical document, like AWS whitepapers. Sans-serif type, tinted table heads, the title at the top of each page, and the section and page number at the foot.
   - *Academic*: an APA 7 paper. A title page, Times 12 pt, double spacing, centred level-1 headings, the page number top right, and a References page (with an author-date citation style: hanging indents, in alphabetical order).

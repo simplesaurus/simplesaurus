@@ -73,7 +73,7 @@ DOCUMENTS
                                          a diagram in a ::: {#fig-id} div, and
                                          references as @fig-id (Quarto numbers
                                          them; citations stay footnotes)
-                                         --ascii: diagrams drawn with + - | >,
+                                         --ascii: diagrams drawn with . ' - | >,
                                          which line up in Confluence's code font
 
 DIAGRAMS (box-drawing art, editable in the app)

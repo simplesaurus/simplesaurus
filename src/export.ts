@@ -35,7 +35,7 @@ export interface ExportOptions {
   /** Markdown: images from this computer written into the text (base64),
    *  so the file works on its own. HTML and PDF always have them. */
   embedImages: boolean;
-  /** Markdown: diagrams drawn with + - | > instead of box-drawing
+  /** Markdown: diagrams drawn with . ' - | > instead of box-drawing
    *  characters, which some sites' code fonts lack (diagrams/ascii.ts). */
   plainDiagrams: boolean;
 }
@@ -173,7 +173,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
             <p class="export-images-warning"></p>
             <label class="check"><input type="checkbox" class="export-embed-input"><span>Embed images in the text<small class="export-embed-size"></small></span></label>
           </div>
-          <label class="check export-plain"><input type="checkbox" class="export-plain-input"><span>Diagrams in plain characters<small>(+ - | &gt; instead of lines and arrows, for Confluence and other sites whose code font doesn't line them up)</small></span></label>
+          <label class="check export-plain"><input type="checkbox" class="export-plain-input"><span>Diagrams in plain characters<small>(. ' - | &gt; instead of lines and arrows, for Confluence and other sites whose code font doesn't line them up)</small></span></label>
         </div>
         <div class="export-preview-wrap">
           <div class="export-preview-head"><span class="export-preview-title">Preview</span><span class="export-size"></span></div>

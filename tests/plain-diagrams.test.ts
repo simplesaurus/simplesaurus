@@ -12,15 +12,17 @@ describe("diagrams in plain characters", () => {
     }
   });
 
-  it("draws a sequence diagram with + - | > and leaves its labels alone", () => {
+  it("draws a sequence diagram with rounded boxes and arrows that touch their lifelines, and leaves labels alone", () => {
     const plain = plainArt(render("sequence", "Ann -> Café: hello"));
     expect(plain).toContain("| Ann |");
     expect(plain).toContain("Café");
-    expect(plain).toMatch(/\+-+>\+/);
+    expect(plain).toMatch(/^\.-+\.\s+\.-+\.$/m);
+    expect(plain).toMatch(/\|-+>\|/);
+    expect(plain).not.toContain("+");
   });
 
   it("changes text and untagged code blocks only, pairing fences line by line", () => {
     const md = "```python\nx = '│'\n```\n\n```text\n┌─┐\n└─┘\n```\n\n```\n├── a\n```\n\nA │ in prose.\n";
-    expect(plainDiagrams(md)).toBe("```python\nx = '│'\n```\n\n```text\n+-+\n+-+\n```\n\n```\n+-- a\n```\n\nA │ in prose.\n");
+    expect(plainDiagrams(md)).toBe("```python\nx = '│'\n```\n\n```text\n.-.\n'-'\n```\n\n```\n|-- a\n```\n\nA │ in prose.\n");
   });
 });
