@@ -14,6 +14,7 @@ import { mayHaveMaths } from "./format/maths";
 import { exportMaths } from "./maths-render";
 import { toast, openOverlay, fromHtml, onPress } from "./ui";
 import { isLocal } from "./local-images";
+import { plainDiagrams } from "./diagrams/ascii";
 
 export { PRESETS };
 
@@ -34,6 +35,9 @@ export interface ExportOptions {
   /** Markdown: images from this computer written into the text (base64),
    *  so the file works on its own. HTML and PDF always have them. */
   embedImages: boolean;
+  /** Markdown: diagrams drawn with + - | > instead of box-drawing
+   *  characters, which some sites' code fonts lack (diagrams/ascii.ts). */
+  plainDiagrams: boolean;
 }
 
 export type Paper = "document" | "a4" | "a4-landscape" | "a4-book" | "letter" | "trade" | "a5";
@@ -138,7 +142,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   } catch {
     /* no stored choice */
   }
-  const o: ExportOptions = { format: "markdown", style: defaults.style, suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...remembered, paper: "document" };
+  const o: ExportOptions = { format: "markdown", style: defaults.style, suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, plainDiagrams: false, ...remembered, paper: "document" };
   if (!PRESETS.some((p) => p.id === o.preset)) o.preset = "simplesaurus";
   if (!src.paged) o.pageBreaks = false;
 
@@ -169,6 +173,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
             <p class="export-images-warning"></p>
             <label class="check"><input type="checkbox" class="export-embed-input"><span>Embed images in the text<small class="export-embed-size"></small></span></label>
           </div>
+          <label class="check export-plain"><input type="checkbox" class="export-plain-input"><span>Diagrams in plain characters<small>(+ - | &gt; instead of lines and arrows, for Confluence and other sites whose code font doesn't line them up)</small></span></label>
         </div>
         <div class="export-preview-wrap">
           <div class="export-preview-head"><span class="export-preview-title">Preview</span><span class="export-size"></span></div>
@@ -207,7 +212,10 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     o.format === "pdf" && o.paper !== "document" && o.paper !== src.layout ? { ...o, pageBreaks: false } : o;
   // Images from this computer: read once, then written into HTML and PDF,
   // and into Markdown when asked.
-  const linked = src.doc ? localImages(src.markdown(effective())) : [];
+  const first = src.markdown(effective());
+  const linked = src.doc ? localImages(first) : [];
+  // Diagrams (or trees) drawn with lines: the plain-characters option.
+  const drawn = plainDiagrams(first) !== first;
   let images: Awaited<ReturnType<typeof readImages>> | null = null;
   // Maths, drawn by KaTeX with its fonts written into the page: loaded once,
   // for a document with maths (till then the preview shows its TeX).
@@ -217,7 +225,10 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   const output = (): string => {
     if (o.format === "simplesaurus") return src.file();
     const md = src.markdown(effective());
-    if (o.format === "markdown" || o.format === "pandoc") return images && o.embedImages ? embedImages(md, images.data) : md;
+    if (o.format === "markdown" || o.format === "pandoc") {
+      const text = o.plainDiagrams ? plainDiagrams(md) : md;
+      return images && o.embedImages ? embedImages(text, images.data) : text;
+    }
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown.
     const page = buildDocument(md, { title: src.title, preset: o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths });
@@ -247,6 +258,8 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     $(".export-images").hidden = (o.format !== "markdown" && o.format !== "pandoc") || !n;
     $(".export-images-warning").textContent = `This document has ${n === 1 ? "an image" : `${n} images`} from this computer. As links, ${n === 1 ? "it shows" : "they show"} only where the images folder goes with the file.`;
     $<HTMLInputElement>(".export-embed-input").checked = o.embedImages;
+    $(".export-plain").hidden = (o.format !== "markdown" && o.format !== "pandoc") || !drawn;
+    $<HTMLInputElement>(".export-plain-input").checked = o.plainDiagrams;
     $(".export-embed-size").textContent = !images
       ? "(working out the size…)"
       : `(adds about ${sizeText(embeddedSize(images.bytes, images.data.size))} of text${images.missing ? `; ${images.missing} couldn't be read and stay${images.missing === 1 ? "s" : ""} a link` : ""})`;
@@ -291,6 +304,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   sugSel.addEventListener("change", () => ((o.suggestions = sugSel.value as ExportOptions["suggestions"]), refresh()));
   breaks.addEventListener("change", () => ((o.pageBreaks = breaks.checked), refresh()));
   $<HTMLInputElement>(".export-embed-input").addEventListener("change", (e) => ((o.embedImages = (e.target as HTMLInputElement).checked), refresh()));
+  $<HTMLInputElement>(".export-plain-input").addEventListener("change", (e) => ((o.plainDiagrams = (e.target as HTMLInputElement).checked), refresh()));
 
   copyBtn.addEventListener("click", async () => {
     await reading;

@@ -9,6 +9,7 @@ import { render, type DiagramKind } from "../src/diagrams/render";
 import { figureProblems, figuresToEnd, pandocFigures, renumberFigures } from "../src/figures";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
+import { plainDiagrams } from "../src/diagrams/ascii";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
@@ -351,7 +352,7 @@ export function setArchive(md: string, url: string, copy: string): string {
  *  suggestions not applied, in-text citations written out in `style`.
  *  `pandoc`: figures and references to them as Pandoc and Quarto write
  *  them (figures.ts pandocFigures). */
-export function exportMarkdown(md: string, style: CitationStyle, o: { pandoc?: boolean } = {}): string {
+export function exportMarkdown(md: string, style: CitationStyle, o: { pandoc?: boolean; ascii?: boolean } = {}): string {
   let out = o.pandoc ? pandocFigures(figuresToEnd(md)) : md;
   if (isAuthorDate(style)) {
     const defs = entries(md);
@@ -378,7 +379,7 @@ export function exportMarkdown(md: string, style: CitationStyle, o: { pandoc?: b
       out = out.replace(re, (_m, a: string, y: string, b: string) => `${a}${y}${y === "n.d." ? "-" : ""}${letter[2]}${b}`);
     }
   }
-  return cleanMarkdown(out);
+  return o.ascii ? plainDiagrams(cleanMarkdown(out)) : cleanMarkdown(out);
 }
 
 // ----------------------------------------------------------------- tree

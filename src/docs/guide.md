@@ -516,6 +516,7 @@ Options (not for Simplesaurus Markdown):
 
 - **Citations:** the in-text citation style, written before each footnote marker. It defaults to the style in Settings.
 - **Suggestions:** *as before the suggestions* keeps deletions and drops insertions; *with all suggestions applied* applies them. The document is not changed.
+- **Diagrams in plain characters** (Markdown, when the document has a diagram): draws diagrams and trees with `+ - | > .` instead of lines and arrows. Use it for Confluence, and other sites whose code font lacks the line characters: there they come from another font of a different width, so a line with many of them ends short and the columns after it don't line up. Each character is swapped for one, so the layout stays the same.
 - **Style** (HTML and PDF):
   - *Simplesaurus*: a modern technical document, like AWS whitepapers. Sans-serif type, tinted table heads, the title at the top of each page, and the section and page number at the foot.
   - *Academic*: an APA 7 paper. A title page, Times 12 pt, double spacing, centred level-1 headings, the page number top right, and a References page (with an author-date citation style: hanging indents, in alphabetical order).
@@ -736,7 +737,7 @@ Links between documents are kept working when a document's path changes: `move`,
 | `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |
 | `simplesaurus open <doc>` | Show the document in the app by writing `.simplesaurus-open`. Says whether it is on screen. If the app isn't running, it says so with exit status 2. The document opens when the app next starts. |
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
-| `simplesaurus export <doc> [--style S] [--pandoc]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--pandoc` gives the Pandoc or Quarto Markdown format of section 14. |
+| `simplesaurus export <doc> [--style S] [--pandoc] [--ascii]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--pandoc` gives the Pandoc or Quarto Markdown format of section 14. `--ascii` draws diagrams in plain characters, for Confluence (section 14). |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
 
 ### 22.3 Long documents

@@ -55,4 +55,4 @@ Simplesaurus files must read well in any Markdown viewer, so they stay plain GFM
 - Receipts prove a source's whole text passed through your context; they mean nothing if collected any other way. Read the pages.
 - `simplesaurus archive <url> --into <id>` publishes a copy of the page on web.archive.org, permanently. It refuses links that aren't public; when it refuses, leave the link unarchived. A share link (Google Docs, Dropbox, OneDrive and the like) needs `--confirm-public`: pass it only when the user has said, in this conversation, that that page may be made public.
 - `source add` sends public URLs to Wikipedia's Citoid service for citation details; for an internal or sensitive URL add `--no-citoid`.
-- `simplesaurus export <id>` gives clean Markdown (no metadata, in-text citations) for pasting elsewhere; the document is unchanged.
+- `simplesaurus export <id>` gives clean Markdown (no metadata, in-text citations) for pasting elsewhere; the document is unchanged. For Confluence (`sj page-create`), Jira or anywhere else whose code font lacks box-drawing characters, add `--ascii`: diagrams are drawn with `+ - | >`, which line up in any code font.
