@@ -109,9 +109,9 @@ export function flowchart(src: string): string {
 }
 
 /** A state machine: a flowchart whose arrows back to an earlier state are
- *  drawn (round the right, each in its own lane) instead of listed, whose
- *  loops on one state are drawn on its side, and with [*] as the start (●)
- *  or an end (◉). */
+ *  drawn pointing up (an arrow with its reverse as one two-way line)
+ *  instead of listed, whose loops on one state are drawn on its side, and
+ *  with [*] as the start (●) or an end (◉). */
 export function stateDiagram(src: string): string {
   return flowchartReport(src, true).art;
 }
