@@ -2,10 +2,15 @@
 // exported, then copy it, save it as a file, or print it (to PDF).
 //
 //   Markdown            clean Markdown for other tools: in-text citations
-//                       written out, no Simplesaurus data, notes left out
+//                       written out, no Simplesaurus data, notes left out;
+//                       settings: Pandoc or Quarto figures, plain characters
+//                       for diagrams, embedded images.
 //   Simplesaurus Markdown  the file exactly as Simplesaurus saves it
 //   HTML                a standalone web page
 //   PDF                 the web page, printed (the print dialog saves PDFs)
+//
+// Three panels: Format, Settings (the format's own settings first, then the
+// shared ones, so none needs scrolling to find), and Preview.
 
 import { invoke } from "@tauri-apps/api/core";
 import { STYLES, isAuthorDate, type CitationStyle } from "./citestyle";
@@ -18,7 +23,7 @@ import { plainDiagrams } from "./diagrams/ascii";
 
 export { PRESETS };
 
-export type ExportFormat = "markdown" | "pandoc" | "simplesaurus" | "html" | "pdf";
+export type ExportFormat = "markdown" | "simplesaurus" | "html" | "pdf";
 
 export interface ExportOptions {
   format: ExportFormat;
@@ -38,6 +43,9 @@ export interface ExportOptions {
   /** Markdown: diagrams drawn with . ' - | > instead of box-drawing
    *  characters, which some sites' code fonts lack (diagrams/ascii.ts). */
   plainDiagrams: boolean;
+  /** Markdown: figures and references to them as Pandoc and Quarto write
+   *  them (figures.ts pandocFigures), as `export --pandoc` does. */
+  pandoc: boolean;
 }
 
 export type Paper = "document" | "a4" | "a4-landscape" | "a4-book" | "letter" | "trade" | "a5";
@@ -127,11 +135,22 @@ async function readImages(doc: string, srcs: string[]): Promise<{ data: Map<stri
 
 const FORMATS: { id: ExportFormat; name: string; hint: string; ext: string; mime: string }[] = [
   { id: "markdown", name: "Markdown", hint: "For other tools: citations written out, no Simplesaurus data, notes left out.", ext: "md", mime: "text/markdown" },
-  { id: "pandoc", name: "Pandoc or Quarto Markdown", hint: "Clean Markdown with figures as Quarto numbers them: {#fig-id} on each, and references written @fig-id.", ext: "md", mime: "text/markdown" },
   { id: "simplesaurus", name: "Simplesaurus Markdown", hint: "The file exactly as Simplesaurus saves it, with notes, suggestions and diagram sources.", ext: "md", mime: "text/markdown" },
   { id: "html", name: "HTML", hint: "A standalone web page.", ext: "html", mime: "text/html" },
   { id: "pdf", name: "PDF", hint: "Download it as a file, or print it.", ext: "pdf", mime: "application/pdf" },
 ];
+
+// Markdown's own settings. Each format's own settings come first in the
+// Settings panel, above the shared ones: lower down, people didn't scroll to find them.
+const MARKDOWN_OPTIONS = `
+  <div class="export-md">
+    <label class="check export-pandoc"><input type="checkbox" class="export-pandoc-input"><span>Pandoc or Quarto figures<small>(each figure marked {#fig-id} and references written @fig-id, which Quarto numbers as "Figure N")</small></span></label>
+    <label class="check export-plain"><input type="checkbox" class="export-plain-input"><span>Diagrams in plain characters<small>(. ' - | &gt; instead of lines and arrows, for Confluence and other sites whose code font doesn't line them up)</small></span></label>
+    <div class="export-images" hidden>
+      <p class="export-images-warning"></p>
+      <label class="check"><input type="checkbox" class="export-embed-input"><span>Embed images in the text<small class="export-embed-size"></small></span></label>
+    </div>
+  </div>`;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -142,7 +161,10 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   } catch {
     /* no stored choice */
   }
-  const o: ExportOptions = { format: "markdown", style: defaults.style, suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, plainDiagrams: false, ...remembered, paper: "document" };
+  // Pandoc or Quarto was a format of its own: a choice remembered from then is Markdown with the option on.
+  if ((remembered.format as string) === "pandoc") remembered = { ...remembered, format: "markdown", pandoc: true };
+  const o: ExportOptions = { format: "markdown", style: defaults.style, suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, plainDiagrams: false, pandoc: false, ...remembered, paper: "document" };
+  if (!FORMATS.some((f) => f.id === o.format)) o.format = "markdown";
   if (!PRESETS.some((p) => p.id === o.preset)) o.preset = "simplesaurus";
   if (!src.paged) o.pageBreaks = false;
 
@@ -150,8 +172,13 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     <div class="dialog export-dialog" role="dialog" aria-label="Export">
       <header class="dialog-head"><h2>Export</h2></header>
       <div class="export-body">
-        <div class="export-options">
+        <div class="export-options export-formats">
           <fieldset><legend>Format</legend>${FORMATS.map((f) => `<label class="export-format"><input type="radio" name="format" value="${f.id}"><span><b>${f.name}</b><small>${f.hint}</small></span></label>`).join("")}</fieldset>
+        </div>
+        <div class="export-options export-settings">
+          <div class="export-heading">Settings</div>
+          <p class="export-nothing" hidden>Nothing to set: the file is exported exactly as Simplesaurus saves it.</p>
+          ${MARKDOWN_OPTIONS}
           <fieldset class="export-presets"><legend>Style</legend><div class="export-preset-list">${PRESETS.map((p) => `<button type="button" class="export-preset" data-preset="${p.id}" title="${esc(p.hint)}"><b>${p.name}</b><small>${esc(p.hint)}</small></button>`).join("")}</div></fieldset>
           <label class="field export-paper">Paper
             <select class="export-paper-select">
@@ -169,11 +196,6 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
             </select>
           </label>
           <label class="check export-breaks"><input type="checkbox" class="export-breaks-input"> Page breaks <small>(A4 layout: an empty line in Markdown, a new page in HTML and PDF)</small></label>
-          <div class="export-images" hidden>
-            <p class="export-images-warning"></p>
-            <label class="check"><input type="checkbox" class="export-embed-input"><span>Embed images in the text<small class="export-embed-size"></small></span></label>
-          </div>
-          <label class="check export-plain"><input type="checkbox" class="export-plain-input"><span>Diagrams in plain characters<small>(. ' - | &gt; instead of lines and arrows, for Confluence and other sites whose code font doesn't line them up)</small></span></label>
         </div>
         <div class="export-preview-wrap">
           <div class="export-preview-head"><span class="export-preview-title">Preview</span><span class="export-size"></span></div>
@@ -207,9 +229,15 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
 
   /** The export's text: Markdown, or the HTML page (for HTML and PDF). */
   /** The options as the Markdown is built: the editor's page breaks only
-   *  fit the document's own paper, so a different paper drops them. */
-  const effective = (): ExportOptions =>
-    o.format === "pdf" && o.paper !== "document" && o.paper !== src.layout ? { ...o, pageBreaks: false } : o;
+   *  fit the document's own paper, so a different paper drops them; the
+   *  Pandoc setting is Markdown's alone. */
+  const effective = (): ExportOptions => ({
+    ...o,
+    pageBreaks: o.pageBreaks && !(o.format === "pdf" && o.paper !== "document" && o.paper !== src.layout),
+    // A Markdown setting: HTML and PDF are made from Markdown too, and
+    // Quarto's {#fig-id} and @fig-id would show in the page as written.
+    pandoc: o.pandoc && o.format === "markdown",
+  });
   // Images from this computer: read once, then written into HTML and PDF,
   // and into Markdown when asked.
   const first = src.markdown(effective());
@@ -225,7 +253,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   const output = (): string => {
     if (o.format === "simplesaurus") return src.file();
     const md = src.markdown(effective());
-    if (o.format === "markdown" || o.format === "pandoc") {
+    if (o.format === "markdown") {
       const text = o.plainDiagrams ? plainDiagrams(md) : md;
       return images && o.embedImages ? embedImages(text, images.data) : text;
     }
@@ -246,6 +274,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     $(".export-style").hidden = o.format === "simplesaurus";
     $(".export-suggestions").hidden = o.format === "simplesaurus";
     $(".export-breaks").hidden = o.format === "simplesaurus" || !src.paged;
+    $(".export-nothing").hidden = o.format !== "simplesaurus";
     // Styles are for the formats that have a look: HTML and PDF.
     $(".export-presets").hidden = o.format !== "html" && o.format !== "pdf";
     $(".export-paper").hidden = o.format !== "pdf";
@@ -255,10 +284,12 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     // Markdown with images from this computer: say they're only linked, and
     // what writing them into the text would add.
     const n = linked.length;
-    $(".export-images").hidden = (o.format !== "markdown" && o.format !== "pandoc") || !n;
+    $(".export-md").hidden = o.format !== "markdown";
+    $<HTMLInputElement>(".export-pandoc-input").checked = o.pandoc;
+    $(".export-images").hidden = !n;
     $(".export-images-warning").textContent = `This document has ${n === 1 ? "an image" : `${n} images`} from this computer. As links, ${n === 1 ? "it shows" : "they show"} only where the images folder goes with the file.`;
     $<HTMLInputElement>(".export-embed-input").checked = o.embedImages;
-    $(".export-plain").hidden = (o.format !== "markdown" && o.format !== "pandoc") || !drawn;
+    $(".export-plain").hidden = !drawn;
     $<HTMLInputElement>(".export-plain-input").checked = o.plainDiagrams;
     $(".export-embed-size").textContent = !images
       ? "(working out the size…)"
@@ -305,6 +336,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   breaks.addEventListener("change", () => ((o.pageBreaks = breaks.checked), refresh()));
   $<HTMLInputElement>(".export-embed-input").addEventListener("change", (e) => ((o.embedImages = (e.target as HTMLInputElement).checked), refresh()));
   $<HTMLInputElement>(".export-plain-input").addEventListener("change", (e) => ((o.plainDiagrams = (e.target as HTMLInputElement).checked), refresh()));
+  $<HTMLInputElement>(".export-pandoc-input").addEventListener("change", (e) => ((o.pandoc = (e.target as HTMLInputElement).checked), refresh()));
 
   copyBtn.addEventListener("click", async () => {
     await reading;

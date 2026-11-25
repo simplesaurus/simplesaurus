@@ -502,21 +502,25 @@ The layout button in the top bar sets the document's layout. The file stores it 
 
 ## 14. Exporting
 
-**Export** in the top bar, **⋮ → Export…** or **Ctrl+Shift+E** opens the Export window. Options are on the left. The right shows a preview of the export: the file's text for Markdown, with long lines wrapped, or the page for HTML and PDF. Your last choices are remembered. Images from this computer are in HTML and PDF exports, and linked or embedded in Markdown (section 4.6).
+**Export** in the top bar, **⋮ → Export…** or **Ctrl+Shift+E** opens the Export window. It has three panels: **Format** on the left, **Settings** for that format in the middle, and a **Preview** on the right. The format's own settings come first in Settings, above Citations, Suggestions and Page breaks. The preview shows the file's text for Markdown, with long lines wrapped, or the page for HTML and PDF. Your last choices are remembered. Images from this computer are in HTML and PDF exports, and linked or embedded in Markdown (section 4.6).
 
 | Format | What you get |
 | --- | --- |
 | Markdown | Clean Markdown for other tools (below). **Copy**, or **Save as…** a `.md` file. |
-| Pandoc or Quarto Markdown | Clean Markdown with figures in Quarto's cross-reference form: each image figure is `![caption](image){#fig-id}`, a diagram figure is a `::: {#fig-id}` block holding the drawing with its caption last, and a reference to a figure is `@fig-id`. Quarto numbers them and writes "Figure N" for each reference. Pandoc on its own makes the figures and captions but reads `@fig-id` as a citation. Citations are the same footnotes as in Markdown. |
 | Simplesaurus Markdown | The file as Simplesaurus saves it, with notes, suggestions and diagram sources. |
 | HTML | A standalone web page in one file, with styles, made from the clean Markdown. It keeps the style's opening: a title block or coloured banner, with the details line under it. |
 | PDF | The pages as previewed. On Linux, **Download PDF** saves them to a file you choose, at the document's paper size. On other systems it opens the print dialog. **Print…** opens the print dialog, for a printer or its Save as PDF. |
 
-Options (not for Simplesaurus Markdown):
+Markdown settings (at the top of Settings when Markdown is chosen):
+
+- **Pandoc or Quarto figures:** figures in Quarto's cross-reference form: each image figure is `![caption](image){#fig-id}`, a diagram figure is a `::: {#fig-id}` block holding the drawing with its caption last, and a reference to a figure is `@fig-id`. Quarto numbers them and writes "Figure N" for each reference. Pandoc on its own makes the figures and captions but reads `@fig-id` as a citation. Citations are the same footnotes either way.
+- **Diagrams in plain characters** (when the document has a diagram): draws diagrams and trees with `. ' - | >` instead of lines and arrows. Turn it on for Confluence, and other sites whose code font lacks the line characters: there they come from another font of a different width, so a line with many of them ends short and the columns after it don't line up. Each character is swapped for one, so the layout stays the same.
+- **Embed images in the text** (when the document has images from this computer): section 4.6.
+
+Other settings (not for Simplesaurus Markdown, which has none):
 
 - **Citations:** the in-text citation style, written before each footnote marker. It defaults to the style in Settings.
 - **Suggestions:** *as before the suggestions* keeps deletions and drops insertions; *with all suggestions applied* applies them. The document is not changed.
-- **Diagrams in plain characters** (Markdown, when the document has a diagram): draws diagrams and trees with `. ' - | >` instead of lines and arrows. Use it for Confluence, and other sites whose code font lacks the line characters: there they come from another font of a different width, so a line with many of them ends short and the columns after it don't line up. Each character is swapped for one, so the layout stays the same.
 - **Style** (HTML and PDF):
   - *Simplesaurus*: a modern technical document, like AWS whitepapers. Sans-serif type, tinted table heads, the title at the top of each page, and the section and page number at the foot.
   - *Academic*: an APA 7 paper. A title page, Times 12 pt, double spacing, centred level-1 headings, the page number top right, and a References page (with an author-date citation style: hanging indents, in alphabetical order).

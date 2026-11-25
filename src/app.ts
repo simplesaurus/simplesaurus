@@ -891,14 +891,14 @@ function currentText(): string {
 /** The open document as Markdown for other tools (Copy as Markdown, Export):
  *  citations written out in `style`, no Simplesaurus metadata. In a page
  *  layout, each page break can become an empty line. */
-function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggestions: "original" | "accepted"; format?: string }): string {
+function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggestions: "original" | "accepted"; pandoc?: boolean }): string {
   return crepe!.editor.action((ctx) => {
     const state = ctx.get(editorViewCtx).state;
     let doc = o.pageBreaks && isPaged() ? withPageBreaks(state.doc, pageBreaks(state)) : state.doc;
     if (o.suggestions === "accepted") doc = resolvedDoc(doc, true);
     const md = fileMarkdown(ctx, withInTextCitations(doc, o.style));
     // Pandoc or Quarto: figures and references to them as they number them.
-    return cleanMarkdown(o.format === "pandoc" ? pandocFigures(figuresToEnd(md)) : md);
+    return cleanMarkdown(o.pandoc ? pandocFigures(figuresToEnd(md)) : md);
   });
 }
 

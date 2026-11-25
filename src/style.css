@@ -1525,11 +1525,29 @@ body::before {
 .diagram-caption-field input { flex: 1; font: inherit; font-size: 14px; color: var(--text); padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); }
 
 /* ---------------------------------------------------------------- export */
-.export-dialog { width: min(1040px, calc(100vw - 32px)); height: min(720px, calc(100vh - 48px)); display: flex; flex-direction: column; padding: 18px 20px 0; }
+.export-dialog { width: min(1200px, calc(100vw - 32px)); height: min(720px, calc(100vh - 48px)); display: flex; flex-direction: column; padding: 18px 20px 0; }
 .export-dialog .dialog-head { padding: 0 0 12px; }
 .export-dialog h2 { margin: 0; font-size: 17px; font-weight: 500; }
-.export-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; }
+/* Three panels: Format | Settings | Preview. Narrow windows stack Format over Settings. */
+.export-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px 300px minmax(0, 1fr); gap: 18px; }
+@media (max-width: 900px) {
+  .export-body { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .export-formats { grid-column: 1; grid-row: 1; }
+  .export-settings { grid-column: 1; grid-row: 2; }
+  .export-preview-wrap { grid-column: 2; grid-row: 1 / 3; }
+  /* The formats by name only, two to a row, so Settings has the room. */
+  .export-formats fieldset { grid-template-columns: 1fr 1fr; }
+  .export-formats legend { grid-column: 1 / -1; }
+  .export-format { padding: 6px 8px; }
+  .export-format small { display: none; }
+}
 .export-options { display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+/* Close enough that PDF's settings (style, paper, citations, suggestions) fit unscrolled. */
+.export-settings { gap: 10px; }
+.export-heading { font-size: 13px; color: var(--muted); }
+.export-nothing { margin: 0; font-size: 13px; color: var(--muted); }
+.export-md { display: grid; gap: 10px; }
+.export-md[hidden] { display: none; }
 .export-options fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
 .export-options legend, .export-options .field { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .export-options .field { display: grid; gap: 4px; }
@@ -1541,6 +1559,8 @@ body::before {
 .export-format b { display: block; font-weight: 500; font-size: 14px; }
 .export-format small, .export-options .check small { color: var(--muted); font-size: 12px; }
 .export-options .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+/* A setting's explanation, on its own line under its name. */
+.export-options .check > span > small { display: block; }
 .export-preview-wrap { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--page); }
 .export-preview-head { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
 .export-preview { flex: 1; margin: 0; padding: 12px 14px; overflow: auto; font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
