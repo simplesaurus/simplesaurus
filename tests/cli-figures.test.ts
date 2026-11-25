@@ -14,7 +14,7 @@ import { captionKey, plainCaption } from "../src/figures";
 let bundle = "";
 beforeAll(() => {
   bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-cli-")), "simplesaurus.mjs");
-  buildSync({ entryPoints: [new URL("../cli/simplesaurus.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, logLevel: "warning" });
+  buildSync({ entryPoints: [new URL("../cli/simplesaurus.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, loader: { ".md": "text" }, logLevel: "warning" });
 });
 
 function library(files: Record<string, string>) {
@@ -133,5 +133,23 @@ describe("diagram --art", () => {
     const r = run("A -> B", "diagram", "flow", "--art", "--into", "report");
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("--art prints the drawing alone");
+  });
+});
+
+describe("skill diagrams", () => {
+  it("is on until turned off, and off takes the skill out and keeps a note", () => {
+    const { run } = library({});
+    const home = (run("", "path").out.trim().match(/^(.*)\/lib$/) ?? [])[1];
+    const dir = path.join(home, ".claude", "skills", "simplesaurus-diagrams");
+    expect(run("", "skill", "diagrams").out).toBe("Diagrams in chat is on.\n");
+    expect(run("", "skill", "diagrams", "on").code).toBe(0);
+    expect(fs.readFileSync(path.join(dir, "SKILL.md"), "utf8")).toMatch(/^---\nname: simplesaurus-diagrams\n/);
+    expect(run("", "skill", "diagrams", "off").out).toContain("Diagrams in chat is off");
+    expect(fs.existsSync(path.join(dir, "SKILL.md"))).toBe(false);
+    expect(fs.existsSync(path.join(dir, "turned-off"))).toBe(true);
+    expect(run("", "skill", "diagrams").out).toBe("Diagrams in chat is off.\n");
+    run("", "skill", "diagrams", "on");
+    expect(fs.existsSync(path.join(dir, "turned-off"))).toBe(false);
+    expect(run("", "skill", "nope").code).not.toBe(0);
   });
 });

@@ -41,4 +41,8 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 - **Skip the diagram** when it would be one arrow or a plain list: the sentence is clearer.
 - **For somewhere whose code font lacks box-drawing characters** (Confluence, Jira, some email), add `--ascii`: the same layout in `. ' - | >`.
 
+## Turning it off or on
+
+This skill can be switched off, and the user may ask: "stop drawing diagrams", "turn off diagrams in chat". Then run `simplesaurus skill diagrams off` and tell them what it printed. It removes this skill for new Claude Code sessions and keeps it out, so Simplesaurus doesn't put it back. In this session, stop using it from then on. They can turn it on again with `simplesaurus skill diagrams on`, or in Simplesaurus under Settings → Claude → Diagrams in chat. `simplesaurus skill diagrams` alone says whether it's on.
+
 If `simplesaurus` isn't on the PATH, say the diagram needs the Simplesaurus command (Simplesaurus → Settings → Claude → Connect to Claude) and describe it in words instead.

@@ -17,8 +17,14 @@ pub const SKILL: &str = include_str!("../../skill/SKILL.md");
 /// The second skill, on or off in Settings → Claude: diagrams in chat replies,
 /// drawn with `simplesaurus diagram --art`.
 pub const DIAGRAM_SKILL: &str = include_str!("../../skill/diagrams/SKILL.md");
-/// Where Claude Code finds the diagram skill, under ~/.claude/skills.
+/// Where Claude Code finds the diagram skill, under ~/.claude/skills. The
+/// folder also says whether it's on: SKILL.md there is on; this file there
+/// (and no SKILL.md) is off, chosen in Settings or by an agent with
+/// `simplesaurus skill diagrams off`; neither is on, the default, until
+/// Claude is connected. The command keeps the same rules (cli/skills.ts).
 const DIAGRAM_SKILL_DIR: &str = "simplesaurus-diagrams";
+const TURNED_OFF: &str = "turned-off";
+const TURNED_OFF_TEXT: &str = "Diagrams in chat is turned off. Turn it on in Simplesaurus (Settings → Claude) or with: simplesaurus skill diagrams on\n";
 /// The `simplesaurus` command (a single bundled script for Node.js).
 const CLI: &str = include_str!("../../cli/dist/simplesaurus.mjs");
 
@@ -87,42 +93,59 @@ fn install_skill(dir: &Path, text: &str) -> Result<String, String> {
     Ok(state.into())
 }
 
-/// Take the diagram skill out: its SKILL.md and the older copy kept beside
-/// it, then the folder if nothing else is in it (anything else is someone's
-/// own and stays).
-fn remove_skill(dir: &Path) -> Result<(), String> {
+/// Turn the diagram skill off: its SKILL.md and the older copy kept beside
+/// it go, and the folder keeps a note that it was turned off, so connecting
+/// and launching leave it out.
+fn turn_off_skill(dir: &Path) -> Result<(), String> {
     for name in ["SKILL.md", "SKILL.md.bak"] {
         match fs::remove_file(dir.join(name)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
             _ => {}
         }
     }
-    if fs::read_dir(dir).map(|mut d| d.next().is_none()).unwrap_or(false) {
-        fs::remove_dir(dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(dir).and_then(|_| fs::write(dir.join(TURNED_OFF), TURNED_OFF_TEXT)).map_err(|e| e.to_string())
+}
+
+/// Turn it on: the note goes and the skill is written.
+fn turn_on_skill(dir: &Path) -> Result<(), String> {
+    match fs::remove_file(dir.join(TURNED_OFF)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
     }
-    Ok(())
+    install_skill(dir, DIAGRAM_SKILL).map(|_| ())
+}
+
+fn skill_on(dir: &Path) -> bool {
+    !dir.join(TURNED_OFF).exists()
 }
 
 fn diagram_skill_dir() -> Result<PathBuf, String> {
     Ok(home()?.join(".claude/skills").join(DIAGRAM_SKILL_DIR))
 }
 
-/// Whether the diagram skill is installed for Claude Code: the switch in
-/// Settings shows what's on disk, so removing it by hand shows as off.
+/// Whether Diagrams in chat is on (the switch in Settings).
 #[tauri::command(async)]
-pub fn diagram_skill_installed() -> Result<bool, String> {
-    Ok(diagram_skill_dir()?.join("SKILL.md").is_file())
+pub fn diagram_skill_on() -> Result<bool, String> {
+    Ok(skill_on(&diagram_skill_dir()?))
 }
 
-/// Install (or update) the diagram skill, or take it out.
+/// At launch: where Claude is connected (the Simplesaurus skill is
+/// installed) and Diagrams in chat isn't turned off, install the diagram
+/// skill or bring it up to date with this version.
+#[tauri::command(async)]
+pub fn keep_diagram_skill() -> Result<(), String> {
+    let dir = diagram_skill_dir()?;
+    if skill_on(&dir) && home()?.join(".claude/skills/simplesaurus/SKILL.md").is_file() {
+        install_skill(&dir, DIAGRAM_SKILL)?;
+    }
+    Ok(())
+}
+
+/// The switch in Settings: on writes the skill, off takes it out.
 #[tauri::command(async)]
 pub fn set_diagram_skill(on: bool) -> Result<(), String> {
     let dir = diagram_skill_dir()?;
-    if on {
-        install_skill(&dir, DIAGRAM_SKILL).map(|_| ())
-    } else {
-        remove_skill(&dir)
-    }
+    if on { turn_on_skill(&dir) } else { turn_off_skill(&dir) }
 }
 
 #[tauri::command(async)]
@@ -151,9 +174,9 @@ pub fn connect_claude(library: String) -> Result<Connection, String> {
     // 2. The skill, for Claude Code.
     let dir = home()?.join(".claude/skills/simplesaurus");
     let skill = install_skill(&dir, SKILL)?;
-    // The diagram skill, when it's on, is brought up to date with it.
+    // The diagram skill goes with it, unless it's turned off.
     let diagrams = diagram_skill_dir()?;
-    if diagrams.join("SKILL.md").is_file() {
+    if skill_on(&diagrams) {
         install_skill(&diagrams, DIAGRAM_SKILL)?;
     }
     Ok(Connection { command: command.into(), detail, same_library, skill_path: dir.join("SKILL.md").display().to_string(), skill })
@@ -182,24 +205,31 @@ mod tests {
     }
 
     #[test]
-    fn the_diagram_skill_comes_out_and_leaves_anything_else_in_its_folder() {
+    fn the_diagram_skill_is_on_until_turned_off_and_stays_off() {
         let dir = std::env::temp_dir().join(format!("simplesaurus-diagram-skill-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        install_skill(&dir, DIAGRAM_SKILL).unwrap();
+        assert!(skill_on(&dir), "on by default");
+        turn_on_skill(&dir).unwrap();
         fs::write(dir.join("SKILL.md"), "edited").unwrap();
-        install_skill(&dir, DIAGRAM_SKILL).unwrap();
+        turn_on_skill(&dir).unwrap();
         assert!(dir.join("SKILL.md.bak").is_file());
-        remove_skill(&dir).unwrap();
-        assert!(!dir.exists(), "an emptied folder goes too");
-        // Removing it again (by hand already) is fine.
-        remove_skill(&dir).unwrap();
-        // Someone's own file in the folder stays, with the folder.
-        install_skill(&dir, DIAGRAM_SKILL).unwrap();
         fs::write(dir.join("notes.txt"), "mine").unwrap();
-        remove_skill(&dir).unwrap();
-        assert!(!dir.join("SKILL.md").exists());
+        turn_off_skill(&dir).unwrap();
+        assert!(!skill_on(&dir));
+        assert!(!dir.join("SKILL.md").exists() && !dir.join("SKILL.md.bak").exists());
         assert_eq!(fs::read_to_string(dir.join("notes.txt")).unwrap(), "mine");
+        // Off twice is fine; on again writes the skill and drops the note.
+        turn_off_skill(&dir).unwrap();
+        turn_on_skill(&dir).unwrap();
+        assert!(skill_on(&dir));
+        assert_eq!(fs::read_to_string(dir.join("SKILL.md")).unwrap(), DIAGRAM_SKILL);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_command_turns_it_off_the_same_way() {
+        let cli = include_str!("../../cli/skills.ts");
+        assert!(cli.contains(&format!("\"{TURNED_OFF}\"")) && cli.contains(&format!("\"{DIAGRAM_SKILL_DIR}\"")));
     }
 
     #[test]

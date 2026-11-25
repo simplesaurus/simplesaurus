@@ -24,6 +24,7 @@ import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, 
 import { STYLES, type CitationStyle } from "../src/citestyle";
 import { TARGETS, compatFor, type Target } from "../src/format/targets";
 import { plainArt } from "../src/diagrams/ascii";
+import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import {
@@ -95,6 +96,11 @@ DIAGRAMS (box-drawing art, editable in the app)
       a chat or a terminal; add --ascii for . ' - | > in place of lines.
   simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
   simplesaurus diagram --redraw <doc> [--force]
+  simplesaurus skill diagrams [on|off]
+      Claude Code's skill for diagrams in chat replies (Simplesaurus →
+      Settings → Claude → Diagrams in chat): on unless turned off. Bare, says
+      which; on or off when the user asks. Off removes the skill and keeps it
+      out; sessions already running keep it until they end.
                                          Redraw a document's diagrams from their
                                          sources (after a Simplesaurus update);
                                          --force also redraws hand-edited ones
@@ -912,6 +918,12 @@ async function main() {
       if (has("pandoc")) compat.pandoc = true;
       if (has("ascii")) compat.plainDiagrams = true;
       return void process.stdout.write(exportMarkdown(fs.readFileSync(resolveDoc(rest[0]).file, "utf8"), citationStyle(), compat));
+    }
+
+    case "skill": {
+      if (rest[0] !== "diagrams" || (rest[1] && rest[1] !== "on" && rest[1] !== "off")) fail("usage: simplesaurus skill diagrams [on|off]");
+      if (!rest[1]) return console.log(`Diagrams in chat is ${diagramSkillOn() ? "on" : "off"}.`);
+      return console.log(setDiagramSkill(rest[1] === "on"));
     }
 
     case "diagram": {

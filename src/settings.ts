@@ -530,14 +530,15 @@ function buildSettings(section?: string) {
     status.textContent = "Skill copied: paste it into a Claude project's instructions or save it as a SKILL.md for another agent.";
   });
 
-  // Diagrams in chat: a second skill, installed or taken out by the switch,
-  // which shows what's on disk (a skill removed by hand shows as off).
+  // Diagrams in chat: a second skill, on unless turned off (here, or by an
+  // agent with `simplesaurus skill diagrams off`). Its folder says which
+  // (claude.rs), so the switch reads it each time Settings opens.
   const diagramSkill = document.createElement("label");
   diagramSkill.className = "switch";
   diagramSkill.innerHTML = `<input type="checkbox" aria-label="Diagrams in chat"><span></span>`;
   const diagramBox = diagramSkill.querySelector("input")!;
   diagramBox.disabled = true;
-  void invoke<boolean>("diagram_skill_installed")
+  void invoke<boolean>("diagram_skill_on")
     .then((on) => ((diagramBox.checked = on), (diagramBox.disabled = false)))
     .catch(() => {});
   diagramBox.addEventListener("change", async () => {
@@ -686,7 +687,7 @@ function buildSettings(section?: string) {
       intro: "Let Claude write documents in your library.",
       rows: () => [
         row("Let Claude write here", "Claude makes documents with the simplesaurus command and the Simplesaurus skill. Connect checks the command works (installing it if needed) and installs the skill for Claude Code. Copy the skill to use it elsewhere.", claude),
-        row("Diagrams in chat", "A second skill for Claude Code: when a picture would help in its replies (a flow, a sequence of calls, a tree, a chart), Claude draws it with the simplesaurus command, so the boxes and arrows line up. Off takes the skill out of ~/.claude/skills.", diagramSkill),
+        row("Diagrams in chat", "A second skill for Claude Code, installed with the Simplesaurus skill: when a picture would help in its replies (a flow, states, a sequence of calls, a tree, a chart), Claude draws it with the simplesaurus command, so the boxes and arrows line up. Off takes the skill out of ~/.claude/skills and keeps it out.", diagramSkill),
       ],
     },
   ];

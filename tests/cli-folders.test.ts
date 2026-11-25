@@ -11,7 +11,7 @@ import path from "node:path";
 let bundle = "";
 beforeAll(() => {
   bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-cli-")), "simplesaurus.mjs");
-  buildSync({ entryPoints: [new URL("../cli/simplesaurus.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, logLevel: "warning" });
+  buildSync({ entryPoints: [new URL("../cli/simplesaurus.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, loader: { ".md": "text" }, logLevel: "warning" });
 });
 
 function library(files: Record<string, string> = {}) {

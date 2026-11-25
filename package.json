@@ -11,7 +11,7 @@
     "perf": "node perf/checks.mjs",
     "build:ai": "node ai/build.mjs",
     "release": "node scripts/release.mjs",
-    "build:cli": "esbuild cli/simplesaurus.ts --bundle --platform=node --format=esm --target=node20 --outfile=cli/dist/simplesaurus.mjs --log-level=warning",
+    "build:cli": "esbuild cli/simplesaurus.ts --bundle --platform=node --format=esm --target=node20 --outfile=cli/dist/simplesaurus.mjs --loader:.md=text --log-level=warning",
     "install:cli": "npm run build:cli && node cli/install.mjs"
   },
   "dependencies": {

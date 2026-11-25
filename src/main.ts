@@ -81,6 +81,12 @@ else {
     .then(() => launchStep("home-drawn"))
     .then(app)
     .then((a) => (launchStep("editor-code", true), a.start()))
-    // Once launching is over: a newer version? (at most once a day)
-    .then(() => setTimeout(() => void import("./updates").then((u) => u.checkAfterLaunch()), 4000));
+    // Once launching is over: a newer version? (at most once a day) And
+    // Claude Code's diagram skill, kept up to date while it's on.
+    .then(() =>
+      setTimeout(() => {
+        void import("./updates").then((u) => u.checkAfterLaunch());
+        void invoke("keep_diagram_skill").catch(() => {});
+      }, 4000),
+    );
 }

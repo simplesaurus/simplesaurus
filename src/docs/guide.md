@@ -644,7 +644,7 @@ Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the 
 | Updates | Check for updates by itself | On (once a day, after Simplesaurus opens; it asks before installing anything), off |
 | Claude | Connect to Claude | Checks that the `simplesaurus` command runs as an agent runs it and sees this library. Installs the command in `~/.local/bin` if missing (needs Node.js). Installs the Simplesaurus skill in `~/.claude/skills/simplesaurus/`, keeping a different older copy as `SKILL.md.bak`. |
 | Claude | Copy skill | Copies the skill's text, for a Claude project or another agent |
-| Claude | Diagrams in chat | Off unless turned on. Installs a second skill in `~/.claude/skills/simplesaurus-diagrams/`: when a picture would help in a reply, Claude Code draws it with `simplesaurus diagram --art`, so its boxes and arrows line up. Connect keeps it up to date. Off removes the skill's files and leaves anything else in that folder. |
+| Claude | Diagrams in chat | On unless turned off. A second skill in `~/.claude/skills/simplesaurus-diagrams/`: when a picture would help in a reply, Claude Code draws it with `simplesaurus diagram --art`, so its boxes and arrows line up. Connect installs it with the Simplesaurus skill, and once Claude is connected each launch keeps it up to date. Off removes the skill (leaving a `turned-off` note in its folder) and keeps it out. Claude can turn it on or off when you ask, with `simplesaurus skill diagrams on` or `off`; the switch shows the change the next time Settings opens. |
 
 The same file also holds your dictionary, the home-page ordering and when each document was last opened.
 
@@ -798,6 +798,7 @@ Links between documents are kept working when a document's path changes: `move`,
 | `simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]` | Draw a folder as a tree, folders first. Skips files in `.gitignore`. `--hidden` includes hidden files and ignored ones. |
 | `simplesaurus diagram --redraw <doc> [--force]` | Redraw a document's diagrams from their sources. Drawings from older Simplesaurus versions are redrawn. Hand-edited drawings are redrawn only with `--force`. |
 | `simplesaurus diagram --help` | Source syntax and an example for every kind. |
+| `simplesaurus skill diagrams [on\|off]` | Turn Claude Code's skill for diagrams in chat on or off, as **Settings → Claude → Diagrams in chat** does; bare, say which. |
 
 The drawing matches the app's. You can edit it in the app afterwards.
 
