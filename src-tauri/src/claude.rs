@@ -14,6 +14,11 @@ use std::process::Command;
 
 /// The skill, as shipped with this version of Simplesaurus.
 pub const SKILL: &str = include_str!("../../skill/SKILL.md");
+/// The second skill, on or off in Settings → Claude: diagrams in chat replies,
+/// drawn with `simplesaurus diagram --art`.
+pub const DIAGRAM_SKILL: &str = include_str!("../../skill/diagrams/SKILL.md");
+/// Where Claude Code finds the diagram skill, under ~/.claude/skills.
+const DIAGRAM_SKILL_DIR: &str = "simplesaurus-diagrams";
 /// The `simplesaurus` command (a single bundled script for Node.js).
 const CLI: &str = include_str!("../../cli/dist/simplesaurus.mjs");
 
@@ -66,11 +71,11 @@ fn install_command() -> Result<(), String> {
     Ok(())
 }
 
-/// Write the skill where Claude Code finds it, keeping a different older copy.
-fn install_skill(dir: &Path) -> Result<String, String> {
+/// Write a skill where Claude Code finds it, keeping a different older copy.
+fn install_skill(dir: &Path, text: &str) -> Result<String, String> {
     let file = dir.join("SKILL.md");
     let state = match fs::read_to_string(&file) {
-        Ok(old) if old == SKILL => return Ok("current".into()),
+        Ok(old) if old == text => return Ok("current".into()),
         Ok(old) => {
             fs::write(dir.join("SKILL.md.bak"), old).map_err(|e| e.to_string())?;
             "updated"
@@ -78,8 +83,46 @@ fn install_skill(dir: &Path) -> Result<String, String> {
         Err(_) => "installed",
     };
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    fs::write(&file, SKILL).map_err(|e| e.to_string())?;
+    fs::write(&file, text).map_err(|e| e.to_string())?;
     Ok(state.into())
+}
+
+/// Take the diagram skill out: its SKILL.md and the older copy kept beside
+/// it, then the folder if nothing else is in it (anything else is someone's
+/// own and stays).
+fn remove_skill(dir: &Path) -> Result<(), String> {
+    for name in ["SKILL.md", "SKILL.md.bak"] {
+        match fs::remove_file(dir.join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+    }
+    if fs::read_dir(dir).map(|mut d| d.next().is_none()).unwrap_or(false) {
+        fs::remove_dir(dir).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn diagram_skill_dir() -> Result<PathBuf, String> {
+    Ok(home()?.join(".claude/skills").join(DIAGRAM_SKILL_DIR))
+}
+
+/// Whether the diagram skill is installed for Claude Code: the switch in
+/// Settings shows what's on disk, so removing it by hand shows as off.
+#[tauri::command(async)]
+pub fn diagram_skill_installed() -> Result<bool, String> {
+    Ok(diagram_skill_dir()?.join("SKILL.md").is_file())
+}
+
+/// Install (or update) the diagram skill, or take it out.
+#[tauri::command(async)]
+pub fn set_diagram_skill(on: bool) -> Result<(), String> {
+    let dir = diagram_skill_dir()?;
+    if on {
+        install_skill(&dir, DIAGRAM_SKILL).map(|_| ())
+    } else {
+        remove_skill(&dir)
+    }
 }
 
 #[tauri::command(async)]
@@ -107,7 +150,12 @@ pub fn connect_claude(library: String) -> Result<Connection, String> {
     };
     // 2. The skill, for Claude Code.
     let dir = home()?.join(".claude/skills/simplesaurus");
-    let skill = install_skill(&dir)?;
+    let skill = install_skill(&dir, SKILL)?;
+    // The diagram skill, when it's on, is brought up to date with it.
+    let diagrams = diagram_skill_dir()?;
+    if diagrams.join("SKILL.md").is_file() {
+        install_skill(&diagrams, DIAGRAM_SKILL)?;
+    }
     Ok(Connection { command: command.into(), detail, same_library, skill_path: dir.join("SKILL.md").display().to_string(), skill })
 }
 
@@ -124,13 +172,39 @@ mod tests {
     fn installs_and_updates_the_skill_keeping_the_old_one() {
         let dir = std::env::temp_dir().join(format!("simplesaurus-skill-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        assert_eq!(install_skill(&dir).unwrap(), "installed");
-        assert_eq!(install_skill(&dir).unwrap(), "current");
+        assert_eq!(install_skill(&dir, SKILL).unwrap(), "installed");
+        assert_eq!(install_skill(&dir, SKILL).unwrap(), "current");
         fs::write(dir.join("SKILL.md"), "old").unwrap();
-        assert_eq!(install_skill(&dir).unwrap(), "updated");
+        assert_eq!(install_skill(&dir, SKILL).unwrap(), "updated");
         assert_eq!(fs::read_to_string(dir.join("SKILL.md.bak")).unwrap(), "old");
         assert_eq!(fs::read_to_string(dir.join("SKILL.md")).unwrap(), SKILL);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_diagram_skill_comes_out_and_leaves_anything_else_in_its_folder() {
+        let dir = std::env::temp_dir().join(format!("simplesaurus-diagram-skill-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        install_skill(&dir, DIAGRAM_SKILL).unwrap();
+        fs::write(dir.join("SKILL.md"), "edited").unwrap();
+        install_skill(&dir, DIAGRAM_SKILL).unwrap();
+        assert!(dir.join("SKILL.md.bak").is_file());
+        remove_skill(&dir).unwrap();
+        assert!(!dir.exists(), "an emptied folder goes too");
+        // Removing it again (by hand already) is fine.
+        remove_skill(&dir).unwrap();
+        // Someone's own file in the folder stays, with the folder.
+        install_skill(&dir, DIAGRAM_SKILL).unwrap();
+        fs::write(dir.join("notes.txt"), "mine").unwrap();
+        remove_skill(&dir).unwrap();
+        assert!(!dir.join("SKILL.md").exists());
+        assert_eq!(fs::read_to_string(dir.join("notes.txt")).unwrap(), "mine");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_diagram_skill_names_itself_as_its_folder() {
+        assert!(DIAGRAM_SKILL.starts_with(&format!("---\nname: {DIAGRAM_SKILL_DIR}\n")));
     }
 }
 

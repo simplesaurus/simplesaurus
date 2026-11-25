@@ -1,0 +1,43 @@
+---
+name: simplesaurus-diagrams
+description: Draws diagrams in chat replies with the `simplesaurus diagram` command, so boxes, arrows and columns line up instead of being drawn by hand. Use it whenever an answer in the conversation would be clearer as a picture: how a request flows, which service calls which and in what order, a folder or module tree, the layers of a system, a timeline, or numbers to compare as bars or lines. Not for diagrams inside a Simplesaurus document (the simplesaurus skill does those, with sources the app can edit).
+---
+
+# Diagrams in chat
+
+Box-drawing art drawn by hand comes out with ragged edges and arrows that miss their boxes. `simplesaurus diagram` lays it out on a grid, so it lines up in any terminal.
+
+## Drawing one
+
+Pipe the source in and add `--art`, which prints the drawing alone:
+
+```sh
+printf 'Browser -> API: POST /mask\nAPI -> Worker: enqueue job\nWorker ..> API: done\nAPI ..> Browser: 202 Accepted\n' | simplesaurus diagram sequence --art
+```
+
+Put the output in your reply inside a ```` ```text ```` fence, exactly as printed: never retype or touch up the art, since one character out of place breaks a column. Say in a sentence what the diagram shows; the picture supports the explanation and doesn't replace it.
+
+A `warning:` on stderr means part of the drawing was lost. Change the source until there's none.
+
+## Kinds and their source
+
+One kind per diagram. `simplesaurus diagram --help` has an example of each.
+
+| Kind | Source |
+|---|---|
+| `flow` | One arrow per line, `A -> B`; chain them, `A -> B -> C`; label the last arrow with `: text`. |
+| `sequence` | `A -> B: message`, `A ..> B: reply` (dashed), `A -> A: self call`. Columns follow first mention; list `participant Name` lines first to set the order. |
+| `tree` | One item per line; indent children with spaces. `--from-folder DIR` draws a real folder. |
+| `layers` | One layer per line, top to bottom; split a layer into boxes side by side with `\|`. |
+| `timeline` | `when: what`, one event per line. |
+| `bar` | `Label: value`, one bar per line; a unit after the number is shown (`Postgres: 120 ms`). |
+| `line` | `x: 1, 2, 4`, then one series per line, `Name: y1, y2, y3`. |
+
+## Making it read well
+
+- **Keep it narrow.** A terminal wraps lines longer than its width, and a wrapped diagram is unreadable. Keep labels to a few words, use at most four or five columns in a sequence, and prefer a top-to-bottom flow to a wide one.
+- **Draw only what the point needs.** Five boxes that answer the question beat fifteen that show everything.
+- **Skip the diagram** when it would be one arrow or a plain list: the sentence is clearer.
+- **For somewhere whose code font lacks box-drawing characters** (Confluence, Jira, some email), add `--ascii`: the same layout in `. ' - | >`.
+
+If `simplesaurus` isn't on the PATH, say the diagram needs the Simplesaurus command (Simplesaurus → Settings → Claude → Connect to Claude) and describe it in words instead.

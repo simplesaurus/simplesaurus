@@ -2,7 +2,7 @@
 
 import { inOrder } from "./in-order";
 import { moveAttachmentFlags, movedKeys } from "./doc-moves";
-import { confirm, el, onPress, openOverlay } from "./ui";
+import { confirm, el, onPress, openOverlay, toast } from "./ui";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
@@ -530,6 +530,30 @@ function buildSettings(section?: string) {
     status.textContent = "Skill copied: paste it into a Claude project's instructions or save it as a SKILL.md for another agent.";
   });
 
+  // Diagrams in chat: a second skill, installed or taken out by the switch,
+  // which shows what's on disk (a skill removed by hand shows as off).
+  const diagramSkill = document.createElement("label");
+  diagramSkill.className = "switch";
+  diagramSkill.innerHTML = `<input type="checkbox" aria-label="Diagrams in chat"><span></span>`;
+  const diagramBox = diagramSkill.querySelector("input")!;
+  diagramBox.disabled = true;
+  void invoke<boolean>("diagram_skill_installed")
+    .then((on) => ((diagramBox.checked = on), (diagramBox.disabled = false)))
+    .catch(() => {});
+  diagramBox.addEventListener("change", async () => {
+    const on = diagramBox.checked;
+    diagramBox.disabled = true;
+    try {
+      await invoke("set_diagram_skill", { on });
+      toast(on ? "Claude Code will draw diagrams in chat with Simplesaurus" : "Diagram skill removed from Claude Code");
+    } catch (e) {
+      diagramBox.checked = !on;
+      toast(`Couldn't ${on ? "install" : "remove"} the diagram skill: ${String(e)}`);
+    } finally {
+      diagramBox.disabled = false;
+    }
+  });
+
   // Your dictionary: words never marked as misspelt; add or remove them here.
   const dict = document.createElement("div");
   dict.className = "dictionary-editor";
@@ -660,7 +684,10 @@ function buildSettings(section?: string) {
       id: "claude",
       name: "Claude",
       intro: "Let Claude write documents in your library.",
-      rows: () => [row("Let Claude write here", "Claude makes documents with the simplesaurus command and the Simplesaurus skill. Connect checks the command works (installing it if needed) and installs the skill for Claude Code. Copy the skill to use it elsewhere.", claude)],
+      rows: () => [
+        row("Let Claude write here", "Claude makes documents with the simplesaurus command and the Simplesaurus skill. Connect checks the command works (installing it if needed) and installs the skill for Claude Code. Copy the skill to use it elsewhere.", claude),
+        row("Diagrams in chat", "A second skill for Claude Code: when a picture would help in its replies (a flow, a sequence of calls, a tree, a chart), Claude draws it with the simplesaurus command, so the boxes and arrows line up. Off takes the skill out of ~/.claude/skills.", diagramSkill),
+      ],
     },
   ];
   const nav = document.createElement("nav");

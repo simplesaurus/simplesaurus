@@ -643,6 +643,7 @@ Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the 
 | Updates | Check for updates by itself | On (once a day, after Simplesaurus opens; it asks before installing anything), off |
 | Claude | Connect to Claude | Checks that the `simplesaurus` command runs as an agent runs it and sees this library. Installs the command in `~/.local/bin` if missing (needs Node.js). Installs the Simplesaurus skill in `~/.claude/skills/simplesaurus/`, keeping a different older copy as `SKILL.md.bak`. |
 | Claude | Copy skill | Copies the skill's text, for a Claude project or another agent |
+| Claude | Diagrams in chat | Off unless turned on. Installs a second skill in `~/.claude/skills/simplesaurus-diagrams/`: when a picture would help in a reply, Claude Code draws it with `simplesaurus diagram --art`, so its boxes and arrows line up. Connect keeps it up to date. Off removes the skill's files and leaves anything else in that folder. |
 
 The same file also holds your dictionary, the home-page ordering and when each document was last opened.
 
