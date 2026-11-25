@@ -198,28 +198,36 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   };
   for (const n of [...nodes]) if (!state.has(n.id)) dfs(n.id);
   const notes = states ? [] : [...back];
-  const selfLoops = new Map(states ? [...back].filter((e) => e.from === e.to).map((e) => [e.from, e]) : []);
+  // Rows from the arrows down alone, to see how far each arrow back up goes.
+  const layering = (es: FEdge[]) => {
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const e of es)
+        if (nodes[e.to].layer < nodes[e.from].layer + 1) {
+          nodes[e.to].layer = nodes[e.from].layer + 1;
+          changed = true;
+        }
+    }
+  };
+  layering(edges.filter((e) => !back.has(e)));
+  // An arrow with its exact reverse, and an arrow back up one row, are
+  // flipped and placed with the others; an arrow back up several rows goes
+  // round the right in a lane of its own (narrower, and clearer, than
+  // threading it through the rows between); a loop goes on its box's side.
+  const loops: FEdge[] = [];
   const flipped: FEdge[] = [];
   if (states)
     for (const e of back) {
-      if (e.from === e.to) continue;
       const reverse = edges.find((f) => !back.has(f) && f.from === e.to && f.to === e.from);
-      if (reverse) [reverse.both, reverse.upLabel] = [true, e.label];
-      else flipped.push({ from: e.to, to: e.from, label: e.label, up: true });
+      if (e.from === e.to) loops.push(e);
+      else if (reverse) [reverse.both, reverse.upLabel] = [true, e.label];
+      else if (nodes[e.from].layer - nodes[e.to].layer <= 1) flipped.push({ from: e.to, to: e.from, label: e.label, up: true });
+      else loops.push(e);
     }
   edges = edges.filter((e) => !back.has(e)).concat(flipped);
 
   // Longest-path layering.
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const e of edges) {
-      if (nodes[e.to].layer < nodes[e.from].layer + 1) {
-        nodes[e.to].layer = nodes[e.from].layer + 1;
-        changed = true;
-      }
-    }
-  }
+  layering(edges);
 
   // Long edges get a chain of dummy nodes so every edge spans one layer.
   // A long edge's label goes on its first stretch, by the box it leaves:
@@ -299,8 +307,30 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     }
   }
 
-  // A loop makes its box a row taller, for the loop's two ends.
-  for (const id of selfLoops.keys()) nodes[id].h = 4;
+  // State machines: an arrow back up joins both its boxes at the right side,
+  // and a loop joins its box twice; each such join is a row of the box,
+  // which grows to fit: arrows coming in first (from above), then the loop,
+  // then arrows going out (downwards), so no two of them cross.
+  const side = new Map<number, { ins: FEdge[]; outs: FEdge[]; self: FEdge | null }>();
+  const sideOf = (id: number) => side.get(id) ?? side.set(id, { ins: [], outs: [], self: null }).get(id)!;
+  for (const e of loops) {
+    if (e.from === e.to) sideOf(e.from).self = e;
+    else {
+      sideOf(e.from).outs.push(e);
+      sideOf(e.to).ins.push(e);
+    }
+  }
+  // Each arrow back up has a lane at the right, the shortest innermost. An
+  // arrow with an outer lane comes into its box higher, at the inner side
+  // column, and goes out of its box lower, so the lines of two arrows at
+  // one box never cross.
+  const rise = (e: FEdge) => nodes[e.from].layer - nodes[e.to].layer;
+  const laneRank = new Map(loops.filter((e) => e.from !== e.to).sort((a, b) => rise(a) - rise(b)).map((e, i) => [e, i]));
+  for (const [id, s] of side) {
+    s.ins.sort((a, b) => laneRank.get(b)! - laneRank.get(a)!);
+    s.outs.sort((a, b) => laneRank.get(a)! - laneRank.get(b)!);
+    nodes[id].h = Math.max(3, 2 + s.ins.length + (s.self ? 2 : 0) + s.outs.length);
+  }
 
   // Horizontal placement: pull each node towards its neighbours' centres,
   // keeping layer order and a minimum gap.
@@ -332,10 +362,20 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     const special = Math.max(0, ...final.filter((e) => e.to === n.id && e.special).flatMap((e) => specialText(e).map(strWidth)));
     return Math.max(room(first ? strWidth(first.label) : 0), room(stem ? strWidth(stem.label) : 0), special ? special + 3 : 0);
   };
-  // A loop: two columns out from the box's right side, its label after.
+  // A state's side lines start this many columns past its right edge: two,
+  // or past the label on the arrow into its top, which their lines cross.
+  const sideStart = (n: FNode) => {
+    const first = side.get(n.id)?.ins.length ? incoming(n)[0] : undefined;
+    return Math.max(2, first ? Math.floor(n.w / 2) + 2 + strWidth(first.label) - (n.w - 1) + 2 : 0);
+  };
   const sideRoomR = (n: FNode) => {
-    const loop = selfLoops.get(n.id);
-    return loop ? (loop.label ? 3 + strWidth(loop.label) : 2) + 1 : 0;
+    const s = side.get(n.id);
+    if (!s) return 0;
+    // Arrows coming in from above start past the label over the box; arrows
+    // out and a loop, two columns from it.
+    let last = Math.max(s.ins.length ? sideStart(n) + s.ins.length - 1 : 0, 2 + Math.max(s.outs.length, 1) - 1);
+    if (s.self?.label) last = Math.max(last, 3 + strWidth(s.self.label));
+    return last + 1;
   };
   const offR = (n: FNode) => Math.max(labelRoomR(n), sideRoomR(n));
   for (const layer of layers) {
@@ -413,9 +453,20 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   const minX = Math.min(...nodes.map((n) => n.x - offL(n)));
   for (const n of nodes) n.x -= minX;
 
-  // Vertical placement and drawing.
+  // Vertical placement and drawing. An arrow in a lane has a row of its own
+  // below the layer it leaves and above the layer it reaches, unless it can
+  // go straight along its box's row (nothing to its right).
   const cv = new Canvas();
   const unplaced: FEdge[] = [];
+  const across = loops.filter((e) => e.from !== e.to);
+  const clearRight = (n: FNode) => !layers[n.layer].some((m) => m.kind === "box" && m.x > n.x);
+  const straightOut = new Set(across.filter((e) => clearRight(nodes[e.from])));
+  const straightIn = new Set(across.filter((e) => clearRight(nodes[e.to])));
+  const outCount = (l: number) => across.filter((e) => nodes[e.from].layer === l && !straightOut.has(e)).length;
+  const inCount = (l: number) => across.filter((e) => nodes[e.to].layer === l && !straightIn.has(e)).length;
+  const layerH: number[] = [];
+  /** Each gap's row of ▲ heads (0 or 1), above the lanes' rows. */
+  const headRows: number[] = [];
   const layerTop: number[] = [];
   const taken: [number, number, number][] = [];
   // Columns that already have a label, by row (one row of labels a gap).
@@ -425,10 +476,11 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   /** The columns a line can join a box at: inside its corners, and two
    *  from them when the box is wide enough. */
   const span = (n: FNode): [number, number] => (n.kind !== "box" ? [n.x, n.x] : n.w >= 7 ? [n.x + 2, n.x + n.w - 3] : [n.x + 1, n.x + n.w - 2]);
-  let top = 0;
+  let top = inCount(0);
   for (let l = 0; l < depth; l++) {
     const H = Math.max(...layers[l].map((n) => n.h));
     layerTop[l] = top;
+    layerH[l] = H;
     for (const n of layers[l]) {
       if (n.dummy) cv.vline(n.x, top, top + H - 1);
       else if (n.kind === "start") cv.put(top + H - 1, n.x, "●");
@@ -502,6 +554,7 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       same.sort((a, b) => a.x2 - b.x2).forEach((r, i) => (r.x1 = xs[i]));
     }
     const headRow = routes.some((r) => r.e.headTop && r.P.kind === "box") ? 1 : 0;
+    headRows[l] = headRow;
     const textRows = Math.max(0, ...routes.map((r) => specialText(r.e).length));
     // Jogs that go right turn on rows from the top in order from the
     // rightmost; those that go left, from the leftmost; so none crosses
@@ -513,7 +566,7 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     // Rows: heads, jogs, labels on boxes' own lines, the shared lines, then
     // the special lines' labels and the others' (where only lines into the
     // boxes below pass), and the arrowheads.
-    const jogTop = top + H + headRow;
+    const jogTop = top + H + headRow + outCount(l) + inCount(l + 1);
     const busTop = jogTop + jogs.length + stemRow;
     const textTop = busTop + rowEnds.length;
     const arrowRow = textTop + textRows + (hasLabel ? 1 : 0);
@@ -556,15 +609,82 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     top = nextTop;
   }
 
-  // Loops, on their boxes' right sides.
-  for (const [id, loop] of selfLoops) {
-    const n = nodes[id];
-    const [a, r] = [layerTop[n.layer] + 1, n.x + n.w - 1];
-    cv.hline(a, r, r + 2);
-    cv.vline(r + 2, a, a + 1);
-    cv.hline(a + 1, r, r + 2);
-    cv.put(a + 1, r + 1, "◀");
-    if (loop.label) cv.put(a, r + 4, loop.label);
+  // A state machine's arrows back up: out of the box's side, down to the
+  // arrow's own row, right to its own lane, up to its row above the box it
+  // goes to, and in at that box's side. A lane is just past what's drawn in
+  // the layers the arrow spans and past the lanes it would overlap (the
+  // shortest arrows go first, so they're innermost); its label is on its
+  // row, in the first clear stretch after the box it leaves.
+  if (loops.length) {
+    const right = (n: FNode) => n.x + n.w - 1;
+    const extent = layers.map((ns) => Math.max(0, ...ns.map((n) => (n.kind === "box" ? right(n) + offR(n) : n.x))));
+    const s = (n: FNode) => side.get(n.id)!;
+    const colIn = (e: FEdge) => right(nodes[e.to]) + sideStart(nodes[e.to]) + s(nodes[e.to]).ins.indexOf(e);
+    const colOut = (e: FEdge) => {
+      const f = s(nodes[e.from]);
+      // Arrows out and loops run below the label above the box: only arrows
+      // coming down past it start beyond it.
+      return right(nodes[e.from]) + 2 + f.outs.length - 1 - f.outs.indexOf(e);
+    };
+    const rowIn = (e: FEdge) => layerTop[nodes[e.to].layer] + 1 + s(nodes[e.to]).ins.indexOf(e);
+    const rowOut = (e: FEdge) => {
+      const f = s(nodes[e.from]);
+      return layerTop[nodes[e.from].layer] + 1 + f.ins.length + (f.self ? 2 : 0) + f.outs.indexOf(e);
+    };
+    // Rows in a gap: arrows leaving, rightmost box first, then arrows
+    // arriving, leftmost box first, each box's in the order of its side
+    // rows; so no arrow crosses another's side line.
+    const outY = new Map<FEdge, number>();
+    const inY = new Map<FEdge, number>();
+    for (let l = 0; l < depth; l++) {
+      const leaving = across.filter((e) => nodes[e.from].layer === l && !straightOut.has(e)).sort((a, b) => nodes[b.from].x - nodes[a.from].x || s(nodes[a.from]).outs.indexOf(a) - s(nodes[b.from]).outs.indexOf(b));
+      leaving.forEach((e, i) => outY.set(e, layerTop[l] + layerH[l] + (headRows[l] ?? 0) + i));
+      const arriving = across.filter((e) => nodes[e.to].layer === l && !straightIn.has(e)).sort((a, b) => nodes[a.to].x - nodes[b.to].x || s(nodes[a.to]).ins.indexOf(a) - s(nodes[b.to]).ins.indexOf(b));
+      const first = l === 0 ? 0 : layerTop[l - 1] + layerH[l - 1] + headRows[l - 1] + outCount(l - 1);
+      arriving.forEach((e, i) => inY.set(e, first + i));
+    }
+    const lanes: { top: number; bottom: number; x: number }[] = [];
+    for (const e of [...across].sort((a, b) => laneRank.get(a)! - laneRank.get(b)!)) {
+      const F = nodes[e.from];
+      const T = nodes[e.to];
+      const [rf, rt] = [rowOut(e), rowIn(e)];
+      const [out, into] = [straightOut.has(e), straightIn.has(e)];
+      // Where the arrow runs right to its lane, and back left from it.
+      const [yo, yi] = [out ? rf : outY.get(e)!, into ? rt : inY.get(e)!];
+      const [cf, ct] = [out ? right(F) : colOut(e), into ? right(T) : colIn(e)];
+      let x = Math.max(...extent.slice(T.layer, F.layer + 1)) + 2;
+      for (const l of lanes) if (l.top <= yo && l.bottom >= yi) x = Math.max(x, l.x + 2);
+      // The label: " event " where its row is clear, with a line each side.
+      const text = e.label ? ` ${e.label} ` : "";
+      let at = cf + 2;
+      while (text && [...Array(strWidth(text) + 2).keys()].some((k) => cv.has(yo, at - 1 + k))) at++;
+      if (text) x = Math.max(x, at + strWidth(text) + 1);
+      lanes.push({ top: yi, bottom: yo, x });
+      if (!out) {
+        cv.hline(rf, right(F), cf);
+        cv.vline(cf, rf, yo);
+      }
+      cv.hline(yo, cf, x);
+      cv.vline(x, yi, yo);
+      cv.hline(yi, ct, x);
+      if (!into) {
+        cv.vline(ct, yi, rt);
+        cv.hline(rt, right(T), ct);
+      }
+      cv.put(rt, right(T) + 1, "◀");
+      if (text) cv.put(yo, at, text);
+    }
+    for (const [id, f] of side) {
+      if (!f.self) continue;
+      const n = nodes[id];
+      const a = layerTop[n.layer] + 1 + f.ins.length;
+      const c = right(n) + 2;
+      cv.hline(a, right(n), c);
+      cv.vline(c, a, a + 1);
+      cv.hline(a + 1, right(n), c);
+      cv.put(a + 1, right(n) + 1, "◀");
+      if (f.self.label) cv.put(a, c + 2, f.self.label);
+    }
   }
 
   // Labels last, once every line is drawn: the first label into a box goes

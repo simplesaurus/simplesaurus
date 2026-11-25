@@ -238,13 +238,17 @@ describe("state machines", () => {
     expect(stateDiagram("A -> B\nB -> A: retry").split("\n")).toEqual(["┌───┐", "│ A │", "└───┘", "  ▲", "  │ ▲ retry", "  ▼", "┌───┐", "│ B │", "└───┘"]);
   });
 
-  it("draw an arrow back up several rows with its head under the state it goes to, through the rows between", () => {
+  it("draw an arrow back up several rows round the right in a lane, into the state's side", () => {
     const art = stateDiagram("[*] -> Queued\nQueued -> Running\nRunning -> Failed: error\nRunning -> Cancelled: cancel\nFailed -> Queued: retry");
-    const rows = art.split("\n");
-    const queued = rows.findIndex((r) => r.includes("│ Queued │"));
-    expect(rows[queued + 2]).toContain("▲");
-    expect(art).toContain(" retry");
-    expect(art).not.toMatch(/◀|↺/);
+    expect(art).toMatch(/│ Queued ├◀─+┐/);
+    expect(art).toContain(" retry ");
+    expect(art).not.toMatch(/▲|↺/);
+  });
+
+  it("keep a machine with many returns narrow, in lanes", () => {
+    const art = stateDiagram("[*] -> S1\nS1 -> S2\nS2 -> S3\nS3 -> S4\nS4 -> S5\nS5 -> S1: r1\nS4 -> S1: r2\nS3 -> S1: r3\nS5 -> S2: r4\nS5 -> S3: r5");
+    expect(Math.max(...art.split("\n").map((l) => [...l].length))).toBeLessThanOrEqual(22);
+    expect((art.match(/┼/g) ?? []).length).toBeLessThanOrEqual(4);
   });
 
   it("lay out a machine whose states all return to one without crossings", () => {
