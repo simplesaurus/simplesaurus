@@ -12,6 +12,13 @@ import { busRows, diagramWarnings, render, tree, timeline, flowchart, sequence, 
 import { strWidth } from "../src/diagrams/canvas";
 import { diagrams, findLinks, insertDiagram, updateDiagram } from "../src/diagrams/plugin";
 
+/** Lines that cross: a ┼ with no arrowhead under it (one with ▼ under it is
+ *  where lines meet and go on as one). */
+const crossings = (art: string) => {
+  const rows = art.split("\n").map((r) => [...r]);
+  return rows.reduce((n, r, i) => n + r.filter((c, j) => c === "┼" && rows[i + 1]?.[j] !== "▼").length, 0);
+};
+
 describe("renderers", () => {
   it("tree", () => {
     expect(tree("root\n  a\n    a1\n    a2\n  b")).toBe(["root", "├── a", "│   ├── a1", "│   └── a2", "└── b"].join("\n"));
@@ -27,7 +34,7 @@ describe("renderers", () => {
 
   it("flowchart arrows from several boxes into one join on one line", () => {
     const art = flowchart("Split -> A\nSplit -> B\nSplit -> C\nA -> Merge\nB -> Merge\nC -> Merge");
-    expect(art).toContain("├──────┴──────┘");
+    expect(art).toContain("└─────┼─────┘");
   });
 
   it("flowchart lines into different boxes never run along one another", () => {
@@ -45,10 +52,12 @@ describe("renderers", () => {
     expect(rows[1]).toBeLessThan(rows[0]);
   });
 
-  it("flowchart branches with junctions and lists cycles as notes", () => {
+  it("flowchart draws an arrow back up, as one two-way line with its reverse", () => {
     const art = flowchart("A -> B\nA -> C\nC -> A: again");
-    expect(art).toContain("┴");
-    expect(art).toContain("↺ C → A: again");
+    expect(art).toContain("▲ again");
+    expect(art).not.toContain("↺");
+    // The box widens to hold its two lines a column apart.
+    expect(art).not.toMatch(/│▲|▲│/);
   });
 
   it("sequence draws lifelines, arrows and dashed replies", () => {
@@ -175,7 +184,8 @@ describe("flowchart labels", () => {
     const src = "Char class? -> Keep: punctuation\nChar class? -> Keep: space\nChar class? -> Keep: unassigned\nChar class? -> Replace: letter";
     const art = flowchart(src);
     expect(art.match(/│ Keep │/g)).toHaveLength(1);
-    expect(art).toContain("punctuation, space, unassigned");
+    // Joined, and wrapped to keep the drawing narrow.
+    expect(art).toMatch(/punctuation,\s+│\n\s+│ space,\s+│\n\s+│ unassigned/);
     // labels never run into each other or a line
     expect(art).not.toMatch(/unassigned\S|\Sletter/);
     expect(diagramWarnings("flow", src)).toEqual([]);
@@ -253,7 +263,7 @@ describe("state machines", () => {
 
   it("lay out a machine whose states all return to one without crossings", () => {
     const art = stateDiagram("[*] -> running\nrunning -> draining: stop intake\nrunning -> vpn-down: GitLab gone\nrunning -> stopped: usage limit, or stop\nrunning -> silent: no beat\ndraining -> running: start intake\nvpn-down -> running: VPN back\nstopped -> running: driver restarted\nsilent -> running: beat again\nvpn-down -> stale: 30 min down\nsilent -> stale: 30 min silent\nstopped -> stale\nstale -> [*]: others take its tickets");
-    expect(art).not.toContain("┼");
+    expect(crossings(art)).toBe(0);
     for (const label of ["▼ stop intake", "▲ start intake", "▼ no beat", "▲ beat again", "▼ usage limit,", "  or stop", "▲ driver", "  restarted", "others take", "its tickets"]) expect(art).toContain(label);
     // Width first: it was 145 columns before arrows back up were flipped,
     // 119 before labels wrapped and kept to their side.
@@ -264,8 +274,8 @@ describe("state machines", () => {
     expect(stateDiagram(KINDS_STATE).split("\n")[0].trim()).toBe("●");
   });
 
-  it("leave flowcharts listing arrows back up as notes", () => {
-    expect(flowchart("A -> B\nB -> A")).toContain("↺ B → A");
+  it("are drawn the same way as flowcharts' arrows back up", () => {
+    expect(flowchart("A -> B -> C\nC -> A: retry")).toBe(stateDiagram("A -> B -> C\nC -> A: retry"));
   });
 });
 
@@ -378,5 +388,20 @@ describe("labels and lines", () => {
     const art = stateDiagram("[*] -> Queued\nQueued -> Running: pick up\nRunning -> Running: next batch\nRunning -> Succeeded: done\nRunning -> Failed: error\nFailed -> Queued: retry\nRunning -> Cancelled: cancel\nQueued -> Cancelled: cancel\nSucceeded -> [*]\nCancelled -> [*]");
     expect(art).not.toMatch(/[a-z][│┤├┼]/);
     expect(art).not.toMatch(/[│┤├┼][a-z]/);
+  });
+});
+
+describe("flowchart width", () => {
+  // Width first, then crossings: these may not creep back up.
+  const widest = (art: string) => Math.max(...art.split("\n").map((l) => [...l].length));
+  it("keeps the examples narrow, drawing their arrows back up with no notes", () => {
+    const form = flowchart("Submit form -> Validate input\nValidate input -> Show errors: invalid fields found\nShow errors -> Submit form: user fixes them\nValidate input -> Save to database: all fields valid\nSave to database -> Send confirmation email\nSave to database -> Show errors: database rejected it\nSend confirmation email -> Done");
+    expect(widest(form)).toBeLessThanOrEqual(63);
+    expect(form).not.toContain("↺");
+    expect(crossings(form)).toBe(0);
+    expect(widest(flowchart("Request -> Cache hit?\nCache hit? -> Return cached: yes\nCache hit? -> Query DB: no\nQuery DB -> Store in cache -> Return cached"))).toBeLessThanOrEqual(25);
+    expect(widest(flowchart("A -> B -> C\nC -> A: retry"))).toBeLessThanOrEqual(15);
+    expect(widest(flowchart("Root -> A\nRoot -> B\nRoot -> C\nRoot -> D\nRoot -> E\nRoot -> F\nRoot -> G\nRoot -> H"))).toBeLessThanOrEqual(47);
+    expect(widest(flowchart("Start -> X: one\nStart -> Y: two\nStart -> Z: three\nX -> End\nY -> End\nZ -> End"))).toBeLessThanOrEqual(29);
   });
 });

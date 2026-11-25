@@ -108,10 +108,8 @@ export function flowchart(src: string): string {
   return flowchartReport(src).art;
 }
 
-/** A state machine: a flowchart whose arrows back to an earlier state are
- *  drawn pointing up (an arrow with its reverse as one two-way line)
- *  instead of listed, whose loops on one state are drawn on its side, and
- *  with [*] as the start (●) or an end (◉). */
+/** A state machine: a flowchart with [*] as the start (●) or an end (◉).
+ *  (Both draw arrows back up, loops and two-way lines the same way.) */
 export function stateDiagram(src: string): string {
   return flowchartReport(src, true).art;
 }
@@ -197,7 +195,6 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     state.set(id, 2);
   };
   for (const n of [...nodes]) if (!state.has(n.id)) dfs(n.id);
-  const notes = states ? [] : [...back];
   // Rows from the arrows down alone, to see how far each arrow back up goes.
   const layering = (es: FEdge[]) => {
     for (let changed = true; changed; ) {
@@ -216,14 +213,13 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   // threading it through the rows between); a loop goes on its box's side.
   const loops: FEdge[] = [];
   const flipped: FEdge[] = [];
-  if (states)
-    for (const e of back) {
-      const reverse = edges.find((f) => !back.has(f) && f.from === e.to && f.to === e.from);
-      if (e.from === e.to) loops.push(e);
-      else if (reverse) [reverse.both, reverse.upLabel] = [true, e.label];
-      else if (nodes[e.from].layer - nodes[e.to].layer <= 1) flipped.push({ from: e.to, to: e.from, label: e.label, up: true });
-      else loops.push(e);
-    }
+  for (const e of back) {
+    const reverse = edges.find((f) => !back.has(f) && f.from === e.to && f.to === e.from);
+    if (e.from === e.to) loops.push(e);
+    else if (reverse) [reverse.both, reverse.upLabel] = [true, e.label];
+    else if (nodes[e.from].layer - nodes[e.to].layer <= 1) flipped.push({ from: e.to, to: e.from, label: e.label, up: true });
+    else loops.push(e);
+  }
   edges = edges.filter((e) => !back.has(e)).concat(flipped);
 
   // Longest-path layering.
@@ -251,6 +247,17 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     final.push(...pieces);
   }
 
+  // A box with special lines is wide enough to hold them a column apart:
+  // beside its centre line (the ordinary arrows'), two columns off on
+  // alternate sides; without one, side by side two apart. (Two columns in
+  // from each corner, as span() has it.)
+  for (const n of nodes) {
+    if (n.kind !== "box") continue;
+    const need = (special: number, ordinary: boolean) => (!special ? 0 : ordinary ? 4 * Math.ceil(special / 2) + 1 + 4 : special > 1 ? 2 * special + 3 : 0);
+    const out = final.filter((e) => e.from === n.id);
+    const into = final.filter((e) => e.to === n.id);
+    n.w = Math.max(n.w, need(out.filter((e) => e.special).length, out.some((e) => !e.special)), need(into.filter((e) => e.special).length, into.some((e) => !e.special)));
+  }
   const depth = Math.max(...nodes.map((n) => n.layer)) + 1;
   const layers: FNode[][] = Array.from({ length: depth }, () => []);
   for (const n of nodes) layers[n.layer].push(n);
@@ -259,10 +266,10 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   // The ordinary arrows down, which share lines (buses); the special ones
   // each have a line of their own.
   const downs = (n: FNode) => final.filter((e) => e.from === n.id && !e.special).map((e) => nodes[e.to]);
-  /** A label's lines: in a state machine, wrapped at spaces to about 12
-   *  characters, since width is what makes a drawing hard to read. */
+  /** A label's lines: wrapped at spaces to about 12 characters, since width
+   *  is what makes a drawing hard to read. */
   const labelLines = (t: string): string[] => {
-    if (!states || strWidth(t) <= 12) return [t];
+    if (strWidth(t) <= 12) return [t];
     const out: string[] = [];
     for (const word of t.split(" ")) {
       const last = out[out.length - 1];
@@ -355,9 +362,8 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
 
   // Horizontal placement: pull each node towards its neighbours' centres,
   // keeping layer order and a minimum gap.
-  // Columns between boxes: three in a flowchart, two in a state machine,
-  // where width counts most.
-  const GAP = states ? 2 : 3;
+  // Columns between boxes: two, since width counts most.
+  const GAP = 2;
   const centre = (n: FNode) => n.x + Math.floor(n.w / 2);
   // Room for the labels on arrows into a box: the first label is drawn to
   // the right of its arrow (from centre + 2), the second to the left (ending
@@ -379,23 +385,15 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     Math.max(0, ...final.filter((e) => e.to === n.id && e.special && inwardOf(e) === side).map((e) => Math.max(0, ...specialText(e).map(strWidth)) + 3 - n.w + 1));
   const offL = (n: FNode) => {
     const second = incoming(n)[1];
-    // Special lines' labels: in a state machine on the box's inner side of
-    // the line, over the box, so only what's wider than the box hangs past
-    // an edge; in a flowchart, with two into one box, all on the left.
-    const specials = final.filter((e) => e.to === n.id && e.special);
-    const widest = Math.max(0, ...specials.flatMap((e) => specialText(e).map(strWidth)));
-    const left = states ? overhang(n, "left") : specials.length > 1 ? widest : 0;
-    return Math.max(second ? Math.max(0, labelW(second.label) + 3 - Math.floor(n.w / 2)) : 0, left);
+    // Special lines' labels are on the box's inner side of the line, over
+    // the box, so only what's wider than the box hangs past an edge.
+    return Math.max(second ? Math.max(0, labelW(second.label) + 3 - Math.floor(n.w / 2)) : 0, overhang(n, "left"));
   };
   const labelRoomR = (n: FNode) => {
     const room = (w: number) => (w ? Math.max(0, 2 + w + 1 - (n.w - 1 - Math.floor(n.w / 2))) : 0);
     const first = incoming(n)[0];
     const stem = final.find((e) => e.from === n.id && onStem(e));
-    // A special line's labels are beside it, above the box it goes into;
-    // the line joins the box at least two columns in from its right edge,
-    // so its labels end at most their width less one past that edge.
-    const special = Math.max(0, ...final.filter((e) => e.to === n.id && e.special).flatMap((e) => specialText(e).map(strWidth)));
-    return Math.max(room(first ? labelW(first.label) : 0), room(stem ? labelW(stem.label) : 0), states ? overhang(n, "right") : special ? special + 3 : 0);
+    return Math.max(room(first ? labelW(first.label) : 0), room(stem ? labelW(stem.label) : 0), overhang(n, "right"));
   };
   // A state's side lines start this many columns past its right edge: two,
   // or past the label on the arrow into its top, which their lines cross.
@@ -413,42 +411,23 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     return last + 1;
   };
   const offR = (n: FNode) => Math.max(labelRoomR(n), sideRoomR(n));
-  /** How far right of box `n` its neighbour `m` must start. In a flowchart,
-   *  past everything of n's. In a state machine, a box's labels are in the
-   *  rows above it, so the next box only has to keep its own lines and
-   *  labels clear of them: its border can slide in under them. */
+  /** How far right of box `n` its neighbour `m` must start. A box's labels
+   *  are in the rows above it, so the next box only has to keep its own
+   *  lines and labels clear of them: its border can slide in under them. */
   const lineInset = (m: FNode) => (m.kind !== "box" ? 0 : m.w >= 7 ? 2 : 1);
-  const dist = (n: FNode, m: FNode) =>
-    states
-      ? n.w - 1 + Math.max(sideRoomR(n) + GAP + offL(m), labelRoomR(n) + 2 + Math.max(offL(m), -lineInset(m)))
-      : n.w - 1 + offR(n) + GAP + offL(m);
-  for (const layer of layers) {
-    let x = 0;
-    layer.forEach((n, i) => {
-      if (states) n.x = i ? layer[i - 1].x + dist(layer[i - 1], n) : offL(n);
-      else {
-        n.x = x + offL(n);
-        x = n.x + n.w + offR(n) + GAP;
-      }
-    });
-  }
+  const dist = (n: FNode, m: FNode) => n.w - 1 + Math.max(sideRoomR(n) + GAP + offL(m), labelRoomR(n) + 2 + Math.max(offL(m), -lineInset(m)));
+  for (const layer of layers) layer.forEach((n, i) => (n.x = i ? layer[i - 1].x + dist(layer[i - 1], n) : offL(n)));
   const place = (layer: FNode[], neighbours: (n: FNode) => FNode[]) => {
     const want = layer.map((n) => {
-      // (In a state machine, a box with nothing on this side lines up with
-      // what's on the other.)
-      const ns = neighbours(n).length || !states ? neighbours(n) : [...preds(n), ...succs(n)];
+      // (A box with nothing on this side lines up with what's on the other.)
+      const ns = neighbours(n).length ? neighbours(n) : [...preds(n), ...succs(n)];
       return ns.length ? Math.round(ns.reduce((s, m) => s + centre(m), 0) / ns.length) - Math.floor(n.w / 2) : n.x;
     });
     // Packed from the left: each where it wants to be, or pushed right.
     const fromLeft: number[] = [];
     layer.forEach((n, i) => (fromLeft[i] = i ? Math.max(want[i], fromLeft[i - 1] + dist(layer[i - 1], n)) : want[i]));
-    if (!states) {
-      layer.forEach((n, i) => (n.x = fromLeft[i]));
-      return;
-    }
-    // A state machine's boxes fan out from one another more, and packing
-    // from the left alone leaves holes: pack from the right too, take the
-    // middle, and pack from the left again so nothing overlaps.
+    // Packing from the left alone leaves holes: pack from the right too, take
+    // the middle, and pack from the left again so nothing overlaps.
     const fromRight: number[] = [];
     for (let i = layer.length - 1; i >= 0; i--) fromRight[i] = i < layer.length - 1 ? Math.min(want[i], fromRight[i + 1] - dist(layer[i], layer[i + 1])) : want[i];
     layer.forEach((n, i) => (n.x = i ? Math.max(Math.round((fromLeft[i] + fromRight[i]) / 2), layer[i - 1].x + dist(layer[i - 1], n)) : Math.round((fromLeft[i] + fromRight[i]) / 2)));
@@ -457,6 +436,9 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     for (let l = 1; l < depth; l++) place(layers[l], preds);
     for (let l = depth - 2; l >= 0; l--) place(layers[l], succs);
   }
+  // Last, down once more: the upward pass moved the boxes above the last
+  // rows after those were placed under them.
+  for (let l = 1; l < depth; l++) place(layers[l], preds);
   // A line into a box one column from the line out of the box above it
   // reads as two lines side by side (┬┴): line the box up under it, pushing
   // its neighbours along a column when they're in the way. A routing point
@@ -644,7 +626,7 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       // Its labels beside it, once it has turned towards its own box.
       let row = textTop;
       for (const b of specialBlocks(e)) {
-        pendingLabels.push({ e, cc: x2, row, stem: true, lines: b.lines, text: b.text, up: b.up, inward: states && C.kind === "box" && x2 >= centre(C) ? "left" : "right", groupW: Math.max(...specialText(e).map(strWidth)) });
+        pendingLabels.push({ e, cc: x2, row, stem: true, lines: b.lines, text: b.text, up: b.up, inward: C.kind === "box" && x2 >= centre(C) ? "left" : "right", groupW: Math.max(...specialText(e).map(strWidth)) });
         row += b.lines.length;
       }
     }
@@ -735,8 +717,8 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   {
     const free = (row: number, a: number, b: number) =>
       a >= 0 && ![...Array(b - a + 1).keys()].some((k) => cv.has(row, a + k)) && !taken.some(([r, x, y]) => r === row && a <= y + 1 && b >= x - 1);
-    // The drawing's right edge before any label: in a state machine a label
-    // that would stick out past it goes on the left when there's room.
+    // The drawing's right edge before any label: a label that would stick
+    // out past it goes on the left when there's room.
     const edge = cv.width - 1;
     for (const { e, cc, row, stem, lines: ls, text, up = false, inward, groupW } of pendingLabels) {
       // (A special line's labels share one left edge, so ▼ and ▲ line up.)
@@ -744,12 +726,12 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       // The same sides the layout made room for: the first labelled arrow
       // into a box on the right, the second on the left; on a box's own
       // line, the right; on a special line, over its box.
-      // (In a state machine, with a space each side, so it never touches a line.)
-      const fits = (c: number) => ls.every((l, k) => (states ? c >= 0 && free(row + k, Math.max(0, c - 1), c + strWidth(l)) : free(row + k, c, c + strWidth(l) - 1)));
+      // (With a space each side, so it never touches a line.)
+      const fits = (c: number) => ls.every((l, k) => c >= 0 && free(row + k, Math.max(0, c - 1), c + strWidth(l)));
       // Past the right edge, left instead, if that keeps it well clear of
       // other labels (side by side, two would read as one).
       const apart = (c: number) => ls.every((l, k) => !taken.some(([r, x, y]) => r === row + k && c <= y + 4 && c + strWidth(l) - 1 >= x - 4));
-      const edgeLeft = states && cc + 1 + w > edge && fits(cc - 1 - w) && apart(cc - 1 - w);
+      const edgeLeft = cc + 1 + w > edge && fits(cc - 1 - w) && apart(cc - 1 - w);
       const second = inward === "left" || (!stem && (incoming(nodes[e.to]).indexOf(e) === 1 || labelled.has(`${row}:${cc}`))) || edgeLeft;
       // A special line's labels all go the side its first went.
       const chosen = sideOfLine.get(e);
@@ -771,9 +753,6 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
 
   // A start (●) under rows left for nothing: those rows go.
   let art = cv.render().replace(/^(\n)+/, "");
-  if (notes.length) {
-    art += "\n\n" + notes.map((e) => `↺ ${nodes[e.from].label} → ${nodes[e.to].label}${e.label ? `: ${e.label}` : ""}`).join("\n");
-  }
   // An arrow spanning layers runs through hidden routing points: name the
   // box it starts from.
   const origin = (n: FNode): FNode => (n.dummy ? origin(preds(n)[0] ?? n) : n);
