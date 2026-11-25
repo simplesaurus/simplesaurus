@@ -17,7 +17,7 @@ export function hash(s: string): string {
 // when the renderer changes, older drawings differ from what their source
 // now draws without anyone having edited them. No "rN" means version 1.
 /** Bump whenever a change to render.ts changes the art for some source. */
-export const RENDERER = 14;
+export const RENDERER = 15;
 
 export interface Source { kind: DiagramKind; hash: string; source: string; renderer: number }
 

@@ -575,7 +575,8 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     }
     const headRow = routes.some((r) => r.e.headTop && r.P.kind === "box") ? 1 : 0;
     headRows[l] = headRow;
-    const textRows = Math.max(0, ...routes.map((r) => specialText(r.e).length));
+    // (At least one row between a two-way line's heads, so it has a shaft.)
+    const textRows = Math.max(0, ...routes.map((r) => specialText(r.e).length), routes.some((r) => r.e.both && r.P.kind === "box" && r.C.kind === "box") ? 1 : 0);
     // Jogs that go right turn on rows from the top in order from the
     // rightmost; those that go left, from the leftmost; so none crosses
     // another.
@@ -678,11 +679,21 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       const [cf, ct] = [out ? right(F) : colOut(e), into ? right(T) : colIn(e)];
       let x = Math.max(...extent.slice(T.layer, F.layer + 1)) + 2;
       for (const l of lanes) if (l.top <= yo && l.bottom >= yi) x = Math.max(x, l.x + 2);
-      // The label: " event " where its row is clear, with a line each side.
-      const text = e.label ? ` ${e.label} ` : "";
+      // The label: " event " where its row is clear, with a line each side;
+      // a long one wraps, its last line on the row and the others just above
+      // it, starting where its words do.
+      const clear = (row: number, from: number, w: number) => ![...Array(w + 2).keys()].some((k) => cv.has(row, from - 1 + k));
+      let lines = e.label ? labelLines(e.label) : [];
+      let text = lines.length ? ` ${lines[lines.length - 1]} ` : "";
       let at = cf + 2;
-      while (text && [...Array(strWidth(text) + 2).keys()].some((k) => cv.has(yo, at - 1 + k))) at++;
-      if (text) x = Math.max(x, at + strWidth(text) + 1);
+      const above = () => lines.slice(0, -1).every((l, k) => clear(yo - (lines.length - 1) + k, at + 1, strWidth(l)));
+      while (text && !(clear(yo, at, strWidth(text)) && above()) && at < cf + 2 + 200) at++;
+      if (lines.length > 1 && !(clear(yo, at, strWidth(text)) && above())) {
+        // No room above: the whole label on the row, as one line.
+        [lines, text, at] = [[e.label], ` ${e.label} `, cf + 2];
+        while (!clear(yo, at, strWidth(text))) at++;
+      }
+      if (text) x = Math.max(x, at + strWidth(text) + 1, ...lines.slice(0, -1).map((l) => at + 1 + strWidth(l) + 1));
       lanes.push({ top: yi, bottom: yo, x });
       if (!out) {
         cv.hline(rf, right(F), cf);
@@ -696,7 +707,10 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
         cv.hline(rt, right(T), ct);
       }
       cv.put(rt, right(T) + 1, "◀");
-      if (text) cv.put(yo, at, text);
+      if (text) {
+        cv.put(yo, at, text);
+        lines.slice(0, -1).forEach((l, k) => cv.put(yo - (lines.length - 1) + k, at + 1, l));
+      }
     }
     for (const [id, f] of side) {
       if (!f.self) continue;

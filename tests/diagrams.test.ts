@@ -243,6 +243,10 @@ describe("state machines", () => {
     expect(stateDiagram("A -> A: tick").split("\n")).toEqual(["┌───┐", "│ A ├─┐ tick", "│   ├◀┘", "└───┘"]);
   });
 
+  it("give an unlabelled two-way line a shaft between its heads", () => {
+    expect(flowchart("A -> B\nB -> A").split("\n").slice(3, 6)).toEqual(["  ▲", "  │", "  ▼"]);
+  });
+
   it("draw an arrow and its reverse as one line, with a head at each end", () => {
     expect(stateDiagram("A -> B: go\nB -> A: back").split("\n")).toEqual(["┌───┐", "│ A │", "└───┘", "  ▲", "  │ ▼ go", "  │ ▲ back", "  ▼", "┌───┐", "│ B │", "└───┘"]);
     expect(stateDiagram("A -> B\nB -> A: retry").split("\n")).toEqual(["┌───┐", "│ A │", "└───┘", "  ▲", "  │ ▲ retry", "  ▼", "┌───┐", "│ B │", "└───┘"]);
@@ -396,7 +400,9 @@ describe("flowchart width", () => {
   const widest = (art: string) => Math.max(...art.split("\n").map((l) => [...l].length));
   it("keeps the examples narrow, drawing their arrows back up with no notes", () => {
     const form = flowchart("Submit form -> Validate input\nValidate input -> Show errors: invalid fields found\nShow errors -> Submit form: user fixes them\nValidate input -> Save to database: all fields valid\nSave to database -> Send confirmation email\nSave to database -> Show errors: database rejected it\nSend confirmation email -> Done");
-    expect(widest(form)).toBeLessThanOrEqual(63);
+    expect(widest(form)).toBeLessThanOrEqual(57);
+    // A lane's long label wraps: its last line on the arrow's row.
+    expect(form).toMatch(/user fixes │\n.*├─ them ─+┘/);
     expect(form).not.toContain("↺");
     expect(crossings(form)).toBe(0);
     expect(widest(flowchart("Request -> Cache hit?\nCache hit? -> Return cached: yes\nCache hit? -> Query DB: no\nQuery DB -> Store in cache -> Return cached"))).toBeLessThanOrEqual(25);
