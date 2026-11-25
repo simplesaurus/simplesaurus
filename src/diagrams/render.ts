@@ -407,15 +407,14 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   }
 
   // A state machine's arrows back up: out of the box's side, down to the
-  // arrow's own row, right to its own lane past everything else (shortest
-  // arrows innermost), up to its row above the box it goes to, and in at
-  // that box's side. Their labels go between the drawing and the lanes.
+  // arrow's own row, right to its own lane, up to its row above the box it
+  // goes to, and in at that box's side. A lane is just past what's drawn in
+  // the layers the arrow spans and past the lanes it would overlap (the
+  // shortest arrows go first, so they're innermost); its label is on its
+  // row, in the first clear stretch after the box it leaves.
   if (loops.length) {
     const right = (n: FNode) => n.x + n.w - 1;
-    const R = Math.max(cv.width - 1, ...nodes.map((n) => right(n) + offR(n)));
-    const labelX = R + 2;
-    const labelRoom = Math.max(0, ...across.map((e) => (e.label ? strWidth(e.label) + 2 : 0)));
-    const lane = new Map(across.map((e) => [e, labelX + (labelRoom ? labelRoom + 2 : 0) + 2 * laneRank.get(e)!]));
+    const extent = layers.map((ns) => Math.max(0, ...ns.map((n) => (n.kind === "box" ? right(n) + offR(n) : n.x))));
     const s = (n: FNode) => side.get(n.id)!;
     const colIn = (e: FEdge) => right(nodes[e.to]) + sideStart(nodes[e.to]) + s(nodes[e.to]).ins.indexOf(e);
     const colOut = (e: FEdge) => {
@@ -439,10 +438,19 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       const first = l === 0 ? 0 : layerTop[l - 1] + layerH[l - 1] + outCount(l - 1);
       arriving.forEach((e, i) => inY.set(e, first + i));
     }
-    for (const e of across) {
+    const lanes: { top: number; bottom: number; x: number }[] = [];
+    for (const e of [...across].sort((a, b) => laneRank.get(a)! - laneRank.get(b)!)) {
       const F = nodes[e.from];
       const T = nodes[e.to];
-      const [rf, cf, yo, x, yi, ct, rt] = [rowOut(e), colOut(e), outY.get(e)!, lane.get(e)!, inY.get(e)!, colIn(e), rowIn(e)];
+      const [rf, cf, yo, yi, ct, rt] = [rowOut(e), colOut(e), outY.get(e)!, inY.get(e)!, colIn(e), rowIn(e)];
+      let x = Math.max(...extent.slice(T.layer, F.layer + 1)) + 2;
+      for (const l of lanes) if (l.top <= yo && l.bottom >= yi) x = Math.max(x, l.x + 2);
+      // The label: " event " where its row is clear, with a line each side.
+      const text = e.label ? ` ${e.label} ` : "";
+      let at = cf + 2;
+      while (text && [...Array(strWidth(text) + 2).keys()].some((k) => cv.has(yo, at - 1 + k))) at++;
+      if (text) x = Math.max(x, at + strWidth(text) + 1);
+      lanes.push({ top: yi, bottom: yo, x });
       cv.hline(rf, right(F), cf);
       cv.vline(cf, rf, yo);
       cv.hline(yo, cf, x);
@@ -451,7 +459,7 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       cv.vline(ct, yi, rt);
       cv.hline(rt, right(T), ct);
       cv.put(rt, right(T) + 1, "◀");
-      if (e.label) cv.put(yo, labelX, ` ${e.label} `);
+      if (text) cv.put(yo, at, text);
     }
     for (const [id, f] of side) {
       if (!f.self) continue;
