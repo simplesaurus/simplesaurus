@@ -71,9 +71,10 @@ export class Canvas {
     this.vline(c + w - 1, r, r + h - 1);
   }
 
-  /** A box with `label` centred on its middle row. Returns the box width. */
-  labelBox(r: number, c: number, label: string, w = strWidth(label) + 4): number {
-    this.box(r, c, w, 3);
+  /** A box with `label` centred on its second row (the middle one when it's
+   *  three rows high). Returns the box width. */
+  labelBox(r: number, c: number, label: string, w = strWidth(label) + 4, h = 3): number {
+    this.box(r, c, w, h);
     this.put(r + 1, c + Math.floor((w - strWidth(label)) / 2), label);
     return w;
   }

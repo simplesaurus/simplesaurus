@@ -8,7 +8,7 @@ import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import { getMarkdown } from "@milkdown/kit/utils";
 import { TextSelection } from "@milkdown/kit/prose/state";
-import { busRows, diagramWarnings, render, tree, timeline, flowchart, sequence, layers } from "../src/diagrams/render";
+import { busRows, diagramWarnings, render, tree, timeline, flowchart, sequence, layers, stateDiagram } from "../src/diagrams/render";
 import { strWidth } from "../src/diagrams/canvas";
 import { diagrams, findLinks, insertDiagram, updateDiagram } from "../src/diagrams/plugin";
 
@@ -203,3 +203,38 @@ describe("charts", () => {
     expect(diagramWarnings("line", "x: 1, 2\nA: 1")).toEqual([expect.stringContaining("1 values for 2 x values")]);
   });
 });
+
+describe("state machines", () => {
+  it("draw [*] as a start and an end, and are otherwise drawn as a flowchart", () => {
+    const art = stateDiagram("[*] -> A\nA -> B\nB -> [*]");
+    expect(art.split("\n")).toEqual(["  ●", "  │", "  ▼", "┌───┐", "│ A │", "└─┬─┘", "  │", "  ▼", "┌───┐", "│ B │", "└─┬─┘", "  │", "  ▼", "  ◉"]);
+    expect(stateDiagram("A -> B")).toBe(flowchart("A -> B"));
+  });
+
+  it("draw a loop on the state's side, with its event", () => {
+    expect(stateDiagram("A -> A: tick").split("\n")).toEqual(["┌───┐", "│ A ├─┐ tick", "│   ├◀┘", "└───┘"]);
+  });
+
+  it("draw an arrow back up round the right, into the earlier state's side", () => {
+    const rows = stateDiagram("A -> B\nB -> A: retry").split("\n");
+    expect(rows.join("\n")).not.toContain("↺");
+    expect(rows.some((r) => /│ A ├◀─*┘/.test(r))).toBe(true);
+    expect(rows.some((r) => /│ B ├─*┐/.test(r))).toBe(true);
+    expect(rows.some((r) => r.includes(" retry "))).toBe(true);
+  });
+
+  it("keep two arrows into one state from crossing", () => {
+    const art = stateDiagram("[*] -> Draft\nDraft -> Review: submit\nReview -> Draft: changes\nReview -> Done: approve\nDone -> Draft: edit");
+    expect(art).not.toContain("┼");
+  });
+
+  it("start from the top row, with the start state's ● on it", () => {
+    expect(stateDiagram(KINDS_STATE).split("\n")[0].trim()).toBe("●");
+  });
+
+  it("leave flowcharts listing arrows back up as notes", () => {
+    expect(flowchart("A -> B\nB -> A")).toContain("↺ B → A");
+  });
+});
+
+const KINDS_STATE = "[*] -> Idle\nIdle -> Running: start\nRunning -> Paused: pause\nPaused -> Running: resume\nRunning -> Running: tick\nRunning -> Idle: stop\nRunning -> [*]: crash";

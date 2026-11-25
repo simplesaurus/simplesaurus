@@ -1,6 +1,6 @@
 ---
 name: simplesaurus-diagrams
-description: Draws diagrams in chat replies with the `simplesaurus diagram` command, so boxes, arrows and columns line up instead of being drawn by hand. Use it whenever an answer in the conversation would be clearer as a picture: how a request flows, which service calls which and in what order, a folder or module tree, the layers of a system, a timeline, or numbers to compare as bars or lines. Not for diagrams inside a Simplesaurus document (the simplesaurus skill does those, with sources the app can edit).
+description: Draws diagrams in chat replies with the `simplesaurus diagram` command, so boxes, arrows and columns line up instead of being drawn by hand. Use it whenever an answer in the conversation would be clearer as a picture: how a request flows, the states something moves through, which service calls which and in what order, a folder or module tree, the layers of a system, a timeline, or numbers to compare as bars or lines. Not for diagrams inside a Simplesaurus document (the simplesaurus skill does those, with sources the app can edit).
 ---
 
 # Diagrams in chat
@@ -26,6 +26,7 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | Kind | Source |
 |---|---|
 | `flow` | One arrow per line, `A -> B`; chain them, `A -> B -> C`; label the last arrow with `: text`. |
+| `state` | `A -> B: event`, one transition per line; `[*] -> A` is the start, `A -> [*]` an end, `A -> A: event` a loop. Arrows back to earlier states are drawn round the right. |
 | `sequence` | `A -> B: message`, `A ..> B: reply` (dashed), `A -> A: self call`. Columns follow first mention; list `participant Name` lines first to set the order. |
 | `tree` | One item per line; indent children with spaces. `--from-folder DIR` draws a real folder. |
 | `layers` | One layer per line, top to bottom; split a layer into boxes side by side with `\|`. |

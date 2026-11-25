@@ -922,6 +922,9 @@ html, body { background: transparent; }
 .f-row:hover .f-rowtools, .f-row:focus-within .f-rowtools { opacity: 1; }
 .f-chip { padding: 4px 10px; border-radius: 14px; color: var(--accent); font-size: 12.5px; flex: none; white-space: nowrap; }
 .f-chip:hover { background: var(--accent-soft); }
+/* A state machine's Start and End: quiet until pressed. */
+.f-mark { color: var(--muted); }
+.f-mark[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 .f-add { margin-top: 6px; padding: 6px 10px; color: var(--accent); font-weight: 500; border-radius: 6px; }
 .f-add:hover { background: var(--accent-soft); }
 .f-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; }

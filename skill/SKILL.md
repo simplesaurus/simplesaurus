@@ -1,6 +1,6 @@
 ---
 name: simplesaurus
-description: Simplesaurus is the user's Markdown document app; this skill makes documents, reports, notes and diagrams in it, which the user sees in the app's window as they are written. Use it whenever written work is meant for the user to read rather than for the codebase (a report, spike write-up, plan, summary, notes), when the user says Simplesaurus, when they want a box-drawing diagram (flowchart, sequence, tree, layers, timeline) in a document, when sources need citing in a document, and when they ask for feedback, notes or suggested edits on one of their Simplesaurus documents.
+description: Simplesaurus is the user's Markdown document app; this skill makes documents, reports, notes and diagrams in it, which the user sees in the app's window as they are written. Use it whenever written work is meant for the user to read rather than for the codebase (a report, spike write-up, plan, summary, notes), when the user says Simplesaurus, when they want a box-drawing diagram (flowchart, state machine, sequence, tree, layers, timeline) in a document, when sources need citing in a document, and when they ask for feedback, notes or suggested edits on one of their Simplesaurus documents.
 ---
 
 # Simplesaurus

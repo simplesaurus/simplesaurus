@@ -59,3 +59,25 @@ describe("sequence form", () => {
     );
   });
 });
+
+describe("state machine form", () => {
+  it("marks the start and the ends, and writes them as [*]", () => {
+    const { root, out } = mount("state", "Idle -> Running: start\nRunning -> Idle: stop");
+    const marks = [...root.querySelectorAll<HTMLButtonElement>(".f-mark")];
+    expect(marks.map((b) => b.textContent)).toEqual(["Start", "End", "Start", "End"]);
+    marks[0].click();
+    root.querySelectorAll<HTMLButtonElement>(".f-mark")[3].click();
+    expect(out()).toBe("[*] -> Idle\nIdle -> Running: start\nRunning -> Idle: stop\nRunning -> [*]");
+    expect(root.querySelectorAll<HTMLButtonElement>(".f-mark")[0].getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps an end's event, and drops the start and end of a removed state", () => {
+    const m = _internal.parseStates("[*] -> A\nA -> B\nB -> [*]: crash");
+    expect(m.steps).toEqual(["A", "B"]);
+    expect([m.start, [...m.ends]]).toEqual([0, [[1, "crash"]]]);
+    expect(_internal.writeStates(m)).toBe("[*] -> A\nA -> B\nB -> [*]: crash");
+    const { root, out } = mount("state", "[*] -> A\nA -> B\nB -> [*]");
+    root.querySelectorAll<HTMLButtonElement>(".f-remove")[1].click();
+    expect(out()).toBe("[*] -> A");
+  });
+});

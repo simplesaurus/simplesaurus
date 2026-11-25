@@ -127,33 +127,114 @@ function writeFlow(m: Flow): string {
   return out.join("\n");
 }
 
-function flowForm(root: HTMLElement, src: string, change: Change) {
-  const m = parseFlow(src);
-  const emit = () => change(writeFlow(m));
+// ------------------------------------------------------------- state machine
+
+/** A state machine: a flowchart of states, with the state it starts in
+ *  (`[*] -> A`) and those it can end in (`A -> [*]`, with the event). */
+interface States extends Flow { start: number; startLabel: string; ends: Map<number, string> }
+
+function parseStates(src: string): States {
+  const special: [string, string, string][] = [];
+  const rest: string[] = [];
+  for (const line of lines(src)) {
+    const parts = line.split(/\s*->\s*/);
+    const [last, label] = parts.length > 1 ? splitLabel(parts[parts.length - 1]) : ["", ""];
+    if (parts.length === 2 && parts[0].trim() === "[*]") special.push(["start", last, label]);
+    else if (parts.length === 2 && last === "[*]") special.push(["end", parts[0].trim(), label]);
+    else rest.push(line);
+  }
+  const m: States = { ...parseFlow(rest.join("\n")), start: -1, startLabel: "", ends: new Map() };
+  const idx = (name: string) => {
+    const i = m.steps.indexOf(name);
+    return i < 0 ? m.steps.push(name) - 1 : i;
+  };
+  for (const [kind, name, label] of special) {
+    if (kind === "start") [m.start, m.startLabel] = [idx(name), label];
+    else m.ends.set(idx(name), label);
+  }
+  return m;
+}
+
+function writeStates(m: States): string {
+  const named = (i: number) => (m.steps[i]?.trim() ? clean(m.steps[i]) : "");
+  const withLabel = (s: string, label: string) => `${s}${label.trim() ? `: ${clean(label)}` : ""}`;
+  const start = named(m.start) ? [withLabel(`[*] -> ${named(m.start)}`, m.startLabel)] : [];
+  const ends = [...m.ends].filter(([i]) => named(i)).map(([i, label]) => withLabel(`${named(i)} -> [*]`, label));
+  // A state that is only a start or an end isn't written alone as well.
+  const body = writeFlow(m)
+    .split("\n")
+    .filter((l) => l && !(l === named(m.start) || [...m.ends.keys()].some((i) => l === named(i))));
+  return [...start, ...body, ...ends].join("\n");
+}
+
+/** The words of the flowchart form, and the state machine's. */
+const FLOW_WORDS = {
+  steps: ["Steps", "Each step is a box."],
+  links: ["Connections", "Arrows between steps, with an optional label such as “yes”."],
+  name: "Step name",
+  next: "Add a step that follows this one",
+  remove: "Remove step",
+  addStep: "Add step",
+  addLink: "Add connection",
+  first: "Start",
+};
+const STATE_WORDS = {
+  steps: ["States", "Each state is a box. Mark the one it starts in, and any it can end in."],
+  links: ["Transitions", "Arrows between states, labelled with what moves it, such as “start”. An arrow from a state to itself is a loop."],
+  name: "State name",
+  next: "Add a state this one moves to",
+  remove: "Remove state",
+  addStep: "Add state",
+  addLink: "Add transition",
+  first: "Idle",
+};
+
+function stateForm(root: HTMLElement, src: string, change: Change) {
+  flowForm(root, src, change, true);
+}
+
+function flowForm(root: HTMLElement, src: string, change: Change, states = false) {
+  const m: States = states ? parseStates(src) : { ...parseFlow(src), start: -1, startLabel: "", ends: new Map() };
+  const w = states ? STATE_WORDS : FLOW_WORDS;
+  const emit = () => change(states ? writeStates(m) : writeFlow(m));
+  /** A state's Start or End button: pressed or not. */
+  const mark = (text: string, title: string, on: boolean, toggle: () => void) => {
+    const b = iconBtn(text, title, () => (toggle(), draw(), emit()), "f-chip f-mark");
+    b.setAttribute("aria-pressed", String(on));
+    return b;
+  };
   const draw = () => {
     root.replaceChildren();
-    const steps = section("Steps", "Each step is a box.");
+    const steps = section(w.steps[0], w.steps[1]);
     m.steps.forEach((name, i) => {
       const row = el("div", "f-row");
       row.append(
         el("span", "f-num", String(i + 1)),
-        input(name, "Step name", (v) => {
+        input(name, w.name, (v) => {
           m.steps[i] = v;
           emit();
           redrawLinks();
         }),
-        iconBtn("+ next", "Add a step that follows this one", () => {
+        ...(states
+          ? [
+              mark("Start", "The state it starts in", m.start === i, () => (m.start = m.start === i ? -1 : i)),
+              mark("End", "A state it can end in", m.ends.has(i), () => (m.ends.has(i) ? m.ends.delete(i) : m.ends.set(i, ""))),
+            ]
+          : []),
+        iconBtn("+ next", w.next, () => {
           const j = m.steps.push("") - 1;
           m.links.push({ from: i, to: j, label: "" });
           draw();
           emit();
           focusLast(root, ".f-steps .f-input");
         }, "f-chip"),
-        iconBtn("✕", "Remove step", () => {
+        iconBtn("✕", w.remove, () => {
           m.steps.splice(i, 1);
           m.links = m.links
             .filter((l) => l.from !== i && l.to !== i)
             .map((l) => ({ ...l, from: l.from > i ? l.from - 1 : l.from, to: l.to > i ? l.to - 1 : l.to }));
+          m.start = m.start === i ? -1 : m.start > i ? m.start - 1 : m.start;
+          m.ends = new Map([...m.ends].filter(([j]) => j !== i).map(([j, label]) => [j > i ? j - 1 : j, label]));
           draw();
           emit();
         }, "f-icon f-remove"),
@@ -164,13 +245,13 @@ function flowForm(root: HTMLElement, src: string, change: Change) {
       steps.append(row);
     });
     steps.classList.add("f-steps");
-    steps.append(addBtn("Add step", () => {
+    steps.append(addBtn(w.addStep, () => {
       m.steps.push("");
       draw();
       focusLast(root, ".f-steps .f-input");
     }));
 
-    const links = section("Connections", "Arrows between steps, with an optional label such as “yes”.");
+    const links = section(w.links[0], w.links[1]);
     const linkRows = el("div");
     const redrawLinks = () => {
       linkRows.replaceChildren(
@@ -188,14 +269,14 @@ function flowForm(root: HTMLElement, src: string, change: Change) {
       );
     };
     redrawLinks();
-    links.append(linkRows, addBtn("Add connection", () => {
+    links.append(linkRows, addBtn(w.addLink, () => {
       m.links.push({ from: Math.max(0, m.steps.length - 2), to: m.steps.length - 1, label: "" });
       redrawLinks();
       emit();
     }));
     root.append(steps, links);
   };
-  if (m.steps.length === 0) m.steps.push("Start");
+  if (m.steps.length === 0) m.steps.push(w.first);
   draw();
 }
 
@@ -518,6 +599,7 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
   bar: barForm,
   line: lineForm,
   flow: flowForm,
+  state: stateForm,
   sequence: seqForm,
   tree: treeForm,
   layers: layersForm,
@@ -525,4 +607,4 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
 };
 
 // Exported for tests.
-export const _internal = { parseFlow, writeFlow, parseSeq, writeSeq, parseTree, writeTree };
+export const _internal = { parseFlow, writeFlow, parseStates, writeStates, parseSeq, writeSeq, parseTree, writeTree };

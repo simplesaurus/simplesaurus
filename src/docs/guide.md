@@ -361,6 +361,7 @@ Diagrams are drawn with Unicode box-drawing characters in a fenced `text` code b
 | Kind | Source syntax |
 | --- | --- |
 | Flowchart (`flow`) | One arrow per line: `A -> B`. Chains: `A -> B -> C`. Label the last arrow: `A -> B: yes`. Several arrows between the same two boxes are drawn as one, with their labels joined. A box shows labels on up to two incoming arrows. |
+| State machine (`state`) | One transition per line: `A -> B: event`. `[*] -> A` makes A the start state (●); `A -> [*]` makes A an end state (◉). `A -> A: event` is a loop, drawn on the state's side. An arrow back to an earlier state is drawn round the right in a lane of its own, with its event, where a flowchart lists it under the drawing. In the form, **Start** and **End** on each state set these. |
 | Sequence (`sequence`) | `A -> B: message`, `A ..> B: reply` (dashed), `A -> A: self call`. Columns follow first mention. `participant Name` lines set the order. |
 | Tree (`tree`) | One item per line; indent children with spaces or tabs. |
 | Layers (`layers`) | One layer per line, top to bottom; `A \| B \| C` splits a layer into side-by-side boxes. |
