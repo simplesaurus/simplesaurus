@@ -126,7 +126,7 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
     return m ? [`Line ${i + 1}: “${m[0]}” isn't an arrow the diagram reads, so “${l.trim()}” isn't drawn as you meant. Write ->${kind === "sequence" ? " (or ..> for a dashed reply)" : ""}.`] : [];
   });
   if (kind === "sequence") return typos;
-  return typos.concat(flowchartReport(src, kind === "state").lost.map((l) => `The label “${l}) couldn't be shown: a box has room for labels on two incoming arrows. Drop or shorten a label, or give that arrow its own box. (Arrows between the same two boxes are combined into one, with all their labels.)`));
+  return typos.concat(flowchartReport(src, kind === "state").lost.map((l) => `The label “${l}) couldn't be shown: a box has room for labels on two incoming arrows (an arrow whose box has no other arrow has its label on its own line instead). Drop or shorten a label, or give that arrow its own box. (Arrows between the same two boxes are combined into one, with all their labels.)`));
 }
 
 function flowchartReport(src: string, states = false): { art: string; lost: string[] } {

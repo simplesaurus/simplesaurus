@@ -181,7 +181,9 @@ describe("flowchart labels", () => {
     expect(diagramWarnings("flow", src)).toEqual([]);
   });
   it("names the arrow whose label couldn't be shown", () => {
-    const src = "Start -> A\nStart -> B\nStart -> C\nA -> Done: one\nB -> Done: two\nC -> Done: three";
+    // Each of A, B and C has another arrow too, so the labels go by Done,
+    // which has room for two.
+    const src = "Start -> A\nStart -> B\nStart -> C\nA -> Done: one\nA -> X\nB -> Done: two\nB -> Y\nC -> Done: three\nC -> Z";
     expect(diagramWarnings("flow", src)).toEqual([expect.stringContaining("“three” (C → Done)")]);
   });
 });
