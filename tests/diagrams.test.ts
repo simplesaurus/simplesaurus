@@ -254,8 +254,10 @@ describe("state machines", () => {
   it("lay out a machine whose states all return to one without crossings", () => {
     const art = stateDiagram("[*] -> running\nrunning -> draining: stop intake\nrunning -> vpn-down: GitLab gone\nrunning -> stopped: usage limit, or stop\nrunning -> silent: no beat\ndraining -> running: start intake\nvpn-down -> running: VPN back\nstopped -> running: driver restarted\nsilent -> running: beat again\nvpn-down -> stale: 30 min down\nsilent -> stale: 30 min silent\nstopped -> stale\nstale -> [*]: others take its tickets");
     expect(art).not.toContain("┼");
-    for (const label of ["▼ stop intake", "▲ start intake", "▼ no beat", "▲ beat again", "30 min silent", "others take its tickets"]) expect(art).toContain(label);
-    expect(Math.max(...art.split("\n").map((l) => [...l].length))).toBeLessThan(125);
+    for (const label of ["▼ stop intake", "▲ start intake", "▼ no beat", "▲ beat again", "▼ usage limit,", "  or stop", "▲ driver", "  restarted", "others take", "its tickets"]) expect(art).toContain(label);
+    // Width first: it was 145 columns before arrows back up were flipped,
+    // 119 before labels wrapped and kept to their side.
+    expect(Math.max(...art.split("\n").map((l) => [...l].length))).toBeLessThanOrEqual(81);
   });
 
   it("start from the top row, with the start state's ● on it", () => {
