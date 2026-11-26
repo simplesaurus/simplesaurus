@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.simplesaurus.editor",
   "build": {
-    "beforeDevCommand": "npm run build:ai && npm run dev",
+    "beforeDevCommand": "npm run build:ai && npm run fetch:node && npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build:ai && npm run build",
+    "beforeBuildCommand": "npm run build:ai && npm run fetch:node && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -52,8 +52,8 @@
       "icons/icon.png"
     ],
     "linux": {
-      "deb": { "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai" } },
-      "appimage": { "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai" } }
+      "deb": { "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai", "/usr/lib/simplesaurus/node": "../node-runtime/node" } },
+      "appimage": { "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai", "/usr/lib/simplesaurus/node": "../node-runtime/node" } }
     }
   },
   "plugins": {

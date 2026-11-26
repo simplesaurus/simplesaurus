@@ -3,7 +3,8 @@
 //! Claude works through the `simplesaurus` command and the Simplesaurus skill, so
 //! connecting checks the command the way an agent would run it (a login
 //! shell, so the user's PATH), installs it if it's missing (the command is
-//! built into the app; it needs Node.js), checks it sees the same library
+//! built into the app; it runs on the Node.js that ships with the app, or
+//! the computer's own when this copy has none), checks it sees the same library
 //! as the app, and installs the skill for Claude Code. Both are built in at
 //! compile time from the project's own copies.
 
@@ -58,14 +59,62 @@ fn home() -> Result<PathBuf, String> {
     dirs::home_dir().ok_or_else(|| "no home folder".to_string())
 }
 
+const NODE: &str = if cfg!(windows) { "node.exe" } else { "node" };
+
+/// The Node.js that ships with the app (scripts/fetch-node.mjs): next to it,
+/// or in ../lib/simplesaurus as the Linux packages install it; in a
+/// development build, where `npm run fetch:node` leaves it.
+fn bundled_node() -> Option<PathBuf> {
+    let mut places: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+        places.push(dir.join(NODE));
+        places.push(dir.join("../lib/simplesaurus").join(NODE));
+    }
+    if cfg!(debug_assertions) {
+        places.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../node-runtime")).join(NODE));
+    }
+    places.into_iter().find(|p| p.is_file())
+}
+
+/// Copy `from` to `to` unless it's there already (same size), under a new
+/// name and then swapped, so a command running the old one is untouched.
+fn copy_program(from: &Path, to: &Path) -> Result<(), String> {
+    let size = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
+    if size(to).is_some() && size(to) == size(from) {
+        return Ok(());
+    }
+    let new = to.with_extension("new");
+    fs::copy(from, &new).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    }
+    fs::rename(&new, to).map_err(|e| e.to_string())
+}
+
 /// Install the bundled command: the script under ~/.local/share/simplesaurus
 /// and a `simplesaurus` launcher in ~/.local/bin that runs it with Node.js.
 fn install_command() -> Result<(), String> {
-    let node = shell("command -v node").map_err(|_| "Node.js isn't installed, and the simplesaurus command needs it".to_string())?;
-    let home = home()?;
+    install_command_in(&home()?, bundled_node().as_deref())
+}
+
+/// The command, installed in the home folder `home`. It runs on `bundled`
+/// (the app's own Node.js), copied beside the script: the app may move or
+/// update (an AppImage runs from a different place each time) and the
+/// command must keep working. Without it, on the computer's own Node.js.
+fn install_command_in(home: &Path, bundled: Option<&Path>) -> Result<(), String> {
     let share = home.join(".local/share/simplesaurus");
     let bin = home.join(".local/bin");
     fs::create_dir_all(&share).and_then(|_| fs::create_dir_all(&bin)).map_err(|e| e.to_string())?;
+    let node = match bundled {
+        Some(from) => {
+            let to = share.join(NODE);
+            copy_program(from, &to)?;
+            to.display().to_string()
+        }
+        None => shell("command -v node").map_err(|_| "Node.js isn't installed, and the simplesaurus command needs it".to_string())?,
+    };
     fs::write(share.join("simplesaurus.mjs"), CLI).map_err(|e| e.to_string())?;
     let launcher = bin.join("simplesaurus");
     fs::write(&launcher, format!("#!/bin/sh\nexec \"{node}\" \"{}\" \"$@\"\n", share.join("simplesaurus.mjs").display())).map_err(|e| e.to_string())?;
@@ -224,6 +273,31 @@ mod tests {
         assert!(skill_on(&dir));
         assert_eq!(fs::read_to_string(dir.join("SKILL.md")).unwrap(), DIAGRAM_SKILL);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_command_runs_on_the_bundled_node_without_one_on_the_path() {
+        let node = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../node-runtime")).join(NODE);
+        if !node.is_file() {
+            eprintln!("skipped: run `npm run fetch:node` first");
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("simplesaurus-node-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        install_command_in(&home, Some(&node)).unwrap();
+        let copied = home.join(".local/share/simplesaurus").join(NODE);
+        assert_eq!(fs::metadata(&copied).unwrap().len(), fs::metadata(&node).unwrap().len());
+        let launcher = fs::read_to_string(home.join(".local/bin/simplesaurus")).unwrap();
+        assert!(launcher.contains(&copied.display().to_string()));
+        // Again: the copy is there already, and is kept.
+        let before = fs::metadata(&copied).unwrap().modified().unwrap();
+        install_command_in(&home, Some(&node)).unwrap();
+        assert_eq!(fs::metadata(&copied).unwrap().modified().unwrap(), before);
+        // Runs with nothing but the system's own folders on the PATH.
+        let out = Command::new(home.join(".local/bin/simplesaurus")).arg("help").env("PATH", "/usr/bin:/bin").env("HOME", &home).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(String::from_utf8_lossy(&out.stdout).contains("simplesaurus"));
+        fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
