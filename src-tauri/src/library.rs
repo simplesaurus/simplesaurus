@@ -585,7 +585,7 @@ fn preview_of(markdown: &str) -> String {
     out.chars().take(180).collect()
 }
 
-fn slugify(title: &str) -> String {
+pub(crate) fn slugify(title: &str) -> String {
     let mut slug = String::new();
     for c in title.chars() {
         if c.is_alphanumeric() {

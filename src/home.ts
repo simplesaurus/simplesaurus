@@ -12,6 +12,7 @@ import { showTrash, BIN_ICON, type TrashItem } from "./trash-view";
 import { folderTabs, currentFolder, setCurrentFolder, inFolder, NEW, renameInPlace, name as folderName } from "./folder-tabs";
 import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
 import { windowControls } from "./window";
+import { importFiles, importSummary, pickForImport, droppedForImport, type Picked } from "./import";
 
 export interface DocSummary {
   id: string;
@@ -444,6 +445,15 @@ export async function renderHome(app: HTMLElement) {
 
   const newTemplate = h("button", { class: "text-button", textContent: "New template" });
   newTemplate.addEventListener("click", () => newDocument(null, true));
+  // Import: Markdown, text and Word files, or a folder of them (import.ts).
+  const importBtn = h("button", { class: "text-button", textContent: "Import…", title: "Bring in Markdown, text and Word files, or a folder of them" });
+  importBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    showMenu(importBtn, [
+      { label: "Files…", run: () => void pickForImport(false).then(bringIn) },
+      { label: "A folder…", run: () => void pickForImport(true).then(bringIn) },
+    ]);
+  });
 
   lastHome = h(
       "div",
@@ -467,7 +477,7 @@ export async function renderHome(app: HTMLElement) {
           h(
             "div",
             { class: "band-inner" },
-            h("div", { class: "band-head" }, h("h2", { textContent: "Start a new document" }), newTemplate),
+            h("div", { class: "band-head" }, h("h2", { textContent: "Start a new document" }), h("div", { class: "band-actions" }, importBtn, newTemplate)),
             h("div", { class: "template-strip" }, templateCard(null), ...stripTemplates(templates).map(templateCard), galleryCard(templates)),
           ),
         ),
@@ -475,6 +485,35 @@ export async function renderHome(app: HTMLElement) {
       ),
       bin,
     );
+  // Files dropped on the home page from outside the app are imported.
+  const home = lastHome;
+  const outside = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+  home.addEventListener("dragover", (e) => {
+    if (!outside(e)) return;
+    e.preventDefault();
+    home.classList.add("import-drop");
+  });
+  home.addEventListener("dragleave", (e) => {
+    if (e.target === home || !home.contains(e.relatedTarget as Node | null)) home.classList.remove("import-drop");
+  });
+  home.addEventListener("drop", (e) => {
+    if (!outside(e)) return;
+    e.preventDefault();
+    home.classList.remove("import-drop");
+    void droppedForImport(e.dataTransfer!.files).then((files) => (files.length ? bringIn(files) : toast("Only Markdown, text and Word (.docx) files can be imported.")));
+  });
   app.replaceChildren(lastHome);
+}
+
+/** Import `files` into the folder being looked at; open the document when
+ *  it was one, else show them in the list. */
+async function bringIn(files: Picked[]) {
+  if (!files.length) return;
+  const folder = currentFolder();
+  toast(files.length === 1 ? `Importing ${files[0].name}…` : `Importing ${files.length} files…`);
+  const r = await importFiles(files, folder === NEW ? "" : folder || "");
+  toast(importSummary(r));
+  if (r.ids.length === 1 && files.length === 1) nav.open(r.ids[0]);
+  else nav.home();
 }
 

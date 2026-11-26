@@ -2278,3 +2278,7 @@ body.has-overlay .trash-bin { display: none; }
 .milkdown .ProseMirror .math-block-render.math-error { text-align: left; white-space: pre-wrap; }
 .milkdown .ProseMirror .math-block-render.math-empty { color: var(--faint); font-size: 0.9em; text-decoration: none; padding: 6px 0; }
 .milkdown .ProseMirror .math-block-render .katex-display { margin: 0.3em 0; }
+
+/* Import (home.ts): Import… beside New template, and files dragged over the home page. */
+.band-actions { display: flex; gap: 4px; align-items: center; }
+.home.import-drop .home-scroll { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 12px; background: var(--accent-soft); }

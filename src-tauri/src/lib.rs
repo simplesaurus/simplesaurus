@@ -18,6 +18,7 @@ mod freeze_log;
 mod launch_log;
 mod attachments;
 mod images;
+mod import;
 mod pdf;
 mod sync;
 mod source_view;
@@ -510,6 +511,9 @@ pub fn run() {
             library::rename_folder,
             history_commit,
             agent_wrote,
+            import::import_read,
+            import::import_list,
+            import::import_doc,
             server_check,
             merge_text,
             library::library_words,
