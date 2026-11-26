@@ -2282,3 +2282,22 @@ body.has-overlay .trash-bin { display: none; }
 /* Import (home.ts): Import… beside New template, and files dragged over the home page. */
 .band-actions { display: flex; gap: 4px; align-items: center; }
 .home.import-drop .home-scroll { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 12px; background: var(--accent-soft); }
+
+/* The welcome (welcome.ts): three steps, shown once. */
+.welcome { width: min(560px, calc(100vw - 32px)); padding: 28px 28px 16px; }
+.welcome h2 { margin: 0 0 8px; font-size: 22px; font-weight: 600; }
+.welcome p { color: var(--muted); margin: 0 0 16px; line-height: 1.5; }
+.welcome .field small, .welcome .check small { display: block; color: var(--faint); font-weight: 400; }
+.welcome-steps { display: flex; gap: 6px; margin-bottom: 20px; }
+.welcome-steps span { height: 4px; flex: 1; border-radius: 2px; background: var(--surface-2); transition: background 0.2s; }
+.welcome-steps span.on { background: var(--accent); }
+.welcome .folder-picker { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.welcome .folder-picker code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--surface-2); padding: 8px 10px; border-radius: 8px; }
+.welcome-hint { font-size: 13px; }
+.welcome-starts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+.welcome-start { text-align: left; padding: 14px; border-radius: 12px; background: var(--surface-2); color: var(--text); display: flex; flex-direction: column; gap: 4px; }
+.welcome-start small { color: var(--muted); }
+.welcome-start:hover { box-shadow: inset 0 0 0 100vmax var(--hover); }
+.welcome-start[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+@media (max-width: 520px) { .welcome-starts { grid-template-columns: 1fr; } }
+.welcome .field input { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; }

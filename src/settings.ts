@@ -447,6 +447,8 @@ function row(title: string, detail: string | null, control: HTMLElement): HTMLEl
 /** What to do once the library folder has moved (app.ts: show the home page). */
 let libraryMoved = () => {};
 export const onLibraryMoved = (f: () => void) => void (libraryMoved = f);
+/** The library folder was changed (the welcome): the home page follows. */
+export const libraryWasMoved = () => libraryMoved();
 
 /** The settings window, on `section` (or where it was last left). */
 /** The Settings window, ready to show. Each section is made the first time

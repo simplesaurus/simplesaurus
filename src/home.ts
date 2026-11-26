@@ -505,9 +505,15 @@ export async function renderHome(app: HTMLElement) {
   app.replaceChildren(lastHome);
 }
 
+/** Every template, to start a document from one (the welcome's "A template"). */
+export async function openAllTemplates() {
+  const templates = await invoke<DocSummary[]>("list_docs", { templates: true });
+  openTemplateGallery(templates, (id) => void newDocument(id), (id) => void nav.open(id));
+}
+
 /** Import `files` into the folder being looked at; open the document when
  *  it was one, else show them in the list. */
-async function bringIn(files: Picked[]) {
+export async function bringIn(files: Picked[]) {
   if (!files.length) return;
   const folder = currentFolder();
   toast(files.length === 1 ? `Importing ${files[0].name}…` : `Importing ${files.length} files…`);

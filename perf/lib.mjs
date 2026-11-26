@@ -23,14 +23,15 @@ export const ENGINES = { chromium, webkit };
 /** A page of the app with the backend stood in for: `docs` on the home
  *  page, `open` the text of any document opened, `settings` as saved.
  *  `cpu`: slow the processor this many times (Chromium only). */
-export async function appPage(browser, url, { docs = [], open = "", settings = {}, cpu = 1, viewport = { width: 1300, height: 900 } } = {}) {
+export async function appPage(browser, url, { docs = [], open = "", settings = {}, cpu = 1, viewport = { width: 1300, height: 900 }, answers = {} } = {}) {
   const context = await browser.newContext({ viewport });
   const errors = [];
   await context.addInitScript(
-    ({ docs, open, settings }) => {
+    ({ docs, open, settings, answers }) => {
       let cb = 0;
       const answer = (cmd, args) =>
-        cmd === "list_docs" ? (args.templates ? [] : docs)
+        cmd in answers ? answers[cmd]
+        : cmd === "list_docs" ? (args.templates ? [] : docs)
         : cmd === "read_doc" ? open
         : cmd === "get_settings" ? settings
         : cmd === "save_doc" ? { id: args.id, found: null }
@@ -42,7 +43,7 @@ export async function appPage(browser, url, { docs = [], open = "", settings = {
         invoke: async (cmd, args) => answer(cmd, args ?? {}),
       };
     },
-    { docs, open, settings },
+    { docs, open, settings, answers },
   );
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));

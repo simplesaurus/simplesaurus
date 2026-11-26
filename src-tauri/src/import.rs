@@ -75,6 +75,44 @@ pub(crate) fn import_doc_in(root: &Path, folder: &str, name: &str, text: &str) -
     Ok(if folder.is_empty() { file } else { format!("{folder}/{file}") })
 }
 
+/// A Markdown file the app was opened with ("Open with Simplesaurus", or a
+/// double click): its id when it's in the library; otherwise copied in, as
+/// documents live in the library. `cwd` resolves a relative path.
+pub fn launch_file(args: &[String], cwd: &Path) -> Option<(String, bool)> {
+    let root = library_dir().ok()?;
+    launch_file_in(&root, args, cwd)
+}
+
+pub(crate) fn launch_file_in(root: &Path, args: &[String], cwd: &Path) -> Option<(String, bool)> {
+    let arg = args.iter().skip(1).find(|a| {
+        let p = Path::new(a.as_str());
+        p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+    })?;
+    let file = fs::canonicalize(cwd.join(arg)).ok()?;
+    let lib = fs::canonicalize(root).ok()?;
+    if let Ok(rel) = file.strip_prefix(&lib) {
+        let id = rel.to_string_lossy().replace('\\', "/");
+        if crate::library::valid_id(&id) {
+            return Some((id, false));
+        }
+    }
+    let text = fs::read_to_string(&file).ok()?;
+    let name = file.file_name()?.to_string_lossy().into_owned();
+    import_doc_in(root, "", &name, &text).ok().map(|id| (id, true))
+}
+
+/// What the app was started with, for the window as it starts: the
+/// document's id, and whether it was copied into the library.
+#[tauri::command(async)]
+pub fn take_launch_file() -> Option<(String, bool)> {
+    static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if TAKEN.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    let args: Vec<String> = std::env::args().collect();
+    launch_file(&args, &std::env::current_dir().ok()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,5 +132,21 @@ mod tests {
         assert_eq!(import_list(root.join("Old notes").display().to_string()).unwrap(), vec!["2024/meeting-notes.md", "a.docx"]);
         assert!(import_read(root.join("Old notes/pic.png").display().to_string()).is_err());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_launch_file_in_the_library_opens_and_one_outside_is_copied_in() {
+        let base = std::env::temp_dir().join(format!("simplesaurus-launch-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("lib");
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::write(root.join("notes/plan.md"), "# Plan\n").unwrap();
+        fs::write(base.join("Elsewhere.md"), "# From the desktop\n").unwrap();
+        let args = |a: &str| vec!["simplesaurus".to_string(), a.to_string()];
+        assert_eq!(launch_file_in(&root, &args("lib/notes/plan.md"), &base), Some(("notes/plan.md".into(), false)));
+        assert_eq!(launch_file_in(&root, &args("Elsewhere.md"), &base), Some(("from-the-desktop.md".into(), true)));
+        assert_eq!(launch_file_in(&root, &args("missing.md"), &base), None);
+        assert_eq!(launch_file_in(&root, &["simplesaurus".to_string()], &base), None);
+        fs::remove_dir_all(&base).unwrap();
     }
 }

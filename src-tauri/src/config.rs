@@ -8,6 +8,19 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 static CONFIG: Mutex<Option<Value>> = Mutex::new(None);
+/// No settings file when the app started: its first run on this computer.
+static FIRST_RUN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Note whether this is the first run, before anything writes the settings.
+pub(crate) fn note_first_run() {
+    FIRST_RUN.get_or_init(|| config_file().is_some_and(|f| !f.exists()));
+}
+
+/// Whether the app is running for the first time here (the welcome shows).
+#[tauri::command]
+pub fn first_run() -> bool {
+    FIRST_RUN.get().copied().unwrap_or(false)
+}
 
 fn config_file() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("simplesaurus").join("config.json"))

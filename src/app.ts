@@ -1318,4 +1318,13 @@ export async function start() {
   // A document requested (`simplesaurus open`) before the window was ready.
   const id = await invoke<string | null>("take_open_request").catch(() => null);
   if (id) await openEditor(id);
+  // A Markdown file the app was opened with (a double click, Open with).
+  const launched = await invoke<[string, boolean] | null>("take_launch_file").catch(() => null);
+  // The first run on this computer: the welcome (welcome.ts), unless a
+  // file was opened with the app.
+  if (!launched && !id && (await invoke<boolean>("first_run").catch(() => false))) void import("./welcome").then((w) => w.openWelcome((d) => openEditor(d)));
+  if (launched) {
+    await openEditor(launched[0]);
+    if (launched[1]) toast("Copied into your library, where Simplesaurus keeps documents. The original file is unchanged.");
+  }
 }

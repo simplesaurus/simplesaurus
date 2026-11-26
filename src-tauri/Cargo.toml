@@ -38,6 +38,7 @@ futures-util = "0.3.34"
 git2 = { version = "0.21.0", default-features = false }
 simplesaurus-relay = { version = "0.1.0", path = "../relay" }
 tauri-plugin-updater = "2"
+tauri-plugin-single-instance = "~2.5.5"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }

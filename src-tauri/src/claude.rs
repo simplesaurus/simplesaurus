@@ -231,6 +231,12 @@ pub fn connect_claude(library: String) -> Result<Connection, String> {
     Ok(Connection { command: command.into(), detail, same_library, skill_path: dir.join("SKILL.md").display().to_string(), skill })
 }
 
+/// Whether Claude Code is on this computer (the welcome offers to connect it).
+#[tauri::command(async)]
+pub fn claude_code_found() -> bool {
+    home().is_ok_and(|h| h.join(".claude").is_dir()) || shell("command -v claude").is_ok()
+}
+
 #[tauri::command]
 pub fn skill_text() -> String {
     SKILL.to_string()

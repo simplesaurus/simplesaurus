@@ -173,7 +173,7 @@ fn history_commit(force: Option<bool>) -> Result<Option<String>, String> {
 
 /// Whether an agent (the `simplesaurus` command) wrote document `id` since
 /// the last commit.
-#[tauri::command]
+#[tauri::command(async)]
 fn agent_wrote(id: String) -> bool {
     library_dir().is_ok_and(|root| history::agent_wrote(&root, &id))
 }
@@ -420,11 +420,24 @@ pub fn run() {
         freeze_log::panicked(&info.to_string());
         default(info);
     }));
+    config::note_first_run();
     launch_log::start();
     launch_log::mark("process");
     tauri::Builder::default()
         .manage(share::Share::default())
         .manage(local_ai::LocalAi::default())
+        // One copy of the app: opening a file while it runs (a double
+        // click, Open with) opens it in the window already there.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            use tauri::Manager;
+            if let Some((id, _)) = import::launch_file(&argv, std::path::Path::new(&cwd)) {
+                let _ = app.emit("open-doc", id);
+            }
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -514,6 +527,9 @@ pub fn run() {
             import::import_read,
             import::import_list,
             import::import_doc,
+            import::take_launch_file,
+            config::first_run,
+            claude::claude_code_found,
             server_check,
             merge_text,
             library::library_words,
@@ -649,6 +665,7 @@ mod tests {
         // once per launch, take_open_request removes one small file.
         "kept_baseline", "library_path", "take_open_request", "read_doc", "skill_text", "freeze_watch", "update_status",
         "open_attachment", "launch_mark", "saved_source", "share_stop", "get_settings", "ai_supported", "ai_models", "ai_cancel", "ai_unload",
+        "first_run",
     ];
 
     /// The names of `#[tauri::command]`s that are neither `async fn` nor

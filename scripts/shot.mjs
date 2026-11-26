@@ -4,11 +4,12 @@
 //
 //   node scripts/shot.mjs --out home.png [--docs 8] [--open doc.md]
 //        [--click ".selector"]… [--wait ".selector"] [--width 1300 --height 900]
-//        [--scale 2] [--dark] [--engine webkit] [--no-build]
+//        [--scale 2] [--dark] [--engine webkit] [--no-build] [--answer cmd=json]…
 //
 // --docs: that many documents on the home page; --open: open this file's
 // text as a document (after the home page); --click: press these in turn;
-// --wait: wait for this before the picture. Builds first (npm run build's
+// --wait: wait for this before the picture; --answer: what a backend
+// command answers (first_run=true shows the welcome). Builds first (npm run build's
 // window part) unless --no-build.
 
 import { build, preview } from "vite";
@@ -36,7 +37,8 @@ try {
   const openFile = get("open");
   const open = openFile ? fs.readFileSync(openFile, "utf8") : "";
   const viewport = { width: Number(get("width", "1300")), height: Number(get("height", "900")) };
-  const { page, errors } = await appPage(browser, url, { docs: openFile && !docs.length ? [{ id: "doc.md", title: "Document", preview: "", head: open, modified: 1.7e12, created: 1.7e12 }] : docs, open, viewport });
+  const answers = Object.fromEntries(all("answer").map((a) => [a.slice(0, a.indexOf("=")), JSON.parse(a.slice(a.indexOf("=") + 1))]));
+  const { page, errors } = await appPage(browser, url, { docs: openFile && !docs.length ? [{ id: "doc.md", title: "Document", preview: "", head: open, modified: 1.7e12, created: 1.7e12 }] : docs, open, viewport, answers });
   if (args.includes("--dark")) await page.emulateMedia({ colorScheme: "dark" });
   await until(page, ".home");
   if (openFile) {
