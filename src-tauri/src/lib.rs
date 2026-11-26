@@ -399,11 +399,14 @@ async fn server_share_close(id: String) -> Result<(), String> {
 /// window can't write anywhere else) and write it there. Returns the path,
 /// or None if the person cancelled.
 #[tauri::command(async)]
-fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: String, contents: String) -> Result<Option<String>, String> {
+fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: String, contents: String, base64: Option<bool>) -> Result<Option<String>, String> {
+    use base64::Engine;
     use tauri_plugin_dialog::DialogExt;
+    // A file that isn't text (Word) comes as base64.
+    let bytes = if base64.unwrap_or(false) { base64::engine::general_purpose::STANDARD.decode(contents).map_err(|e| e.to_string())? } else { contents.into_bytes() };
     let Some(path) = app.dialog().file().set_file_name(&name).add_filter(&filter, &[extension.as_str()]).blocking_save_file() else { return Ok(None) };
     let path = path.into_path().map_err(|e| e.to_string())?;
-    fs::write(&path, contents).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+    fs::write(&path, bytes).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
     Ok(Some(path.display().to_string()))
 }
 

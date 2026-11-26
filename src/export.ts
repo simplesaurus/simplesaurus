@@ -8,6 +8,7 @@
 //   Simplesaurus Markdown  the file exactly as Simplesaurus saves it
 //   HTML                a standalone web page
 //   PDF                 the web page, printed (the print dialog saves PDFs)
+//   Word                a .docx (word.ts), for Word, Google Docs and Pages
 //
 // Three panels: Format, Settings (the format's own settings first, then the
 // shared ones, so none needs scrolling to find), and Preview.
@@ -19,11 +20,12 @@ import { mayHaveMaths } from "./format/maths";
 import { exportMaths } from "./maths-render";
 import { toast, openOverlay, fromHtml, onPress } from "./ui";
 import { isLocal } from "./local-images";
+import { markdownToWord } from "./word";
 import { COMPAT_KEYS, TARGETS, applies, compatFor, forTarget, targetOf, type Compat, type Target } from "./format/targets";
 
 export { PRESETS };
 
-export type ExportFormat = "markdown" | "simplesaurus" | "html" | "pdf";
+export type ExportFormat = "markdown" | "simplesaurus" | "html" | "pdf" | "word";
 
 /** With Markdown's settings for where it's going (format/targets.ts). */
 export interface ExportOptions extends Compat {
@@ -136,7 +138,21 @@ const FORMATS: { id: ExportFormat; name: string; hint: string; ext: string; mime
   { id: "simplesaurus", name: "Simplesaurus Markdown", hint: "The file exactly as Simplesaurus saves it, with notes, suggestions and diagram sources.", ext: "md", mime: "text/markdown" },
   { id: "html", name: "HTML", hint: "A standalone web page.", ext: "html", mime: "text/html" },
   { id: "pdf", name: "PDF", hint: "Download it as a file, or print it.", ext: "pdf", mime: "application/pdf" },
+  { id: "word", name: "Word", hint: "A .docx to edit in Word, Google Docs or Pages, with its citations as footnotes.", ext: "docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
 ];
+
+/** The bytes of a data address (an image read for export). */
+function dataBytes(url: string): Uint8Array {
+  const bin = atob(url.slice(url.indexOf(",") + 1));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+/** Bytes as base64 (in pieces: one call with millions of arguments fails). */
+function base64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
 
 /** Markdown's settings for where it's going, each with its tick box's class. */
 const COMPAT: Record<keyof Compat, { cls: string; name: string; hint: string }> = {
@@ -249,7 +265,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
    *  Pandoc setting is Markdown's alone. */
   const effective = (): ExportOptions => ({
     ...o,
-    pageBreaks: o.pageBreaks && !(o.format === "pdf" && o.paper !== "document" && o.paper !== src.layout),
+    pageBreaks: o.pageBreaks && o.format !== "word" && !(o.format === "pdf" && o.paper !== "document" && o.paper !== src.layout),
     // A Markdown setting: HTML and PDF are made from Markdown too, and
     // Quarto's {#fig-id} and @fig-id would show in the page as written.
     pandoc: o.pandoc && o.format === "markdown",
@@ -276,8 +292,9 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
       return images && o.embedImages && !o.imagesAsLinks ? embedImages(text, images.data) : text;
     }
     // PDF: the document lays out its own pages (print.ts); the preview is
-    // the same document, so what is printed is what was shown.
-    const page = buildDocument(md, { title: src.title, preset: o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths });
+    // the same document, so what is printed is what was shown. Word: the
+    // page as a guide (Word uses its own fonts and spacing).
+    const page = buildDocument(md, { title: src.title, preset: o.format === "word" ? "simplesaurus" : o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths });
     // HTML and PDF have their images in them: there's nowhere else to find them.
     return images ? embedImagesInHtml(page, images.data) : page;
   };
@@ -291,11 +308,11 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     // Options that don't apply to the format are hidden.
     $(".export-style").hidden = o.format === "simplesaurus";
     $(".export-suggestions").hidden = o.format === "simplesaurus";
-    $(".export-breaks").hidden = o.format === "simplesaurus" || !src.paged;
+    $(".export-breaks").hidden = o.format === "simplesaurus" || o.format === "word" || !src.paged;
     $(".export-nothing").hidden = o.format !== "simplesaurus";
     // Styles are for the formats that have a look: HTML and PDF.
     $(".export-presets").hidden = o.format !== "html" && o.format !== "pdf";
-    $(".export-paper").hidden = o.format !== "pdf";
+    $(".export-paper").hidden = o.format !== "pdf" && o.format !== "word";
     paperSel.value = o.paper;
     // "As the document" follows the style when it has a page of its own.
     paperSel.options[0].textContent = o.preset === "book" ? "As the style: a 6 × 9 in book page" : asDocument;
@@ -319,7 +336,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
       : `(adds about ${sizeText(embeddedSize(images.bytes, images.data.size))} of text${images.missing ? `; ${images.missing} couldn't be read and stay${images.missing === 1 ? "s" : ""} a link` : ""})`;
     dialog.querySelectorAll<HTMLElement>(".export-preset").forEach((b) => b.classList.toggle("chosen", b.dataset.preset === o.preset));
     const text = output();
-    const rendered = o.format === "html" || o.format === "pdf";
+    const rendered = o.format === "html" || o.format === "pdf" || o.format === "word";
     // Markdown is shown as the raw text that will be written; HTML and PDF
     // as the page.
     pre.hidden = rendered;
@@ -327,10 +344,10 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     // The PDF preview shows the page at the paper's width.
     if (rendered) frame.srcdoc = text;
     else pre.textContent = text;
-    $(".export-preview-title").textContent = rendered ? `Preview: the ${f.name === "PDF" ? "page to print" : "web page"}` : "Preview: the file's text";
+    $(".export-preview-title").textContent = o.format === "word" ? "Preview: the content (Word uses its own fonts)" : rendered ? `Preview: the ${f.name === "PDF" ? "page to print" : "web page"}` : "Preview: the file's text";
     // Discord: a message holds 2,000 characters (4,000 with Nitro).
-    size.textContent = `${text.length.toLocaleString()} characters${o.format === "markdown" && target === "discord" && text.length > 2000 ? ": more than one Discord message" : ""}`;
-    copyBtn.hidden = o.format === "pdf";
+    size.textContent = o.format === "word" ? "" : `${text.length.toLocaleString()} characters${o.format === "markdown" && target === "discord" && text.length > 2000 ? ": more than one Discord message" : ""}`;
+    copyBtn.hidden = o.format === "pdf" || o.format === "word";
     copyBtn.textContent = o.format === "html" ? "Copy HTML" : "Copy";
     // PDF: Download PDF (straight to a file) or Print… (the print dialog).
     go.textContent = o.format === "pdf" ? "Download PDF" : "Save as…";
@@ -401,6 +418,27 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
       } finally {
         go.disabled = false;
         go.textContent = "Download PDF";
+      }
+      return;
+    }
+    if (o.format === "word") {
+      go.disabled = true;
+      go.textContent = "Making the file…";
+      try {
+        const bytes = await markdownToWord(src.markdown(effective()), {
+          title: src.title,
+          paper: paperFor(o.paper, src.layout),
+          image: async (url) => (images?.data.has(url) ? { bytes: dataBytes(images.data.get(url)!) } : null),
+        });
+        const path = await invoke<string | null>("save_export", { name: `${base}.docx`, filter: "Word document", extension: "docx", contents: base64(bytes), base64: true });
+        if (!path) return;
+        toast(`Exported to ${path}`);
+        close();
+      } catch (e) {
+        note.textContent = String(e);
+      } finally {
+        go.disabled = false;
+        go.textContent = "Save as…";
       }
       return;
     }

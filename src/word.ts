@@ -1,0 +1,363 @@
+// Word export: clean Markdown (the same text the other exports start from,
+// citations already written out in the chosen style) made into a .docx.
+// Used by the Export window and by `simplesaurus export --format docx`, so
+// it touches no browser-only API: images come in through `image`.
+//
+// What becomes what:
+//   headings, paragraphs, bold, italic, struck, links   their Word versions
+//   lists (bullets, numbers, tick boxes)                Word lists, nested
+//   tables                                              Word tables
+//   footnotes (citations, notes)                        Word footnotes
+//   code and diagrams                                   monospaced text
+//   maths                                               its TeX, in Cambria Math
+//   images from this computer                           embedded, fitted to the page
+
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfm } from "micromark-extension-gfm";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { math } from "micromark-extension-math";
+import { mathFromMarkdown } from "mdast-util-math";
+import type { Nodes, Parents, PhrasingContent, RootContent, Root, ListItem, Table } from "mdast";
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  ExternalHyperlink,
+  FootnoteReferenceRun,
+  HeadingLevel,
+  ImageRun,
+  LevelFormat,
+  Packer,
+  PageOrientation,
+  Paragraph,
+  ShadingType,
+  Table as WordTable,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType,
+  type IRunOptions,
+  type ParagraphChild,
+} from "docx";
+
+/** An image's file, for embedding. */
+export type ImageFile = { bytes: Uint8Array };
+
+export interface WordOptions {
+  title: string;
+  /** The paper, in millimetres. */
+  paper: { width: number; height: number };
+  /** An image's file, from its address in the Markdown (null: left out, its
+   *  description shown in its place). */
+  image?: (src: string) => Promise<ImageFile | null>;
+}
+
+// Courier New: on Windows and macOS, in Google Docs, and matched in width by
+// LibreOffice's Liberation Mono; all have the box-drawing characters diagrams use.
+const MONO = "Courier New";
+const MATHS = "Cambria Math";
+const MARGIN_MM = 25.4;
+const TWIPS_PER_MM = 1440 / 25.4;
+const PX_PER_MM = 96 / 25.4;
+const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
+
+// ------------------------------------------------------------- images
+
+type ImageKind = "png" | "jpg" | "gif" | "bmp";
+
+/** An image's kind and size in pixels, from the start of its file. */
+export function imageInfo(b: Uint8Array): { type: ImageKind; width: number; height: number } | null {
+  const be16 = (i: number) => (b[i] << 8) | b[i + 1];
+  const be32 = (i: number) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const le16 = (i: number) => b[i] | (b[i + 1] << 8);
+  const le32 = (i: number) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { type: "png", width: be32(16), height: be32(20) };
+  if (b.length > 10 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return { type: "gif", width: le16(6), height: le16(8) };
+  if (b.length > 26 && b[0] === 0x42 && b[1] === 0x4d) return { type: "bmp", width: le32(18), height: Math.abs(le32(22) | 0) };
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    // JPEG: the size is in the first start-of-frame segment.
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const marker = b[i + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { type: "jpg", width: be16(i + 7), height: be16(i + 5) };
+      i += 2 + be16(i + 2);
+    }
+  }
+  return null;
+}
+
+// ------------------------------------------------------------- building
+
+type Style = Pick<IRunOptions, "bold" | "italics" | "strike" | "font" | "shading" | "superScript">;
+
+interface Ctx {
+  footnotes: Map<string, number>;
+  definitions: Map<string, RootContent[]>;
+  images: Map<string, ImageFile & ReturnType<typeof imageInfo>>;
+  /** The width text can take, in pixels (for images). */
+  textWidth: number;
+  /** Ordered lists so far: each starts its own numbering. */
+  lists: number;
+}
+
+/** The plain text under `n`. */
+const textOf = (n: Nodes): string => ("value" in n ? String(n.value) : "children" in n ? n.children.map(textOf).join("") : "");
+
+const codeShade = { type: ShadingType.CLEAR, color: "auto", fill: "F3F4F6" };
+
+function runs(nodes: PhrasingContent[], ctx: Ctx, style: Style = {}): ParagraphChild[] {
+  const out: ParagraphChild[] = [];
+  for (const n of nodes) {
+    switch (n.type) {
+      case "text":
+        // A line break inside a paragraph is a space, as Markdown reads it.
+        out.push(new TextRun({ text: n.value.replace(/\s*\n\s*/g, " "), ...style }));
+        break;
+      case "strong":
+        out.push(...runs(n.children, ctx, { ...style, bold: true }));
+        break;
+      case "emphasis":
+        out.push(...runs(n.children, ctx, { ...style, italics: true }));
+        break;
+      case "delete":
+        out.push(...runs(n.children, ctx, { ...style, strike: true }));
+        break;
+      case "inlineCode":
+        out.push(new TextRun({ text: n.value, ...style, font: MONO, shading: codeShade }));
+        break;
+      case "break":
+        out.push(new TextRun({ text: "", break: 1 }));
+        break;
+      case "link":
+        // Links to the web and mail; others (within the document) as text.
+        if (/^(https?:|mailto:)/i.test(n.url)) out.push(new ExternalHyperlink({ link: n.url, children: [new TextRun({ text: textOf(n), ...style, style: "Hyperlink" })] }));
+        else out.push(...runs(n.children, ctx, style));
+        break;
+      case "image": {
+        const img = ctx.images.get(n.url);
+        if (img) out.push(imageRun(img, n.alt ?? "", ctx));
+        else if (n.alt) out.push(new TextRun({ text: `[${n.alt}]`, ...style, italics: true }));
+        break;
+      }
+      case "footnoteReference": {
+        const id = ctx.footnotes.get(n.identifier);
+        if (id !== undefined) out.push(new FootnoteReferenceRun(id));
+        break;
+      }
+      case "inlineMath":
+        out.push(new TextRun({ text: n.value, ...style, font: MATHS, italics: true }));
+        break;
+      case "html":
+        if (/^<br\s*\/?>$/i.test(n.value.trim())) out.push(new TextRun({ text: "", break: 1 }));
+        break;
+      default:
+        if ("children" in n) out.push(...runs((n as Parents).children as PhrasingContent[], ctx, style));
+        else if ("value" in n) out.push(new TextRun({ text: String((n as { value: string }).value), ...style }));
+    }
+  }
+  return out;
+}
+
+function imageRun(img: ImageFile & NonNullable<ReturnType<typeof imageInfo>>, alt: string, ctx: Ctx): ImageRun {
+  // At its own size (taken as 96 dots an inch), narrowed to the page.
+  const scale = Math.min(1, ctx.textWidth / img.width);
+  return new ImageRun({
+    type: img.type,
+    data: img.bytes,
+    transformation: { width: Math.round(img.width * scale), height: Math.round(img.height * scale) },
+    altText: { name: alt || "Image", description: alt, title: alt },
+  });
+}
+
+/** A block of code or a diagram: one paragraph, lines kept together. */
+function codeBlock(text: string, o: { font: string; italics?: boolean; center?: boolean } = { font: MONO }): Paragraph {
+  const lines = text.replace(/\n+$/, "").split("\n");
+  return new Paragraph({
+    keepLines: true,
+    alignment: o.center ? AlignmentType.CENTER : undefined,
+    shading: o.center ? undefined : codeShade,
+    spacing: { before: 120, after: 120, line: 240 },
+    children: lines.map((line, i) => new TextRun({ text: line, font: o.font, size: 18, italics: o.italics, break: i ? 1 : 0 })),
+  });
+}
+
+function blocks(nodes: RootContent[], ctx: Ctx, quote = 0): (Paragraph | WordTable)[] {
+  const out: (Paragraph | WordTable)[] = [];
+  const inQuote = quote
+    ? { indent: { left: 567 * quote }, border: { left: { style: BorderStyle.SINGLE, size: 12, color: "BBBBBB", space: 10 } } }
+    : {};
+  for (const n of nodes) {
+    switch (n.type) {
+      case "heading":
+        out.push(new Paragraph({ heading: HEADINGS[n.depth - 1], keepNext: true, children: runs(n.children, ctx) }));
+        break;
+      case "paragraph": {
+        // An image on its own: centred, as a figure.
+        const alone = n.children.length === 1 && n.children[0].type === "image";
+        out.push(new Paragraph({ ...inQuote, alignment: alone ? AlignmentType.CENTER : undefined, keepNext: alone, children: runs(n.children, ctx) }));
+        break;
+      }
+      case "blockquote":
+        out.push(...blocks(n.children, ctx, quote + 1));
+        break;
+      case "code":
+        out.push(codeBlock(n.value));
+        break;
+      case "math":
+        out.push(codeBlock(n.value, { font: MATHS, italics: true, center: true }));
+        break;
+      case "list":
+        out.push(...list(n.children, n.ordered ? ctx.lists++ : null, n.start ?? 1, 0, ctx));
+        break;
+      case "table":
+        out.push(table(n, ctx));
+        break;
+      case "thematicBreak":
+        out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "BBBBBB", space: 1 } }, children: [] }));
+        break;
+      // Footnotes go at the foot of their page (Document below); front
+      // matter, raw HTML and link definitions aren't shown.
+      default:
+        break;
+    }
+  }
+  return out;
+}
+
+function list(items: ListItem[], instance: number | null, start: number, level: number, ctx: Ctx): (Paragraph | WordTable)[] {
+  const out: (Paragraph | WordTable)[] = [];
+  for (const item of items) {
+    const box = item.checked === true ? "☑ " : item.checked === false ? "☐ " : "";
+    let first = true;
+    for (const child of item.children) {
+      if (child.type === "list") {
+        out.push(...list(child.children, child.ordered ? ctx.lists++ : null, child.start ?? 1, level + 1, ctx));
+        continue;
+      }
+      if (child.type !== "paragraph") {
+        out.push(...blocks([child], ctx));
+        continue;
+      }
+      const children = runs(child.children, ctx);
+      if (first && box) children.unshift(new TextRun(box));
+      out.push(
+        first
+          ? new Paragraph({
+              children,
+              ...(instance === null ? { bullet: { level } } : { numbering: { reference: start === 1 ? "numbers" : `numbers-${start}`, level, instance } }),
+            })
+          : // A list item's later paragraphs: under its first, not numbered again.
+            new Paragraph({ children, indent: { left: 720 * (level + 1) } }),
+      );
+      first = false;
+    }
+  }
+  return out;
+}
+
+function table(t: Table, ctx: Ctx): WordTable {
+  const align = (a: string | null | undefined) => (a === "center" ? AlignmentType.CENTER : a === "right" ? AlignmentType.RIGHT : undefined);
+  return new WordTable({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: t.children.map(
+      (row, r) =>
+        new TableRow({
+          tableHeader: r === 0,
+          children: row.children.map(
+            (cell, c) =>
+              new TableCell({
+                shading: r === 0 ? { type: ShadingType.CLEAR, color: "auto", fill: "F3F4F6" } : undefined,
+                margins: { top: 60, bottom: 60, left: 100, right: 100 },
+                children: [new Paragraph({ alignment: align(t.align?.[c] ?? null), children: runs(cell.children, ctx, r === 0 ? { bold: true } : {}) })],
+              }),
+          ),
+        }),
+    ),
+  });
+}
+
+/** Every node under `n`, depth first. */
+function* walk(n: Nodes): Generator<Nodes> {
+  yield n;
+  if ("children" in n) for (const c of n.children) yield* walk(c);
+}
+
+/** The starting numbers ordered lists use (each needs its own numbering in Word). */
+function listStarts(root: Root): Set<number> {
+  const starts = new Set<number>([1]);
+  for (const n of walk(root)) if (n.type === "list" && n.ordered) starts.add(n.start ?? 1);
+  return starts;
+}
+
+const numbering = (start: number) => ({
+  reference: start === 1 ? "numbers" : `numbers-${start}`,
+  levels: Array.from({ length: 9 }, (_, level) => ({
+    level,
+    format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN][level % 3],
+    text: `%${level + 1}.`,
+    start: level === 0 ? start : 1,
+    alignment: AlignmentType.START,
+    style: { paragraph: { indent: { left: 720 * (level + 1), hanging: 360 } } },
+  })),
+});
+
+/** `markdown` as a Word file. */
+export async function markdownToWord(markdown: string, o: WordOptions): Promise<Uint8Array> {
+  const root = fromMarkdown(markdown, { extensions: [gfm(), math()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()] });
+  // Footnotes, numbered in the order they're first referred to.
+  const definitions = new Map<string, RootContent[]>();
+  const footnotes = new Map<string, number>();
+  const images: Ctx["images"] = new Map();
+  for (const n of walk(root)) {
+    if (n.type === "footnoteDefinition") definitions.set(n.identifier, n.children);
+    if (n.type === "footnoteReference" && !footnotes.has(n.identifier)) footnotes.set(n.identifier, footnotes.size + 1);
+    if (n.type === "image" && o.image && !images.has(n.url)) {
+      const file = await o.image(n.url).catch(() => null);
+      const info = file ? imageInfo(file.bytes) : null;
+      if (file && info) images.set(n.url, { ...file, ...info } as never);
+    }
+  }
+  const landscape = o.paper.width > o.paper.height;
+  const ctx: Ctx = { footnotes, definitions, images, textWidth: (o.paper.width - 2 * MARGIN_MM) * PX_PER_MM, lists: 0 };
+  const body = blocks(root.children, ctx);
+  const notes: Record<number, { children: Paragraph[] }> = {};
+  for (const [id, n] of footnotes) {
+    const content = definitions.get(id) ?? [];
+    const paras = blocks(content, ctx).filter((p): p is Paragraph => p instanceof Paragraph);
+    notes[n] = { children: paras.length ? paras : [new Paragraph("")] };
+  }
+  const doc = new Document({
+    title: o.title,
+    creator: "Simplesaurus",
+    styles: {
+      default: {
+        document: { run: { font: "Calibri", size: 22 }, paragraph: { spacing: { after: 160, line: 276 } } },
+        heading1: { run: { size: 36, bold: true, color: "000000" }, paragraph: { spacing: { before: 360, after: 160 } } },
+        heading2: { run: { size: 30, bold: true, color: "000000" }, paragraph: { spacing: { before: 320, after: 120 } } },
+        heading3: { run: { size: 26, bold: true, color: "000000" }, paragraph: { spacing: { before: 280, after: 120 } } },
+        heading4: { run: { size: 22, bold: true, color: "000000" }, paragraph: { spacing: { before: 240, after: 80 } } },
+        hyperlink: { run: { color: "1E6FD9", underline: {} } },
+      },
+    },
+    numbering: { config: [...listStarts(root)].map(numbering) },
+    footnotes: notes,
+    sections: [
+      {
+        properties: {
+          page: {
+            // Given upright; Word turns it for landscape.
+            size: {
+              width: Math.round(Math.min(o.paper.width, o.paper.height) * TWIPS_PER_MM),
+              height: Math.round(Math.max(o.paper.width, o.paper.height) * TWIPS_PER_MM),
+              orientation: landscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT,
+            },
+            margin: { top: 1440, bottom: 1440, left: 1440, right: 1440 },
+          },
+        },
+        children: body,
+      },
+    ],
+  });
+  return new Uint8Array(await Packer.toArrayBuffer(doc));
+}

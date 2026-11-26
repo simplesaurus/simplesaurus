@@ -26,6 +26,7 @@ import { TARGETS, compatFor, type Target } from "../src/format/targets";
 import { plainArt } from "../src/diagrams/ascii";
 import { strWidth } from "../src/diagrams/canvas";
 import { diagramSkillOn, setDiagramSkill } from "./skills";
+import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import {
@@ -69,9 +70,11 @@ DOCUMENTS
                                          says whether it is on screen (exit 2 if
                                          the app isn't running)
   simplesaurus delete <doc>                 Move a document to the library's .trash
-  simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii]
+  simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--format docx --out F]
                                          Clean Markdown for other tools: no
                                          Simplesaurus metadata, in-text citations.
+                                         --format docx --out F: a Word file at F
+                                         (citations as footnotes, images embedded)
                                          --pandoc: figures in Quarto's cross-
                                          reference form: ![caption](image){#fig-id},
                                          a diagram in a ::: {#fig-id} div, and
@@ -922,7 +925,29 @@ async function main() {
       const compat = { ...(target ? compatFor(target as Target) : {}) };
       if (has("pandoc")) compat.pandoc = true;
       if (has("ascii")) compat.plainDiagrams = true;
-      return void process.stdout.write(exportMarkdown(fs.readFileSync(resolveDoc(rest[0]).file, "utf8"), citationStyle(), compat));
+      const doc = resolveDoc(rest[0]);
+      const md = fs.readFileSync(doc.file, "utf8");
+      const format = flag("format") ?? "markdown";
+      if (format === "markdown") return void process.stdout.write(exportMarkdown(md, citationStyle(), compat));
+      if (format !== "docx") throw new Error("--format takes markdown or docx");
+      const out = flag("out");
+      if (!out) throw new Error("--format docx needs --out <file.docx>");
+      // A4, turned for an A4 landscape layout; its images from beside it.
+      const landscape = parseLayout(readMeta(md, "layout").at(-1)) === "a4-landscape";
+      const dir = path.dirname(doc.file);
+      const lib = path.resolve(library());
+      const bytes = await markdownToWord(exportMarkdown(md, citationStyle(), compat), {
+        title: titleOf(md) ?? path.basename(doc.file, ".md"),
+        paper: landscape ? { width: 297, height: 210 } : { width: 210, height: 297 },
+        image: async (src) => {
+          if (/^[a-z]+:/i.test(src) || src.startsWith("/")) return null;
+          const file = path.resolve(dir, decodeURIComponent(src.split(/[?#]/)[0]));
+          if (!file.startsWith(lib + path.sep) || !fs.existsSync(file)) return null;
+          return { bytes: new Uint8Array(fs.readFileSync(file)) };
+        },
+      });
+      fs.writeFileSync(out, bytes);
+      return console.log(path.resolve(out));
     }
 
     case "skill": {
