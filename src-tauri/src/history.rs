@@ -148,6 +148,12 @@ fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map(|(f, _)| f).unwrap_or("")
 }
 
+/// Whether the `simplesaurus` command (an agent) wrote document `id` since
+/// the last commit: the open document shows the agent editing it.
+pub fn agent_wrote(root: &Path, id: &str) -> bool {
+    fs::read_to_string(root.join(DIR).join(AGENT_WRITES)).is_ok_and(|t| t.lines().any(|l| l.trim() == id))
+}
+
 /// Commit whatever has changed in the library since the last commit.
 /// Returns the new commit's id, or None when nothing changed.
 pub fn commit(root: &Path, author: &str) -> Result<Option<String>, String> {
@@ -387,6 +393,16 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn agent_writes_are_per_document() {
+        let root = lib("agent");
+        assert!(!agent_wrote(&root, "a.md"));
+        fs::create_dir_all(root.join(DIR)).unwrap();
+        fs::write(root.join(DIR).join(AGENT_WRITES), "a.md\nnotes/b.md\n").unwrap();
+        assert!(agent_wrote(&root, "a.md") && agent_wrote(&root, "notes/b.md"));
+        assert!(!agent_wrote(&root, "b.md"));
     }
 
     #[test]

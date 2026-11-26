@@ -29,7 +29,7 @@ import { findReplace, openFind } from "./find-replace";
 import { minimap } from "./minimap";
 import { handCitations } from "./hand-citations";
 import { attachmentsMeta, onAttachmentsChange, readAttachments } from "./attachments";
-import { metaHide } from "./meta-blocks";
+import { metaHide, markInternal } from "./meta-blocks";
 import { closeAttachments, isAttachmentsOpen, openAttachments, wasOpen } from "./attachments-panel";
 import { closeCitations, docWatch, isCitationsOpen, onDocChange, openCitations } from "./citations-panel";
 import { diagrams } from "./diagrams/plugin";
@@ -66,13 +66,14 @@ import { openHistoryPanel } from "./history-panel";
 import { closeAllPanels, onPanelsChange } from "./side-panel";
 
 import { markExit } from "./mark-exit";
+import { agentEdits, changeTo, showAgentEdit, agentPeople, onAgentPresence } from "./agent-edits";
 import { pagination, pageBreaks, withPageBreaks, isPaged, LAYOUTS, layoutOf, setLayout, onPagesMeasured } from "./pagination";
 import { pageMap } from "./page-map";
 import { openExternal } from "./cite-preview";
 import { windowControls } from "./window";
 import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
 import { $prose } from "@milkdown/kit/utils";
-import { Plugin } from "@milkdown/kit/prose/state";
+import { Plugin, type Transaction } from "@milkdown/kit/prose/state";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import type { Ctx } from "@milkdown/kit/ctx";
 import type { ShareConnection } from "./collab";
@@ -254,6 +255,7 @@ async function closeEditor() {
   await flush();
   setImageDocument(null);
   for (const stop of whileOpen.splice(0)) stop();
+  adoptOutside = null;
   orgWaiting?.close();
   orgWaiting = null;
   orgLeft = null;
@@ -346,11 +348,14 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   const wordsBtn = h("button", { class: "word-count", title: "Word count: what it includes (Ctrl+Shift+C)" });
 
   // Who else is in the document (shared documents).
+  // An agent editing the document shows there too (agent-edits.ts).
   const presence = h("div", { class: "presence" });
+  let present: ShareConnection | null = null;
+  const drawPresence = () => presence.replaceChildren(avatars([...(present ? presentPeople(present) : []), ...agentPeople()]));
   const showPresence = (conn: ShareConnection) => {
-    const draw = () => presence.replaceChildren(avatars(presentPeople(conn)));
-    conn.awareness.on("change", draw);
-    draw();
+    present = conn;
+    conn.awareness.on("change", drawPresence);
+    drawPresence();
   };
   const bindCollab = (conn: ShareConnection) =>
     crepe!.editor.action((ctx) => ctx.get(collabServiceCtx).bindDoc(conn.doc).setAwareness(conn.awareness).connect());
@@ -377,7 +382,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         if (saves.id) setKept(saves.id, null);
         crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
         await h.stop();
-        presence.replaceChildren();
+        present = null;
+        drawPresence();
         shareBtn.classList.remove("on");
       },
     }),
@@ -584,7 +590,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       // citations list on its right; corner buttons open them.
       h("div", { class: "editor-body" }, h("div", { class: "editor-center" }, root, ...(builtIn ? [] : [attachBtn, citesBtn]))),
     );
-  return { page, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, openExport };
+  return { page, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport };
 }
 
 /** A screen made ahead (prepare), for the document it's for. */
@@ -621,7 +627,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   const ready = !guest && (prepared?.id === id || prepared?.id === "*") && prepared.builtIn === !!builtIn ? prepared.screen : null;
   prepared = null;
   const screen = ready ?? buildScreen(id, { builtIn: !!builtIn, guest, title: guest ? guest.title : builtIn ? titleOf(builtIn.markdown) : "" });
-  const { root, loading, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, openExport } = screen;
+  const { root, loading, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport } = screen;
   ({ titleEl, statusEl } = screen);
   openWordCount = () => wordsBtn.click();
   presenceFor = showPresence;
@@ -741,6 +747,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     .use(metaHide)
     .use(attachmentsMeta)
     .use(docWatch)
+    .use(agentEdits)
     .use(wordCounter(wordsBtn))
     .use(wordCompletion(() => {
       // Touch keyboards predict for themselves; read-only documents take no typing.
@@ -825,7 +832,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   // (Stopped when the document closes: each holds this document's screen.)
   whileOpen.push(onAttachmentsChange(attachCount));
   // Counts and button states as the document and panels change.
-  whileOpen.push(onDocChange(attachCount), onPanelsChange(attachCount));
+  whileOpen.push(onDocChange(attachCount), onPanelsChange(attachCount), onAgentPresence(drawPresence));
   if (!builtIn && saves.id && wasOpen(saves.id)) {
     void openAttachments(editorView(), saves.id);
     attachBtn.classList.add("on");
@@ -868,6 +875,12 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     if (left !== null) await rejoinKept(saves.id, markdown, left);
   }
   loaded = editorView().state.doc;
+  // An outside change put in place is the file's text, not an edit to save.
+  adoptOutside = (text) => {
+    loaded = editorView().state.doc;
+    last = null;
+    if (titleEl) titleEl.textContent = titleOf(text);
+  };
   void showConflicts();
   // Back from a kept document with others' changes: the file gets them now.
   if (hosting && saves.id) {
@@ -879,6 +892,11 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   }
   editorView().focus();
 }
+
+/** After an outside change was put into the open document in place: it is
+ *  what the file holds, so not saved back (set by openEditor once the
+ *  document has finished loading). */
+let adoptOutside: ((text: string) => void) | null = null;
 
 /** Shows who is in the open document (set by openEditor). */
 let presenceFor: ((conn: ShareConnection) => void) | null = null;
@@ -903,11 +921,18 @@ function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggesti
 }
 
 /** Put file text into the open document as one change (shared ones send it to everyone). */
-function replaceText(text: string) {
+function replaceText(text: string, outside?: { agent: boolean }) {
   crepe!.editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
-    const doc = docFromFile(ctx, text);
-    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content));
+    // Only what differs is replaced (agent-edits.ts): the rest of the page
+    // isn't drawn again.
+    // An outside change isn't the person's typing: not a suggestion in
+    // Suggesting mode, and not undone by their Ctrl+Z.
+    const tag = (tr: Transaction) => (outside ? markInternal(tr).setMeta("addToHistory", false) : tr);
+    const { tr, added, end } = changeTo(view.state, docFromFile(ctx, text), tag);
+    if (!tr.docChanged) return;
+    view.dispatch(tr);
+    if (outside?.agent) showAgentEdit(view, added, end);
   });
 }
 
@@ -1200,6 +1225,9 @@ async function onLibraryChanged(ids: string[]) {
  *  `base`, what the window last knew was in it (doc-saves.ts decides that,
  *  and runs this in turn with the saves: it must not wait for one). */
 async function tookOutsideChange(id: string, text: string, base: string | null) {
+  // Written by the simplesaurus command: shown as the agent editing.
+  const agent = await invoke<boolean>("agent_wrote", { id }).catch(() => false);
+  if (id !== saves.id || !crepe) return;
   catchUp?.();
   // A view member in a live document sees the room's text, which already
   // has everyone's changes; the file only follows it by sync.
@@ -1214,13 +1242,22 @@ async function tookOutsideChange(id: string, text: string, base: string | null) 
     const ours = currentText();
     const m = ours === base ? { text, conflicts: 0 } : await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: text, path: id, from: "Outside Simplesaurus" });
     if (id !== saves.id || !crepe) return;
-    replaceText(m.text);
+    replaceText(m.text, { agent });
     if (m.conflicts) void showConflicts();
-    toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
+    if (m.conflicts || !agent) toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
     return;
   }
-  // Not waited for: this runs in turn with the saves, and reopening saves
-  // first.
+  // Loaded: the change goes in where it is, as the few edits it is (no
+  // reopening, so nothing on the page flickers or moves).
+  if (adoptOutside) {
+    replaceText(text, { agent });
+    adoptOutside(text);
+    void showConflicts();
+    if (!agent) toast("Updated with changes made outside Simplesaurus");
+    return;
+  }
+  // Still loading: reopened. Not waited for: this runs in turn with the
+  // saves, and reopening saves first.
   void (async () => {
     const scroller = document.querySelector(".editor-root");
     const top = scroller?.scrollTop ?? 0;

@@ -35,6 +35,8 @@
   --frame-shadow-backdrop: 0 2px 6px 1px rgb(0 0 0 / 0.18), 0 0 0 1px rgb(0 0 0 / 0.14);
   --frame-edge: rgb(0 0 0 / 0.12);
   --suggest-del: #c5221f;
+  /* An agent editing the open document: its cursor, badge and new text. */
+  --agent: #9334e6;
   --code-bg: #f6f8fa;
   --issue-red: #d93025;
   --issue-blue: #1a73e8;
@@ -85,6 +87,8 @@
     --frame-shadow-backdrop: 0 2px 6px 1px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.55);
     --frame-edge: rgb(255 255 255 / 0.08);
     --suggest-del: #f28b82;
+  --agent: #a35cf0;
+    --agent: #a35cf0;
     --code-bg: #1b1c1f;
     --issue-red: #f28b82;
     --issue-blue: #8ab4f8;
@@ -1732,6 +1736,15 @@ body::before {
 .ProseMirror-yjs-cursor { position: relative; margin-left: -1px; margin-right: -1px; border-left: 2px solid; border-color: inherit; word-break: normal; pointer-events: none; }
 .ProseMirror-yjs-cursor > div { position: absolute; top: -1.15em; left: -2px; font: 600 10.5px/1 var(--font-ui, sans-serif); padding: 2px 5px; border-radius: 3px 3px 3px 0; color: #fff; white-space: nowrap; user-select: none; }
 .ProseMirror-yjs-selection { opacity: 0.9; }
+/* An agent editing the open document (agent-edits.ts): a cursor like a
+   person's, and what it added highlighted for a few seconds, then fading. */
+.agent-cursor { border-color: var(--agent); }
+.agent-cursor > div { background: var(--agent); }
+.agent-added { background: color-mix(in srgb, var(--agent) 22%, transparent); border-radius: 2px; }
+.agent-added-block { box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent) 30%, transparent); border-radius: 4px; }
+.agent-added.fading, .agent-added-block.fading { animation: agent-fade 0.6s ease-out forwards; }
+@keyframes agent-fade { to { background: transparent; box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .agent-added.fading, .agent-added-block.fading { animation: none; background: transparent; box-shadow: none; } }
 
 /* The guest's join screen, and the app in a browser. */
 .join-page { min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg, var(--page)); }

@@ -170,6 +170,13 @@ fn history_commit(force: Option<bool>) -> Result<Option<String>, String> {
     commit_library(&read_config(), &library_dir()?, false)
 }
 
+/// Whether an agent (the `simplesaurus` command) wrote document `id` since
+/// the last commit.
+#[tauri::command]
+fn agent_wrote(id: String) -> bool {
+    library_dir().is_ok_and(|root| history::agent_wrote(&root, &id))
+}
+
 /// A document's versions, newest first (following renames and moves).
 #[tauri::command(async)]
 fn history_versions(id: String) -> Result<Vec<history::Version>, String> {
@@ -499,6 +506,7 @@ pub fn run() {
             library::move_doc,
             library::rename_folder,
             history_commit,
+            agent_wrote,
             server_check,
             merge_text,
             library::library_words,

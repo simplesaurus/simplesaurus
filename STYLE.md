@@ -25,6 +25,7 @@ has a dark-mode value, so a token-only rule works in both themes.
 | `--border` | Dividers, input fields, cards. Not buttons. |
 | `--danger` | Destructive actions and errors only. |
 | `--suggest`, `--note-bg` | Suggestion and comment marks in the document. |
+| `--agent` | An agent editing the open document: its cursor, badge and the highlight on what it just added. |
 
 Blue text means "selected" or "this is a link". Don't use it to make an
 ordinary button stand out.

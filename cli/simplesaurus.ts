@@ -386,10 +386,13 @@ function save(doc: Doc, text: string): string {
   const current = path.basename(doc.file);
   const taken = new Set(fs.readdirSync(dir));
   const name = freeName(taken, slugify(titleOf(body) ?? "untitled"), current);
+  const id = doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
+  // Noted before writing: the app, seeing the file change, asks whether an
+  // agent wrote it (to show the agent editing).
+  noteAgentWrite(doc.id);
+  if (id !== doc.id) noteAgentWrite(id);
   writeWhole(doc.file, body);
   if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
-  const id = doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
-  noteAgentWrite(id);
   if (id !== doc.id) relinked(new Map([[doc.id, id]]));
   return id;
 }
