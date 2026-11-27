@@ -23,8 +23,8 @@ export const ENGINES = { chromium, webkit };
 /** A page of the app with the backend stood in for: `docs` on the home
  *  page, `open` the text of any document opened, `settings` as saved.
  *  `cpu`: slow the processor this many times (Chromium only). */
-export async function appPage(browser, url, { docs = [], open = "", settings = {}, cpu = 1, viewport = { width: 1300, height: 900 }, answers = {} } = {}) {
-  const context = await browser.newContext({ viewport });
+export async function appPage(browser, url, { docs = [], open = "", settings = {}, cpu = 1, viewport = { width: 1300, height: 900 }, answers = {}, scale = 1 } = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: scale });
   const errors = [];
   await context.addInitScript(
     ({ docs, open, settings, answers }) => {
