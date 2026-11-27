@@ -171,7 +171,11 @@ function titleOf(md: string): string {
  *  and what is waiting to be saved. */
 const saves = new DocSaves({
   save: (id, content, base) => invoke<{ id: string; found: string | null; gone?: boolean }>("save_doc", { id, content, base }),
-  status: setStatus,
+  status: (text, failed) => {
+    setStatus(text, failed);
+    // Kept for a problem report (problems.rs): what failed, not the text.
+    if (failed) void invoke("problem_note", { text: `save: ${text}` }).catch(() => {});
+  },
   renamed: (id, before) => {
     void recordOpened(id, before);
     // A live document's room follows it to its new name.
@@ -1202,7 +1206,17 @@ window.addEventListener("simplesaurus:settings", () => {
 
 
 // A failure nothing else caught is said, not lost.
-window.addEventListener("unhandledrejection", (e) => toast(`Something went wrong: ${errorText(e.reason)}`));
+window.addEventListener("unhandledrejection", (e) => {
+  toast(`Something went wrong: ${errorText(e.reason)}`);
+  noteProblem(`window: ${errorText(e.reason)}`, e.reason);
+});
+window.addEventListener("error", (e) => noteProblem(`window: ${e.message} (${e.filename?.split("/").pop() ?? ""}:${e.lineno})`, e.error));
+/** An error in the window, kept for a problem report (problems.rs), with
+ *  where in the code it happened. */
+function noteProblem(text: string, error: unknown) {
+  const where = error instanceof Error ? (error.stack ?? "").split("\n").slice(1, 4).map((l) => l.trim()).join(" < ") : "";
+  void invoke("problem_note", { text: where ? `${text} at ${where}` : text }).catch(() => {});
+}
 // ------------------------------------------- changes from outside the app
 
 // Agents (the `simplesaurus` command), text editors and sync tools write to the
@@ -1323,6 +1337,9 @@ export async function start() {
   // The first run on this computer: the welcome (welcome.ts), unless a
   // file was opened with the app.
   if (!launched && !id && (await invoke<boolean>("first_run").catch(() => false))) void import("./welcome").then((w) => w.openWelcome((d) => openEditor(d)));
+  // It crashed last time: offer a report, once (report.ts).
+  const crash = await invoke<string | null>("take_crash").catch(() => null);
+  if (crash) void import("./report").then((r) => r.openReportDialog({ crash }));
   if (launched) {
     await openEditor(launched[0]);
     if (launched[1]) toast("Copied into your library, where Simplesaurus keeps documents. The original file is unchanged.");

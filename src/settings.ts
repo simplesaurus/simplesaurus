@@ -392,6 +392,13 @@ function choice<K extends keyof Settings>(key: K, options: [Settings[K], string]
   return group;
 }
 
+/** Settings → Help: Report a problem (report.ts). */
+function reportButton(): HTMLElement {
+  const b = el("button", "secondary", "Report a problem…");
+  b.addEventListener("click", () => void import("./report").then((r) => r.openReportDialog()));
+  return b;
+}
+
 /** Settings → Updates: the version, Check now, and checking by itself. A copy
  *  built without an update address says it doesn't update itself. */
 function updatesBox(): HTMLElement {
@@ -682,6 +689,12 @@ function buildSettings(section?: string) {
       name: "Updates",
       intro: "New versions of Simplesaurus, downloaded and installed from here.",
       rows: () => [updatesBox()],
+    },
+    {
+      id: "help",
+      name: "Help",
+      intro: "Something wrong? Tell us, and it gets looked at.",
+      rows: () => [row("Report a problem", "Opens a report to send from your mail app: what you were doing, the version and system, and recent errors. You see all of it first, and nothing is sent by itself.", reportButton())],
     },
     {
       id: "claude",

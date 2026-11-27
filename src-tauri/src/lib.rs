@@ -19,6 +19,7 @@ mod launch_log;
 mod attachments;
 mod images;
 mod import;
+mod problems;
 mod pdf;
 mod sync;
 mod source_view;
@@ -418,6 +419,7 @@ pub fn run() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         freeze_log::panicked(&info.to_string());
+        problems::crashed(&info.to_string());
         default(info);
     }));
     config::note_first_run();
@@ -529,6 +531,9 @@ pub fn run() {
             import::import_doc,
             import::take_launch_file,
             config::first_run,
+            problems::problem_note,
+            problems::problem_report,
+            problems::take_crash,
             claude::claude_code_found,
             server_check,
             merge_text,
