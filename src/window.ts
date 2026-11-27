@@ -1,6 +1,9 @@
 // Simplesaurus draws its own window frame: the system title bar is off
 // (tauri.conf.json: decorations false, transparent true), so the window can
 // have rounded corners all round and controls that match the app.
+// On macOS the system's frame stays (tauri.macos.conf.json: its title bar
+// laid over the app's top bar, with the traffic lights at the left): a
+// transparent window there needs Tauri's private macOS API.
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -15,10 +18,14 @@ const ICONS = {
 
 let maximized = false;
 
+/** The system draws the frame and its buttons (macOS). */
+export const nativeFrame = () => "__TAURI_INTERNALS__" in window && /Macintosh|Mac OS X/.test(navigator.userAgent);
+
 /** Minimise / maximise / close, for the right-hand end of a top bar. */
 export function windowControls(): HTMLElement {
   const box = document.createElement("div");
   box.className = "window-controls";
+  if (nativeFrame()) return box;
   const make = (name: keyof typeof ICONS, title: string, run: () => void) => {
     const b = document.createElement("button");
     b.className = `wc wc-${name}`;
@@ -47,6 +54,10 @@ function syncMaximized(value: boolean) {
 export function installWindowFrame() {
   // Not in a browser (the preview, or a guest of a shared document).
   if (!("__TAURI_INTERNALS__" in window) || document.documentElement.classList.contains("guest")) return;
+  if (nativeFrame()) {
+    document.documentElement.dataset.frame = "native";
+    return;
+  }
   const edges = [
     ["n", "North"], ["s", "South"], ["e", "East"], ["w", "West"],
     ["ne", "NorthEast"], ["nw", "NorthWest"], ["se", "SouthEast"], ["sw", "SouthWest"],

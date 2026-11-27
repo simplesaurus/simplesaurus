@@ -50,6 +50,8 @@ fn helper_path() -> Option<PathBuf> {
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
         places.push(dir.join(exe));
         places.push(dir.join("../lib/simplesaurus").join(exe));
+        // A macOS app's resources (tauri.macos.conf.json).
+        places.push(dir.join("../Resources").join(exe));
     }
     if cfg!(debug_assertions) {
         places.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../ai/target/release")).join(exe));

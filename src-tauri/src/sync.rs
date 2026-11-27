@@ -57,6 +57,15 @@ fn unreachable(err: &str) -> bool {
 /// Simplesaurus Server: sent as a header, passed in git's environment (not
 /// its command line, which other programs can see) and never written into
 /// the URL or the repository's settings.
+/// Syncing runs the system's git: how to get it, on each system.
+const NO_GIT: &str = if cfg!(target_os = "macos") {
+    "Syncing needs git, which macOS installs with Apple's command line tools: open Terminal and run xcode-select --install, then sync again."
+} else if cfg!(windows) {
+    "Syncing needs git: install Git for Windows from git-scm.com, then sync again."
+} else {
+    "Syncing needs git installed on this computer: install it with your system's package manager (the package is called git), then sync again."
+};
+
 fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
     let (gd, root) = (&h.git_dir, &h.work);
     let mut cmd = Command::new("git");
@@ -80,7 +89,7 @@ fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
         .output()
-        .map_err(|_| "Syncing needs git installed on this computer (git-scm.com).".to_string())?;
+        .map_err(|_| NO_GIT.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {

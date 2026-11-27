@@ -55,7 +55,7 @@
       "icons/icon.png"
     ],
     "linux": {
-      "deb": { "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai", "/usr/lib/simplesaurus/node": "../node-runtime/node" } },
+      "deb": { "desktopTemplate": "simplesaurus.desktop", "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai", "/usr/lib/simplesaurus/node": "../node-runtime/node" } },
       "appimage": { "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai", "/usr/lib/simplesaurus/node": "../node-runtime/node" } }
     }
   },

@@ -44,9 +44,14 @@ pub struct Connection {
 }
 
 /// Run a command line as an agent's shell would (login shell: user PATH).
+/// On Windows, cmd (which reads the user's PATH from the system).
 fn shell(cmd: &str) -> Result<String, String> {
-    let sh = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-    let out = Command::new(&sh).args(["-lc", cmd]).output().map_err(|e| format!("couldn't start {sh}: {e}"))?;
+    let out = if cfg!(windows) {
+        Command::new("cmd").args(["/C", cmd]).output().map_err(|e| format!("couldn't start cmd: {e}"))?
+    } else {
+        let sh = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+        Command::new(&sh).args(["-lc", cmd]).output().map_err(|e| format!("couldn't start {sh}: {e}"))?
+    };
     let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     if out.status.success() {
         Ok(text)
@@ -55,20 +60,28 @@ fn shell(cmd: &str) -> Result<String, String> {
     }
 }
 
+/// Where a program is, found as an agent's shell would find it.
+fn find(program: &str) -> Result<String, String> {
+    let found = shell(&if cfg!(windows) { format!("where {program}") } else { format!("command -v {program}") })?;
+    found.lines().next().map(str::to_owned).filter(|l| !l.is_empty()).ok_or_else(|| format!("{program} not found"))
+}
+
 fn home() -> Result<PathBuf, String> {
     dirs::home_dir().ok_or_else(|| "no home folder".to_string())
 }
 
 const NODE: &str = if cfg!(windows) { "node.exe" } else { "node" };
 
-/// The Node.js that ships with the app (scripts/fetch-node.mjs): next to it,
-/// or in ../lib/simplesaurus as the Linux packages install it; in a
+/// The Node.js that ships with the app (scripts/fetch-node.mjs): next to it
+/// (Windows), in ../lib/simplesaurus as the Linux packages install it, or in
+/// a macOS app's Resources; in a
 /// development build, where `npm run fetch:node` leaves it.
 fn bundled_node() -> Option<PathBuf> {
     let mut places: Vec<PathBuf> = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
         places.push(dir.join(NODE));
         places.push(dir.join("../lib/simplesaurus").join(NODE));
+        places.push(dir.join("../Resources").join(NODE));
     }
     if cfg!(debug_assertions) {
         places.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../node-runtime")).join(NODE));
@@ -113,11 +126,19 @@ fn install_command_in(home: &Path, bundled: Option<&Path>) -> Result<(), String>
             copy_program(from, &to)?;
             to.display().to_string()
         }
-        None => shell("command -v node").map_err(|_| "Node.js isn't installed, and the simplesaurus command needs it".to_string())?,
+        None => find("node").map_err(|_| "Node.js isn't installed, and the simplesaurus command needs it".to_string())?,
     };
     fs::write(share.join("simplesaurus.mjs"), CLI).map_err(|e| e.to_string())?;
+    let script = share.join("simplesaurus.mjs");
     let launcher = bin.join("simplesaurus");
-    fs::write(&launcher, format!("#!/bin/sh\nexec \"{node}\" \"{}\" \"$@\"\n", share.join("simplesaurus.mjs").display())).map_err(|e| e.to_string())?;
+    // A shell script (Linux, macOS, and Git Bash on Windows, which Claude
+    // Code uses there: it reads C:/ paths written with forward slashes).
+    let slashes = |p: &str| if cfg!(windows) { p.replace('\\', "/") } else { p.to_owned() };
+    fs::write(&launcher, format!("#!/bin/sh\nexec \"{}\" \"{}\" \"$@\"\n", slashes(&node), slashes(&script.display().to_string()))).map_err(|e| e.to_string())?;
+    // And for cmd and PowerShell on Windows.
+    if cfg!(windows) {
+        fs::write(bin.join("simplesaurus.cmd"), format!("@echo off\r\n\"{node}\" \"{}\" %*\r\n", script.display())).map_err(|e| e.to_string())?;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -234,7 +255,7 @@ pub fn connect_claude(library: String) -> Result<Connection, String> {
 /// Whether Claude Code is on this computer (the welcome offers to connect it).
 #[tauri::command(async)]
 pub fn claude_code_found() -> bool {
-    home().is_ok_and(|h| h.join(".claude").is_dir()) || shell("command -v claude").is_ok()
+    home().is_ok_and(|h| h.join(".claude").is_dir()) || find("claude").is_ok()
 }
 
 #[tauri::command]
