@@ -503,7 +503,7 @@ The layout button in the top bar sets the document's layout. The file stores it 
 
 ## 14. Exporting
 
-**Export** in the top bar, **⋮ → Export…** or **Ctrl+Shift+E** opens the Export window. It has three panels: **Format** on the left, **Settings** for that format in the middle, and a **Preview** on the right. The format's own settings come first in Settings, above Citations, Suggestions and Page breaks. The preview shows the file's text for Markdown, with long lines wrapped, or the page for HTML and PDF. Your last choices are remembered. Images from this computer are in HTML and PDF exports, and linked or embedded in Markdown (section 4.6).
+**Export** in the top bar, **⋮ → Export…** or **Ctrl+Shift+E** opens the Export window. It has three panels: **Format** on the left, **Settings** for that format in the middle, and a **Preview** on the right. The format's own settings come first in Settings, above Citations, Suggestions and Page breaks. The preview shows the file's text for Markdown, with long lines wrapped, or the page for HTML, PDF and Word (Word uses its own fonts). Your last choices are remembered. Images from this computer are in HTML and PDF exports, and linked or embedded in Markdown (section 4.6).
 
 | Format | What you get |
 | --- | --- |
@@ -511,6 +511,7 @@ The layout button in the top bar sets the document's layout. The file stores it 
 | Simplesaurus Markdown | The file as Simplesaurus saves it, with notes, suggestions and diagram sources. |
 | HTML | A standalone web page in one file, with styles, made from the clean Markdown. It keeps the style's opening: a title block or coloured banner, with the details line under it. |
 | PDF | The pages as previewed. On Linux, **Download PDF** saves them to a file you choose, at the document's paper size. On other systems it opens the print dialog. **Print…** opens the print dialog, for a printer or its Save as PDF. |
+| Word | A `.docx` to edit in Word, Google Docs or Pages: headings, lists, tables, images, citations as footnotes, and diagrams in Courier New. **Paper** sets the page size. Maths goes in as its TeX. `simplesaurus export <doc> --format docx --out <file>` makes the same file. |
 
 Markdown settings (at the top of Settings when Markdown is chosen). **For** says where the Markdown is going and sets the tick boxes it needs; you can change any of them after, and **For** then says *Your own settings*. Only the tick boxes that would change this document are shown.
 

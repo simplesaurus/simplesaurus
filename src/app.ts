@@ -461,7 +461,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       },
       { style: settings.citationStyle },
     );
-  const exportBtn = toolButton(ICON.export, "Export", "Export as Markdown, HTML or PDF (Ctrl+Shift+E)", openExport);
+  const exportBtn = toolButton(ICON.export, "Export", "Export as Markdown, HTML, PDF or Word (Ctrl+Shift+E)", openExport);
 
   // Version history: earlier versions of this document, and Restore.
   const showHistory = async () => {
