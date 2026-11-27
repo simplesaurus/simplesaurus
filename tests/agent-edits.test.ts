@@ -82,6 +82,14 @@ describe("the agent, shown", () => {
     expect(view.dom.querySelector(".agent-cursor")).toBeNull();
     expect(agentPeople()).toEqual([]);
   });
+
+  it("puts its cursor at the end of a new block's text", async () => {
+    const { view, parse } = await editor("One.\n\nTwo.\n");
+    const r = apply(view, parse("One.\n\n## New heading\n\nTwo.\n"));
+    showAgentEdit(view, r.added, r.end);
+    const caret = view.dom.querySelector(".agent-cursor")!;
+    expect(caret.closest("h2")?.textContent).toContain("New heading");
+  });
 });
 
 describe("what plugins fill in", () => {

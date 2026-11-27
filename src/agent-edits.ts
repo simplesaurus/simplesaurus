@@ -9,7 +9,7 @@
 // for a few seconds.
 
 import { $prose } from "@milkdown/kit/utils";
-import { Plugin, PluginKey, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
+import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { Mark as ProseMark, type Fragment, type Node as ProseNode } from "@milkdown/kit/prose/model";
 
@@ -313,7 +313,10 @@ export const agentEdits = $prose(
           if (!meta) return s;
           if ("wrote" in meta) {
             const fresh = meta.wrote.added.map((r, i) => ({ id: meta.wrote.ids[i], from: r.from, to: r.to, fading: false }));
-            return { cursor: meta.wrote.end ?? s.cursor, marks: [...s.marks, ...fresh] };
+            // In the text it ended in: the gap after a block can be drawn
+            // somewhere else (after the References, where footnotes are).
+            const end = meta.wrote.end === null ? null : Selection.near(tr.doc.resolve(Math.min(meta.wrote.end, tr.doc.content.size)), -1).head;
+            return { cursor: end ?? s.cursor, marks: [...s.marks, ...fresh] };
           }
           if ("fade" in meta) return { ...s, marks: s.marks.map((m) => (m.id === meta.fade ? { ...m, fading: true } : m)) };
           if ("drop" in meta) return { ...s, marks: s.marks.filter((m) => m.id !== meta.drop) };
