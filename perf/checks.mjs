@@ -29,6 +29,9 @@ const CHECKS = {
   // components for code, lists and tables): a known cost, here so it
   // doesn't grow. WebKit draws them more slowly than Chromium.
   "open a long document: longest freeze": { budget: [{ chromium: 200, webkit: 350 }, 800], run: (u, s) => openLong(u, s).then((r) => r.freeze) },
+  // Until it's all in, the document can't be typed in (what was typed
+  // would be lost) and its status says "Opening…": how long that lasts.
+  "open a long document: can type": { budget: [{ chromium: 1800, webkit: 2600 }, 5000], run: (u, s) => openLong(u, s).then((r) => r.canType) },
   // A document with 360 formulas and 120 blocks of maths: KaTeX loads
   // (only for such a document) and draws what's on screen; the rest is
   // drawn a few at a time after, as the freeze below counts.
@@ -60,15 +63,17 @@ async function openLong(url, s) {
   await until(page, ".home:not(.launch-frame) .doc-title");
   await page.waitForTimeout(1000);
   let shown = 0;
+  let canType = 0;
   const gaps = await freezes(page, async () => {
     const t0 = await page.evaluate(() => performance.now());
     await page.evaluate(() => document.querySelector(".doc-card:not(.guide-card)").click());
     await until(page, ".ProseMirror");
     shown = (await page.evaluate(() => performance.now())) - t0;
-    await page.waitForFunction(() => document.querySelector(".ProseMirror")?.getAttribute("contenteditable") === "true", null, { timeout: 60000 });
+    await page.waitForFunction(() => document.querySelector(".ProseMirror")?.getAttribute("contenteditable") === "true", null, { timeout: 60000, polling: 16 });
+    canType = (await page.evaluate(() => performance.now())) - t0;
   });
   await context.close();
-  return { shown: { value: shown, errors }, freeze: { value: gaps[0] ?? 0, errors } };
+  return { shown: { value: shown, errors }, freeze: { value: gaps[0] ?? 0, errors }, canType: { value: canType, errors } };
 }
 
 const MATHS = mathsDoc(120);

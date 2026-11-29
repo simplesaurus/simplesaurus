@@ -27,7 +27,8 @@ not the disk.
 - **Launch:** the home page drawn, from the page starting.
 - **Opening a long document** (`long-doc.md`, a copy of the guide as it was
   on 2026-11-25, 15,000 words): when its text shows,
-  and the longest the window couldn't answer while the rest went in.
+  the longest the window couldn't answer while the rest went in, and when
+  it can be typed in (until then its status says "Opening…").
 - **Opening a document with maths** (120 sections, 360 formulas in the text
   and 120 blocks): until the formulas on screen are drawn (KaTeX loads
   only for a document with maths), and the longest the window couldn't
@@ -61,5 +62,11 @@ copy only on purpose, in a commit of its own, and note the new times.
 - Type at a person's pace. Keys sent back to back make Chromium hold its
   frames until they stop, which no one typing would see.
 - Run Chromium as a browser (`channel: "chromium"`), not the headless shell.
+- Run them on a rested computer: before the day's builds and test runs,
+  or some minutes after. Straight after heavy work every opening check
+  came out two to three times slower for a while, with nothing else
+  running (29 November 2026: a regression was looked for across 62
+  commits and wasn't there). A sign of it: the un-slowed Chromium numbers
+  come close to the four-times-slowed ones.
 - For a one-off investigation, see what the launch log says first
   (MAINTENANCE.md: Launch time).

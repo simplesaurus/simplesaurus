@@ -826,6 +826,9 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   if (opening.rest.length) {
     const me = crepe;
     me.setReadonly(true);
+    // Said, since keys do nothing meanwhile (and cleared below; a document
+    // left before it's all in takes its screen, and this line, with it).
+    if (!readOnly) setStatus("Opening…");
     // Its maths beyond the start, drawn once it's all in (maths.ts).
     drawMathsLater();
     if (!(await fillIn((f) => me.editor.action(f), opening, () => crepe === me && !superseded(seq)))) return;
@@ -833,7 +836,10 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     // document into file text, in a long one a moment's work, for nothing).
     clearTimeout(changeTimer);
     catchUp = null;
-    if (!readOnly) me.setReadonly(false);
+    if (!readOnly) {
+      me.setReadonly(false);
+      setStatus("");
+    }
     // Its maths, drawn once it's all in and editable (maths.ts says why).
     const view = me.editor.action((ctx) => ctx.get(editorViewCtx));
     requestAnimationFrame(() => setTimeout(() => drawMathsNow(view)));
