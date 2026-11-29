@@ -86,7 +86,18 @@ const BASE = `
   li { margin: 0.2em 0; }
   li > p { margin: 0; }
   a { color: var(--link); text-decoration-thickness: 0.06em; text-underline-offset: 0.15em; }
-  img { display: block; max-width: 100%; max-height: var(--max-figure, 100%); margin: 0.6em auto 0.3em; }
+  img { display: block; max-width: 100%; max-height: var(--max-figure, 100%); width: auto; height: auto; margin: 0.6em auto 0.3em; }
+  /* A picture in a line of text stays in its line. */
+  img.inline { display: inline; margin: 0; vertical-align: middle; max-height: 2.2em; }
+  /* The deepest headings are still headings: never smaller than the text. */
+  h5 { font-size: 1em; font-weight: 700; margin: 1em 0 0.3em; }
+  h6 { font-size: 1em; font-weight: 600; font-style: italic; margin: 1em 0 0.3em; }
+  /* An Obsidian callout (> [!note] Title): a titled box. */
+  .callout { margin: 0 0 var(--para-gap); padding: 0.55em 0.9em; border-left: 3px solid var(--link); background: var(--code-bg); break-inside: avoid; }
+  .callout > :last-child { margin-bottom: 0; }
+  .callout p { text-indent: 0; }
+  p.callout-title { font-weight: 700; margin: 0 0 0.25em; }
+  .callout-warning, .callout-caution, .callout-attention, .callout-danger, .callout-error, .callout-failure, .callout-bug { border-left-color: #b45309; }
   pre { margin: 0 0 var(--para-gap); padding: 0.75em 0.9em; overflow: hidden; white-space: pre; line-height: 1.3; font-size: 0.8em; background: var(--code-bg); border-radius: var(--code-radius, 3px); }
   code { font-family: ${MONO}; font-size: 0.88em; }
   pre code { font-size: 1em; }
@@ -493,6 +504,28 @@ export function polish(html: string): string {
   const t = document.createElement("template");
   t.innerHTML = html;
   for (const pre of t.content.querySelectorAll("pre")) if (DIAGRAM.test(pre.textContent ?? "")) pre.classList.add("diagram");
+  // A picture with words beside it is part of its line, not a figure.
+  for (const img of t.content.querySelectorAll("p > img, li > img, td > img, th > img, a > img")) {
+    const line = img.closest("p, li, td, th");
+    if (line && (line.textContent ?? "").trim()) img.classList.add("inline");
+  }
+  // An Obsidian callout: a quote whose first line is "[!type] Title".
+  for (const quote of [...t.content.querySelectorAll("blockquote")]) {
+    const first = quote.firstElementChild;
+    const text = first?.tagName === "P" ? first.firstChild : null;
+    const m = text?.nodeType === 3 ? /^\[!([A-Za-z]+)\][+-]?[ \t]*([^\n]*)\n?/.exec((text as Text).data) : null;
+    if (!m || !first) continue;
+    const kind = m[1].toLowerCase();
+    (text as Text).data = (text as Text).data.slice(m[0].length);
+    const box = document.createElement("div");
+    box.className = `callout callout-${kind}`;
+    const title = document.createElement("p");
+    title.className = "callout-title";
+    title.textContent = m[2].trim() || kind[0].toUpperCase() + kind.slice(1);
+    box.append(title, ...quote.childNodes);
+    if (!(first.textContent ?? "").trim() && !first.children.length) first.remove();
+    quote.replaceWith(box);
+  }
   const walk = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
   const texts: Text[] = [];
   for (let n = walk.nextNode(); n; n = walk.nextNode()) if (!(n.parentElement?.closest("pre, code, .katex, [role=math], math, script, style"))) texts.push(n as Text);
@@ -606,7 +639,25 @@ const plFit = (root) => {
       size = Math.max(floor, size * (room / table.offsetWidth) * 0.99);
       table.style.fontSize = size + "px";
     }
-    if (table.offsetWidth > room + 1) table.classList.add("tight");
+    for (const cell of table.querySelectorAll("th, td")) cell.style.width = "";
+    table.style.tableLayout = "";
+    // (Or it fits only because one unbreakable string was given nearly
+    // all the width, and the other columns a word each.)
+    const unbreakable = [...table.querySelectorAll("th, td")].some((cell) => /\S{31,}/.test(cell.textContent ?? ""));
+    if (table.offsetWidth > room + 1 || unbreakable) {
+      // Still too wide: something in it can't be broken between words (a
+      // long address, a string with no spaces). Its cells may break
+      // anywhere, and its columns are set by what they hold, within
+      // limits, so that one such cell doesn't take the whole width and
+      // leave the others a word wide.
+      table.classList.add("tight");
+      const rows = [...table.rows];
+      const columns = Math.max(...rows.map((r) => r.cells.length), 1);
+      const need = Array.from({ length: columns }, (_, c) => Math.min(30, Math.max(6, ...rows.map((r) => (r.cells[c]?.textContent ?? "").trim().length))));
+      const total = need.reduce((a, b) => a + b, 0);
+      table.style.tableLayout = "fixed";
+      [...(rows[0]?.cells ?? [])].forEach((cell, c) => (cell.style.width = (need[c] / total) * 100 + "%"));
+    }
   }
 };`;
 
@@ -668,6 +719,9 @@ function webCss(p: Preset): string {
 function pageCss(margins: number[], paper: PaperSpec, preview: boolean): string {
   return `
   @page { size: ${paper.width}mm ${paper.height}mm; margin: 0; }
+  /* A picture is never taller than the page has room for, with its caption
+     (it ran off the foot of the page, and the caption with it). */
+  :root { --max-figure: ${Math.round((paper.height - margins[0] - margins[1]) * 0.86)}mm; }
   html, body { margin: 0; padding: 0; }
   .doc { max-width: none; margin: 0; padding: 0; }
   #pl-src { position: absolute; left: -10000px; top: 0; width: ${paper.width - margins[2] - margins[3]}mm; }

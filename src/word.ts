@@ -107,7 +107,11 @@ export function imageInfo(b: Uint8Array): { type: ImageKind; width: number; heig
 type Style = Pick<IRunOptions, "bold" | "italics" | "strike" | "font" | "shading" | "superScript" | "size">;
 
 interface Ctx {
-  footnotes: Map<string, number>;
+  /** The footnotes, one for each place one is referred to, in order: the
+   *  note's name in the Markdown. (A source cited twice is two notes with
+   *  the same words: a Word footnote belongs to one place, and a second
+   *  reference to it came out as a further, empty note.) */
+  notes: string[];
   definitions: Map<string, RootContent[]>;
   images: Map<string, ImageFile & ReturnType<typeof imageInfo>>;
   /** The width text can take, in pixels (for images). */
@@ -116,6 +120,8 @@ interface Ctx {
   lists: number;
   /** The text's size, in points. */
   size: number;
+  /** The height a picture may take, in pixels. */
+  textHeight: number;
 }
 
 /** The plain text under `n`. */
@@ -164,8 +170,7 @@ function runs(nodes: PhrasingContent[], ctx: Ctx, style: Style = {}): ParagraphC
         break;
       }
       case "footnoteReference": {
-        const id = ctx.footnotes.get(n.identifier);
-        if (id !== undefined) out.push(new FootnoteReferenceRun(id));
+        if (ctx.definitions.has(n.identifier)) out.push(new FootnoteReferenceRun(ctx.notes.push(n.identifier)));
         break;
       }
       case "inlineMath":
@@ -184,7 +189,8 @@ function runs(nodes: PhrasingContent[], ctx: Ctx, style: Style = {}): ParagraphC
 
 function imageRun(img: ImageFile & NonNullable<ReturnType<typeof imageInfo>>, alt: string, ctx: Ctx): ImageRun {
   // At its own size (taken as 96 dots an inch), narrowed to the page.
-  const scale = Math.min(1, ctx.textWidth / img.width);
+  // (And never taller than the page has room for, with its caption.)
+  const scale = Math.min(1, ctx.textWidth / img.width, (ctx.textHeight * 0.86) / img.height);
   return new ImageRun({
     type: img.type,
     data: img.bytes,
@@ -227,9 +233,23 @@ function blocks(nodes: RootContent[], ctx: Ctx, quote = 0): (Paragraph | WordTab
         out.push(new Paragraph({ ...inQuote, alignment: alone ? AlignmentType.CENTER : undefined, keepNext: alone, children: runs(n.children, ctx) }));
         break;
       }
-      case "blockquote":
+      case "blockquote": {
+        // An Obsidian callout (> [!note] Title): its title in bold, then its text.
+        const first = n.children[0];
+        const text = first?.type === "paragraph" && first.children[0]?.type === "text" ? first.children[0] : null;
+        const m = text ? /^\[!([A-Za-z]+)\][+-]?[ \t]*([^\n]*)\n?/.exec(text.value) : null;
+        if (m && text && first?.type === "paragraph") {
+          const title = m[2].trim() || m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+          const rest = [{ ...text, value: text.value.slice(m[0].length) }, ...first.children.slice(1)].filter((c) => c.type !== "text" || c.value);
+          const body: RootContent[] = [...(rest.length ? [{ ...first, children: rest } as RootContent] : []), ...n.children.slice(1)];
+          const inside = { indent: { left: 567 * (quote + 1) }, border: { left: { style: BorderStyle.SINGLE, size: 12, color: "BBBBBB", space: 10 } } };
+          out.push(new Paragraph({ ...inside, keepNext: true, spacing: { after: 60 }, children: [new TextRun({ text: title, bold: true })] }));
+          out.push(...blocks(body, ctx, quote + 1));
+          break;
+        }
         out.push(...blocks(n.children, ctx, quote + 1));
         break;
+      }
       case "code":
         out.push(codeBlock(n.value));
         break;
@@ -306,7 +326,7 @@ function table(t: Table, ctx: Ctx): WordTable {
   // Each column's share of the width: its longest cell, within limits so
   // that one long cell doesn't squeeze the others to nothing, and never
   // less than its longest word, so that a heading isn't cut in two.
-  const word = Array.from({ length: columns }, (_, c) => Math.max(3, ...cells(c).flatMap((text, r) => text.split(/\s+/).map((w) => Math.ceil(w.length * (r === 0 ? 1.25 : 1))))) + 3);
+  const word = Array.from({ length: columns }, (_, c) => Math.max(3, ...cells(c).flatMap((text, r) => text.split(/\s+/).map((w) => Math.min(18, Math.ceil(w.length * (r === 0 ? 1.25 : 1)))))) + 3);
   const need = word.map((w, c) => Math.max(w, Math.min(45, Math.max(...cells(c).map((text) => text.length)) + 2)));
   const total = need.reduce((a, b) => a + b, 0);
   const widths = need.map((n) => Math.round((n / total) * ctx.textWidth * (TWIPS_PER_MM / PX_PER_MM)));
@@ -373,11 +393,9 @@ export async function markdownToWord(markdown: string, o: WordOptions): Promise<
   const root = fromMarkdown(markdown, { extensions: [gfm(), mathSyntax()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()] });
   // Footnotes, numbered in the order they're first referred to.
   const definitions = new Map<string, RootContent[]>();
-  const footnotes = new Map<string, number>();
   const images: Ctx["images"] = new Map();
   for (const n of walk(root)) {
     if (n.type === "footnoteDefinition") definitions.set(n.identifier, n.children);
-    if (n.type === "footnoteReference" && !footnotes.has(n.identifier)) footnotes.set(n.identifier, footnotes.size + 1);
     if (n.type === "image" && o.image && !images.has(n.url)) {
       const file = await o.image(n.url).catch(() => null);
       const info = file ? imageInfo(file.bytes) : null;
@@ -391,13 +409,14 @@ export async function markdownToWord(markdown: string, o: WordOptions): Promise<
   const [top, bottom, left, right] = (o.text?.margin ? [o.text.margin, o.text.margin, o.text.margin, o.text.margin] : (o.margins ?? [WORD_TEXT.margin, WORD_TEXT.margin, WORD_TEXT.margin, WORD_TEXT.margin])).map((mm) => Math.round(mm * TWIPS_PER_MM));
   // Headings keep their size beside the text: 18, 15, 13 and 11 pt at 11 pt.
   const heading = (pt: number) => Math.round(pt * (size / WORD_TEXT.size) * 2);
-  const ctx: Ctx = { footnotes, definitions, images, textWidth: (o.paper.width * TWIPS_PER_MM - left - right) / TWIPS_PER_MM * PX_PER_MM, lists: 0, size };
+  const ctx: Ctx = { notes: [], definitions, images, textWidth: (o.paper.width * TWIPS_PER_MM - left - right) / TWIPS_PER_MM * PX_PER_MM, lists: 0, size, textHeight: ((o.paper.height * TWIPS_PER_MM - top - bottom) / TWIPS_PER_MM) * PX_PER_MM };
   const body = blocks(root.children, ctx);
   const notes: Record<number, { children: Paragraph[] }> = {};
-  for (const [id, n] of footnotes) {
-    const content = definitions.get(id) ?? [];
+  // (A note's own text may cite too: the list grows as it is read.)
+  for (let n = 0; n < ctx.notes.length; n++) {
+    const content = definitions.get(ctx.notes[n]) ?? [];
     const paras = blocks(content, ctx).filter((p): p is Paragraph => p instanceof Paragraph);
-    notes[n] = { children: paras.length ? paras : [new Paragraph("")] };
+    notes[n + 1] = { children: paras.length ? paras : [new Paragraph("")] };
   }
   const doc = new Document({
     title: o.title,
@@ -410,6 +429,9 @@ export async function markdownToWord(markdown: string, o: WordOptions): Promise<
         heading2: { run: { font, size: heading(15), bold: true, color: "000000" }, paragraph: { spacing: { before: 320, after: 120 } } },
         heading3: { run: { font, size: heading(13), bold: true, color: "000000" }, paragraph: { spacing: { before: 280, after: 120 } } },
         heading4: { run: { font, size: heading(11), bold: true, color: "000000" }, paragraph: { spacing: { before: 240, after: 80 } } },
+        // (Word's own are small and blue.)
+        heading5: { run: { font, size: heading(11), bold: true, color: "000000" }, paragraph: { spacing: { before: 200, after: 60 } } },
+        heading6: { run: { font, size: heading(11), bold: true, italics: true, color: "000000" }, paragraph: { spacing: { before: 200, after: 60 } } },
         hyperlink: { run: { color: "1E6FD9", underline: {} } },
       },
     },

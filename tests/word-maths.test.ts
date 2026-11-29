@@ -48,4 +48,22 @@ describe("a Word file's text", () => {
     // Rules between rows, none between columns.
     expect(xml).toMatch(/<w:insideV w:val="none"/);
   });
+
+  it("an Obsidian callout: its title in bold, never its [!note] marker", async () => {
+    const xml = await xmlOf("# T\n\n> [!note] Read this\n> Its body.\n\n> [!tip]\n> No title of its own.\n");
+    expect(xml).not.toContain("[!note]");
+    expect(xml).not.toContain("[!tip]");
+    expect(xml).toMatch(/<w:b\/>[^]*?Read this/);
+    expect(xml).toContain("Its body.");
+    expect(xml).toContain(">Tip<");
+  });
+
+  it("a source cited twice is two footnotes with the same words, never an empty one", async () => {
+    const zip = await JSZip.loadAsync(await markdownToWord("# T\n\nOne[^a] two[^b] and the first again[^a].\n\n[^a]: Lovelace, A. (1843).\n\n[^b]: Hopper, G. (1952).\n", { title: "T", paper: { width: 210, height: 297 } }));
+    const body = await zip.file("word/document.xml")!.async("string");
+    const notes = await zip.file("word/footnotes.xml")!.async("string");
+    expect([...body.matchAll(/<w:footnoteReference w:id="(\d+)"\/>/g)].map((m) => m[1])).toEqual(["1", "2", "3"]);
+    expect(notes.match(/Lovelace, A\. \(1843\)\./g)).toHaveLength(2);
+    expect(notes.match(/Hopper, G\. \(1952\)\./g)).toHaveLength(1);
+  });
 });

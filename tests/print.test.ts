@@ -68,6 +68,18 @@ describe("what an exported page shows", () => {
     expect(html).toBe('<pre class="diagram"><code>┌───┐\n│ A │\n└───┘</code></pre><pre><code>x = 1</code></pre>');
   });
 
+  it("an Obsidian callout as a titled box, with its own title or its kind's", () => {
+    expect(polish("<blockquote>\n<p>[!note] Read this\nIts body.</p>\n</blockquote>")).toBe('<div class="callout callout-note"><p class="callout-title">Read this</p>\n<p>Its body.</p>\n</div>');
+    expect(polish("<blockquote><p>[!WARNING]\nCareful.</p></blockquote>")).toBe('<div class="callout callout-warning"><p class="callout-title">Warning</p><p>Careful.</p></div>');
+    // An ordinary quote stays a quote.
+    expect(polish("<blockquote><p>Said someone.</p></blockquote>")).toBe("<blockquote><p>Said someone.</p></blockquote>");
+  });
+
+  it("a picture alone as a figure, and one among words in its line", () => {
+    expect(polish('<p><img src="a.png" alt=""></p>')).toBe('<p><img src="a.png" alt=""></p>');
+    expect(polish('<p>See <img src="a.png" alt=""> here.</p>')).toBe('<p>See <img src="a.png" alt="" class="inline"> here.</p>');
+  });
+
   it("keeps a page break (a paragraph holding a no-break space)", () => {
     expect(page("# T\n\nOne.\n\n&nbsp;\n\nTwo.\n")).toContain('<div class="page-break"></div>');
   });
@@ -78,7 +90,8 @@ describe("sanitising a document's own HTML", () => {
     const html = buildDocument('Hi <mark>there</mark><script>alert(1)</script> <img src="x.png" onerror="alert(2)"> <a href="javascript:alert(3)">x</a> <iframe src="https://e.com"></iframe>\n', { title: "T", preset: "simplesaurus", paper: null, authorDate: true });
     const doc = html.slice(html.indexOf('<main class="doc"'), html.indexOf("</main>"));
     expect(doc).toContain("<mark>there</mark>");
-    expect(doc).toContain('<img src="x.png">');
+    // (Kept, without its handler; "inline": it has words beside it.)
+    expect(doc).toContain('<img src="x.png" class="inline">');
     expect(doc).not.toMatch(/<script|onerror|javascript:|<iframe/i);
   });
 });
