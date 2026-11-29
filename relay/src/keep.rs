@@ -63,6 +63,9 @@ fn sync_message(kind: u64, payload: &[u8]) -> Vec<u8> {
     out
 }
 
+/// A Yjs update that holds nothing: no structs, no deletions.
+const EMPTY_UPDATE: &[u8] = &[0, 0];
+
 /// "Send me the whole document": sync step 1 with an empty state vector.
 pub fn ask_for_everything() -> Vec<u8> {
     sync_message(0, &[0])
@@ -98,8 +101,11 @@ impl Kept {
                 Some(sync_message(1, &diff))
             }
             // Step 2 or an update: a change to keep.
+            // (The empty update is what someone with no document yet
+            // answers a request with: it changes nothing, and kept it
+            // would make an unfilled room look filled.)
             1 | 2 => {
-                if yrs::merge_updates_v1([payload]).is_ok() {
+                if payload != EMPTY_UPDATE && yrs::merge_updates_v1([payload]).is_ok() {
                     self.updates.push(payload.to_vec());
                     self.dirty = true;
                     // Compact now and then, not on every keystroke.
@@ -196,6 +202,20 @@ mod tests {
             assert_eq!(read_var_uint(&b, &mut pos), Some(n));
             assert_eq!(pos, b.len());
         }
+    }
+
+    #[test]
+    fn an_answer_from_someone_with_no_document_yet_is_not_the_rooms_document() {
+        // The one filling the room is still syncing its folder when a
+        // second person asks it for the document: its answer is the empty
+        // update, which says nothing. The room still has no document, so
+        // if the filler leaves the second person is asked to fill it.
+        let mut kept = Kept::default();
+        let nothing = update_from(&Doc::new(), &StateVector::default());
+        assert_eq!(nothing, [0, 0]);
+        kept.on_message(&sync_message(1, &nothing));
+        kept.on_message(&sync_message(2, &nothing));
+        assert_eq!(kept.document(), None);
     }
 
     #[test]
