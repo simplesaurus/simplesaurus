@@ -9,7 +9,8 @@ FROM rust:1-slim AS server
 WORKDIR /src
 COPY relay relay
 COPY server server
-RUN cargo build --release --manifest-path server/Cargo.toml
+# (--locked: the dependencies the lock file names, as tested, or no build.)
+RUN cargo build --release --locked --manifest-path server/Cargo.toml
 
 # 2. Just the program.
 FROM debian:stable-slim

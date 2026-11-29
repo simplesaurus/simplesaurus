@@ -1,6 +1,9 @@
-node_modules
-src-tauri/target
-server/target
+# The server's image (server/Dockerfile) is built from the repository's top
+# folder and copies only relay/ and server/: nothing else is sent to Docker
+# (an older builder sends everything not ignored, and the build folders here
+# run to gigabytes).
+*
+!relay
+!server
 relay/target
-dist
-.git
+server/target
