@@ -11,7 +11,8 @@
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// The skill, as shipped with this version of Simplesaurus.
 pub const SKILL: &str = include_str!("../../skill/SKILL.md");
@@ -43,30 +44,77 @@ pub struct Connection {
     pub skill: String,
 }
 
-/// Run a command line as an agent's shell would (login shell: user PATH).
-/// On Windows, cmd (which reads the user's PATH from the system).
-fn shell(cmd: &str) -> Result<String, String> {
-    let out = if cfg!(windows) {
-        crate::quiet::quiet(Command::new("cmd")).args(["/C", cmd]).output().map_err(|e| format!("couldn't start cmd: {e}"))?
-    } else {
-        let sh = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        crate::quiet::quiet(Command::new(&sh)).args(["-lc", cmd]).output().map_err(|e| format!("couldn't start {sh}: {e}"))?
-    };
-    let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+/// Run a command line as an agent's shell would: a login shell, then, if
+/// that fails, an interactive one. zsh reads ~/.zshrc only when
+/// interactive, and that's where many people (and Claude Code's installer)
+/// add ~/.local/bin, so an app started from the desktop finds neither
+/// `claude` nor `simplesaurus` in a login shell alone. Claude Code's own
+/// shell reads ~/.zshrc. On Windows, cmd (which reads the user's PATH from
+/// the system).
+pub(crate) fn shell(cmd: &str) -> Result<String, String> {
+    if cfg!(windows) {
+        let out = crate::quiet::quiet(Command::new("cmd")).args(["/C", cmd]).output().map_err(|e| format!("couldn't start cmd: {e}"))?;
+        return result(&out.stdout, &out.stderr, out.status.success());
+    }
+    let sh = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+    let out = crate::quiet::quiet(Command::new(&sh)).args(["-lc", cmd]).stdin(Stdio::null()).output().map_err(|e| format!("couldn't start {sh}: {e}"))?;
     if out.status.success() {
-        Ok(text)
+        return result(&out.stdout, &out.stderr, true);
+    }
+    interactive(&sh, cmd).unwrap_or_else(|| result(&out.stdout, &out.stderr, false))
+}
+
+/// What a command printed, or its last line of errors.
+fn result(stdout: &[u8], stderr: &[u8], ok: bool) -> Result<String, String> {
+    if ok {
+        Ok(String::from_utf8_lossy(stdout).trim().to_owned())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("failed").to_owned())
+        Err(String::from_utf8_lossy(stderr).trim().lines().last().unwrap_or("failed").to_owned())
     }
 }
 
+/// Marks where the command's own output starts, after whatever the
+/// shell's startup files print.
+const MARK: &str = "__simplesaurus_output__";
+
+/// `cmd` in an interactive login shell, with no input (so nothing in
+/// ~/.zshrc can wait for an answer) and at most 10 seconds. None if the
+/// shell couldn't run it at all.
+pub(crate) fn interactive(sh: &str, cmd: &str) -> Option<Result<String, String>> {
+    let script = format!("printf '\\n%s\\n' {MARK}; {cmd}");
+    let mut child = crate::quiet::quiet(Command::new(sh))
+        .args(["-ilc", &script])
+        .env("TERM", "dumb")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let out = child.wait_with_output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let own = text.rsplit_once(MARK).map(|(_, after)| after.as_bytes().to_vec()).unwrap_or_default();
+    Some(result(&own, &out.stderr, out.status.success()))
+}
+
 /// Where a program is, found as an agent's shell would find it.
-fn find(program: &str) -> Result<String, String> {
+pub(crate) fn find(program: &str) -> Result<String, String> {
     let found = shell(&if cfg!(windows) { format!("where {program}") } else { format!("command -v {program}") })?;
     found.lines().next().map(str::to_owned).filter(|l| !l.is_empty()).ok_or_else(|| format!("{program} not found"))
 }
 
-fn home() -> Result<PathBuf, String> {
+pub(crate) fn home() -> Result<PathBuf, String> {
     dirs::home_dir().ok_or_else(|| "no home folder".to_string())
 }
 
@@ -274,6 +322,15 @@ pub fn skill_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn an_interactive_shell_keeps_only_the_commands_output() {
+        // Startup noise before the mark is dropped; the command's own output stays.
+        let got = super::interactive("/bin/sh", "echo noise >&2; printf 'a\\nb'").unwrap();
+        assert_eq!(got.as_deref(), Ok("a\nb"));
+        assert!(super::interactive("/bin/sh", "exit 3").unwrap().is_err());
+    }
 
     #[test]
     fn installs_and_updates_the_skill_keeping_the_old_one() {
