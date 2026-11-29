@@ -33,8 +33,11 @@ A run that stopped part way offers **Finish publishing** next time.
   bucket's custom domain; `latest.json` is served from there, so it is the
   update address and never changes once a release is out), `bucket`,
   `site` (`dir` and Pages `project`; `dir` empty for none) and `video`
-  (`file` empty for none). Uploads go through wrangler: `npx wrangler
-  login` once on this computer.
+  (`file` empty for none). Uploads go through wrangler (`wrangler@4`, by
+  npx). Publishing checks the Cloudflare sign-in before building and, if
+  there's none or it's an account without the bucket, offers to sign in
+  then and there in the browser; `npm run publish-release -- login` does
+  only that.
 - **Caching.** Packages carry the version in their names and are cached for
   a year; `latest.json` for five minutes, so copies see a release within
   minutes of it going up. Never upload different files under a published

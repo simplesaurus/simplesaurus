@@ -35,18 +35,18 @@ Simplesaurus can already be packaged for Linux, macOS and Windows, but nothing i
 
 ## How it will be hosted
 
-**One address, fixed forever.** Installed copies have the address of `latest.json` built in when they are built, and checking a new address means every older copy stops finding updates. So the address must be on a domain we own, not a provider's: `https://simplesaurus.app/download/latest.json`. The packages sit in the same folder, as `npm run release` expects.
+**One address, fixed forever.** Installed copies have the address of `latest.json` built in when they are built, and checking a new address means every older copy stops finding updates. So the address must be on a domain we own, not a provider's: `https://download.simplesaurus.app/latest.json`. The packages sit in the same folder, as `npm run release` expects.
 
-[NEEDS INPUT: confirm <https://simplesaurus.app/download/> as the permanent address before the first release is built]
+Decided 29 November 2026: `download.simplesaurus.app`, a subdomain of its own rather than a `/download/` folder on the website. On Cloudflare (where the domain is registered) an R2 bucket attaches straight to a hostname, so nothing runs between a download and the files, and the website can move without installed copies noticing. A `/download/` folder on the website would need a Worker in front of the bucket for good.
 
 **Files behind it can move.** The repository is private, so its GitHub Releases can't be downloaded by the public. The files go on a static file host (a storage bucket with a CDN in front) under the simplesaurus.app domain. Because the address is ours, the host can be changed later by moving the files and pointing the domain elsewhere, without any installed copy noticing.
 
 The folder on the server (file names are examples):
 
 ```text
-simplesaurus.app/
-  install.sh               the Linux install script (a copy of download/install.sh)
-  download/
+simplesaurus.app/          the website (Cloudflare Pages)
+  install.sh               redirects to download.simplesaurus.app/install.sh
+download.simplesaurus.app/ the R2 bucket
     latest.json            the newest version, and a package for each system
     install.sh             written by npm run release
     Simplesaurus_1.0.0_amd64.AppImage    and its .sig

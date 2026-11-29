@@ -3,6 +3,8 @@
 //   npm run publish-release              pick the version, then build and upload it
 //   npm run publish-release -- status    what's published, built and waiting
 //   npm run publish-release -- --dry-run show every step without changing anything
+//   npm run publish-release -- login     sign in to Cloudflare and check the bucket
+//                                        (publishing does this itself when needed)
 //
 // Without a terminal (or to skip the questions): --version patch|minor|major|
 // x.y.z (or "this", the checkout's version) and --yes.
@@ -266,6 +268,36 @@ function setVersion(version) {
   run("npm", ["version", version, "--no-git-tag-version", "--allow-same-version"], { capture: true });
 }
 
+const wrangler = (...args) => spawnSync("npx", [...WRANGLER, ...args], { cwd: root, encoding: "utf8" });
+const signedIn = () => {
+  const w = wrangler("whoami");
+  return w.status === 0 && !/not authenticated|not logged in/i.test(w.stdout + w.stderr);
+};
+const seesBucket = () => wrangler("r2", "bucket", "info", config.bucket).status === 0;
+
+/** Sign in in the browser (wrangler login), then check it took. */
+async function signIn(question) {
+  if (!tty) fail("wrangler isn't signed in to Cloudflare: run npm run publish-release in a terminal once, to sign in");
+  if (!(await yes(question))) fail("stopped");
+  spawnSync("npx", [...WRANGLER, "login"], { cwd: root, stdio: "inherit" });
+  if (!signedIn()) fail("still not signed in to Cloudflare");
+}
+
+/** Signed in to Cloudflare, as an account that has the bucket. */
+async function ensureWrangler() {
+  say(dim("\nChecking the Cloudflare sign-in…"));
+  if (!signedIn()) await signIn("Wrangler isn't signed in to Cloudflare on this computer. Sign in now (opens your browser)?");
+  if (!seesBucket()) {
+    const who = (wrangler("whoami").stdout.match(/associated with the email (\S+)/) ?? [])[1];
+    say(red(`  The account signed in${who ? ` (${who})` : ""} has no R2 bucket called ${config.bucket}.`));
+    if (!tty) fail(`no bucket ${config.bucket} for this sign-in`);
+    wrangler("logout");
+    await signIn("Sign in as the account that owns simplesaurus.app?");
+    if (!seesBucket()) fail(`this account has no R2 bucket called ${config.bucket} either (bucket in scripts/publish.config.json)`);
+  }
+  say(green(`  Signed in, and ${config.bucket} is there.`));
+}
+
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
 // ---------------------------------------------------------------- main
@@ -273,6 +305,10 @@ const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file
 const live = await published();
 dashboard(live);
 if (argv[0] === "status") process.exit(0);
+if (argv[0] === "login") {
+  await ensureWrangler();
+  process.exit(0);
+}
 if (dry) say(blue("Dry run: nothing is changed, built or uploaded.\n"));
 
 if (!downloads) fail("set downloads in scripts/publish.config.json first (the address installed copies update from)");
@@ -346,14 +382,10 @@ say(bold("\nRelease notes (shown in the update notice):"));
 say(notes.split("\n").map((l) => `  ${l}`).join("\n"));
 if (!(await yes(`\n${doing.length} step(s) for ${v}. Go?`)) && !dry) fail("stopped");
 
-// Wrangler signed in, before the build's minutes go by.
-if (doing.some((s) => ["upload", "video", "site"].includes(s.id))) {
-  say(dim("\nChecking wrangler is signed in…"));
-  if (!dry) {
-    const who = spawnSync("npx", [...WRANGLER, "whoami"], { cwd: root, encoding: "utf8" });
-    if (who.status !== 0 || /not authenticated/i.test(who.stdout + who.stderr)) fail("wrangler isn't signed in: run `npx wrangler login` once, then again");
-  }
-}
+// Wrangler signed in, to the account with the bucket, before the build's
+// minutes go by. Signing in (once a computer, or when the sign-in has
+// expired) happens here, in the browser, so there's nothing to remember.
+if (doing.some((s) => ["upload", "video", "site"].includes(s.id)) && !dry) await ensureWrangler();
 
 let n = 0;
 const total = doing.length;
@@ -395,6 +427,10 @@ if (does("upload")) {
       put(name, local, "public, max-age=31536000, immutable");
     }
   }
+  // The install script (release.mjs writes it; it reads latest.json, so it
+  // can go up before it): no version in its name, so short-lived too.
+  const installScript = path.join(dir, "install.sh");
+  if (fs.existsSync(installScript) || dry) put("install.sh", installScript, "public, max-age=300");
   // Last, and short-lived, so copies see a new release within minutes.
   put("latest.json", manifestFile, "public, max-age=300");
   if (!dry) {
