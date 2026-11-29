@@ -93,12 +93,31 @@ export async function joinOrgDocument(path: string, current: Node, ended: () => 
       );
       if ((!synced || roomIsEmpty(conn)) && mayChange) await seed();
     }
+    // Dropped while the room was being filled or its document awaited (a
+    // slow sync is when a server is restarting): not a room joined. The
+    // caller tries again, as for any refused join.
+    if (conn.closed) throw new Error("The connection dropped.");
     joined = true;
     return conn;
   } catch (e) {
     conn.close();
     throw e;
   }
+}
+
+/** After joining a room: what this copy's text is merged with the room's
+ *  from, if anything. `ours` is this copy's text just before it took the
+ *  room's document, `shared` the room's, `left` the room's text when the
+ *  connection dropped (a rejoin), `filled` whether this app filled the room.
+ *  - "nothing": this app filled the room (the room's text is this copy's,
+ *    with whatever the sync before filling brought in: merging the text the
+ *    document opened with back in would undo a colleague's change), or the
+ *    two texts are the same.
+ *  - "left": what was typed while out, merged from the room's text then.
+ *  - "server": edits made offline, merged from what the server last had. */
+export function baseOnJoin(o: { filled: boolean; ours: string; shared: string; left: string | null }): "nothing" | "left" | "server" {
+  if (o.filled || o.shared === o.ours) return "nothing";
+  return o.left !== null ? "left" : "server";
 }
 
 /** A document open live in the organisation's `folder` was renamed from

@@ -17,6 +17,8 @@ vi.mock("../src/settings", () => ({ settings: { shareName: "Ann" } }));
 const room: { seed: boolean; empty?: boolean; filledBy?: number } = { seed: true };
 /** The last connection's control messages, to send it more. */
 let control: (c: unknown) => void = () => {};
+/** The last connection made. */
+let last: { closed: boolean };
 const paragraph = (d: Y.Doc, text: string) => {
   const p = new Y.XmlElement("paragraph");
   p.insert(0, [new Y.XmlText(text)]);
@@ -26,9 +28,11 @@ vi.mock("../src/collab", () => ({
   colourFor: () => "#000",
   ShareConnection: class {
     doc = new (Y as typeof import("yjs")).Doc();
+    closed = false;
     awareness = { setLocalStateField: () => {} };
     constructor(_url: string, onControl: (c: unknown) => void) {
       control = onControl;
+      last = this;
       // A room already filled holds a paragraph.
       if (!room.seed && room.empty !== true && room.filledBy === undefined) paragraph(this.doc, "The room's.");
       if (room.filledBy !== undefined) setTimeout(() => paragraph(this.doc, "The room's."), room.filledBy);
@@ -42,12 +46,33 @@ vi.mock("../src/collab", () => ({
   },
 }));
 
-import { REJOIN_MS, followRename, joinOrgDocument, roomIsEmpty, stayLive } from "../src/org-live";
+import { REJOIN_MS, baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive } from "../src/org-live";
 import { invoke } from "@tauri-apps/api/core";
 
 const schema = new Schema({ nodes: { doc: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {} } });
 const docOf = (text: string) => schema.node("doc", null, [schema.node("paragraph", null, [schema.text(text)])]);
 const roomText = (d: Y.Doc) => d.getXmlFragment("prosemirror").toString();
+
+describe("what a join merges this copy from", () => {
+  it("the one who filled the room merges nothing back: the sync before filling brought a colleague's change in, and the room is already that text", () => {
+    // Opened with "T0"; the sync before filling made the editor and the room "T1".
+    expect(baseOnJoin({ filled: true, ours: "T1", shared: "T1", left: null })).toBe("nothing");
+    // Even if the two texts differ in form, what filled the room is this copy.
+    expect(baseOnJoin({ filled: true, ours: "T1", shared: "T1\n", left: null })).toBe("nothing");
+  });
+
+  it("a copy that already says what the room says merges nothing", () => {
+    expect(baseOnJoin({ filled: false, ours: "Same.", shared: "Same.", left: null })).toBe("nothing");
+  });
+
+  it("a copy that differs from the room is merged from what the server last had", () => {
+    expect(baseOnJoin({ filled: false, ours: "Mine, offline.", shared: "The room's.", left: null })).toBe("server");
+  });
+
+  it("back after a dropped connection: merged from the room's text when it dropped", () => {
+    expect(baseOnJoin({ filled: false, ours: "Typed meanwhile.", shared: "The room's.", left: "When it dropped." })).toBe("left");
+  });
+});
 
 describe("filling an empty live room", () => {
   beforeEach(() => {
@@ -66,6 +91,18 @@ describe("filling an empty live room", () => {
     expect(steps).toEqual(["synced"]);
     expect(roomText(conn.doc)).toContain("What a colleague synced since.");
     expect(roomText(conn.doc)).not.toContain("What this computer had.");
+  });
+
+  it("a connection that drops while the room is being filled isn't taken for a room joined", async () => {
+    room.seed = true;
+    let conn: { closed: boolean } | undefined;
+    const joining = joinOrgDocument("plan.md", docOf("Mine."), () => {}, async () => {
+      // (The server restarted, or the network went, while the folder synced.)
+      last.closed = true;
+      return docOf("Synced.");
+    }).then((c) => (conn = c));
+    await expect(joining).rejects.toThrow();
+    expect(conn).toBeUndefined();
   });
 
   it("doesn't sync to join a room someone has already filled", async () => {

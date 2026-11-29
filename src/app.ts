@@ -40,7 +40,7 @@ import { fillIn } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
-import { followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
+import { baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
 import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
 import { grammar } from "./grammar";
 import guide from "./docs/guide.md?raw";
@@ -865,7 +865,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
         const now = saves.id;
         const once = first;
         first = false;
-        return now && crepe && inOrgFolder(now) ? joinOrgRoom(now, markdown, once, bindCollab, showPresence, dropped) : Promise.resolve(false);
+        return now && crepe && inOrgFolder(now) ? joinOrgRoom(now, once, bindCollab, showPresence, dropped) : Promise.resolve(false);
       },
       () => setStatus(orgLeft === null ? "Offline: editing your copy" : "Reconnecting to live editing…"),
     );
@@ -955,16 +955,18 @@ function asFile(text: string): string {
  *  offline (the file differs from what the server last had) are merged in;
  *  where they clash with someone's, theirs show as suggestions. Offline: the
  *  copy here is edited, and syncs when the server is back. `first`: the
- *  join as the document opens (`fileText` is what it opened with); later
- *  ones rejoin after a dropped or refused connection, merging what was typed
- *  meanwhile. True once in; `dropped` is called if the connection ends. */
-async function joinOrgRoom(id: string, fileText: string, first: boolean, bind: (c: ShareConnection) => void, presence: (c: ShareConnection) => void, dropped: () => void): Promise<boolean> {
+ *  join as the document opens; later ones rejoin after a dropped or refused
+ *  connection, merging what was typed meanwhile. True once in; `dropped` is
+ *  called if the connection ends. */
+async function joinOrgRoom(id: string, first: boolean, bind: (c: ShareConnection) => void, presence: (c: ShareConnection) => void, dropped: () => void): Promise<boolean> {
   const inner = id.slice(settings.org!.folder.length + 1);
   const editor = crepe;
   let conn: ShareConnection;
   // To fill an empty room: the folder synced first, and what that brought
   // merged into the editor (not reopened: the join is under way).
+  let filled = false;
   const fresh = async () => {
+    filled = true;
     await flush();
     await invoke("org_sync").catch(() => null);
     await saves.changedOnDisk();
@@ -1018,8 +1020,11 @@ async function joinOrgRoom(id: string, fileText: string, first: boolean, bind: (
     }
     return true;
   }
-  // What this copy says now (a rejoin: with what was typed while out).
-  const ours = first ? fileText : currentText();
+  // What this copy says now, just before it takes the room's document: on
+  // opening, the file's text and whatever a sync has merged into it since
+  // (not the text it opened with, which a sync before filling the room has
+  // already moved on from); on a rejoin, with what was typed while out.
+  const ours = currentText();
   const left = first ? null : orgLeft;
   orgLeft = null;
   orgLive = conn;
@@ -1030,8 +1035,11 @@ async function joinOrgRoom(id: string, fileText: string, first: boolean, bind: (
   const shared = currentText();
   // Merged from: the room's text when the connection dropped, or what the
   // server last had (as the file holds it, on opening).
-  let base = shared === ours ? null : left ?? (await invoke<string | null>("org_base", { path: inner }).catch(() => null));
-  if (base !== null && !first && left === null) base = asFile(base);
+  // (Which of them is decided in org-live.ts, `baseOnJoin`, and tested there.)
+  const from = baseOnJoin({ filled, ours, shared, left });
+  let base = from === "nothing" ? null : from === "left" ? left : await invoke<string | null>("org_base", { path: inner }).catch(() => null);
+  // The server's text is a file's; `ours` is the editor's writing of one.
+  if (base !== null && from === "server") base = asFile(base);
   if (base !== null && ours !== base) {
     const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: shared, path: id });
     replaceText(m.text);
