@@ -4,9 +4,8 @@
 //   npm run publish-release -- status    what's published, built and waiting
 //   npm run publish-release -- --dry-run show every step without changing anything
 //   npm run publish-release -- site      deploy only the website (site.dir)
-//   npm run publish-release -- windows   add the Windows installer to the published
-//   npm run publish-release -- macos     version, or the macOS app (both built on
-//                                        GitHub: see below)
+//   npm run publish-release -- builds    check Windows and macOS build from main
+//                                        (on GitHub) and sign; publishes nothing
 //
 // Publishing and deploying start by checking each repository is on main,
 // as on GitHub, with nothing uncommitted (offering to pull or push).
@@ -15,6 +14,12 @@
 //
 // Without a terminal (or to skip the questions): --version patch|minor|major|
 // x.y.z (or "this", the checkout's version) and --yes.
+//
+// One version for every system. A release has the Linux packages (built
+// here), the Windows installer and the macOS app for both processors (built
+// on GitHub, which has those systems), and nothing is uploaded until all of
+// them are there, so every copy, whatever it runs on, is offered the same
+// version at the same time.
 //
 // What it does, in order:
 //   1. Shows the versions: this checkout's, the published one (the live
@@ -25,27 +30,23 @@
 //   3. Raises the version in tauri.conf.json, package.json (and its lock)
 //      and Cargo.toml, and makes CHANGELOG.md's Unreleased section that
 //      version's, dated today.
-//   4. Builds and signs it (scripts/release.mjs), with that section as the
-//      release's notes.
-//   5. Uploads the packages and signatures to the R2 bucket, then
+//   4. Commits that and tags it vX.Y.Z, and pushes both to GitHub: the tag
+//      starts the Windows and macOS builds there (.github/workflows/).
+//   5. Builds and signs the Linux packages here (scripts/release.mjs), with
+//      the changelog section as the release's notes, while GitHub builds.
+//   6. Waits for GitHub's builds, downloads their packages, signs them
+//      here with the release key (it never goes to GitHub) and checks each
+//      signature against the key installed copies trust.
+//   7. Uploads every package and signature to the R2 bucket, then
 //      latest.json last, and reads latest.json back from the live address.
-//   6. Uploads the advert video if it changed, and deploys the website.
-//   7. Commits the version and changelog and tags it vX.Y.Z (on this
-//      computer: it never pushes).
+//   8. Uploads the advert video if it changed, and deploys the website.
 //
-// Windows and macOS. Their packages can only be built on those systems, so
-// GitHub builds them (.github/workflows/windows.yml and macos.yml: for a
-// pushed tag vX.Y.Z, or by hand from the Actions page). `windows` or
-// `macos` then, for the version that is published: downloads the packages
-// (gh), signs them here with the release key (the key never goes to
-// GitHub), uploads them and their signatures, adds them to the live
-// latest.json, so installed copies update to them, and writes windows.json
-// or macos.json, which the website (and, for macOS, install.sh) reads.
-// --run <id> takes a particular Actions run; otherwise the newest that
-// succeeded for the tag, or failing that the newest that succeeded.
+// If a build on GitHub fails, nothing has been uploaded: fix it, push, and
+// run this again (Finish publishing), which offers to move the tag to the
+// fix and builds every system again from it.
 //
-// A run that stopped part way (a failed upload) can be run again: a version
-// that is in the changelog and built but not published is offered as
+// A run that stopped part way (a failed build or upload) can be run again:
+// a version that is in the changelog but not published is offered as
 // "Finish publishing".
 //
 // Settings are in scripts/publish.config.json:
@@ -400,134 +401,143 @@ const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file
 
 // ------------------------------------------- Windows and macOS (built on GitHub)
 
-/** The systems GitHub builds for: its workflow, the artifacts a run leaves
- *  (each one package, for one `platforms` key of latest.json), and the file
- *  beside latest.json that names the newest packages for that system. */
+/** The systems GitHub builds for: its workflow, and the artifacts a run
+ *  leaves (each one package, for one `platforms` key of latest.json). */
 const BUILT = {
   windows: {
     name: "Windows",
     workflow: "windows.yml",
-    title: "Windows installer",
-    artifacts: [{ artifact: "windows-installer", platform: "windows-x86_64", ends: "-setup.exe" }],
-    json: "windows.json",
+    artifacts: [{ artifact: "windows-installer", platform: "windows-x86_64", ends: "_x64-setup.exe" }],
   },
   macos: {
     name: "macOS",
     workflow: "macos.yml",
-    title: "macOS app",
     artifacts: [
       { artifact: "macos-aarch64", platform: "darwin-aarch64", ends: "_aarch64.app.tar.gz" },
       { artifact: "macos-x86_64", platform: "darwin-x86_64", ends: "_x86_64.app.tar.gz" },
     ],
-    json: "macos.json",
-    // People install it with install.sh, which must know about macOS.
-    installScript: true,
   },
 };
+/** Every package a version has: a release goes out with all of them or not at all. */
+const EVERY_PLATFORM = ["linux-x86_64-appimage", "linux-x86_64-deb", ...Object.values(BUILT).flatMap((b) => b.artifacts.map((a) => a.platform))];
 
-/** Add the packages GitHub built for `system` to the published version. */
-async function publishBuilt(live, system) {
-  const sys = BUILT[system];
-  if (!downloads) fail("set downloads in scripts/publish.config.json first");
-  if (!live || live.error) fail(`nothing is published at ${latestUrl} yet${live?.error ? ` (${live.error})` : ""}: publish a version first`);
-  const v = live.version;
-  if (dry) say(blue("Dry run: nothing is downloaded, signed or uploaded.\n"));
-  const gh = (...args) => spawnSync("gh", args, { cwd: root, encoding: "utf8" });
-  if (gh("auth", "status").status !== 0) fail("gh isn't signed in to GitHub (gh auth login): the packages are downloaded with it");
+const gh = (...args) => spawnSync("gh", args, { cwd: root, encoding: "utf8" });
+const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // Which build: the one asked for, the tag's, or the newest that succeeded.
-  let runId = opt("run");
-  if (!runId) {
-    const list = gh("run", "list", "--workflow", sys.workflow, "--status", "success", "--limit", "30", "--json", "databaseId,headBranch,headSha,createdAt");
-    if (list.status !== 0 && /not found on the default branch/.test(list.stderr)) fail(`GitHub doesn't have the ${sys.name} build yet: push .github/workflows/${sys.workflow} to main, then run "${sys.title}" from the repository's Actions page`);
-    if (list.status !== 0) fail(`couldn't list the ${sys.name} builds: ${list.stderr.trim()}`);
-    const runs = JSON.parse(list.stdout);
-    const pick = runs.find((r) => r.headBranch === `v${v}`) ?? runs[0];
-    if (!pick) fail(`GitHub has no finished ${sys.name} build. Push the tag (git push origin v${v}) or run "${sys.title}" from the repository's Actions page, wait for it, and run this again.`);
-    runId = String(pick.databaseId);
-    say(`${sys.name} build ${bold(runId)} ${dim(`of ${pick.headBranch} at ${pick.headSha.slice(0, 7)}, ${pick.createdAt.slice(0, 10)}`)}`);
+/** GitHub's run of `workflow` for the commit `sha`: the newest one. */
+function runFor(workflow, sha) {
+  const list = gh("run", "list", "--workflow", workflow, "--commit", sha, "--limit", "10", "--json", "databaseId,status,conclusion,url,createdAt");
+  if (list.status !== 0 && /not found on the default branch/.test(list.stderr)) fail(`GitHub doesn't have .github/workflows/${workflow} on main yet: push it first`);
+  if (list.status !== 0) fail(`couldn't list the ${workflow} builds: ${list.stderr.trim()}`);
+  return JSON.parse(list.stdout).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+}
+
+/** Start `workflow` for the tag (when its push didn't, or its packages have gone) and return the run. */
+async function startRun(workflow, tag, sha, after) {
+  const r = gh("workflow", "run", workflow, "--ref", tag);
+  if (r.status !== 0) fail(`couldn't start ${workflow} for ${tag}: ${r.stderr.trim()}`);
+  for (let i = 0; i < 30; i++) {
+    await sleep(3000);
+    const found = runFor(workflow, sha);
+    if (found && found.databaseId !== after) return found;
   }
+  fail(`started ${workflow} for ${tag}, but GitHub shows no run: look at the repository's Actions page`);
+}
 
-  const total = 4;
-  let n = 0;
-  step(++n, total, `Download the ${sys.name} build`);
-  const dir = at("release", v, system);
-  if (!dry) fs.rmSync(dir, { recursive: true, force: true });
-  const packages = [];
-  for (const a of sys.artifacts) {
-    run("gh", ["run", "download", runId, "--name", a.artifact, "--dir", dir]);
-    const name = dry ? `Simplesaurus_${v}${a.ends.startsWith("_") ? "" : "_x64"}${a.ends}` : fs.readdirSync(dir).find((f) => f.endsWith(a.ends));
-    if (!name) fail(`build ${runId} has no ${a.artifact} (the artifact may have expired: run the workflow again)`);
-    // Copies only update to the version latest.json names, so it must be this one.
-    if (!name.includes(`_${v}_`)) fail(`${name} isn't version ${v}, the published one: build ${runId} was made from another version (pass --run <id> for the right build)`);
-    packages.push({ ...a, name, file: path.join(dir, name) });
+/** The Windows and macOS packages for version `v`, from GitHub's builds of
+ *  its tag: waited for, downloaded into release/<v>/, signed here with the
+ *  release key (it never goes to GitHub), checked against the key installed
+ *  copies trust, and added to release/<v>/latest.json beside the Linux ones. */
+async function gatherBuilt(v, { ref = `v${v}`, dir = at("release", v), sha, check = false } = {}) {
+  const tag = ref;
+  if (dry) {
+    for (const sys of Object.values(BUILT)) say(dim(`  wait for GitHub's ${sys.name} build of ${tag}, download ${sys.artifacts.map((a) => `Simplesaurus_${v}${a.ends}`).join(" and ")}, sign and check`));
+    return;
   }
-
-  step(++n, total, "Sign with the release key");
+  if (gh("auth", "status").status !== 0) fail("gh isn't signed in to GitHub (gh auth login): the Windows and macOS packages are downloaded with it");
+  sha ??= git("rev-list", "-n", "1", tag);
+  // Both started (the tag's push starts them) before either is waited for.
+  const runs = {};
+  for (const [id, sys] of Object.entries(BUILT)) {
+    let r = runFor(sys.workflow, sha);
+    for (let i = 0; !r && i < 10; i++) {
+      await sleep(3000); // a push's runs take a moment to show
+      r = runFor(sys.workflow, sha);
+    }
+    if (!r) {
+      say(dim(`  No ${sys.name} build of ${tag} on GitHub: starting one.`));
+      r = await startRun(sys.workflow, tag, sha, null);
+    }
+    runs[id] = r;
+  }
+  // (`check`: only that every package builds and signs; no latest.json.)
+  const manifestFile = path.join(dir, "latest.json");
+  const manifest = check ? { platforms: {} } : JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+  fs.mkdirSync(dir, { recursive: true });
+  const pubkey = JSON.parse(fs.readFileSync(at("src-tauri/tauri.conf.json"), "utf8")).plugins.updater.pubkey;
   const env = { ...process.env };
   const keyArgs = [];
   if (!env.TAURI_SIGNING_PRIVATE_KEY) {
     const key = path.join(os.homedir(), ".tauri/simplesaurus-updater.key");
-    if (!dry && !fs.existsSync(key)) fail(`no signing key: set TAURI_SIGNING_PRIVATE_KEY or put it at ${key}`);
+    if (!fs.existsSync(key)) fail(`no signing key: set TAURI_SIGNING_PRIVATE_KEY or put it at ${key}`);
     keyArgs.push("--private-key-path", key);
   }
   env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ??= "";
-  const pubkey = JSON.parse(fs.readFileSync(at("src-tauri/tauri.conf.json"), "utf8")).plugins.updater.pubkey;
-  for (const p of packages) {
-    if (!dry) fs.rmSync(`${p.file}.sig`, { force: true });
-    run("npx", ["tauri", "signer", "sign", ...keyArgs, p.file], { env });
-    if (dry) continue;
-    if (!fs.existsSync(`${p.file}.sig`)) fail(`${p.name} wasn't signed`);
-    // Checked as an installed copy will check it: a signature that doesn't
-    // match the key built into the app must never reach latest.json.
-    if (!signedBy(p.file, fs.readFileSync(`${p.file}.sig`, "utf8"), pubkey)) fail(`${p.name}'s signature doesn't match the release key in tauri.conf.json: the key on this computer isn't the one installed copies trust`);
-  }
-  if (!dry) say(green("  The signatures match the key installed copies trust."));
 
-  step(++n, total, "Upload");
-  await ensureWranglerUnlessDry();
-  for (const p of packages) {
-    put(p.name, p.file, "public, max-age=31536000, immutable");
-    put(`${p.name}.sig`, `${p.file}.sig`, "public, max-age=31536000, immutable");
+  for (const [id, sys] of Object.entries(BUILT)) {
+    let r = runs[id];
+    for (let attempt = 0; ; attempt++) {
+      say(`\n${bold(sys.name)} ${dim(r.url)}`);
+      if (r.status !== "completed") {
+        say(dim("  Waiting for GitHub to finish building it…"));
+        spawnSync("gh", ["run", "watch", String(r.databaseId), "--interval", "20"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+        r = runFor(sys.workflow, sha);
+      }
+      if (r.conclusion !== "success") {
+        if (check) fail(`GitHub's ${sys.name} build of ${tag} ${r.conclusion ?? "didn't finish"}: ${r.url}`);
+        fail(`GitHub's ${sys.name} build of ${tag} ${r.conclusion ?? "didn't finish"}: ${r.url}\n  Nothing has been uploaded, so no copy has seen ${v}. If it was a passing fault, run it again there (Re-run jobs) and then this. If the code needs a fix, commit and push it, then run this and choose Finish publishing: it offers to move ${tag} to the fix.`);
+      }
+      // Fresh copies each time: an older run's package must not be taken for this one's.
+      const got = [];
+      let missing = false;
+      for (const a of sys.artifacts) {
+        const into = path.join(dir, `.${a.artifact}`);
+        fs.rmSync(into, { recursive: true, force: true });
+        if (gh("run", "download", String(r.databaseId), "--name", a.artifact, "--dir", into).status !== 0) {
+          missing = true;
+          break;
+        }
+        const name = fs.readdirSync(into).find((f) => f.endsWith(a.ends));
+        if (!name) fail(`${sys.name} build ${r.databaseId} has no ${a.ends} package`);
+        if (name !== `Simplesaurus_${v}${a.ends}`) fail(`${name} isn't version ${v}: build ${r.databaseId} was made from another version`);
+        got.push({ ...a, name, from: path.join(into, name), into });
+      }
+      if (missing) {
+        // Packages are kept 30 days: built again from the same tag.
+        if (attempt) fail(`couldn't download the ${sys.name} packages from ${r.url}`);
+        say(dim(`  Its packages have gone from GitHub (they are kept 30 days): building ${tag} again.`));
+        r = await startRun(sys.workflow, tag, sha, r.databaseId);
+        continue;
+      }
+      for (const p of got) {
+        const file = path.join(dir, p.name);
+        fs.renameSync(p.from, file);
+        fs.rmSync(p.into, { recursive: true, force: true });
+        fs.rmSync(`${file}.sig`, { force: true });
+        run("npx", ["tauri", "signer", "sign", ...keyArgs, file], { env });
+        if (!fs.existsSync(`${file}.sig`)) fail(`${p.name} wasn't signed`);
+        // Checked as an installed copy will check it: a signature that doesn't
+        // match the key built into the app must never reach latest.json.
+        if (!signedBy(file, fs.readFileSync(`${file}.sig`, "utf8"), pubkey)) fail(`${p.name}'s signature doesn't match the release key in tauri.conf.json: the key on this computer isn't the one installed copies trust`);
+        manifest.platforms[p.platform] = { signature: fs.readFileSync(`${file}.sig`, "utf8").trim(), url: `${downloads}/${encodeURIComponent(p.name)}` };
+        say(green(`  ${p.name}: signed, and the signature matches the key installed copies trust.`));
+      }
+      break;
+    }
   }
-
-  step(++n, total, "Tell installed copies and the website");
-  const urlOf = (p) => `${downloads}/${encodeURIComponent(p.name)}`;
-  const manifestFile = at("release", v, "latest.json");
-  const jsonFile = path.join(dir, sys.json);
-  if (!dry) {
-    // The live file again: a new version may have gone out meanwhile.
-    const now = await published();
-    if (now?.version !== v) fail(`${latestUrl} now says ${now?.version ?? now?.error ?? "nothing"}, not ${v}: run this again for that version`);
-    const added = Object.fromEntries(packages.map((p) => [p.platform, { signature: fs.readFileSync(`${p.file}.sig`, "utf8").trim(), url: urlOf(p) }]));
-    now.platforms = { ...now.platforms, ...added };
-    fs.writeFileSync(manifestFile, JSON.stringify(now, null, 2) + "\n");
-    // In latest.json's shape, so whatever reads one reads the other.
-    const own = { version: v, pub_date: new Date().toISOString(), platforms: Object.fromEntries(packages.map((p) => [p.platform, { url: urlOf(p) }])) };
-    fs.writeFileSync(jsonFile, JSON.stringify(own, null, 2) + "\n");
-  }
-  if (sys.installScript) {
-    const script = path.join(dir, "install.sh");
-    if (!dry) fs.writeFileSync(script, fs.readFileSync(at("scripts/install.sh"), "utf8").replace("@LATEST_URL@", latestUrl), { mode: 0o755 });
-    put("install.sh", script, "public, max-age=300");
-  }
-  // The website and the install script read this: it outlasts a later
-  // version that has no package for this system yet.
-  put(sys.json, jsonFile, "public, max-age=300");
-  put("latest.json", manifestFile, "public, max-age=300");
-  if (!dry) {
-    const back = await published();
-    const missing = packages.filter((p) => !back?.platforms?.[p.platform]);
-    if (missing.length) fail(`uploaded, but ${latestUrl} doesn't list ${missing.map((p) => p.platform).join(", ")}`);
-    const r = record();
-    r.versions[v] = { ...r.versions[v], [system]: { published: new Date().toISOString(), files: packages.map((p) => p.name), run: runId } };
-    saveRecord(r);
-  }
-  say(green(bold(`\n${dry ? "Dry run done" : `Simplesaurus ${v} for ${sys.name} is out`}.`)));
-  if (!dry) for (const p of packages) say(`  ${urlOf(p)}`);
+  if (!check) fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
 }
-
-const ensureWranglerUnlessDry = async () => dry || (await ensureWrangler());
 
 /** Whether `sig` (a Tauri .sig: a minisign signature, in base64) is `file`
  *  signed by `pubkey` (tauri.conf.json's, a minisign public key in base64).
@@ -547,11 +557,10 @@ function signedBy(file, sig, pubkey) {
 
 // Publishing and deploying start from main as it is on GitHub: checked (and
 // pulled, if need be) before the summary, which a pull can change.
-// (`windows` and `macos` build nothing here: their packages were built on
-// GitHub, from a commit there.)
-if (argv[0] !== "status" && argv[0] !== "login" && !["windows", "macos"].includes(argv[0])) {
+if (argv[0] !== "status" && argv[0] !== "login") {
   if (argv[0] !== "site") await upToDateMain(root, "app repository", RELEASE_FILES);
-  const site = config.site?.dir && siteRepo();
+  // (`builds` publishes nothing, so the website's repository doesn't matter to it.)
+  const site = argv[0] !== "builds" && config.site?.dir && siteRepo();
   if (site) await upToDateMain(site, "website repository");
 }
 const live = await published();
@@ -568,8 +577,14 @@ if (argv[0] === "site") {
   say(green(bold(`\n${dry ? "Dry run done" : "The website is deployed"}.`)));
   process.exit(0);
 }
-if (argv[0] in BUILT) {
-  await publishBuilt(live, argv[0]);
+if (argv[0] === "builds") {
+  // Does every system still build? GitHub's Windows and macOS builds of
+  // main as it is there, fetched, signed and checked; nothing is published.
+  const v = checkoutVersion();
+  const dir = at("release", "builds-check");
+  if (!dry) fs.rmSync(dir, { recursive: true, force: true });
+  await gatherBuilt(v, { ref: "main", sha: git("rev-parse", "HEAD"), dir, check: true });
+  say(green(bold(`\n${dry ? "Dry run done" : `Windows and macOS build from main (${git("rev-parse", "--short", "HEAD")}), and their packages sign. They are in release/builds-check/, to try on those systems.`}`)));
   process.exit(0);
 }
 if (dry) say(blue("Dry run: nothing is changed, built or uploaded.\n"));
@@ -620,20 +635,41 @@ const v = target.version;
 if (liveVersion && compareVersions(v, liveVersion) <= 0) fail(`${v} isn't newer than the published ${liveVersion}: installed copies would never take it`);
 
 // Which steps.
-const isBuilt = built().includes(v) && !target.fresh;
+const tag = `v${v}`;
+const manifestOf = () => (fs.existsSync(at("release", v, "latest.json")) ? JSON.parse(fs.readFileSync(at("release", v, "latest.json"), "utf8")) : null);
+const lacking = () => EVERY_PLATFORM.filter((p) => !manifestOf()?.platforms?.[p]);
+const tagged = tags().includes(tag);
+const head = git("rev-parse", "HEAD");
+// A tag that isn't at main's newest commit: main has had a fix since (a
+// build failed on GitHub). Nothing of this version is out, so the tag can
+// move, and every system is built again from the same commit.
+let retag = false;
+if (!target.fresh && tagged && git("rev-list", "-n", "1", tag) !== head) {
+  say(`${bold(tag)} is at ${git("rev-list", "-n", "1", tag).slice(0, 7)}, and main has moved on to ${head.slice(0, 7)}.`);
+  retag = dry || flag("yes") || (await yes(`Move ${tag} to main as it is now, and build every system again from it?`));
+  if (!retag) say(dim(`  Keeping ${tag} where it is: its packages are what gets published.`));
+}
+const onGitHub = !retag && !target.fresh && tagged && (() => {
+  const remote = spawnSync("git", ["ls-remote", "--tags", "origin", tag], { cwd: root, encoding: "utf8" });
+  return remote.status === 0 && remote.stdout.includes(git("rev-parse", tag));
+})();
+const isBuilt = built().includes(v) && !target.fresh && !retag;
+const gathered = isBuilt && !lacking().some((p) => !p.startsWith("linux-"));
 const video = config.video?.file ? path.resolve(root, config.video.file) : "";
 const videoKey = `media/${config.video?.name || "advert.mp4"}`;
 const videoChanged = video && fs.existsSync(video) && record().media?.[videoKey] !== sha256(video);
 const site = config.site?.dir ? path.resolve(root, config.site.dir) : "";
 const steps = [
   ...(target.fresh ? [{ id: "version", label: `Set the version to ${v} and date the changelog`, on: true, locked: true }] : []),
-  { id: "build", label: isBuilt ? `Build ${v} again` : `Build and sign ${v}`, detail: isBuilt ? "it's built already, in release/" : "a few minutes", on: !isBuilt, locked: !isBuilt },
-  { id: "upload", label: "Upload the packages, then latest.json", detail: `to ${config.bucket}, served at ${downloads}`, on: true },
+  ...(target.fresh || !tagged || retag ? [{ id: "commit", label: retag ? `Move ${tag} to main` : `Commit and tag ${tag}`, on: true, locked: true }] : []),
+  ...(!onGitHub ? [{ id: "push", label: `Push main and ${tag} to GitHub`, detail: "starts the Windows and macOS builds there", on: true, locked: true }] : []),
+  { id: "build", label: isBuilt ? `Build the Linux packages again` : `Build and sign the Linux packages`, detail: isBuilt ? "they're built already, in release/" : "a few minutes, while GitHub builds the others", on: !isBuilt, locked: !isBuilt },
+  { id: "gather", label: gathered ? "Fetch the Windows and macOS packages again" : "Fetch and sign the Windows and macOS packages", detail: gathered ? "they're here already, in release/" : "waits for GitHub's builds", on: !gathered, locked: !gathered },
+  { id: "upload", label: "Upload every package, then latest.json", detail: `to ${config.bucket}, served at ${downloads}`, on: true },
   ...(video
     ? [{ id: "video", label: `Upload the advert (${path.basename(video)})`, detail: !fs.existsSync(video) ? "the file isn't there" : videoChanged ? "it changed" : "unchanged since the last upload", on: !!videoChanged, locked: !fs.existsSync(video) }]
     : []),
   ...(site ? [{ id: "site", label: "Deploy the website", detail: `${path.relative(root, site)} to Pages project ${config.site.project}`, on: fs.existsSync(site) }] : []),
-  { id: "commit", label: `Commit and tag v${v}`, detail: "on this computer; nothing is pushed", on: target.fresh || !tags().includes(`v${v}`) },
 ];
 say();
 if (tty && !flag("yes")) await tick(`Publishing Simplesaurus ${v}:`, steps);
@@ -661,11 +697,36 @@ if (does("version")) {
   say(dim(`  CHANGELOG.md: Unreleased → ${v} (${today})`));
 }
 
+if (does("commit")) {
+  step(++n, total, retag ? `Move ${tag} to main` : `Commit and tag ${tag}`);
+  const changed = RELEASE_FILES.filter(
+    (f) => dry || execFileSync("git", ["status", "--porcelain", "--", f], { cwd: root, encoding: "utf8" }).trim(),
+  );
+  if (changed.length) {
+    run("git", ["add", "--", ...changed]);
+    run("git", ["commit", "-m", `Simplesaurus ${v}.\n\n${notes}`]);
+  }
+  run("git", ["tag", "-a", ...(retag ? ["-f"] : []), tag, "-m", `Simplesaurus ${v}`]);
+}
+
+if (does("push")) {
+  step(++n, total, `Push main and ${tag} to GitHub`);
+  run("git", ["push", "origin", "main"]);
+  // A moved tag replaces the one GitHub has (nothing of this version is out).
+  run("git", ["push", ...(retag ? ["--force"] : []), "origin", tag]);
+}
+
 if (does("build")) {
-  step(++n, total, `Build and sign ${v}`);
+  step(++n, total, `Build and sign the Linux packages`);
   run("node", ["scripts/release.mjs", "--notes", notes, ...(built().includes(v) ? ["--again"] : [])], {
     env: { ...process.env, SIMPLESAURUS_UPDATE_URL: latestUrl },
   });
+}
+
+// (A Linux build writes latest.json afresh, so the others are added again.)
+if (does("gather") || does("build")) {
+  step(++n, total + (does("gather") ? 0 : 1), "The Windows and macOS packages");
+  await gatherBuilt(v);
 }
 
 if (does("upload")) {
@@ -675,6 +736,8 @@ if (does("upload")) {
   if (!dry && !fs.existsSync(manifestFile)) fail(`release/${v}/latest.json isn't there: build it first`);
   const manifest = dry && !fs.existsSync(manifestFile) ? { version: v, platforms: {} } : JSON.parse(fs.readFileSync(manifestFile, "utf8"));
   if (manifest.version !== v) fail(`release/${v}/latest.json is for ${manifest.version}`);
+  // Every system or none: a copy on any of them is offered this version.
+  if (!dry && lacking().length) fail(`${v} has no package for ${lacking().join(", ")}: nothing is uploaded until every system's is built (run this again and leave the build steps on)`);
   if (dry && !fs.existsSync(manifestFile)) say(dim(`  (not built yet, so the packages latest.json will name aren't listed)`));
   // Every package latest.json names must be where it says, beside it.
   const files = new Set();
@@ -720,18 +783,6 @@ if (does("site")) {
   deploySite();
 }
 
-if (does("commit")) {
-  step(++n, total, `Commit and tag v${v}`);
-  const changed = RELEASE_FILES.filter(
-    (f) => dry || execFileSync("git", ["status", "--porcelain", "--", f], { cwd: root, encoding: "utf8" }).trim(),
-  );
-  if (changed.length) {
-    run("git", ["add", "--", ...changed]);
-    run("git", ["commit", "-m", `Simplesaurus ${v}.\n\n${notes}`]);
-  }
-  if (!tags().includes(`v${v}`)) run("git", ["tag", "-a", `v${v}`, "-m", `Simplesaurus ${v}`]);
-}
-
 say(green(bold(`\n${dry ? "Dry run done" : `Simplesaurus ${v} is out`}.`)));
 if (!dry && does("upload")) say(`Installed copies see it at their next daily check, or with Settings → Updates → Check now.`);
-if (!dry && does("commit")) say(`The commit and tag are on this computer only. Share them with: ${bold("git push --follow-tags")}`);
+if (!dry && does("upload")) say(`Linux, Windows and macOS are all on ${v}.`);

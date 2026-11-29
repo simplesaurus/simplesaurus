@@ -12,17 +12,20 @@ Updates has Check now. The code is in `src-tauri/src/updates.rs` and
 npm run publish-release              # pick the version, then build and upload it
 npm run publish-release -- status    # what's published, built and waiting
 npm run publish-release -- --dry-run # every step, without changing anything
+npm run publish-release -- builds    # do Windows and macOS still build? (publishes nothing)
 ```
 
 `scripts/publish.mjs` shows the versions (this checkout's, the published
 `latest.json`'s, those built in `release/`, the git tags) and the changes
 under **Unreleased** in `CHANGELOG.md`, asks for the next version (patch,
 minor or major) and which steps to run, then: raises the version in every
-file that has it, dates the changelog, builds and signs (the steps below),
-uploads the packages to the R2 bucket and `latest.json` last, reads
+file that has it, dates the changelog, commits and tags `vX.Y.Z` and pushes
+both (GitHub then builds Windows and macOS), builds and signs the Linux
+packages here (the steps below), fetches and signs GitHub's packages,
+uploads everything to the R2 bucket and `latest.json` last, reads
 `latest.json` back from the live address, uploads the advert video if it
-changed, deploys the website, and commits and tags `vX.Y.Z` (never pushes).
-A run that stopped part way offers **Finish publishing** next time.
+changed, and deploys the website. A run that stopped part way offers
+**Finish publishing** next time.
 
 - **From main, as on GitHub.** Publishing (and `-- site`) first checks the
   app repository, and the website's (the media repository, `site.dir`), are
@@ -59,76 +62,51 @@ A run that stopped part way offers **Finish publishing** next time.
 - `release/published.json` (not committed) records what was uploaded, and
   the advert's hash, so an unchanged video isn't sent again.
 
-## Windows
+## Every system at once
 
-Windows packages can only be built on Windows, so GitHub builds the
-installer and this computer signs and publishes it:
+A release is one version for Linux, Windows and macOS: `publish-release`
+uploads nothing until it has every package, so a copy on any system is
+offered the same version at the same time. `latest.json` then lists
+`linux-x86_64-appimage`, `linux-x86_64-deb`, `windows-x86_64`,
+`darwin-aarch64` and `darwin-x86_64`.
 
-```sh
-git push --follow-tags               # the release commit and its tag vX.Y.Z
-# wait for "Windows installer" to finish (the repository's Actions page)
-npm run publish-release -- windows   # add it to the published version
-```
-
-- **The build** is `.github/workflows/windows.yml`: for a pushed tag `v*`,
-  or run by hand from the Actions page for any branch or tag. It builds the
-  NSIS installer (`Simplesaurus_X.Y.Z_x64-setup.exe`) with the update
-  address from `scripts/publish.config.json` built in, and keeps it as the
-  run's `windows-installer` artifact for 30 days. It holds no secrets.
-- **`-- windows`** takes the version `latest.json` names. It downloads the
-  installer with `gh` (the build for that version's tag, else the newest
-  that succeeded; `--run <id>` for a particular one), refuses one whose
-  name carries another version, signs it with the release key on this
-  computer, checks the signature against the public key in
-  `tauri.conf.json`, uploads the installer and its `.sig`, and then adds
-  `windows-x86_64` to the live `latest.json`, leaving the other systems'
-  entries as they are. `--dry-run` shows the steps.
-- **`windows.json`** goes up beside `latest.json`: the newest Windows
-  installer's version and address. The website's Windows button reads it,
-  so the button keeps working while a newer version has only its Linux
-  packages.
-- **Between the two steps** `latest.json` has no Windows entry for the new
-  version. Windows copies then find nothing to update to (not an error) and
-  see the version once `-- windows` has run.
-- **Not signed for Windows yet.** The installer has the updater's signature
-  but no Authenticode one, so SmartScreen warns on first install (More
-  info → Run anyway), and Windows 11's Smart App Control blocks it. The
-  website says so beside the button. Signing it needs a certificate
-  (the hosting plan: Azure Artifact Signing).
-- It installs for the current user, without an administrator password, and
-  an update runs the new installer with a small progress window.
-
-## macOS
-
-The same two steps as Windows, with `macos` for `windows`:
-
-```sh
-git push --follow-tags               # the release commit and its tag vX.Y.Z
-# wait for "macOS app" to finish (the repository's Actions page)
-npm run publish-release -- macos     # add it to the published version
-```
-
-- **The build** is `.github/workflows/macos.yml`: one job for Apple silicon
-  and one for Intel, each leaving `Simplesaurus_X.Y.Z_<arch>.app.tar.gz`
-  (the app, packed as the updater takes it) as the artifact `macos-<arch>`.
-  No .dmg is made: nothing installs from one. It holds no secrets.
-- **`-- macos`** does for both packages what `-- windows` does for the
-  installer, adding `darwin-aarch64` and `darwin-x86_64` to the live
-  `latest.json`. It also writes `macos.json` (the newest version with a
-  macOS app, in `latest.json`'s form) and uploads `install.sh` from this
-  checkout, since that script is how a Mac gets its first copy.
-- **Installing** is the Linux command: `curl -fsSL <address>/install.sh |
-  sh`. On a Mac the script reads `macos.json`, downloads the package for
-  the Mac's processor, and puts `Simplesaurus.app` in `/Applications`
+- **Linux is built here; Windows and macOS on GitHub**, which has those
+  systems: `.github/workflows/windows.yml` (the NSIS installer,
+  `Simplesaurus_X.Y.Z_x64-setup.exe`) and `macos.yml` (the app for Apple
+  silicon and for Intel, `Simplesaurus_X.Y.Z_<arch>.app.tar.gz`, packed as
+  the updater takes it; no .dmg). Both run for a pushed tag `v*`, or by
+  hand from the Actions page, hold no secrets, and keep their packages for
+  30 days.
+- **So publishing pushes.** After the version commit it tags `vX.Y.Z` and
+  pushes `main` and the tag, which starts GitHub's builds; the Linux build
+  runs here meanwhile. It then waits for GitHub, downloads the packages
+  (`gh`), signs each with the release key on this computer, checks the
+  signature against the public key in `tauri.conf.json`, and adds them to
+  `release/X.Y.Z/latest.json`.
+- **If a build on GitHub fails**, publishing stops with its address, and
+  nothing has been uploaded. A passing fault: Re-run jobs there, then
+  `publish-release` again (**Finish publishing**). A real fault: fix it,
+  commit and push, then **Finish publishing**, which offers to move the tag
+  to the fix and builds every system again from that commit.
+- **Installing on a Mac** is the Linux command, `curl -fsSL
+  <address>/install.sh | sh`: it downloads the package for the Mac's
+  processor and puts `Simplesaurus.app` in `/Applications`
   (`~/Applications` if that can't be written), replacing an older copy. It
-  refuses while Simplesaurus is open. `--uninstall` removes the app.
-- **Not signed with Apple.** The app has an ad-hoc signature (Apple silicon
-  runs nothing without one) but no Developer ID and no notarisation. A
-  copy downloaded in a browser is marked as from the Internet and macOS
-  refuses to open it; one fetched by `curl` isn't marked, which is why the
-  script is the only way offered. The app's own updates aren't marked
-  either. A Homebrew cask, or a .dmg on the website, needs the Apple
-  Developer Program ($99 a year) and notarisation first.
+  refuses while Simplesaurus is open; `--uninstall` removes the app.
+- **Installing on Windows** is the installer, from the website's button. It
+  installs for the current user, without an administrator password; an
+  update runs the new installer with a small progress window.
+- **Not signed with Apple or Microsoft yet.** Every package has the
+  updater's signature, but:
+  - macOS: an ad-hoc signature only (Apple silicon runs nothing without
+    one), no Developer ID, no notarisation. A copy downloaded in a browser
+    is marked as from the Internet and macOS refuses it; one fetched by
+    `curl` isn't marked, which is why the script is the only way offered.
+    A Homebrew cask, or a .dmg on the website, needs the Apple Developer
+    Program ($99 a year) and notarisation first.
+  - Windows: no Authenticode signature, so SmartScreen warns on first
+    install (More info → Run anyway) and Windows 11's Smart App Control
+    blocks it. The website says so beside the button.
 
 ## Steps by hand
 

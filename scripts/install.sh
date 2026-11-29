@@ -20,9 +20,6 @@
 #   --deb         the .deb (needs apt)
 #   --uninstall   remove the AppImage, or the Mac app, this script installed
 #
-# On a Mac it reads macos.json, beside latest.json: the newest version that
-# has a macOS app (`npm run publish-release -- macos` writes it).
-#
 # `npm run release` writes this file into the release folder with the
 # address of latest.json filled in. SIMPLESAURUS_LATEST names another.
 
@@ -45,7 +42,7 @@ for arg in "$@"; do
     --appimage) kind=appimage ;;
     --deb) kind=deb ;;
     --uninstall) kind=uninstall ;;
-    -h|--help) sed -n '2,24p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unknown option $arg (try --help)" ;;
   esac
 done
@@ -99,12 +96,7 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-# A Mac reads macos.json: the newest version with a macOS app, in the same form.
-[ "$system" = Darwin ] && LATEST="${LATEST%/*}/macos.json"
-if ! fetch "$LATEST" "$tmp/latest.json"; then
-  [ "$system" = Darwin ] && fail "couldn't download $LATEST. There may be no Simplesaurus for macOS yet; otherwise check your connection and try again."
-  fail "couldn't download $LATEST. Check your connection and try again."
-fi
+fetch "$LATEST" "$tmp/latest.json" || fail "couldn't download $LATEST. Check your connection and try again."
 
 # The address of a package in latest.json (pretty-printed by release.mjs):
 #   "linux-x86_64-deb": { "signature": "…", "url": "https://…" }
@@ -120,8 +112,8 @@ version="$(sed -n 's/.*"version"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' "$tmp/latest.js
 
 if [ "$system" = Darwin ]; then
   url="$(url_of "darwin-$arch")"
-  [ -n "$url" ] || fail "version ${version:-?} has no macOS app for $arch processors."
-  case "$url" in https://*) ;; *) fail "macos.json gives a download that isn't https: $url" ;; esac
+  [ -n "$url" ] || fail "version ${version:-?} has no macOS app for $arch processors yet."
+  case "$url" in https://*) ;; *) fail "latest.json gives a download that isn't https: $url" ;; esac
   say "Downloading Simplesaurus $version…"
   fetch "$url" "$tmp/app.tar.gz" || fail "couldn't download $url."
   mkdir "$tmp/app"
