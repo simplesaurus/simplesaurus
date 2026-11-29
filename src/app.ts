@@ -1334,6 +1334,13 @@ void listen<{ Ok?: { result: string; changed: string[]; with_suggestions: string
   lastSyncError = "";
   if (r.Ok && (r.Ok.changed.length || r.Ok.with_suggestions.length)) toast(syncSummary(r.Ok));
 });
+// Version history that has stopped keeping versions: said once per cause
+// (it is tried again each minute while documents change).
+let lastHistoryError = "";
+void listen<string>("history-failed", (e) => {
+  if (e.payload !== lastHistoryError) toast(`Version history couldn't keep a version: ${errorText(e.payload)}. Your documents are saved; it will try again.`);
+  lastHistoryError = e.payload;
+});
 void listen<string>("open-doc", (e) => void openEditor(e.payload));
 
 if (guestToken) {
@@ -1357,6 +1364,11 @@ if (guestToken) {
 export async function start() {
   // Updating restarts the app: the open document is saved first.
   onBeforeRestart(mayLeave);
+  // The library's folder isn't being watched (the system's limit on
+  // watched folders, usually): said once, since nothing else would show it.
+  void invoke<string | null>("watch_problem")
+    .then((why) => why && toast(`Simplesaurus can't watch your library's folder (${errorText(why)}), so changes made outside it show only when a document is opened again.`))
+    .catch(() => {});
   // No document is open live in a window just started (one reloaded may
   // have left the backend thinking so).
   markLive(null);

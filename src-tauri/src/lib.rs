@@ -476,7 +476,19 @@ pub fn run() {
                 let mut since_org = std::time::Instant::now();
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(5));
-                    let committed = COMMITTER.due() && commit_history().ok().flatten().is_some();
+                    let committed = COMMITTER.due()
+                        && match commit_history() {
+                            Ok(c) => c.is_some(),
+                            // Said (the window shows it once), and tried
+                            // again: `due` has forgotten the change, and a
+                            // history that has stopped keeping versions is
+                            // found out on the day one is needed.
+                            Err(e) => {
+                                COMMITTER.touch();
+                                let _ = handle.emit("history-failed", e);
+                                false
+                            }
+                        };
                     let remote = !read_config()["historyRemote"].as_str().unwrap_or("").trim().is_empty();
                     if remote && (committed || since_sync.elapsed() >= std::time::Duration::from_secs(300)) {
                         since_sync = std::time::Instant::now();
@@ -504,6 +516,7 @@ pub fn run() {
             updates::update_install,
             updates::update_restart,
             library::take_open_request,
+            watch::watch_problem,
             save_export,
             library::save_page_map,
             library::kept_baseline,

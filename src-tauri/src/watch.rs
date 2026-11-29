@@ -64,10 +64,31 @@ pub fn watch(app: AppHandle, root: PathBuf) {
             let _ = app.emit("library-changed", ids);
         }
     });
-    let Ok(mut watcher) = watcher else { return };
-    if watcher.watch(&root, RecursiveMode::Recursive).is_ok() {
-        *crate::lock(&WATCHER) = Some(watcher); // dropping the old watcher stops it
+    // A watcher that can't start says so (`watch_problem`, asked for by the
+    // window as it starts): without it, what an agent writes doesn't show
+    // in the open document and the home page doesn't follow the folder.
+    // The usual cause on Linux is the system's limit on watched folders,
+    // used up by other programs.
+    let started = watcher.and_then(|mut w| w.watch(&root, RecursiveMode::Recursive).map(|()| w));
+    match started {
+        Ok(w) => {
+            *crate::lock(&WATCHER) = Some(w); // dropping the old watcher stops it
+            *crate::lock(&PROBLEM) = None;
+        }
+        Err(e) => {
+            crate::problems::note(&format!("the library's folder can't be watched: {e}"));
+            *crate::lock(&PROBLEM) = Some(e.to_string());
+        }
     }
+}
+
+/// Why the library's folder isn't being watched, if it isn't.
+static PROBLEM: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Why changes made outside the app aren't being noticed, if they aren't.
+#[tauri::command(async)]
+pub fn watch_problem() -> Option<String> {
+    crate::lock(&PROBLEM).clone()
 }
 
 #[cfg(test)]

@@ -804,6 +804,12 @@ pub fn save_doc(id: String, content: String, base: Option<String>) -> Result<Sav
     let live = crate::lock(&crate::LIVE).as_ref().is_some_and(|l| l.path == id);
     let text = if live { Some(content.clone()) } else { None };
     let saved = save_doc_in(&library_dir()?, &id, content, base.as_deref())?;
+    // A version is due once the library has been quiet: told here as well
+    // as by the folder watcher, so history doesn't depend on the watcher
+    // having started.
+    if saved.found.is_none() && !saved.gone {
+        crate::COMMITTER.touch();
+    }
     if let (Some(text), None, false) = (text, &saved.found, saved.gone) {
         if let Some(l) = crate::lock(&crate::LIVE).as_mut() {
             l.saved(&id, &saved.id, text.as_bytes());
