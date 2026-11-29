@@ -24,6 +24,20 @@ uploads the packages to the R2 bucket and `latest.json` last, reads
 changed, deploys the website, and commits and tags `vX.Y.Z` (never pushes).
 A run that stopped part way offers **Finish publishing** next time.
 
+- **From main, as on GitHub.** Publishing (and `-- site`) first checks the
+  app repository, and the website's (the media repository, `site.dir`), are
+  on `main` with nothing uncommitted, offering to pull what's on GitHub and
+  to push what isn't. So every release is built from public source (the
+  GPL's promise, with the `vX.Y.Z` tag) and nothing uncommitted goes live.
+  The version files and `CHANGELOG.md` may be uncommitted: a run that
+  stopped part way leaves them so.
+- **Open-source licences.** `npm run build` first runs `scripts/notices.mjs`,
+  which writes `public/licences.txt` (not committed): Simplesaurus's notice
+  and licence, and every npm package, Rust crate, font and runtime the app
+  ships, with each licence text once. The app shows it in Settings → Help
+  → Open-source licences. A new dependency is picked up by itself; one the
+  simplesaurus command bundles from devDependencies goes in `BUNDLED` there.
+
 - **The changelog.** Add a line under `## Unreleased` in `CHANGELOG.md`
   for each change people will notice, as you make it. Publishing makes it
   the version's section; those lines are the release's notes (the update

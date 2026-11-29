@@ -4,6 +4,9 @@
 //   npm run publish-release -- status    what's published, built and waiting
 //   npm run publish-release -- --dry-run show every step without changing anything
 //   npm run publish-release -- site      deploy only the website (site.dir)
+//
+// Publishing and deploying start by checking each repository is on main,
+// as on GitHub, with nothing uncommitted (offering to pull or push).
 //   npm run publish-release -- login     sign in to Cloudflare and check the bucket
 //                                        (publishing does this itself when needed)
 //
@@ -213,7 +216,7 @@ function dashboard(live) {
   const releases = parseChangelog(changelog()).filter((r) => r.version);
   say();
   say(bold("Simplesaurus releases"));
-  const line = (k, val) => say(`  ${k.padEnd(18)}${val}`);
+  const line = (k, val) => say(`  ${k.padEnd(21)}${val}`);
   line("This checkout", bold(v));
   line(
     "Published",
@@ -227,6 +230,9 @@ function dashboard(live) {
   );
   line("Built here", built().join(", ") || dim("none"));
   line("Tagged", tags().join(", ") || dim("none"));
+  line("App repository", repoLine(root));
+  const site = config.site?.dir && siteRepo();
+  if (site) line("Website repository", repoLine(site));
   line("In the changelog", releases.map((r) => r.version).join(", ") || dim("none"));
   say();
   say(bold(`Unreleased (CHANGELOG.md)${items.length ? "" : ": nothing yet"}`));
@@ -318,10 +324,74 @@ function deploySite() {
   run("npx", [...WRANGLER, "pages", "deploy", dir, "--project-name", config.site.project, "--branch", "main", "--commit-dirty=true"]);
 }
 
+/** The files a release changes (the version and the changelog): the
+ *  release commit takes them, and they may be uncommitted between a run that
+ *  stopped part way and Finish publishing. */
+const RELEASE_FILES = ["CHANGELOG.md", "package.json", "package-lock.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"];
+
+/** A repository against GitHub's main, after fetching it: its branch,
+ *  commits behind and ahead, and changed files (untracked ones aside). */
+function repoState(dir) {
+  const git = (...args) => spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+  const fetched = git("fetch", "--quiet", "origin", "main").status === 0;
+  const branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.trim();
+  const [behind, ahead] = git("rev-list", "--left-right", "--count", "origin/main...HEAD").stdout.trim().split(/\s+/).map(Number);
+  const changed = git("status", "--porcelain", "--untracked-files=no").stdout.split("\n").filter(Boolean).map((l) => l.slice(3));
+  return { fetched, branch, behind: behind || 0, ahead: ahead || 0, changed };
+}
+
+/** One line on where a repository stands, for the summary. */
+function repoLine(dir) {
+  const r = repoState(dir);
+  const where = r.branch === "main" ? "main" : red(`${r.branch} (releases come from main)`);
+  const sync = !r.fetched ? dim("couldn't reach GitHub") : r.behind || r.ahead ? red(`${r.behind} behind, ${r.ahead} ahead of GitHub`) : "up to date with GitHub";
+  return `${where}, ${sync}${r.changed.length ? red(`, ${r.changed.length} file(s) not committed`) : ""}`;
+}
+
+/** Releases and the website go out from main as it is on GitHub, so what
+ *  people download is the public source (the GPL's promise) and nothing
+ *  uncommitted goes live. On another branch, or with changes not committed,
+ *  it stops; behind, it offers to pull; ahead, to push. `allowed` are files
+ *  that may be changed (a release's own). A dry run only says what it found. */
+async function upToDateMain(dir, name, allowed = []) {
+  const stop = (m) => (dry ? say(red(`  The ${name}: ${m} (a real run stops here)`)) : fail(`the ${name}: ${m}`));
+  say(dim(`Checking the ${name} is main, as on GitHub…`));
+  const r = repoState(dir);
+  if (!r.fetched) return stop("couldn't reach GitHub to check it's up to date");
+  if (r.branch !== "main") return stop(`it's on ${r.branch}; releases come from main. Run: git -C ${dir} switch main`);
+  const changed = r.changed.filter((f) => !allowed.includes(f));
+  if (changed.length) return stop(`changes not committed would go out without being in git: ${changed.join(", ")}. Commit or stash them first`);
+  if (r.behind && r.ahead) return stop(`it and GitHub have each got commits the other hasn't (${r.behind} and ${r.ahead}). Run: git -C ${dir} pull --rebase`);
+  if (r.behind) {
+    if (dry) return say(red(`  The ${name}: ${r.behind} commit(s) behind GitHub (a real run offers to pull them)`));
+    if (!(await yes(`The ${name} is ${r.behind} commit(s) behind GitHub. Pull them now?`))) fail("stopped: releases come from main as it is on GitHub");
+    run("git", ["-C", dir, "pull", "--ff-only", "origin", "main"]);
+  }
+  if (r.ahead) {
+    if (dry) return say(red(`  The ${name}: ${r.ahead} commit(s) not on GitHub (a real run offers to push them)`));
+    if (!(await yes(`The ${name} has ${r.ahead} commit(s) that aren't on GitHub. Push them now, so the release's source is public?`))) fail("stopped: push main first");
+    run("git", ["-C", dir, "push", "origin", "main"]);
+  }
+  say(green(`  The ${name} is up to date.`));
+}
+
+const siteRepo = () => {
+  const dir = path.resolve(root, config.site.dir);
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: fs.existsSync(dir) ? dir : root, encoding: "utf8" }).stdout.trim();
+  return top && top !== root ? top : null;
+};
+
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
 // ---------------------------------------------------------------- main
 
+// Publishing and deploying start from main as it is on GitHub: checked (and
+// pulled, if need be) before the summary, which a pull can change.
+if (argv[0] !== "status" && argv[0] !== "login") {
+  if (argv[0] !== "site") await upToDateMain(root, "app repository", RELEASE_FILES);
+  const site = config.site?.dir && siteRepo();
+  if (site) await upToDateMain(site, "website repository");
+}
 const live = await published();
 dashboard(live);
 if (argv[0] === "status") process.exit(0);
@@ -486,7 +556,7 @@ if (does("site")) {
 
 if (does("commit")) {
   step(++n, total, `Commit and tag v${v}`);
-  const changed = ["CHANGELOG.md", "package.json", "package-lock.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"].filter(
+  const changed = RELEASE_FILES.filter(
     (f) => dry || execFileSync("git", ["status", "--porcelain", "--", f], { cwd: root, encoding: "utf8" }).trim(),
   );
   if (changed.length) {
