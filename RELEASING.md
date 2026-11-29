@@ -34,6 +34,12 @@ changed, and deploys the website. A run that stopped part way offers
   GPL's promise, with the `vX.Y.Z` tag) and nothing uncommitted goes live.
   The version files and `CHANGELOG.md` may be uncommitted: a run that
   stopped part way leaves them so.
+- **Checked before the tag.** Publishing runs `npx tsc` and `npm test`
+  before it commits the version, so a type error or failing test stops it
+  before a tag is public. GitHub's Windows and macOS builds run `npm test`
+  and the backend's tests on those systems after building, and leave no
+  package if one fails. The other Rust suites and `npm run perf` are run
+  by hand (MAINTENANCE.md).
 - **Open-source licences.** `npm run build` first runs `scripts/notices.mjs`,
   which writes `public/licences.txt` (not committed): Simplesaurus's notice
   and licence, and every npm package, Rust crate, font and runtime the app

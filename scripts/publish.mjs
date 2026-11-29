@@ -701,6 +701,17 @@ if (doing.some((s) => ["upload", "video", "site"].includes(s.id)) && !dry) await
 let n = 0;
 const total = doing.length;
 
+// Before the version is committed and its tag goes to GitHub: the checks
+// that take seconds. A type error or a failing test found after the push
+// means moving a public tag. (The backend's tests and the speed checks take
+// minutes and are run by hand: MAINTENANCE.md; GitHub runs the suites on
+// Windows and macOS as part of their builds.)
+if (does("version") || does("commit")) {
+  say(`\n${bold("Types and unit tests")}`);
+  run("npx", ["tsc"]);
+  run("npm", ["test"]);
+}
+
 if (does("version")) {
   step(++n, total, `Version ${v}`);
   setVersion(v);

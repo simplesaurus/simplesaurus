@@ -1,10 +1,16 @@
-# The Windows installer (RELEASING.md: Windows). Windows packages can only be
-# built on Windows, so GitHub builds this one: for a pushed version tag, or
-# from the Actions page (Run workflow) for any branch or tag.
+# The Windows installer (RELEASING.md: Every system at once). Windows
+# packages can only be built on Windows, so GitHub builds this one: for a
+# pushed version tag, or from the Actions page (Run workflow) for any branch
+# or tag.
 #
 # It holds no secrets. The installer comes out unsigned for the updater;
-# `npm run publish-release -- windows` downloads it, signs it with the release
-# key on the publisher's computer, and uploads it beside the Linux packages.
+# `npm run publish-release` downloads it, signs it with the release key on
+# the publisher's computer, and uploads it with the other systems' packages.
+#
+# Each action is taken at one commit (the tag it was is in the comment):
+# what these jobs build is signed with the release key afterwards, and a
+# tag can be moved by whoever holds that repository. To update one, look up
+# the new tag's commit (gh api repos/<owner>/<repo>/git/ref/tags/<tag>).
 name: Windows installer
 
 on:
@@ -20,15 +26,15 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
 
       # The app and the local AI helper are separate Rust builds.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             src-tauri
@@ -45,7 +51,17 @@ jobs:
       - name: Build the installer
         run: npx tauri build
 
-      - uses: actions/upload-artifact@v4
+      # The suites, on this system too (they are written on Linux). After
+      # the build, which fetches Node.js and builds the helper that the
+      # backend's tests look for. A failure leaves no package, so nothing
+      # untested is published.
+      - name: Unit tests
+        run: npm test
+
+      - name: Backend tests
+        run: cargo test --release --manifest-path src-tauri/Cargo.toml
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-installer
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
