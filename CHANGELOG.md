@@ -9,7 +9,7 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - The first release of Simplesaurus: documents are plain Markdown files in a folder of your choosing, shown as you write.
-- Cite web pages, papers and organisation documents, with the reference list written for you.
+- Cite web pages and papers, with the reference list written for you.
 - Diagrams, maths, figures and tables, and export to PDF, Word, HTML and Markdown.
 - Version history for every document, and sync with a git remote to back up the library and keep it the same on every computer.
 - Writing tools that run on this computer: spelling and grammar, word completion, and Local AI.
