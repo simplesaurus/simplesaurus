@@ -12,7 +12,7 @@ import ignore from "ignore";
 import { KINDS, diagramWarnings, type DiagramKind } from "../src/diagrams/render";
 import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
-import { Changed, moveToTrash, writeWhole } from "./files";
+import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "./files";
 import { configRoot, documentsRoot } from "./paths";
 import { libraryIds, orgFolder, relinkLibrary } from "./links";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
@@ -422,7 +422,10 @@ function save(doc: Doc, text: string, seen?: string): string {
     throw e;
   }
   if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
-  if (id !== doc.id) relinked(new Map([[doc.id, id]]));
+  if (id !== doc.id) {
+    sideFilesMoved(library(), doc.id, id);
+    relinked(new Map([[doc.id, id]]));
+  }
   return id;
 }
 
@@ -461,6 +464,7 @@ function renameFolder(from: string, newName: string): string {
   if (to === folder) return to;
   if (fs.existsSync(path.join(lib, to))) fail(`there is already a folder called ${name} there`);
   fs.renameSync(path.join(lib, folder), path.join(lib, to));
+  sideFilesMoved(lib, folder, to);
   relinked(new Map(libraryIds(lib, to).map((id) => [folder + id.slice(to.length), id])));
   return to;
 }
@@ -916,6 +920,7 @@ async function main() {
       tidyImages(library(), moved.old);
       const id = (to ? `${to}/` : "") + name;
       noteAgentWrite(id);
+      sideFilesMoved(library(), doc.id, id);
       relinked(new Map([[doc.id, id]]));
       return console.log(id);
     }

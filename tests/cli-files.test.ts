@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Changed, moveToTrash, writeWhole } from "../cli/files";
+import crypto from "node:crypto";
+import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "../cli/files";
 
 const library = () => fs.mkdtempSync(path.join(os.tmpdir(), "ss-files-"));
 
@@ -80,5 +81,50 @@ describe("simplesaurus delete", () => {
     expect(second).toBe(`${Math.floor(now / 1000)}-2-a-b.md`);
     expect(fs.readdirSync(trash).filter((n) => n.endsWith(".saving"))).toEqual([]);
     fs.rmSync(lib, { recursive: true });
+  });
+});
+
+describe("a document's side files follow it when the command changes its path", () => {
+  /** As the app names a clash record (conflicts.rs `file`). */
+  const clashes = (lib: string, id: string) => path.join(lib, ".simplesaurus", "conflicts", `${crypto.createHash("sha256").update(id).digest("hex").slice(0, 24)}.json`);
+  const setup = () => {
+    const lib = library();
+    fs.mkdirSync(path.join(lib, ".simplesaurus", "conflicts"), { recursive: true });
+    fs.mkdirSync(path.join(lib, ".simplesaurus-pages"), { recursive: true });
+    fs.mkdirSync(path.join(lib, "2026"), { recursive: true });
+    fs.writeFileSync(path.join(lib, "2026", "plan.md"), "# Plan\n");
+    fs.writeFileSync(clashes(lib, "2026/plan.md"), JSON.stringify({ path: "2026/plan.md", from: "A", at: 1, clashes: [{ base: "b", ours: "o", theirs: "t", merged: "m" }] }));
+    fs.writeFileSync(path.join(lib, ".simplesaurus-pages", "2026__plan.md.json"), "{}");
+    return lib;
+  };
+  const record = (lib: string, id: string) => JSON.parse(fs.readFileSync(clashes(lib, id), "utf8"));
+
+  it("to a new title or folder: its clashes are still offered, and its page map found", () => {
+    const lib = setup();
+    sideFilesMoved(lib, "2026/plan.md", "2027/budget.md");
+    expect(record(lib, "2027/budget.md")).toMatchObject({ path: "2027/budget.md", from: "A", clashes: [{ merged: "m" }] });
+    expect(fs.existsSync(clashes(lib, "2026/plan.md"))).toBe(false);
+    expect(fs.readdirSync(path.join(lib, ".simplesaurus-pages"))).toEqual(["2027__budget.md.json"]);
+  });
+
+  it("when its folder is renamed", () => {
+    const lib = setup();
+    sideFilesMoved(lib, "2026", "Archive/2026");
+    expect(record(lib, "Archive/2026/plan.md").path).toBe("Archive/2026/plan.md");
+    expect(fs.readdirSync(path.join(lib, ".simplesaurus-pages"))).toEqual(["Archive__2026__plan.md.json"]);
+  });
+
+  it("into the trash, so Restore in the app brings them back with it", () => {
+    const lib = setup();
+    const name = moveToTrash(lib, "2026/plan.md", path.join(lib, "2026", "plan.md"));
+    expect(record(lib, `.trash/${name}`).clashes).toHaveLength(1);
+    expect(fs.existsSync(clashes(lib, "2026/plan.md"))).toBe(false);
+  });
+
+  it("leaves another document's alone", () => {
+    const lib = setup();
+    sideFilesMoved(lib, "2026/plan", "2026/other");
+    sideFilesMoved(lib, "2026/pla", "x");
+    expect(record(lib, "2026/plan.md").path).toBe("2026/plan.md");
   });
 });
