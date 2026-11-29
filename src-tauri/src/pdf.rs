@@ -33,7 +33,7 @@ pub async fn export_pdf(app: AppHandle, html: String, name: String, width_mm: f6
         .map_err(|e| e.to_string())?;
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
     let tx = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
-    let uri = format!("file://{}", path);
+    let uri = file_uri(&path);
     window
         .with_webview(move |wv| {
             let view = wv.inner();
@@ -93,4 +93,22 @@ pub async fn export_pdf(app: AppHandle, html: String, name: String, width_mm: f6
 #[tauri::command]
 pub async fn export_pdf(_app: AppHandle, _html: String, _name: String, _width_mm: f64, _height_mm: f64) -> Result<Option<String>, String> {
     Err("unsupported".into())
+}
+
+/// The address of the file at `path`, as GTK's print operation takes it: a
+/// folder or name with a `#`, `%` or `?` in it ("Q3 #plans", "100% final")
+/// written so that it still names that file.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn file_uri(path: &str) -> String {
+    tauri::Url::from_file_path(path).map(|u| u.to_string()).unwrap_or_else(|_| format!("file://{path}"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn a_pdfs_address_names_its_file_whatever_is_in_the_name() {
+        assert_eq!(super::file_uri("/tmp/a.pdf"), "file:///tmp/a.pdf");
+        assert_eq!(super::file_uri("/tmp/Q3 #plans/100% final?.pdf"), "file:///tmp/Q3%20%23plans/100%25%20final%3F.pdf");
+    }
 }

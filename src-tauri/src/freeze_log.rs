@@ -122,7 +122,8 @@ pub fn watch(app: AppHandle) {
 
 /// From the window: start watching (returns false in a release, where the
 /// window doesn't watch either).
-#[tauri::command]
+/// Async: it writes a line to the log.
+#[tauri::command(async)]
 pub fn freeze_watch(app: AppHandle) -> bool {
     static STARTED: std::sync::Once = std::sync::Once::new();
     if !enabled() {

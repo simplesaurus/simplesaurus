@@ -1157,14 +1157,16 @@ document.addEventListener(
 document.addEventListener("keydown", (e) => {
   const mod = e.ctrlKey || e.metaKey;
   // A guest has no library: no new documents, nothing to go back to.
-  if (guest && mod && (e.key === "n" || e.key === "w" || e.key === ",")) return e.preventDefault();
-  if (mod && e.key === "s") {
+  // (In lower case: with Caps Lock on the key arrives as "N".)
+  const k = e.key.toLowerCase();
+  if (guest && mod && (k === "n" || k === "w" || k === ",")) return e.preventDefault();
+  if (mod && k === "s" && !e.shiftKey) {
     e.preventDefault();
     void flush();
-  } else if (mod && e.key === "n") {
+  } else if (mod && k === "n" && !e.shiftKey) {
     e.preventDefault();
     void newDocument(null);
-  } else if (mod && e.key === "w" && crepe) {
+  } else if (mod && k === "w" && !e.shiftKey && crepe) {
     e.preventDefault();
     void showHome();
   } else if (mod && e.altKey && e.key.toLowerCase() === "m" && crepe) {

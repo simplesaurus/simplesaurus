@@ -216,12 +216,6 @@ fn merge_text(base: String, ours: String, theirs: String, path: Option<String>, 
     Ok(serde_json::json!({ "text": m.text, "conflicts": m.conflicts }))
 }
 
-/// Documents with clashes waiting to be resolved (newest first).
-#[tauri::command(async)]
-fn conflicts_list() -> Result<Vec<conflicts::Record>, String> {
-    Ok(conflicts::list(&library_dir()?))
-}
-
 /// A document's clashes waiting, if any.
 #[tauri::command(async)]
 fn conflict_get(path: String) -> Result<Option<conflicts::Record>, String> {
@@ -592,7 +586,6 @@ pub fn run() {
             org_live,
             org_live_mark,
             org_live_rename,
-            conflicts_list,
             conflict_get,
             conflict_clear,
             org_base,
@@ -704,7 +697,7 @@ mod tests {
         "live_bounds", "live_hide", "live_url", "update_restart",
         // Quick reads, or state in memory; launch_mark writes one short line
         // once per launch, take_open_request removes one small file.
-        "kept_baseline", "library_path", "take_open_request", "read_doc", "skill_text", "freeze_watch", "update_status",
+        "kept_baseline", "library_path", "take_open_request", "read_doc", "skill_text", "update_status",
         "open_attachment", "launch_mark", "saved_source", "share_stop", "get_settings", "ai_supported", "ai_models", "ai_cancel", "ai_unload",
         "first_run",
     ];
