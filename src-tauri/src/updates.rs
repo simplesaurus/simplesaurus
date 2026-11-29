@@ -27,6 +27,19 @@ fn address() -> Option<&'static str> {
 #[derive(Default)]
 pub struct Pending(Mutex<Option<Update>>);
 
+/// An update downloaded and checked, waiting to be installed. Only where
+/// installing ends the app (`INSTALL_EXITS`).
+#[derive(Default)]
+pub struct Downloaded(Mutex<Option<(Update, Vec<u8>)>>);
+
+/// On Windows the updater starts the new version's installer and exits the
+/// app there and then (tauri-plugin-updater, `install_inner`). So there the
+/// update is only downloaded when Update is pressed, and installed from
+/// `update_restart`: after the window has saved, asked about a document
+/// that isn't saved and ended sharing (updates.ts `restartForUpdate`),
+/// which an exit in the middle of the download would skip.
+const INSTALL_EXITS: bool = cfg!(windows);
+
 #[derive(Serialize)]
 pub struct Status {
     /// This copy checks for updates.
@@ -64,28 +77,41 @@ pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result
     Ok(found)
 }
 
-/// Download and install the update found by the last check. Progress goes
-/// to the window as `update-progress` events: [bytes so far, total or null].
+/// Download the update found by the last check, and install it where that
+/// leaves the app running. True: installed, and a restart starts it.
+/// False: downloaded and checked, and installed by `update_restart`
+/// (`INSTALL_EXITS`). Progress goes to the window as `update-progress`
+/// events: [bytes so far, total or null].
 #[tauri::command]
-pub async fn update_install(app: AppHandle, pending: State<'_, Pending>) -> Result<(), String> {
+pub async fn update_install(app: AppHandle, pending: State<'_, Pending>, downloaded: State<'_, Downloaded>) -> Result<bool, String> {
     let update = pending.0.lock().unwrap_or_else(|e| e.into_inner()).take().ok_or("There's no update waiting; check again.")?;
     let mut got = 0usize;
     let window = app.clone();
-    update
-        .download_and_install(
-            move |chunk, total| {
-                got += chunk;
-                let _ = window.emit("update-progress", (got, total));
-            },
-            || {},
-        )
-        .await
-        .map_err(|e| format!("Couldn't install the update: {e}"))
+    let progress = move |chunk: usize, total: Option<u64>| {
+        got += chunk;
+        let _ = window.emit("update-progress", (got, total));
+    };
+    if INSTALL_EXITS {
+        let bytes = update.download(progress, || {}).await.map_err(|e| format!("Couldn't download the update: {e}"))?;
+        *downloaded.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((update, bytes));
+        return Ok(false);
+    }
+    update.download_and_install(progress, || {}).await.map_err(|e| format!("Couldn't install the update: {e}"))?;
+    Ok(true)
 }
 
-/// Start the new version.
+/// Start the new version: installing it first where that ends the app
+/// (the window has saved and asked by now).
 #[tauri::command]
-pub fn update_restart(app: AppHandle) {
+pub fn update_restart(app: AppHandle, downloaded: State<'_, Downloaded>) -> Result<(), String> {
+    let waiting = downloaded.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some((update, bytes)) = waiting {
+        // A commit or sync under way finishes first (a commit cut short can
+        // leave git's lock file behind): at most ten seconds, as closing
+        // the window waits.
+        let _history = crate::lock_within(&crate::HISTORY, std::time::Duration::from_secs(10));
+        update.install(bytes).map_err(|e| format!("Couldn't install the update: {e}"))?;
+    }
     close_on_restart();
     app.restart();
 }

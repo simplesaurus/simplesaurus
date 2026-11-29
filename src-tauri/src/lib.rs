@@ -445,6 +445,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending::default())
+        .manage(updates::Downloaded::default())
         .on_page_load(|_, p| {
             if matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
                 launch_log::mark("page-loaded");

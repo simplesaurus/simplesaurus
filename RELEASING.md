@@ -95,7 +95,11 @@ offered the same version at the same time. `latest.json` then lists
   refuses while Simplesaurus is open; `--uninstall` removes the app.
 - **Installing on Windows** is the installer, from the website's button. It
   installs for the current user, without an administrator password; an
-  update runs the new installer with a small progress window.
+  update runs the new installer with a small progress window. The
+  installer ends the running app, so on Windows **Update** only downloads
+  and the installer runs from **Restart**, after the unsaved-document
+  question (`INSTALL_EXITS` in `updates.rs`). Not yet run on Windows: try
+  it with the local update test below before the first Windows release.
 - **Not signed with Apple or Microsoft yet.** Every package has the
   updater's signature, but:
   - macOS: an ad-hoc signature only (Apple silicon runs nothing without

@@ -28,14 +28,16 @@ export const checkForUpdate = () => invoke<Found | null>("update_check");
 const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`;
 
 /** Download and install the update the last check found, telling `progress`
- *  how far it's got; then the new version is ready to restart into. */
-export async function installUpdate(progress: (text: string) => void) {
+ *  how far it's got; then the new version is ready to restart into. True:
+ *  installed. False: downloaded, and installed when restarting (Windows,
+ *  where installing ends the app: updates.rs `INSTALL_EXITS`). */
+export async function installUpdate(progress: (text: string) => void): Promise<boolean> {
   const stop = await listen<[number, number | null]>("update-progress", ({ payload: [got, total] }) =>
     progress(total ? `Downloading: ${mb(got)} of ${mb(total)}` : `Downloading: ${mb(got)}`),
   );
   try {
     progress("Downloading…");
-    await invoke("update_install");
+    return (await invoke<boolean | null>("update_install")) !== false;
   } finally {
     stop();
   }
@@ -79,9 +81,9 @@ export function showUpdateNotice(found: Found) {
     if (installed) return void restartForUpdate();
     go.disabled = later.disabled = true;
     try {
-      await installUpdate((t) => (text.textContent = t));
+      const done = await installUpdate((t) => (text.textContent = t));
       installed = true;
-      text.textContent = `Simplesaurus ${found.version} is installed. Restart to use it.`;
+      text.textContent = done ? `Simplesaurus ${found.version} is installed. Restart to use it.` : `Simplesaurus ${found.version} is downloaded. Restart to install it.`;
       go.textContent = "Restart";
       later.textContent = "Restart later";
     } catch (e) {

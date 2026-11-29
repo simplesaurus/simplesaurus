@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 import { invoke } from "@tauri-apps/api/core";
 import { settings } from "../src/settings";
-import { checkAfterLaunch } from "../src/updates";
+import { checkAfterLaunch, onBeforeRestart, showUpdateNotice } from "../src/updates";
 
 const calls: string[] = [];
 const answer = (enabled: boolean, found: { version: string; notes: string | null } | null) =>
@@ -50,5 +50,28 @@ describe("checking for updates after launching", () => {
     await checkAfterLaunch();
     expect(calls).toEqual(["update_status"]);
     expect(document.querySelector(".update-notice")).toBeNull();
+  });
+  it("where installing ends the app (Windows), Update only downloads, and the app is ended by Restart, after the unsaved-document question", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      calls.push(cmd);
+      // false: downloaded, not installed (updates.rs INSTALL_EXITS).
+      return cmd === "update_install" ? false : null;
+    });
+    let stay = true;
+    onBeforeRestart(async () => !stay);
+    showUpdateNotice({ version: "0.2.0", notes: null });
+    const go = document.querySelector<HTMLButtonElement>(".update-notice .primary")!;
+    go.click();
+    await vi.waitFor(() => expect(go.textContent).toBe("Restart"));
+    expect(document.querySelector(".update-notice p")?.textContent).toBe("Simplesaurus 0.2.0 is downloaded. Restart to install it.");
+    expect(calls).toEqual(["update_install"]);
+    // "Keep editing": nothing is installed and the app stays.
+    go.click();
+    await new Promise((r) => setTimeout(r));
+    expect(calls).toEqual(["update_install"]);
+    // Saved, or left on purpose: now it installs and restarts.
+    stay = false;
+    go.click();
+    await vi.waitFor(() => expect(calls).toEqual(["update_install", "update_restart"]));
   });
 });
