@@ -9,6 +9,10 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - Documents saved by Notepad and other Windows programs now show their title, not "# Title".
+- Version history and sync work in a library on a USB stick, SD card or other drive formatted exFAT.
+- Cite a doi.org link and the paper's details are filled in, as for the DOI on its own.
+- Ctrl+Shift+E opens Export without also making the selected text code.
+- A new folder's name works on every system: names Windows can't hold (ending in a dot, with a colon, CON…) are refused.
 
 ## 0.1.0 (2026-11-29)
 

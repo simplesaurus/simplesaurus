@@ -71,7 +71,11 @@ fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("git");
     // Check what is fetched before taking it, so a malformed tree (a ".."
     // entry, say) is refused by git as well as by `safe_path`.
-    let mut config = vec![("fetch.fsckObjects".to_owned(), "true".to_owned())];
+    // safe.directory: the library's own repository, on a drive that records
+    // no owner (exFAT) or owned by another computer's account, which git
+    // otherwise refuses as "dubious ownership" (as libgit2 would: lib.rs
+    // `run`). Only for this command, on the app's own repository.
+    let mut config = vec![("fetch.fsckObjects".to_owned(), "true".to_owned()), ("safe.directory".to_owned(), "*".to_owned())];
     if let Some(key) = key {
         config.push(("http.extraHeader".to_owned(), format!("Authorization: Bearer {key}")));
     }

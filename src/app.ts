@@ -1124,6 +1124,23 @@ document.addEventListener(
   true,
 );
 
+// Export and word count, before the editor's own keys see them too: with
+// Shift held and nothing bound to it, ProseMirror falls back to the key
+// without Shift, so Ctrl+Shift+E also made the selection code (Mod-e).
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || !crepe) return;
+    const k = e.key.toLowerCase();
+    const run = k === "e" ? openExportNow : k === "c" ? openWordCount : null;
+    if (!run) return;
+    e.preventDefault();
+    e.stopPropagation();
+    run();
+  },
+  true,
+);
+
 document.addEventListener("keydown", (e) => {
   const mod = e.ctrlKey || e.metaKey;
   // A guest has no library: no new documents, nothing to go back to.
@@ -1140,12 +1157,6 @@ document.addEventListener("keydown", (e) => {
   } else if (mod && e.altKey && e.key.toLowerCase() === "m" && crepe) {
     e.preventDefault();
     noteAtCursor();
-  } else if (mod && e.shiftKey && e.key.toLowerCase() === "c" && crepe) {
-    e.preventDefault();
-    openWordCount?.();
-  } else if (mod && e.shiftKey && e.key.toLowerCase() === "e" && crepe) {
-    e.preventDefault();
-    openExportNow?.();
   } else if (e.key === "F1") {
     e.preventDefault();
     void openGuide();

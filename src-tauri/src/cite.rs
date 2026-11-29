@@ -222,6 +222,19 @@ async fn internal(url: &str) -> Option<Citation> {
     })
 }
 
+/// The DOI in a DOI's link (https://doi.org/10…, dx.doi.org), so it's
+/// looked up as a DOI: as a page, the resolver sends it on to the
+/// publisher, which often refuses robots, and the public check with it.
+fn doi_of_link(url: &str) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    let rest = ["https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi.org/"]
+        .iter()
+        .find(|p| lower.starts_with(*p))
+        .map(|p| &url[p.len()..])?;
+    let doi = urlencoding::decode(rest).map(|d| d.into_owned()).unwrap_or_else(|_| rest.to_owned());
+    (doi.starts_with("10.") && doi.contains('/')).then_some(doi)
+}
+
 #[tauri::command]
 pub async fn cite_url(url: String, use_citoid: bool) -> Result<Citation, String> {
     cite_with(&client(), url, use_citoid).await
@@ -233,7 +246,7 @@ pub async fn cite_url_for_guest(url: String, use_citoid: bool) -> Result<Citatio
 }
 
 async fn cite_with(client: &reqwest::Client, url: String, use_citoid: bool) -> Result<Citation, String> {
-    let url = url.trim().to_owned();
+    let url = doi_of_link(url.trim()).unwrap_or_else(|| url.trim().to_owned());
     let is_doi = url.starts_with("10.") && url.contains('/');
     if !(url.starts_with("http://") || url.starts_with("https://") || is_doi) {
         return Err("not a URL or DOI".into());
@@ -280,6 +293,15 @@ mod tests {
         assert_eq!(c.authors, ["Vaswani, Ashish", "Shazeer, Noam"]);
         assert_eq!(c.date.as_deref(), Some("2017/06/12"));
         assert_eq!(c.container.as_deref(), Some("arXiv"));
+    }
+
+    #[test]
+    fn a_doi_link_is_looked_up_as_its_doi() {
+        assert_eq!(doi_of_link("https://doi.org/10.1093/comjnl/27.2.97").as_deref(), Some("10.1093/comjnl/27.2.97"));
+        assert_eq!(doi_of_link("http://dx.doi.org/10.1145/361604.361612").as_deref(), Some("10.1145/361604.361612"));
+        assert_eq!(doi_of_link("https://DOI.org/10.1000%2Fxyz").as_deref(), Some("10.1000/xyz"));
+        assert_eq!(doi_of_link("https://doi.org/"), None);
+        assert_eq!(doi_of_link("https://example.org/10.1/x"), None);
     }
 
     #[test]
