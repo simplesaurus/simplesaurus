@@ -141,7 +141,7 @@ describe("diagram --art", () => {
 describe("skill diagrams", () => {
   it("is on until turned off, and off takes the skill out and keeps a note", () => {
     const { run } = library({});
-    const home = (run("", "path").out.trim().match(/^(.*)\/lib$/) ?? [])[1];
+    const home = path.dirname(run("", "path").out.trim());
     const dir = path.join(home, ".claude", "skills", "simplesaurus-diagrams");
     expect(run("", "skill", "diagrams").out).toBe("Diagrams in chat is on.\n");
     expect(run("", "skill", "diagrams", "on").code).toBe(0);

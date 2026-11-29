@@ -37,8 +37,9 @@ changed, and deploys the website. A run that stopped part way offers
 - **Checked before the tag.** Publishing runs `npx tsc` and `npm test`
   before it commits the version, so a type error or failing test stops it
   before a tag is public. GitHub's Windows and macOS builds run `npm test`
-  and the backend's tests on those systems after building, and leave no
-  package if one fails. The other Rust suites and `npm run perf` are run
+  on those systems after building, and the macOS builds the backend's
+  tests too, and leave no package if one fails. (On Windows the backend's
+  test program doesn't start yet: `windows.yml` says why and what is to do.) The other Rust suites and `npm run perf` are run
   by hand (MAINTENANCE.md).
 - **Open-source licences.** `npm run build` first runs `scripts/notices.mjs`,
   which writes `public/licences.txt` (not committed): Simplesaurus's notice

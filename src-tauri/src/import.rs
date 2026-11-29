@@ -152,8 +152,11 @@ mod tests {
     #[test]
     fn files_the_system_opens_the_app_with_become_launch_arguments() {
         let urls: Vec<tauri::Url> = ["file:///tmp/my%20notes/plan.md", "https://example.org/x.md", "file:///tmp/b.md"].iter().map(|u| u.parse().unwrap()).collect();
+        // (The files only, each as a path: how a path is spelt is the system's.)
+        let args = file_args(&urls);
         #[cfg(unix)]
-        assert_eq!(file_args(&urls), ["", "/tmp/my notes/plan.md", "/tmp/b.md"]);
+        assert_eq!(args, ["", "/tmp/my notes/plan.md", "/tmp/b.md"]);
+        assert!(args[0].is_empty() && args.len() <= 3 && !args.iter().any(|a| a.contains("example.org")), "{args:?}");
         assert_eq!(file_args(&[]), [""]);
     }
 
