@@ -26,6 +26,18 @@ describe("export documents", () => {
   });
 });
 
+describe("a PDF's running head and foot", () => {
+  /** The page's own scripts, as a browser would run them. */
+  const scripts = (html: string) => [...new DOMParser().parseFromString(html, "text/html").querySelectorAll("script:not([type])")].map((s) => s.textContent ?? "");
+
+  it("are scripts that parse (they are text to the type checker)", () => {
+    for (const p of PRESETS) {
+      const html = buildDocument(md, { title: "Title", preset: p.id, paper: { name: "A4", width: 210, height: 297 }, authorDate: true });
+      for (const code of scripts(html)) expect(() => new Function(code)).not.toThrow();
+    }
+  });
+});
+
 describe("sanitising a document's own HTML", () => {
   it("keeps markup and drops anything executable", () => {
     const html = buildDocument('Hi <mark>there</mark><script>alert(1)</script> <img src="x.png" onerror="alert(2)"> <a href="javascript:alert(3)">x</a> <iframe src="https://e.com"></iframe>\n', { title: "T", preset: "simplesaurus", paper: null, authorDate: true });

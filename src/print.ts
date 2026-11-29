@@ -648,7 +648,14 @@ const PAGINATE = String.raw`function plLayout() {
 
   const pages = [];
   let body = null, section = "";
-  const fill = (tpl, n) => tpl.replace("{title}", "<b>" + esc(cfg.title) + "</b>").replace("{section}", esc(section)).replace("{date}", esc(cfg.date)).replace("{page}", '<span class="pn">' + n + "</span>").replace("{pages}", '<span class="pt"></span>');
+  // One pass, each value given by a function: a title or heading is put in
+  // as it is. (A string given to replace() has patterns of its own: "$&"
+  // and "$'" in a heading such as "Revenue (US$'000)" pasted in pieces of
+  // the template; and a second replace() would fill a "{page}" that was
+  // part of the title.)
+  const fill = (tpl, n) => tpl.replace(/\{(title|section|date|page|pages)\}/g, (_, k) => ({ title: "<b>" + esc(cfg.title) + "</b>", section: esc(section), date: esc(cfg.date), page: '<span class="pn">' + n + "</span>", pages: '<span class="pt"></span>' })[k]);
+  // A heading put into a head or foot before it is split into its columns at "|".
+  const inCell = (s) => esc(s).replace(/\|/g, "&#124;").replace(/\{/g, "&#123;");
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
   function newPage(kind) {
     const n = pages.length + 1;
@@ -881,8 +888,8 @@ const PAGINATE = String.raw`function plLayout() {
     // The section a page continues, for running heads: its first heading, or the last one before it.
     // A book: the title where there's no chapter, and none on the first page of text.
     const firstText = cfg.opening === "book" && /opening-page|blank-page/.test(pages[i - 1]?.className ?? "");
-    if (!page.classList.contains("chapter-page") && !firstText) add(head.replace("{section}", esc(p.sec || (cfg.opening === "book" ? cfg.title : ""))), "page-head", "top:" + Math.max(7, mt * 0.42) + "mm");
-    add(cfg.foot.replace("{section}", esc(p.sec)), "page-foot", "bottom:" + Math.max(6, mb * 0.38) + "mm");
+    if (!page.classList.contains("chapter-page") && !firstText) add(head.replace("{section}", () => inCell(p.sec || (cfg.opening === "book" ? cfg.title : ""))), "page-head", "top:" + Math.max(7, mt * 0.42) + "mm");
+    add(cfg.foot.replace("{section}", () => inCell(p.sec)), "page-foot", "bottom:" + Math.max(6, mb * 0.38) + "mm");
   });
   src.remove();
   document.documentElement.dataset.pages = String(total);
