@@ -83,6 +83,12 @@ isn't signed with Apple yet, so macOS refuses a copy downloaded in a
 browser: the script is the way to install it there.
 [Read the script](scripts/install.sh) first if you'd like to.
 
+**NixOS, or Nix on any Linux:** [`nix/package.nix`](nix/package.nix) wraps
+the released AppImage as a package, with a menu entry: `nix-build nix`, or
+`pkgs.callPackage ./nix/package.nix { }` in a configuration. That copy
+doesn't update itself; raise the version and hash in the file. (New, and
+not yet tried on NixOS.)
+
 **Windows:** the installer is on the [website](https://simplesaurus.app/#download),
 with the Linux packages. It installs for you alone, with no administrator
 password. It isn't signed with Microsoft yet, so Windows warns the first

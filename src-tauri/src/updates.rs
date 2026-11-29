@@ -20,7 +20,22 @@ pub fn is_release() -> bool {
 }
 
 fn address() -> Option<&'static str> {
-    URL.map(str::trim).filter(|u| !u.is_empty())
+    updates_itself(URL, std::env::var("SIMPLESAURUS_NO_UPDATE").ok().as_deref())
+}
+
+/// The update address, unless this copy is updated by something else: a
+/// package manager whose copy the app can't replace (the Nix package's is
+/// in a read-only store) says so with SIMPLESAURUS_NO_UPDATE.
+fn updates_itself<'a>(url: Option<&'a str>, no_update: Option<&str>) -> Option<&'a str> {
+    if no_update.is_some_and(|v| !v.trim().is_empty() && v.trim() != "0") {
+        return None;
+    }
+    url.map(str::trim).filter(|u| !u.is_empty())
+}
+
+/// A copy whose updates come from the package it was installed with.
+fn managed() -> bool {
+    URL.is_some_and(|u| !u.trim().is_empty()) && address().is_none()
 }
 
 /// The update found by the last check, waiting to be installed.
@@ -44,6 +59,9 @@ const INSTALL_EXITS: bool = cfg!(windows);
 pub struct Status {
     /// This copy checks for updates.
     enabled: bool,
+    /// It doesn't because a package manager updates it (not: it was built
+    /// without an update address).
+    managed: bool,
     version: String,
 }
 
@@ -56,7 +74,7 @@ pub struct Found {
 
 #[tauri::command]
 pub fn update_status(app: AppHandle) -> Status {
-    Status { enabled: address().is_some(), version: app.package_info().version.to_string() }
+    Status { enabled: address().is_some(), managed: managed(), version: app.package_info().version.to_string() }
 }
 
 /// A newer version, if there is one (none in a build without an address).
@@ -136,3 +154,20 @@ fn close_on_restart() {
 
 #[cfg(not(unix))]
 fn close_on_restart() {}
+
+#[cfg(test)]
+mod tests {
+    use super::updates_itself;
+
+    #[test]
+    fn a_copy_a_package_manager_updates_never_checks_for_itself() {
+        let url = Some("https://example.org/latest.json");
+        assert_eq!(updates_itself(url, None), url);
+        assert_eq!(updates_itself(url, Some("")), url);
+        assert_eq!(updates_itself(url, Some("0")), url);
+        assert_eq!(updates_itself(url, Some("1")), None);
+        // Built without an address: never, whatever is set.
+        assert_eq!(updates_itself(None, None), None);
+        assert_eq!(updates_itself(Some("  "), None), None);
+    }
+}

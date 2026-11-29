@@ -451,7 +451,9 @@ function updatesBox(whatsNew: () => void): HTMLElement {
   status.textContent = "…";
   void updateStatus().then((s) => {
     if (!s.enabled) {
-      status.textContent = `${s.version}. This copy doesn't update itself: it's a development build or was built from source. Get new versions where you got this one.`;
+      status.textContent = s.managed
+        ? `${s.version}. This copy is updated by the package it was installed with (Nix, for one): update it there.`
+        : `${s.version}. This copy doesn't update itself: it's a development build or was built from source. Get new versions where you got this one.`;
       check.hidden = true;
       return;
     }

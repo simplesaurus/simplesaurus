@@ -11,6 +11,8 @@ import { settings } from "./settings";
 
 export interface UpdateStatus {
   enabled: boolean;
+  /** Not enabled because a package manager updates this copy. */
+  managed?: boolean;
   version: string;
 }
 export interface Found {

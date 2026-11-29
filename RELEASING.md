@@ -139,6 +139,26 @@ again, for a copy that doesn't say which kind it is).
     install (More info → Run anyway) and Windows 11's Smart App Control
     blocks it. The website says so beside the button.
 
+## Nix
+
+`nix/package.nix` wraps the released AppImage for Nix and NixOS. It names
+one version and that file's hash, so after publishing a release raise both:
+
+```sh
+v=0.2.0
+curl -fsSL -o /tmp/s.AppImage "https://download.simplesaurus.app/Simplesaurus_${v}_amd64.AppImage"
+echo "sha256-$(openssl dgst -sha256 -binary /tmp/s.AppImage | base64)"   # or: nix store prefetch-file <the address>
+```
+
+Put `version` and `hash` in the file, and commit. The package sets
+`SIMPLESAURUS_NO_UPDATE`, which tells the app its copy is updated by a
+package manager (`updates_itself` in `updates.rs`): it then never checks,
+and Settings → Updates says where updates come from. Version 0.1.0 doesn't
+read it, and offers an update it can't install into the read-only store.
+The package has not been built or run on NixOS yet: when it first is, add
+whatever library the window turns out to want to `extraPkgs`, and take the
+"not yet tried" line out of the README.
+
 ## Steps by hand
 
 1. Raise `"version"` in `src-tauri/tauri.conf.json` (and `package.json`,
