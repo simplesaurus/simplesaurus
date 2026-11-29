@@ -9,6 +9,14 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - Documents saved by Notepad and other Windows programs now show their title, not "# Title".
+- On Windows, opening a source beside a document no longer freezes Simplesaurus, updating no longer closes it without saving, and syncing and Local AI no longer open console windows.
+- On a Mac, opening a Markdown file with Simplesaurus from Finder opens it.
+- On Windows and on a Mac, documents Claude writes appear in the app: the simplesaurus command now uses the same library and settings as the app.
+- What you type while Claude edits the same document is no longer lost.
+- Working together in an organisation's folder: opening a document first no longer puts an older text back over a colleague's, and a change where one person deleted a paragraph another edited is offered for resolving.
+- The simplesaurus command keeps a reference list whose entries are one line apart.
+- A long document says Opening… until it can be typed in.
+- Simplesaurus says when version history couldn't keep a version, and when it can't watch your library's folder.
 
 ## 0.1.0 (2026-11-29)
 
