@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { fromHtml, openOverlay, toast } from "./ui";
 
-export const REPORT_ADDRESS = "reporting@simplesaurus.com";
+export const REPORT_ADDRESS = "reporting@simplesaurus.app";
 /** A mail link much longer than this is cut short by some mail apps. */
 const MAIL_LIMIT = 1800;
 
