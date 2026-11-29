@@ -10,8 +10,7 @@ shapes, no borders on controls. The document is the loudest thing on screen.
 The colours are the website's, which come from the plesiosaur logo: Deep
 Teal `#0f4c5c`, Lagoon `#5fb3b3` and Off-White `#f4f8f7`. Deep Teal is the
 accent in light mode and Lagoon in dark mode; Off-White is the background
-behind pages and bands. The website is the `site/` folder on the `website`
-branch of the media repository: change a brand colour in both places.
+behind pages and bands. The website is the `site/` folder of the media repository: change a brand colour in both places.
 
 ## Colour
 

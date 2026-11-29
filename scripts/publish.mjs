@@ -307,8 +307,8 @@ function deploySite() {
     const repo = path.resolve(dir, "..");
     fail(
       fs.existsSync(path.join(repo, ".git"))
-        ? `no site in ${dir}: the website is on the media repository's website branch. Run: git -C ${repo} checkout website`
-        : `no website at ${dir}. The media repository goes next to this one, at ${repo}:\n  git clone -b website https://github.com/simplesaurus/simplesaurus-advert.git ${repo}\n(site.dir in scripts/publish.config.json is relative to ${root})`,
+        ? `no site in ${dir}: the website is on the media repository's main branch. Run: git -C ${repo} checkout main && git -C ${repo} pull`
+        : `no website at ${dir}. The media repository goes next to this one, at ${repo}:\n  git clone https://github.com/simplesaurus/simplesaurus-advert.git ${repo}\n(site.dir in scripts/publish.config.json is relative to ${root})`,
     );
   }
   if (!dry && wrangler("pages", "project", "list").stdout.split("\n").every((l) => !l.includes(` ${config.site.project} `))) {
