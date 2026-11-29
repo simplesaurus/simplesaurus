@@ -1,7 +1,7 @@
 //! The app's settings: `config.json` in the computer's config folder, read
 //! once and kept in memory (only the app writes it).
 
-use crate::{library::write_atomic, lock};
+use crate::{library::write_private, lock};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -45,7 +45,8 @@ pub(crate) fn update_config(change: impl FnOnce(&mut Value)) -> Result<(), Strin
     change(&mut v);
     let file = config_file().ok_or("no config directory")?;
     fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-    write_atomic(&file, serde_json::to_string_pretty(&v).unwrap())?;
+    // (It holds the server's access key: no one else on the computer reads it.)
+    write_private(&file, serde_json::to_string_pretty(&v).unwrap())?;
     *cached = Some(v);
     Ok(())
 }

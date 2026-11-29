@@ -50,8 +50,19 @@ export const PAGE = 12000;
 export const cacheDir = () => path.join(cacheRoot({ platform: process.platform, env: process.env, home: os.homedir() }), "simplesaurus", "sources");
 
 export function saveSource(s: Source) {
-  fs.mkdirSync(cacheDir(), { recursive: true });
-  fs.writeFileSync(path.join(cacheDir(), `${s.id}.json`), JSON.stringify(s, null, 1));
+  // Sources' text is kept for this person alone: private ones (a Jira
+  // issue, an internal page) are here because they must go nowhere else.
+  const dir = cacheDir();
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `${s.id}.json`);
+  fs.writeFileSync(file, JSON.stringify(s, null, 1), { mode: 0o600 });
+  // (A folder or file from before this had the usual modes.)
+  try {
+    fs.chmodSync(dir, 0o700);
+    fs.chmodSync(file, 0o600);
+  } catch {
+    /* not a system with modes */
+  }
 }
 
 export function loadSource(id: string): Source | null {

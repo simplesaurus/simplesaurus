@@ -135,6 +135,22 @@ pub(crate) fn write_cache(path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), St
     write_whole(path, bytes.as_ref(), false)
 }
 
+/// `write_atomic` for a file only this person may read (the settings, which
+/// hold the server's access key): on Unix, readable and writable by its
+/// owner alone, whatever the umask. Its folder is made so too.
+pub(crate) fn write_private(path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), String> {
+    let staged = Staged::new(path, bytes.as_ref(), true)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&staged.tmp, fs::Permissions::from_mode(0o600)).map_err(|e| staged.failed(e))?;
+        if let Some(dir) = path.parent() {
+            let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+        }
+    }
+    staged.finish()
+}
+
 fn write_whole(path: &Path, bytes: &[u8], confirm: bool) -> Result<(), String> {
     Staged::new(path, bytes, confirm)?.finish()
 }
@@ -1271,6 +1287,24 @@ mod tests {
         assert_eq!(read_text(&d.join("notes.md")).unwrap(), "# Notes\n\nFrom Notepad.\n");
         assert_eq!(title_of("\u{feff}# Notes\n\nFrom Notepad.\n").as_deref(), Some("Notes"));
         assert_eq!(without_front_matter("\u{feff}---\ntags: [a]\n---\nBody\n"), "Body\n");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_is_readable_by_its_owner_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("simplesaurus-private-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("config")).unwrap();
+        let file = d.join("config/config.json");
+        // Over one written before (readable by everyone), too.
+        fs::write(&file, "{}").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&file, r#"{"serverKey":"k"}"#).unwrap();
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(d.join("config")).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"serverKey":"k"}"#);
         fs::remove_dir_all(&d).unwrap();
     }
 
