@@ -41,6 +41,9 @@
   },
   "bundle": {
     "active": true,
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../LICENSE",
+    "copyright": "© 2026 Ollie Lynas",
     "targets": [
       "deb",
       "appimage"

@@ -2,6 +2,7 @@
 name = "simplesaurus-ai"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
 description = "Simplesaurus's local AI tools. The models' list and where they live (the app downloads them), and with the `run` feature the program that runs them, apart from the app: built for processors with AVX2, started only while a tool is on, and stopped to free its memory."
 
 [features]
