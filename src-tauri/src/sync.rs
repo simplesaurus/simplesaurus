@@ -70,10 +70,15 @@ const NO_GIT: &str = if cfg!(target_os = "macos") {
 fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
     let (gd, root) = (&h.git_dir, &h.work);
     let mut cmd = crate::quiet::quiet(Command::new("git"));
-    // Check what is fetched before taking it, so a malformed tree (a ".."
-    // entry, say) is refused by git as well as by `safe_path`.
     let mut config = vec![
+        // Check what is fetched before taking it, so a malformed tree (a ".."
+        // entry, say) is refused by git as well as by `safe_path`.
         ("fetch.fsckObjects".to_owned(), "true".to_owned()),
+        // The library's own repository, on a drive that records no owner
+        // (exFAT) or owned by another computer's account, which git
+        // otherwise refuses as "dubious ownership" (as libgit2 would: lib.rs
+        // `run`). Only for this command, on the app's own repository.
+        ("safe.directory".to_owned(), "*".to_owned()),
         // A history has no hooks of its own: none is ever run, whatever
         // has got into its folder.
         ("core.hooksPath".to_owned(), if cfg!(windows) { "NUL" } else { "/dev/null" }.to_owned()),

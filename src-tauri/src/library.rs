@@ -364,11 +364,25 @@ pub fn list_folders() -> Result<Vec<String>, String> {
 }
 
 /// Make a folder (and its parents) in the library; returns its path.
+/// A name every system can hold, for a folder being made or renamed (a
+/// library syncs between Windows, macOS and Linux): none of the characters
+/// Windows refuses, no dot or space at the end (Windows drops it, so the
+/// folder on disk isn't the one asked for) and not a name Windows keeps for
+/// a device (CON, NUL, COM1, …, with or without an extension). Folders
+/// already in a library stay usable whatever their names (`valid_folder`).
+fn portable_name(part: &str) -> bool {
+    const DEVICES: [&str; 22] = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
+    let stem = part.split('.').next().unwrap_or(part).trim_end().to_ascii_lowercase();
+    !part.chars().any(|c| c.is_control() || "<>:\"|?*\\".contains(c)) && !part.ends_with(['.', ' ']) && !DEVICES.contains(&stem.as_str())
+}
+
+const NOT_A_FOLDER_NAME: &str = "A folder name can't be empty, start with a dot, be Templates, end with a dot, use < > : \" | ? * or be a name Windows keeps for itself (CON, NUL, COM1…).";
+
 #[tauri::command(async)]
 pub fn create_folder(path: String) -> Result<String, String> {
     let path = path.trim().trim_matches('/').to_owned();
-    if path.is_empty() || !valid_folder(&path) {
-        return Err("A folder name can't be empty, start with a dot, or be Templates.".into());
+    if path.is_empty() || !valid_folder(&path) || !path.split('/').all(portable_name) {
+        return Err(NOT_A_FOLDER_NAME.into());
     }
     fs::create_dir_all(library_dir()?.join(&path)).map_err(|e| e.to_string())?;
     Ok(path)
@@ -396,8 +410,8 @@ fn rename_folder_in(root: &Path, path: &str, name: &str) -> Result<String, Strin
     let name = name.trim().replace('/', "-");
     let parent = path.rsplit_once('/').map(|(p, _)| p.to_owned()).unwrap_or_default();
     let to = if parent.is_empty() { name.clone() } else { format!("{parent}/{name}") };
-    if path.is_empty() || !valid_folder(&path) || name.is_empty() || !valid_folder(&to) {
-        return Err("A folder name can't be empty, start with a dot, or be Templates.".into());
+    if path.is_empty() || !valid_folder(&path) || name.is_empty() || !valid_folder(&to) || !portable_name(&name) {
+        return Err(NOT_A_FOLDER_NAME.into());
     }
     if to != path && root.join(&to).exists() {
         return Err(format!("There is already a folder called {name} there."));
@@ -1276,6 +1290,16 @@ mod tests {
         assert!(texts.contains(&got), "a mix of writes");
         assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "a hidden file left behind");
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn new_folder_names_work_on_every_system() {
+        for ok in ["Notes", "2026", "Acme Ltd", "École", "con artist", "console", "v1.2", "COM10"] {
+            assert!(portable_name(ok), "{ok}");
+        }
+        for bad in ["CON", "nul", "Aux.txt", "com1", "LPT9.md", "trail.", "space ", "a:b", "x?", "<y>", "a|b", "q\"", "star*"] {
+            assert!(!portable_name(bad), "{bad}");
+        }
     }
 
     #[test]

@@ -438,12 +438,18 @@ function relinked(moves: Map<string, string>) {
   if (changed.length) process.stderr.write(`Updated links in ${changed.length === 1 ? "1 document" : `${changed.length} documents`}: ${changed.join(", ")}\n`);
 }
 
-const BAD_FOLDER = "a folder name can't be empty, start with a dot, or be Templates";
+const BAD_FOLDER = "a folder name can't be empty, start with a dot, be Templates, end with a dot, use < > : \" | ? * or be a name Windows keeps for itself (CON, NUL, COM1…)";
+
+/** A name every system can hold, for a folder being made or renamed, as the
+ *  app checks it (library.rs `portable_name`): a library syncs between
+ *  Windows, macOS and Linux. */
+const portableName = (part: string) =>
+  !/[\x00-\x1f<>:"|?*\\]/.test(part) && !/[. ]$/.test(part) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(part.split(".")[0].trimEnd());
 
 /** Make a folder (and its parents), as the app does (library.rs `create_folder`). */
 function newFolder(want: string): string {
   const folder = want.trim().replace(/^\/+|\/+$/g, "");
-  if (!folder || !validFolder(folder)) fail(BAD_FOLDER);
+  if (!folder || !validFolder(folder) || !folder.split("/").every(portableName)) fail(BAD_FOLDER);
   fs.mkdirSync(path.join(library(), folder), { recursive: true });
   return folder;
 }
@@ -459,7 +465,7 @@ function renameFolder(from: string, newName: string): string {
   const name = newName.trim().replaceAll("/", "-");
   const parent = folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "";
   const to = parent ? `${parent}/${name}` : name;
-  if (!folder || !validFolder(folder) || !name || !validFolder(to)) fail(BAD_FOLDER);
+  if (!folder || !validFolder(folder) || !name || !validFolder(to) || !portableName(name)) fail(BAD_FOLDER);
   if (!fs.statSync(path.join(lib, folder), { throwIfNoEntry: false })?.isDirectory()) fail(`no folder “${folder}” (try: simplesaurus folders)`);
   if (to === folder) return to;
   if (fs.existsSync(path.join(lib, to))) fail(`there is already a folder called ${name} there`);
@@ -473,6 +479,7 @@ function create(body: string, asTemplate = false, folder = ""): string {
   const root = library();
   folder = folder.replace(/^\/+|\/+$/g, "");
   if (!validFolder(folder)) fail(`not a folder name Simplesaurus allows: ${folder}`);
+  if (!asTemplate && folder && !fs.existsSync(path.join(root, folder)) && !folder.split("/").every(portableName)) fail(BAD_FOLDER);
   const rel = asTemplate ? "Templates" : folder;
   const dir = path.join(root, rel);
   fs.mkdirSync(dir, { recursive: true });

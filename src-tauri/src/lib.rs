@@ -420,6 +420,16 @@ pub fn run() {
         problems::crashed(&info.to_string());
         default(info);
     }));
+    // History works in a library on a drive that records no owner (exFAT:
+    // most USB sticks, SD cards and drives shared with a Mac) or one an
+    // NTFS drive from another computer owns: libgit2 otherwise refuses the
+    // repository as "not owned by current user". The check guards against
+    // a planted repository's config running commands, which libgit2 never
+    // does (no hooks, no fsmonitor). System git: sync.rs `git`.
+    // SAFETY: set once, before any repository is opened.
+    unsafe {
+        let _ = git2::opts::set_verify_owner_validation(false);
+    }
     config::note_first_run();
     launch_log::start();
     launch_log::mark("process");

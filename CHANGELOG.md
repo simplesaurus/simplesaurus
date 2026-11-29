@@ -19,6 +19,10 @@ now, in the app's words (STYLE.md: Words).
 - Exports look better. PDF and HTML: task lists show their boxes, tables keep their column alignment and never cut a heading in two, diagrams' lines join, long code wraps instead of shrinking and carries on over the page, a figure stays in its own section, and ==highlight== is highlighted. Word: maths is real equations, prices are no longer taken for maths, and tables are lighter with columns sized to what they hold.
 - Exports of Obsidian notes: a callout is a titled box, not its [!note] marker. A picture among words stays in its line, a tall one fits the page with its caption, and citing a source twice in a Word file no longer leaves an empty footnote.
 - Simplesaurus says when version history couldn't keep a version, and when it can't watch your library's folder.
+- Version history and sync work in a library on a USB stick, SD card or other drive formatted exFAT.
+- Cite a doi.org link and the paper's details are filled in, as for the DOI on its own.
+- Ctrl+Shift+E opens Export without also making the selected text code.
+- A new folder's name works on every system: names Windows can't hold (ending in a dot, with a colon, CON…) are refused.
 
 ## 0.1.0 (2026-11-29)
 
