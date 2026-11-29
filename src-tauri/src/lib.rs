@@ -589,8 +589,18 @@ pub fn run() {
             figures::link_images,
             tree::folder_tree
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Simplesaurus");
+        .build(tauri::generate_context!())
+        .expect("error while running Simplesaurus")
+        .run(|app, event| {
+            // macOS gives a file opened with the app (Finder's Open With, a
+            // double click) as an event, never as a program argument.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                import::opened(app, &urls);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
 
 

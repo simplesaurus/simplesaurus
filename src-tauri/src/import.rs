@@ -105,17 +105,57 @@ pub(crate) fn launch_file_in(root: &Path, args: &[String], cwd: &Path) -> Option
 /// document's id, and whether it was copied into the library.
 #[tauri::command(async)]
 pub fn take_launch_file() -> Option<(String, bool)> {
-    static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if TAKEN.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return None;
     }
     let args: Vec<String> = std::env::args().collect();
-    launch_file(&args, &std::env::current_dir().ok()?)
+    let from_args = std::env::current_dir().ok().and_then(|cwd| launch_file(&args, &cwd));
+    // macOS hands the file over as an event instead (`opened`).
+    from_args.or_else(|| crate::lock(&OPENED).take())
+}
+
+/// Whether the window has asked what it was started with.
+static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A file the system opened the app with before the window asked.
+static OPENED: std::sync::Mutex<Option<(String, bool)>> = std::sync::Mutex::new(None);
+
+/// The arguments `launch_file` takes, from the addresses macOS gives the
+/// app when a file is opened with it (Finder's Open With, a double click):
+/// there the file is never a program argument. Only files; the first place
+/// is the program's own name, as in `argv`.
+pub(crate) fn file_args(urls: &[tauri::Url]) -> Vec<String> {
+    std::iter::once(String::new()).chain(urls.iter().filter(|u| u.scheme() == "file").filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().into_owned())).collect()
+}
+
+/// The system opened the app with these addresses (macOS): the Markdown
+/// file among them opens in the window, now if the window is up, else
+/// when it asks (`take_launch_file`).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn opened(app: &tauri::AppHandle, urls: &[tauri::Url]) {
+    use tauri::{Emitter, Manager};
+    let Some(found) = launch_file(&file_args(urls), Path::new("/")) else { return };
+    if TAKEN.load(std::sync::atomic::Ordering::SeqCst) {
+        let _ = app.emit("open-doc", found.0);
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+    } else {
+        *crate::lock(&OPENED) = Some(found);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_the_system_opens_the_app_with_become_launch_arguments() {
+        let urls: Vec<tauri::Url> = ["file:///tmp/my%20notes/plan.md", "https://example.org/x.md", "file:///tmp/b.md"].iter().map(|u| u.parse().unwrap()).collect();
+        #[cfg(unix)]
+        assert_eq!(file_args(&urls), ["", "/tmp/my notes/plan.md", "/tmp/b.md"]);
+        assert_eq!(file_args(&[]), [""]);
+    }
 
     #[test]
     fn imports_into_a_folder_named_by_title_or_file() {
