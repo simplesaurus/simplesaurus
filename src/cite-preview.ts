@@ -12,14 +12,8 @@ import { isAuthorDate } from "./citestyle";
 import { NARRATIVE } from "./review/model";
 import { openSourcePanel } from "./source-panel";
 
-export async function openExternal(url: string) {
-  try {
-    const { openUrl } = await import("@tauri-apps/plugin-opener");
-    await openUrl(url);
-  } catch {
-    window.open(url, "_blank", "noopener");
-  }
-}
+import { openExternal } from "./open-external";
+export { openExternal };
 
 /** The entry's inline content as DOM: emphasis, strong, code and links. */
 export function renderEntry(def: PMNode): DocumentFragment {
