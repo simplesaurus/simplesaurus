@@ -94,6 +94,13 @@ pub fn lower_priority() {
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, libc::syscall(libc::SYS_gettid) as libc::id_t, 10);
     }
+    // macOS: the whole process (0 is "this one"). On Windows the app starts
+    // the helper below normal priority (src-tauri/src/quiet.rs).
+    #[cfg(target_os = "macos")]
+    // SAFETY: setpriority on this process; no memory involved.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
 }
 
 fn encode(t: &Tokenizer, text: &str) -> Result<Vec<u32>, String> {

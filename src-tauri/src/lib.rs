@@ -25,6 +25,7 @@ mod sync;
 mod source_view;
 mod figures;
 mod public_check;
+mod quiet;
 mod tree;
 mod updates;
 mod watch;
@@ -730,6 +731,22 @@ mod tests {
             }
         }
         assert!(found.is_empty(), "make these #[tauri::command(async)]: {found:?}");
+    }
+
+    /// Every program the app starts goes through quiet.rs, so none opens a
+    /// console window on Windows.
+    #[test]
+    fn programs_are_started_without_a_console_window() {
+        let mut found = Vec::new();
+        for text in sources() {
+            // (Tests start git themselves; quiet.rs is the helper.)
+            let code = text.split("#[cfg(test)]").next().unwrap_or("");
+            if code.contains("pub fn quiet(") {
+                continue;
+            }
+            found.extend(code.lines().filter(|l| l.contains("Command::new(") && !l.contains("quiet(") && !l.contains("background(")).map(|l| l.trim().to_owned()));
+        }
+        assert!(found.is_empty(), "start these through quiet::quiet (or quiet::background): {found:?}");
     }
 
     #[test]

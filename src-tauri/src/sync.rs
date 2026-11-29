@@ -68,7 +68,7 @@ const NO_GIT: &str = if cfg!(target_os = "macos") {
 
 fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
     let (gd, root) = (&h.git_dir, &h.work);
-    let mut cmd = Command::new("git");
+    let mut cmd = crate::quiet::quiet(Command::new("git"));
     // Check what is fetched before taking it, so a malformed tree (a ".."
     // entry, say) is refused by git as well as by `safe_path`.
     let mut config = vec![

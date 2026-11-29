@@ -61,7 +61,7 @@ fn helper_path() -> Option<PathBuf> {
 
 fn start() -> Result<Running, String> {
     let path = helper_path().ok_or("The local AI tools aren't installed with this copy of Simplesaurus (the simplesaurus-ai program is missing).")?;
-    let mut child = Command::new(path)
+    let mut child = crate::quiet::background(Command::new(path))
         .arg("serve")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

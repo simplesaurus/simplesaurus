@@ -20,7 +20,7 @@ tokenizers = { version = "0.22", default-features = false, features = ["fancy-re
 tracing = { version = "0.1", optional = true }
 num_cpus = { version = "1", optional = true }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = { version = "0.2", optional = true }
 
 [[bin]]

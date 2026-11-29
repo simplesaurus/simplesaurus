@@ -47,10 +47,10 @@ pub struct Connection {
 /// On Windows, cmd (which reads the user's PATH from the system).
 fn shell(cmd: &str) -> Result<String, String> {
     let out = if cfg!(windows) {
-        Command::new("cmd").args(["/C", cmd]).output().map_err(|e| format!("couldn't start cmd: {e}"))?
+        crate::quiet::quiet(Command::new("cmd")).args(["/C", cmd]).output().map_err(|e| format!("couldn't start cmd: {e}"))?
     } else {
         let sh = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        Command::new(&sh).args(["-lc", cmd]).output().map_err(|e| format!("couldn't start {sh}: {e}"))?
+        crate::quiet::quiet(Command::new(&sh)).args(["-lc", cmd]).output().map_err(|e| format!("couldn't start {sh}: {e}"))?
     };
     let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     if out.status.success() {
