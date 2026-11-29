@@ -1578,6 +1578,11 @@ body::before {
 
 .export-options fieldset[hidden] { display: none; }
 .export-preset-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.export-text-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.export-text-grid .field { margin-bottom: 0; }
+.export-text-summary { margin: 2px 0 0; font-size: 12px; color: var(--text); }
+.export-text-warning { margin: 0; font-size: 12px; color: var(--muted); }
+.export-text-warning[hidden] { display: none; }
 .export-preset { display: grid; gap: 2px; text-align: left; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--page); color: var(--text); cursor: pointer; }
 .export-preset b { font-weight: 500; font-size: 13px; }
 .export-preset small { font-size: 11px; color: var(--muted); line-height: 1.3; }

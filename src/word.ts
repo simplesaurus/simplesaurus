@@ -39,6 +39,7 @@ import {
   type IRunOptions,
   type ParagraphChild,
 } from "docx";
+import { fontById, type TextSettings } from "./text-settings";
 
 /** An image's file, for embedding. */
 export type ImageFile = { bytes: Uint8Array };
@@ -50,13 +51,22 @@ export interface WordOptions {
   /** An image's file, from its address in the Markdown (null: left out, its
    *  description shown in its place). */
   image?: (src: string) => Promise<ImageFile | null>;
+  /** Font, size, line spacing and margins asked for, over Word's defaults
+   *  (WORD_TEXT). */
+  text?: TextSettings;
+  /** Margins in mm (top, bottom, left, right) when `text` sets none: the
+   *  export's style's. */
+  margins?: number[];
 }
+
+/** What a Word file has when nothing else is asked for: Word's own
+ *  defaults (Calibri 11 pt, 1.15 lines, 1 inch margins). */
+export const WORD_TEXT = { font: "Calibri", size: 11, spacing: 1.15, margin: 25.4 };
 
 // Courier New: on Windows and macOS, in Google Docs, and matched in width by
 // LibreOffice's Liberation Mono; all have the box-drawing characters diagrams use.
 const MONO = "Courier New";
 const MATHS = "Cambria Math";
-const MARGIN_MM = 25.4;
 const TWIPS_PER_MM = 1440 / 25.4;
 const PX_PER_MM = 96 / 25.4;
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
@@ -319,7 +329,13 @@ export async function markdownToWord(markdown: string, o: WordOptions): Promise<
     }
   }
   const landscape = o.paper.width > o.paper.height;
-  const ctx: Ctx = { footnotes, definitions, images, textWidth: (o.paper.width - 2 * MARGIN_MM) * PX_PER_MM, lists: 0 };
+  const font = fontById(o.text?.font)?.name ?? WORD_TEXT.font;
+  const size = o.text?.size ?? WORD_TEXT.size;
+  const spacing = o.text?.spacing ?? WORD_TEXT.spacing;
+  const [top, bottom, left, right] = (o.text?.margin ? [o.text.margin, o.text.margin, o.text.margin, o.text.margin] : (o.margins ?? [WORD_TEXT.margin, WORD_TEXT.margin, WORD_TEXT.margin, WORD_TEXT.margin])).map((mm) => Math.round(mm * TWIPS_PER_MM));
+  // Headings keep their size beside the text: 18, 15, 13 and 11 pt at 11 pt.
+  const heading = (pt: number) => Math.round(pt * (size / WORD_TEXT.size) * 2);
+  const ctx: Ctx = { footnotes, definitions, images, textWidth: (o.paper.width * TWIPS_PER_MM - left - right) / TWIPS_PER_MM * PX_PER_MM, lists: 0 };
   const body = blocks(root.children, ctx);
   const notes: Record<number, { children: Paragraph[] }> = {};
   for (const [id, n] of footnotes) {
@@ -332,11 +348,12 @@ export async function markdownToWord(markdown: string, o: WordOptions): Promise<
     creator: "Simplesaurus",
     styles: {
       default: {
-        document: { run: { font: "Calibri", size: 22 }, paragraph: { spacing: { after: 160, line: 276 } } },
-        heading1: { run: { size: 36, bold: true, color: "000000" }, paragraph: { spacing: { before: 360, after: 160 } } },
-        heading2: { run: { size: 30, bold: true, color: "000000" }, paragraph: { spacing: { before: 320, after: 120 } } },
-        heading3: { run: { size: 26, bold: true, color: "000000" }, paragraph: { spacing: { before: 280, after: 120 } } },
-        heading4: { run: { size: 22, bold: true, color: "000000" }, paragraph: { spacing: { before: 240, after: 80 } } },
+        // Sizes in half points; line spacing in 240ths of a line.
+        document: { run: { font, size: size * 2 }, paragraph: { spacing: { after: 160, line: Math.round(spacing * 240) } } },
+        heading1: { run: { font, size: heading(18), bold: true, color: "000000" }, paragraph: { spacing: { before: 360, after: 160 } } },
+        heading2: { run: { font, size: heading(15), bold: true, color: "000000" }, paragraph: { spacing: { before: 320, after: 120 } } },
+        heading3: { run: { font, size: heading(13), bold: true, color: "000000" }, paragraph: { spacing: { before: 280, after: 120 } } },
+        heading4: { run: { font, size: heading(11), bold: true, color: "000000" }, paragraph: { spacing: { before: 240, after: 80 } } },
         hyperlink: { run: { color: "1E6FD9", underline: {} } },
       },
     },
@@ -352,7 +369,7 @@ export async function markdownToWord(markdown: string, o: WordOptions): Promise<
               height: Math.round(Math.max(o.paper.width, o.paper.height) * TWIPS_PER_MM),
               orientation: landscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT,
             },
-            margin: { top: 1440, bottom: 1440, left: 1440, right: 1440 },
+            margin: { top, bottom, left, right },
           },
         },
         children: body,
