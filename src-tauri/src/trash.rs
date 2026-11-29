@@ -211,4 +211,31 @@ mod tests {
         assert!(list(&root).is_empty());
         fs::remove_dir_all(&root).unwrap();
     }
+    #[test]
+    fn the_trash_never_writes_over_a_document() {
+        let root = std::env::temp_dir().join(format!("simplesaurus-trash-safe-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        // Two deletions in one second (the same name both times): both kept.
+        fs::write(root.join("b.md"), "# First\n").unwrap();
+        put(&root, "b.md").unwrap();
+        fs::write(root.join("b.md"), "# Second\n").unwrap();
+        put(&root, "b.md").unwrap();
+        let items = list(&root);
+        assert_eq!(items.len(), 2, "{:?}", items.iter().map(|i| &i.name).collect::<Vec<_>>());
+        let texts: std::collections::BTreeSet<String> = items.iter().map(|i| fs::read_to_string(root.join(DIR).join(&i.name)).unwrap()).collect();
+        assert_eq!(texts.into_iter().collect::<Vec<_>>(), ["# First\n", "# Second\n"]);
+        // Restored onto a name a newer document has taken: beside it.
+        fs::write(root.join("b.md"), "# Written since\n").unwrap();
+        let restored = restore(&root, &items[0].name).unwrap();
+        assert_ne!(restored, "b.md");
+        assert_eq!(fs::read_to_string(root.join("b.md")).unwrap(), "# Written since\n");
+        assert!(root.join(&restored).exists());
+        // Emptying the trash takes what is in it, and nothing else.
+        empty(&root).unwrap();
+        assert!(list(&root).is_empty());
+        assert_eq!(fs::read_to_string(root.join("b.md")).unwrap(), "# Written since\n");
+        assert!(root.join(&restored).exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
 }
