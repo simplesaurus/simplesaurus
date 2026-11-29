@@ -29,10 +29,14 @@ export interface ConflictRecord {
 export function resolveText(text: string, clash: Clash, choice: string): string | null {
   const crlf = text.includes("\r\n");
   const merged = crlf ? clash.merged.replace(/\n/g, "\r\n") : clash.merged;
-  const at = text.indexOf(merged);
-  if (at < 0) return null;
+  // The editor writes an invisible U+200B before a marker that begins a
+  // block (review/model.ts `marker`), which the merge's text doesn't have:
+  // a suggestion at the start of a line (a paragraph deleted here and
+  // edited there) is found with or without it, and it goes with the rest.
+  const found = new RegExp(merged.split("<!--").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\u200B?<!--")).exec(text);
+  if (!found) return null;
   const put = crlf ? choice.replace(/\r?\n/g, "\r\n") : choice;
-  return text.slice(0, at) + put + text.slice(at + merged.length);
+  return text.slice(0, found.index) + put + text.slice(found.index + found[0].length);
 }
 
 /** The clashes still waiting in a document whose text is `text`. */
