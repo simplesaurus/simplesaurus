@@ -48,7 +48,8 @@ pub struct Outcome {
 /// What `git` says when the remote can't be reached at all: offline, not a fault.
 const OFFLINE: &str = "offline";
 fn unreachable(err: &str) -> bool {
-    ["Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "Network is unreachable", "Could not resolve hostname", "Operation timed out"]
+    // (The last three: a connection that went quiet, cut by the limits `git` is run with.)
+    ["Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "Network is unreachable", "Could not resolve hostname", "Operation timed out", "Operation too slow", "not responding", "Broken pipe"]
         .iter()
         .any(|m| err.contains(m))
 }
@@ -76,6 +77,13 @@ fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
         // A history has no hooks of its own: none is ever run, whatever
         // has got into its folder.
         ("core.hooksPath".to_owned(), if cfg!(windows) { "NUL" } else { "/dev/null" }.to_owned()),
+        // A connection that is open but has gone quiet (the lid closed
+        // mid-fetch, a network that dropped without saying) is given up
+        // after half a minute: git would otherwise wait on it for ever,
+        // holding the history's lock, and nothing would be committed or
+        // synced until the app was restarted. It then counts as offline.
+        ("http.lowSpeedLimit".to_owned(), "1000".to_owned()),
+        ("http.lowSpeedTime".to_owned(), "30".to_owned()),
     ];
     if let Some(key) = key {
         config.push(("http.extraHeader".to_owned(), format!("Authorization: Bearer {key}")));
@@ -92,7 +100,7 @@ fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
         .args(args)
         // Never wait for a password prompt nobody will see.
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+        .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=2")
         .output()
         .map_err(|_| NO_GIT.to_string())?;
     if out.status.success() {
@@ -883,6 +891,18 @@ mod tests {
         for d in [remote, a, b] {
             fs::remove_dir_all(d).unwrap();
         }
+    }
+
+    #[test]
+    fn a_connection_that_went_quiet_is_offline_not_a_fault() {
+        for said in [
+            "error: RPC failed; curl 28 Operation too slow. Less than 1000 bytes/sec transferred the last 30 seconds",
+            "Timeout, server git.example.org not responding.",
+            "fatal: unable to access 'https://x/': Could not resolve host: x",
+        ] {
+            assert!(unreachable(said), "{said}");
+        }
+        assert!(!unreachable("remote: error: 403"));
     }
 
     #[test]
