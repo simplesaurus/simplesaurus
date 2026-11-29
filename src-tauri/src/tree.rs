@@ -69,7 +69,11 @@ fn emit(dir: &Dir, depth: usize, out: &mut Vec<String>, budget: &mut usize) {
     files.sort_by_key(|f| f.to_lowercase());
     let total = dir.dirs.len() + files.len();
     let mut shown = 0;
-    for (name, child) in &dir.dirs {
+    // Folders in the order the command lists them (cli/simplesaurus.ts
+    // `folderTree`): by name without regard to capitals, as the files are.
+    let mut dirs: Vec<(&String, &Dir)> = dir.dirs.iter().collect();
+    dirs.sort_by_key(|(name, _)| name.to_lowercase());
+    for (name, child) in dirs {
         if shown == PER_FOLDER || *budget == 0 {
             break;
         }
@@ -135,6 +139,20 @@ mod tests {
         let got = describe(&root, 2, false).unwrap();
         assert_eq!(got.lines().count(), 1 + PER_FOLDER + 1);
         assert!(got.ends_with("… 15 more"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn folders_are_in_order_whatever_their_capitals_as_the_command_lists_them() {
+        let root = std::env::temp_dir().join(format!("simplesaurus-tree-order-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for d in ["proj/src", "proj/Zed", "proj/apps"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+            fs::write(root.join(d).join("a.txt"), "").unwrap();
+        }
+        let got = describe(&root.join("proj"), 5, false).unwrap();
+        let order: Vec<&str> = got.lines().filter(|l| l.starts_with("  ") && !l.starts_with("    ")).map(str::trim).collect();
+        assert_eq!(order, ["apps/", "src/", "Zed/"], "{got}");
         fs::remove_dir_all(&root).unwrap();
     }
 }
