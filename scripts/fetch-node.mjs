@@ -4,7 +4,8 @@
 // the packages carry it in /usr/lib/simplesaurus (tauri.conf.json).
 //
 // Downloaded once from nodejs.org into node-runtime/ (not in git), checked
-// against the checksums below, and only `bin/node` kept. To move to a newer
+// against the checksums below, and only `bin/node` and Node.js's LICENSE
+// (which ships with it: scripts/notices.mjs) kept. To move to a newer
 // Node.js: change VERSION and copy the lines for these archives from
 // https://nodejs.org/dist/v<VERSION>/SHASUMS256.txt.
 // Used by `npm run fetch:node`, which the app's builds run first.
@@ -30,6 +31,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = path.join(root, "node-runtime");
 const exe = path.join(dir, process.platform === "win32" ? "node.exe" : "node");
 const stamp = path.join(dir, "version");
+const licence = path.join(dir, "LICENSE");
 const fail = (m) => (console.error(`fetch-node: ${m}`), process.exit(1));
 
 // nodejs.org's names: linux, darwin and win; Windows's comes as a .zip.
@@ -38,7 +40,7 @@ const platform = `${windows ? "win" : process.platform}-${process.arch}`;
 const archive = `node-v${VERSION}-${platform}.${windows ? "zip" : "tar.xz"}`;
 const want = `${VERSION} ${platform}`;
 
-if (fs.existsSync(exe) && fs.existsSync(stamp) && fs.readFileSync(stamp, "utf8").trim() === want) process.exit(0);
+if (fs.existsSync(exe) && fs.existsSync(licence) && fs.existsSync(stamp) && fs.readFileSync(stamp, "utf8").trim() === want) process.exit(0);
 if (!SHA256[platform]) fail(`no Node.js for ${platform} yet: add its checksum to scripts/fetch-node.mjs`);
 
 console.log(`Fetching Node.js ${VERSION} (${platform}) to ship with the app…`);
@@ -52,13 +54,15 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "simplesaurus-node-"));
 try {
   fs.writeFileSync(path.join(tmp, archive), bytes);
   const member = `node-v${VERSION}-${platform}/${windows ? "node.exe" : "bin/node"}`;
+  const licenceMember = `node-v${VERSION}-${platform}/LICENSE`;
   // Windows's own tar (bsdtar) reads .zip files too.
-  execFileSync("tar", windows ? ["-xf", archive, member] : ["-xJf", archive, member], { cwd: tmp, stdio: "inherit" });
+  execFileSync("tar", [windows ? "-xf" : "-xJf", archive, member, licenceMember], { cwd: tmp, stdio: "inherit" });
   fs.mkdirSync(dir, { recursive: true });
   // In under a new name, then swapped: a build reading the old one is untouched.
   fs.copyFileSync(path.join(tmp, member), `${exe}.new`);
   fs.chmodSync(`${exe}.new`, 0o755);
   fs.renameSync(`${exe}.new`, exe);
+  fs.copyFileSync(path.join(tmp, licenceMember), licence);
   fs.writeFileSync(stamp, `${want}\n`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

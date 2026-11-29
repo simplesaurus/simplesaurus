@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build && npm run build:cli",
+    "build": "node scripts/notices.mjs && tsc && vite build && npm run build:cli",
     "tauri": "tauri",
     "test": "vitest run",
     "perf": "node perf/checks.mjs",

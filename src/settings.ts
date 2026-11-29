@@ -392,6 +392,13 @@ function choice<K extends keyof Settings>(key: K, options: [Settings[K], string]
   return group;
 }
 
+/** Settings → Help: Open-source licences (licences.ts). */
+function licencesButton(): HTMLElement {
+  const b = el("button", "secondary", "Show licences");
+  b.addEventListener("click", () => void import("./licences").then((l) => l.openLicences()));
+  return b;
+}
+
 /** Settings → Help: Report a problem (report.ts). */
 function reportButton(): HTMLElement {
   const b = el("button", "secondary", "Report a problem…");
@@ -713,7 +720,10 @@ function buildSettings(section?: string) {
       id: "help",
       name: "Help",
       intro: "Something wrong? Tell us, and it gets looked at.",
-      rows: () => [row("Report a problem", "Opens a report to send from your mail app: what you were doing, the version and system, and recent errors. You see all of it first, and nothing is sent by itself.", reportButton())],
+      rows: () => [
+        row("Report a problem", "Opens a report to send from your mail app: what you were doing, the version and system, and recent errors. You see all of it first, and nothing is sent by itself.", reportButton()),
+        row("Open-source licences", "Simplesaurus is free software under the GNU GPL, version 3 or later, built with hundreds of open-source packages. Their licences, and its own.", licencesButton()),
+      ],
     },
     {
       id: "claude",

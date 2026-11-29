@@ -2325,6 +2325,14 @@ body.has-overlay .trash-bin { display: none; }
 @media (max-width: 520px) { .welcome-starts { grid-template-columns: 1fr; } }
 .welcome .field input { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; }
 
+/* Settings → Help → Open-source licences (licences.ts). */
+.licences-dialog { width: min(760px, calc(100vw - 32px)); height: min(720px, calc(100vh - 64px)); display: flex; flex-direction: column; }
+.licences-intro { margin: 6px 24px 12px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.licences-body { flex: 1; min-height: 0; display: flex; padding: 0 24px; }
+.licences-body > * { flex: 1; }
+.licences-text { margin: 0; overflow: auto; background: var(--surface-2); border-radius: 8px; padding: 12px 14px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.licences-missing { color: var(--muted); font-size: 13.5px; }
+
 /* Report a problem (report.ts). */
 .report-dialog { width: min(620px, calc(100vw - 32px)); }
 .report-body { padding: 0 24px; }
