@@ -761,4 +761,30 @@ mod tests {
         assert!(backup::org_root(&data, &acme).join("org.git/HEAD").exists());
         std::fs::remove_dir_all(&data).unwrap();
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_members_own_library_is_theirs_alone() {
+        let (addr, data, [ollie, vic, gus]) = server("library-git").await;
+        let url = format!("{addr}/git/library.git");
+        let work = data.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let w = |name: &str| work.join(name);
+        // Ollie backs up a private document.
+        assert!(git(&work, &ollie, &["clone", "-q", &url, "ollie"]).status.success());
+        std::fs::write(w("ollie").join("diary.md"), "# Diary\n").unwrap();
+        git(&w("ollie"), &ollie, &["add", "."]);
+        git(&w("ollie"), &ollie, &["commit", "-qm", "diary"]);
+        let push = git(&w("ollie"), &ollie, &["push", "-q", "origin", "HEAD:main"]);
+        assert!(push.status.success(), "{}", String::from_utf8_lossy(&push.stderr));
+        // A colleague in the same organisation, and a member of another,
+        // each reach a library of their own: never Ollie's.
+        for (who, key) in [("vic", &vic), ("gus", &gus)] {
+            assert!(git(&work, key, &["clone", "-q", &url, who]).status.success());
+            assert!(!w(who).join("diary.md").exists(), "{who} can read another member's library");
+        }
+        // Ollie, on another computer, gets it back.
+        assert!(git(&work, &ollie, &["clone", "-q", &url, "ollie-again"]).status.success());
+        assert_eq!(std::fs::read_to_string(w("ollie-again").join("diary.md")).unwrap(), "# Diary\n");
+        std::fs::remove_dir_all(&data).unwrap();
+    }
 }
