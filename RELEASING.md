@@ -106,6 +106,25 @@ offered the same version at the same time. `latest.json` then lists
   and the installer runs from **Restart**, after the unsaved-document
   question (`INSTALL_EXITS` in `updates.rs`). Not yet run on Windows: try
   it with the local update test below before the first Windows release.
+- **Try it on each system before the first release there**, and after a
+  change to anything a system does its own way. The builds prove the app
+  compiles and its tests pass on Windows and macOS; nothing automated
+  starts it there. By hand, on each:
+  - open a cited web page beside a document (Live), resize, switch to Copy,
+    close; **Open in a Simplesaurus window** (Windows: neither may freeze
+    the app);
+  - set a remote and **Sync now**; turn a Local AI tool on (Windows: no
+    console window appears, and none flashes on later syncs);
+  - **Settings → Claude → Connect to Claude**, then `simplesaurus new
+    --title Test`: it appears on the home page (the command and the app
+    use the same library);
+  - open a `.md` file with Simplesaurus from the file manager, with the
+    app closed and with it open;
+  - update from an older build with the local update test below, typing
+    while it downloads (Windows: nothing closes until **Restart**, and
+    Restart asks about a document that isn't saved);
+  - in the Live view, a page that asks for the camera or location gets a
+    refusal and no prompt.
 - **Not signed with Apple or Microsoft yet.** Every package has the
   updater's signature, but:
   - macOS: an ad-hoc signature only (Apple silicon runs nothing without
