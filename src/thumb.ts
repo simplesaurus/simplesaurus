@@ -11,6 +11,7 @@ import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { mathHtml, mathSyntax } from "./format/maths";
 import { stripMeta, withoutFrontMatter } from "./format/meta";
 import { stripReview } from "./review/format";
+import { whenIdle, type Deadline } from "./idle";
 
 /** More than a miniature page shows. */
 const SHOWN = 1500;
@@ -28,7 +29,12 @@ function html(text: string): string {
       // Maths as its TeX: KaTeX isn't loaded for the home page.
       extensions: [gfm(), mathSyntax()],
       htmlExtensions: [gfmHtml(), mathHtml(null)],
-    });
+    })
+      // No pictures: a miniature doesn't show them (style.css hides them),
+      // and an element that is only hidden still fetches its image, which
+      // would tell a web image's server each time the home page is drawn,
+      // for a document nobody opened.
+      .replace(/<img\b[^>]*>/g, "");
     if (drawn.size >= KEEP) drawn.delete(drawn.keys().next().value!);
   } else drawn.delete(text);
   drawn.set(text, out);
@@ -38,10 +44,8 @@ function html(text: string): string {
 // Thumbnails waiting to be drawn, in the order they were made.
 const queue: { inner: HTMLElement; text: string; tries: number }[] = [];
 let scheduled = false;
-const idle = (f: (deadline: { timeRemaining(): number }) => void) =>
-  "requestIdleCallback" in window ? requestIdleCallback(f, { timeout: 300 }) : setTimeout(() => f({ timeRemaining: () => 8 }), 16);
 
-function drawSome(deadline: { timeRemaining(): number }) {
+function drawSome(deadline: Deadline) {
   scheduled = false;
   const notYet: typeof queue = [];
   while (queue.length && deadline.timeRemaining() > 2) {
@@ -56,7 +60,7 @@ function drawSome(deadline: { timeRemaining(): number }) {
 function schedule() {
   if (scheduled) return;
   scheduled = true;
-  idle(drawSome);
+  whenIdle(drawSome, { timeout: 300, wait: 16 });
 }
 
 export function thumbnail(markdown: string, extraClass = ""): HTMLElement {

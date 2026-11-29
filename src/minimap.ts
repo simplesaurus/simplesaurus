@@ -20,6 +20,7 @@ import { Plugin, PluginKey, type EditorState, type PluginView } from "@milkdown/
 import type { EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { settings } from "./settings";
+import { cancelIdle, whenIdle, type Deadline } from "./idle";
 import { findFlags, isChecking } from "./claims-check";
 import { collectItems } from "./review/model";
 import { findMatches, findQueryOf } from "./find-replace";
@@ -168,11 +169,8 @@ interface Placed extends Shape {
 
 type Mark = { from: number; to: number; kind: "claim" | "note" | "suggest" | "find" };
 
-// (Safari, and so WebKitGTK, has no requestIdleCallback.)
-const hasIdle = typeof requestIdleCallback === "function";
-const idle = (f: (deadline: { timeRemaining: () => number }) => void): number =>
-  hasIdle ? requestIdleCallback(f, { timeout: 1000 }) : window.setTimeout(() => f({ timeRemaining: () => 8 }), 0);
-const cancelIdle = (id: number) => (hasIdle ? cancelIdleCallback(id) : clearTimeout(id));
+// (Safari, and so WebKitGTK, has no requestIdleCallback: idle.ts.)
+const idle = (f: (deadline: Deadline) => void): number => whenIdle(f, { timeout: 1000 });
 
 class Minimap {
   private strip = document.createElement("div");
