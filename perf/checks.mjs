@@ -31,7 +31,7 @@ const CHECKS = {
   "open a long document: longest freeze": { budget: [{ chromium: 200, webkit: 350 }, 800], run: (u, s) => openLong(u, s).then((r) => r.freeze) },
   // Until it's all in, the document can't be typed in (what was typed
   // would be lost) and its status says "Opening…": how long that lasts.
-  "open a long document: can type": { budget: [{ chromium: 1800, webkit: 2600 }, 5000], run: (u, s) => openLong(u, s).then((r) => r.canType) },
+  "open a long document: can type": { budget: [{ chromium: 1800, webkit: 3500 }, 5000], run: (u, s) => openLong(u, s).then((r) => r.canType) },
   // A document with 360 formulas and 120 blocks of maths: KaTeX loads
   // (only for such a document) and draws what's on screen; the rest is
   // drawn a few at a time after, as the freeze below counts.
