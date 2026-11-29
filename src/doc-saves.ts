@@ -138,9 +138,7 @@ export class DocSaves {
       if (id === null || session !== this.session || !this.hooks.read || (ids && !ids.includes(id))) return;
       const text = await this.hooks.read(id);
       if (text === null || id !== this.id || session !== this.session || !this.fromOutside(text)) return;
-      const base = this.disk;
-      this.disk = text;
-      await this.hooks.outside?.(id, text, base);
+      await this.takeIn(id, text);
     });
   }
 
@@ -228,10 +226,8 @@ export class DocSaves {
             // change from outside), and that is saved instead.
             this.pending ??= { session, text };
             if (!this.hooks.outside) return;
-            const base = this.disk;
-            this.disk = saved.found;
             this.writing = null;
-            await this.hooks.outside(id, saved.found, base);
+            await this.takeIn(id, saved.found);
             this.hooks.catchUp?.();
             text = this.take(session);
             continue;
@@ -258,6 +254,23 @@ export class DocSaves {
     return this.chain;
   }
 
+  /** Hand `text`, which the file holds and the window hasn't seen, to
+   *  `outside`. The file's text counts as seen from here on (the saves
+   *  `outside` asks for are made against it), unless taking it in fails:
+   *  then it is still unseen, so the next save is refused and it is taken
+   *  in again, where a save against it would write over it. */
+  private async takeIn(id: string, text: string) {
+    const base = this.disk;
+    const session = this.session;
+    this.disk = text;
+    try {
+      await this.hooks.outside?.(id, text, base);
+    } catch (e) {
+      if (session === this.session && this.disk === text) this.disk = base;
+      throw e;
+    }
+  }
+
   /** What is waiting to be saved in this opening of the document, taken. */
   private take(session: number): string | null {
     const text = this.pending?.session === session ? this.pending.text : null;
@@ -282,10 +295,8 @@ export class DocSaves {
         if (session !== this.session) return;
         if (saved.gone) return this.fileGone(session, id, null);
         if (saved.found != null) {
-          const base = this.disk;
-          this.disk = saved.found;
           this.writing = null;
-          await this.hooks.outside?.(id, saved.found, base);
+          await this.takeIn(id, saved.found);
           return;
         }
         this.disk = text;

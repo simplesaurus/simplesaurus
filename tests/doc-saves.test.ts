@@ -334,6 +334,42 @@ describe("a save over a file that changed since the window saw it", () => {
     expect(saves.unsaved).toBe(false);
   });
 
+  it("doesn't count an outside change as seen when taking it in failed: the next save still doesn't write over it", async () => {
+    const file = { text: "# A\n" };
+    const bases: (string | null)[] = [];
+    let failing = true;
+    let editor = "# A\n";
+    const saves: DocSaves = new DocSaves({
+      save: async (id, content, base) => {
+        bases.push(base);
+        if (file.text !== base && file.text !== content) return { id, found: file.text };
+        file.text = content;
+        return { id };
+      },
+      status: () => {},
+      read: async () => file.text,
+      outside: async (_id, text) => {
+        // (The merge couldn't be made, or its record couldn't be written.)
+        if (failing) throw new Error("couldn't merge");
+        editor = `${editor}${text.slice("# A\n".length)}`;
+        saves.edit(editor);
+      },
+    });
+    saves.open("a.md", "# A\n");
+    // An agent writes the file; the watcher says so; taking it in fails.
+    file.text = "# A\n\nAn agent's line.\n";
+    await expect(saves.changedOnDisk()).rejects.toThrow("couldn't merge");
+    expect(saves.disk).toBe("# A\n");
+    // The person types: the save is refused (the file isn't what the window
+    // saw), the agent's line is merged in this time, and both are kept.
+    failing = false;
+    editor = "# A\n\nTyped.\n";
+    saves.edit(editor);
+    await saves.flush();
+    expect(bases[0]).toBe("# A\n");
+    expect(file.text).toBe("# A\n\nTyped.\n\nAn agent's line.\n");
+  });
+
   it("writes the text it is given with what the window last saw", async () => {
     const { saves, file, writes } = guarded("# A\n", (ours) => ours);
     expect(await saves.write("# A\n\nAn earlier version.\n")).toBe("a.md");
