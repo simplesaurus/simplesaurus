@@ -16,7 +16,8 @@ Things to come back to as Simplesaurus's dependencies move on.
    - resize the panel and the window: it follows;
    - open a menu (⋮) and Settings over it: it steps aside, and comes back in the same place, on the same page;
    - switch to Copy and Text: it hides; close the panel and the document: it goes;
-   - sign in to a site in it (GitLab): signed in next time too.
+   - sign in to a site in it (GitLab): signed in next time too;
+   - on Windows and on a Mac as well as Linux, when the release carries them: the view is made by an async command (`live_open`; a command that holds the main thread deadlocks there on Windows, which a test in lib.rs guards), and that has not been run on Windows.
 5. If Live can't be made to work, nothing else depends on it: the panel falls back to Copy by itself when the view can't be created, and **Open in a Simplesaurus window** (a separate window, stable API) does the same job.
 
 **The Linux workaround.** On Linux, Tauri (through wry) packs a child webview into the window's vertical box, under the editor, instead of where it's asked. `linux::place` in `source_view.rs` rearranges the window the first time: the editor goes into a `gtk::Overlay` with a `gtk::Fixed` layer over it, and the live view is placed on that layer. If a newer wry places child webviews correctly by itself (look for "GtkFixed" in `wry/src/webkitgtk/mod.rs`, `add_to_container`), that workaround can go.

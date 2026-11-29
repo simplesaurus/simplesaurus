@@ -664,8 +664,9 @@ mod tests {
     /// window (MAINTENANCE.md, "Commands that write to disk are async"). A
     /// new command is async unless it is added here, with its reason.
     const MAIN_THREAD: &[&str] = &[
-        // They work the window's own views, which only the main thread may.
-        "live_open", "live_bounds", "live_hide", "live_url", "open_source_window", "update_restart",
+        // Quick calls on views that exist already. (Making a view or a
+        // window is async: `commands_that_make_a_view_or_window_are_async`.)
+        "live_bounds", "live_hide", "live_url", "update_restart",
         // Quick reads, or state in memory; launch_mark writes one short line
         // once per launch, take_open_request removes one small file.
         "kept_baseline", "library_path", "take_open_request", "read_doc", "skill_text", "freeze_watch", "update_status",
@@ -675,21 +676,26 @@ mod tests {
 
     /// The names of `#[tauri::command]`s that are neither `async fn` nor
     /// `#[tauri::command(async)]`, in every source file of the crate.
-    fn main_thread_commands() -> Vec<String> {
-        fn sources(dir: &std::path::Path, out: &mut Vec<String>) {
+    /// Every source file of the crate.
+    fn sources() -> Vec<String> {
+        fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
             for e in fs::read_dir(dir).unwrap().flatten() {
                 let p = e.path();
                 if p.is_dir() {
-                    sources(&p, out);
+                    walk(&p, out);
                 } else if p.extension().is_some_and(|x| x == "rs") {
                     out.push(fs::read_to_string(&p).unwrap());
                 }
             }
         }
         let mut files = Vec::new();
-        sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        files
+    }
+
+    fn main_thread_commands() -> Vec<String> {
         let mut out = Vec::new();
-        for text in files {
+        for text in sources() {
             let lines: Vec<&str> = text.lines().map(str::trim).collect();
             for (i, l) in lines.iter().enumerate() {
                 if *l != "#[tauri::command]" {
@@ -705,6 +711,25 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    /// Making a browser view or a window from a command that isn't async
+    /// deadlocks on Windows (Tauri's own note on `Window::add_child` and
+    /// `WebviewWindowBuilder::new`): the command holds the main thread,
+    /// which the new view needs. So no main-thread command makes one.
+    #[test]
+    fn commands_that_make_a_view_or_window_are_async() {
+        let mut found = Vec::new();
+        for text in sources() {
+            for (i, part) in text.split("#[tauri::command]\n").enumerate().skip(1) {
+                let body = part.split("\n}\n").next().unwrap_or("");
+                let head = body.lines().find(|l| l.contains("fn ")).unwrap_or("");
+                if !head.contains("async fn") && (body.contains(".add_child(") || body.contains("WebviewWindowBuilder::new(")) {
+                    found.push(format!("{} (command {i} of its file)", head.trim()));
+                }
+            }
+        }
+        assert!(found.is_empty(), "make these #[tauri::command(async)]: {found:?}");
     }
 
     #[test]

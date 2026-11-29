@@ -66,7 +66,9 @@ pub async fn fetch_page(app: tauri::AppHandle, url: String) -> Result<Page, Stri
 /// signing in (GitLab, Jira, …), which the panel's fetched copy can't show.
 /// Sign-ins are remembered between windows. The window can't use any of
 /// Simplesaurus's functions (capabilities cover the main window only).
-#[tauri::command]
+/// Async: made from a command that holds the main thread, a window
+/// deadlocks on Windows (Tauri's note on `WebviewWindowBuilder::new`).
+#[tauri::command(async)]
 pub fn open_source_window(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
     let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "That isn't a web address.".to_string())?;
@@ -118,7 +120,11 @@ pub fn deny_permissions(view: &tauri::Webview) {
 /// the window's vertical box (below the editor), so the first time, the
 /// window's contents are rearranged: the editor goes into an overlay with a
 /// free-placement layer over it, and the live view is placed on that layer.
-#[tauri::command]
+/// Async: made from a command that holds the main thread, a child view
+/// deadlocks on Windows (Tauri's note on `Window::add_child`); Tauri makes
+/// the view on the main thread itself, and `place` goes there through
+/// `with_webview`.
+#[tauri::command(async)]
 pub fn live_open(app: tauri::AppHandle, url: String, x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
     use tauri::{LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
     let parsed = reqwest::Url::parse(url.trim()).map_err(|_| "That isn't a web address.".to_string())?;
