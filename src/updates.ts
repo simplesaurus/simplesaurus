@@ -79,7 +79,9 @@ export function showUpdateNotice(found: Found) {
   later.addEventListener("click", () => box.remove());
   go.addEventListener("click", async () => {
     if (installed) return void restartForUpdate();
-    go.disabled = later.disabled = true;
+    // (Later stays: on a connection that has gone quiet the download never
+    // ends, and the notice could otherwise not be put away.)
+    go.disabled = true;
     try {
       const done = await installUpdate((t) => (text.textContent = t));
       installed = true;
@@ -91,7 +93,7 @@ export function showUpdateNotice(found: Found) {
       later.textContent = "Close";
       go.hidden = true;
     } finally {
-      go.disabled = later.disabled = false;
+      go.disabled = false;
     }
   });
   document.body.append(box);

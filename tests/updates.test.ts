@@ -74,4 +74,14 @@ describe("checking for updates after launching", () => {
     go.click();
     await vi.waitFor(() => expect(calls).toEqual(["update_install", "update_restart"]));
   });
+  it("can be put away while the update downloads", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => (cmd === "update_install" ? new Promise(() => {}) : Promise.resolve(null)));
+    showUpdateNotice({ version: "0.2.0", notes: null });
+    document.querySelector<HTMLButtonElement>(".update-notice .primary")!.click();
+    await new Promise((r) => setTimeout(r));
+    const later = document.querySelector<HTMLButtonElement>(".update-notice .ghost")!;
+    expect(later.disabled).toBe(false);
+    later.click();
+    expect(document.querySelector(".update-notice")).toBeNull();
+  });
 });
