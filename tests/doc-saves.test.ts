@@ -1,7 +1,7 @@
 // Saving the open document (src/doc-saves.ts), with the backend's save_doc
 // stood in for.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DocSaves, RETRY_MS, SAVE_TIMEOUT_MS } from "../src/doc-saves";
+import { DocSaves, RETRY_MS, SAVE_TIMEOUT_MS, whileUnchanged } from "../src/doc-saves";
 
 type Call = { id: string; content: string };
 
@@ -418,5 +418,34 @@ describe("a document whose file has gone", () => {
     expect(saves.unsaved).toBe(false);
     expect(saves.failed).toBeNull();
     expect(gone).toEqual(["a.md"]);
+  });
+});
+
+describe("work made from the editor's text that takes a moment (a merge in the backend)", () => {
+  it("is made again from the text as it is now when something was typed meanwhile, so what was typed isn't replaced", async () => {
+    let editor = "Typed";
+    const merges: string[] = [];
+    // The merge adds the agent's line to whatever it was given; the person
+    // types one more letter while the first one is away.
+    const merged = await whileUnchanged(
+      () => editor,
+      async () => {
+        const ours = editor;
+        merges.push(ours);
+        if (merges.length === 1) editor = "Typed!";
+        return `${ours} + the agent's line`;
+      },
+    );
+    expect(merges).toEqual(["Typed", "Typed!"]);
+    expect(merged).toBe("Typed! + the agent's line");
+  });
+
+  it("gives up after a few goes with someone who never stops typing, and uses the last", async () => {
+    let n = 0;
+    const merged = await whileUnchanged(
+      () => n,
+      async () => ++n,
+    );
+    expect(merged).toBe(3);
   });
 });

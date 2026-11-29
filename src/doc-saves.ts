@@ -49,6 +49,21 @@ export function inTime<T>(promise: Promise<T>, ms: number, what: string): Promis
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
+/** `run`, which works from the editor's text and takes a moment (a merge
+ *  in the backend), made again if the editor changed while it was away:
+ *  its result is about to replace what the editor holds, and one made from
+ *  a moment ago would take out what was typed (or, in a live room, what
+ *  others typed) since. `stamp` gives something that is the same only while
+ *  the editor's document is (the document itself). A few goes at most:
+ *  someone who never pauses gets the last one. */
+export async function whileUnchanged<T>(stamp: () => unknown, run: () => Promise<T>, tries = 3): Promise<T> {
+  for (let n = 1; ; n++) {
+    const was = stamp();
+    const result = await run();
+    if (n >= tries || stamp() === was) return result;
+  }
+}
+
 /** Why nothing is saved while the document's file has gone. */
 export const GONE = "its file was renamed, moved or deleted outside Simplesaurus";
 

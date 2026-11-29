@@ -3,7 +3,7 @@
 
 import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
-import { DocSaves, inTime } from "./doc-saves";
+import { DocSaves, inTime, whileUnchanged } from "./doc-saves";
 import { wordCounter } from "./word-count";
 import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, confirm, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON, MATHS_ICON } from "./icons";
@@ -1032,7 +1032,7 @@ async function joinOrgRoom(id: string, first: boolean, bind: (c: ShareConnection
   presence(conn);
   await new Promise((r) => setTimeout(r, 50));
   if (orgLive !== conn || saves.id !== id) return true;
-  const shared = currentText();
+  let shared = currentText();
   // Merged from: the room's text when the connection dropped, or what the
   // server last had (as the file holds it, on opening).
   // (Which of them is decided in org-live.ts, `baseOnJoin`, and tested there.)
@@ -1041,7 +1041,16 @@ async function joinOrgRoom(id: string, first: boolean, bind: (c: ShareConnection
   // The server's text is a file's; `ours` is the editor's writing of one.
   if (base !== null && from === "server") base = asFile(base);
   if (base !== null && ours !== base) {
-    const m = await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: shared, path: id });
+    // (Made again with the room's text as it is now if anyone typed while
+    // the merge was away: its text replaces the room's, for everyone.)
+    const m = await whileUnchanged(
+      () => crepe && editorView().state.doc,
+      () => {
+        if (crepe === editor) shared = currentText();
+        return invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: shared, path: id });
+      },
+    );
+    if (orgLive !== conn || saves.id !== id || crepe !== editor) return true;
     replaceText(m.text);
     if (m.conflicts) void showConflicts();
     const what = first ? "Your changes made offline were merged with everyone's" : "Back in live editing. What you typed meanwhile was merged with everyone's changes";
@@ -1261,8 +1270,17 @@ async function tookOutsideChange(id: string, text: string, base: string | null) 
     // one change, which is then saved (and sent to everyone). Where both
     // changed the same words, the outside change shows as a suggestion.
     base ??= text;
-    const ours = currentText();
-    const m = ours === base ? { text, conflicts: 0 } : await invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: text, path: id, from: "Outside Simplesaurus" });
+    // (Made again if something was typed while the merge was away: its
+    // text replaces what's on screen.)
+    const from = base;
+    const m = await whileUnchanged(
+      () => crepe && editorView().state.doc,
+      async () => {
+        if (id !== saves.id || !crepe) return { text, conflicts: 0 };
+        const ours = currentText();
+        return ours === from ? { text, conflicts: 0 } : invoke<{ text: string; conflicts: number }>("merge_text", { base: from, ours, theirs: text, path: id, from: "Outside Simplesaurus" });
+      },
+    );
     if (id !== saves.id || !crepe) return;
     replaceText(m.text, { agent });
     if (m.conflicts) void showConflicts();
