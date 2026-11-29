@@ -36,7 +36,11 @@ const CHECKS = {
   // (only for such a document) and draws what's on screen; the rest is
   // drawn a few at a time after, as the freeze below counts.
   "open a document with maths: maths on screen drawn": { budget: [1500, 4000], run: (u, s) => openMaths(u, s).then((r) => r.drawn) },
-  "open a document with maths: longest freeze": { budget: [{ chromium: 200, webkit: 350 }, 800], run: (u, s) => openMaths(u, s).then((r) => r.freeze) },
+  // (WebKit: 700, not the long document's 350. On a rested computer it
+  // measures 330 to 460, and 540 to 670 with other work going on, and did
+  // on the commit that first set 350, so that
+  // budget failed every run without anything having changed.)
+  "open a document with maths: longest freeze": { budget: [{ chromium: 200, webkit: 700 }, 800], run: (u, s) => openMaths(u, s).then((r) => r.freeze) },
   "typing, long document: key to screen (p90)": { budget: [{ chromium: 50, webkit: 80 }, 150], run: (u, s) => typing(u, s, "") },
   // (WebKit's slower checks after a pause in typing land on a key now and then.)
   "typing, long document, A4: key to screen (p90)": { budget: [{ chromium: 80, webkit: 120 }, 200], run: (u, s) => typing(u, s, "a4") },
