@@ -12,6 +12,7 @@ import { KINDS, diagramWarnings, type DiagramKind } from "../src/diagrams/render
 import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
 import { Changed, moveToTrash, writeWhole } from "./files";
+import { configRoot, documentsRoot } from "./paths";
 import { libraryIds, orgFolder, relinkLibrary } from "./links";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
@@ -264,7 +265,9 @@ function fail(msg: string): never {
 // -------------------------------------------------------------- library
 
 const HOME = os.homedir();
-const configDir = () => path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, ".config"), "simplesaurus");
+/** This computer, for the folders the app and the command share (paths.ts). */
+const SYS = { platform: process.platform, env: process.env, home: HOME };
+const configDir = () => path.join(configRoot(SYS), "simplesaurus");
 const configFile = () => path.join(configDir(), "config.json");
 
 function readConfig(): Record<string, unknown> {
@@ -275,16 +278,15 @@ function readConfig(): Record<string, unknown> {
   }
 }
 
-/** The XDG Documents folder (as the app's `dirs` crate finds it), else home. */
+/** The Documents folder (as the app's `dirs` crate finds it), else home. */
 function documentsDir(): string {
+  let userDirs: string | null = null;
   try {
-    const dirs = fs.readFileSync(path.join(HOME, ".config", "user-dirs.dirs"), "utf8");
-    const m = /^XDG_DOCUMENTS_DIR="(.*)"$/m.exec(dirs);
-    if (m) return m[1].replace(/^\$HOME/, HOME).replace(/\/$/, "") || HOME;
+    userDirs = fs.readFileSync(path.join(configRoot(SYS), "user-dirs.dirs"), "utf8");
   } catch {
     /* no user-dirs file */
   }
-  return HOME;
+  return documentsRoot(SYS, userDirs);
 }
 
 function library(): string {

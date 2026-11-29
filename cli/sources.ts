@@ -15,6 +15,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { cacheRoot } from "./paths";
 import type { Citation } from "./core";
 import type { CodeRef } from "./code-source";
 import type { OrgVersion } from "../src/org-cite";
@@ -46,7 +47,7 @@ export interface Source {
 /** Characters per page: well under what agent tools truncate. */
 export const PAGE = 12000;
 
-export const cacheDir = () => path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "simplesaurus", "sources");
+export const cacheDir = () => path.join(cacheRoot({ platform: process.platform, env: process.env, home: os.homedir() }), "simplesaurus", "sources");
 
 export function saveSource(s: Source) {
   fs.mkdirSync(cacheDir(), { recursive: true });

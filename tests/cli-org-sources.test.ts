@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { homeFor } from "./cli-home";
 
 let bundle = "";
 beforeAll(() => {
@@ -35,8 +36,8 @@ const PLAN = [
 function library(files: Record<string, string> = {}, config: Record<string, unknown> = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "ss-home-"));
   const lib = path.join(home, "lib");
-  fs.mkdirSync(path.join(home, "config", "simplesaurus"), { recursive: true });
-  fs.writeFileSync(path.join(home, "config", "simplesaurus", "config.json"), JSON.stringify({ library: lib, shareName: "Grace Hopper", ...config }));
+  fs.mkdirSync(homeFor(home).config, { recursive: true });
+  fs.writeFileSync(path.join(homeFor(home).config, "config.json"), JSON.stringify({ library: lib, shareName: "Grace Hopper", ...config }));
   for (const [id, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(lib, id)), { recursive: true });
     fs.writeFileSync(path.join(lib, id), text);
@@ -53,7 +54,7 @@ function library(files: Record<string, string> = {}, config: Record<string, unkn
     git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "Started the history");
   }
   const runWith = (input: string, ...args: string[]) => {
-    const r = spawnSync(process.execPath, [bundle, ...args], { env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, "config"), XDG_CACHE_HOME: path.join(home, "cache") }, encoding: "utf8", input });
+    const r = spawnSync(process.execPath, [bundle, ...args], { env: homeFor(home).env, encoding: "utf8", input });
     return { out: r.stdout, err: r.stderr, code: r.status };
   };
   const run = (...args: string[]) => runWith("", ...args);

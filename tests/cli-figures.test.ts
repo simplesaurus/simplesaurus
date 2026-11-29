@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { captionKey, plainCaption } from "../src/figures";
+import { homeFor } from "./cli-home";
 
 let bundle = "";
 beforeAll(() => {
@@ -20,12 +21,12 @@ beforeAll(() => {
 function library(files: Record<string, string>) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "ss-home-"));
   const lib = path.join(home, "lib");
-  fs.mkdirSync(path.join(home, "config", "simplesaurus"), { recursive: true });
-  fs.writeFileSync(path.join(home, "config", "simplesaurus", "config.json"), JSON.stringify({ library: lib }));
+  fs.mkdirSync(homeFor(home).config, { recursive: true });
+  fs.writeFileSync(path.join(homeFor(home).config, "config.json"), JSON.stringify({ library: lib }));
   fs.mkdirSync(lib, { recursive: true });
   for (const [id, text] of Object.entries(files)) fs.writeFileSync(path.join(lib, id), text);
   const run = (input: string, ...args: string[]) => {
-    const r = spawnSync(process.execPath, [bundle, ...args], { env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, "config") }, encoding: "utf8", input });
+    const r = spawnSync(process.execPath, [bundle, ...args], { env: homeFor(home).env, encoding: "utf8", input });
     return { out: r.stdout, err: r.stderr, code: r.status };
   };
   const read = (id: string) => fs.readFileSync(path.join(lib, id), "utf8");

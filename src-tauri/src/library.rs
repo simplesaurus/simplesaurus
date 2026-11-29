@@ -202,10 +202,19 @@ pub(crate) fn library_dir() -> Result<PathBuf, String> {
         return Ok(dir);
     }
     let from_config = read_config()["library"].as_str().map(PathBuf::from).filter(|p| p.is_absolute());
-    open_library(match from_config {
-        Some(d) => d,
-        None => default_library()?,
-    })
+    let Some(dir) = from_config else {
+        // The default, found once and then written into the settings: the
+        // simplesaurus command reads the library's folder from there, and
+        // can't ask the system where Documents is (on Windows it may have
+        // been moved, to OneDrive say), so without this the command and
+        // the app could each make a library of their own.
+        let dir = open_library(default_library()?)?;
+        if !cfg!(test) {
+            let _ = crate::config::update_config(|v| v["library"] = serde_json::json!(dir.to_string_lossy()));
+        }
+        return Ok(dir);
+    };
+    open_library(dir)
 }
 
 /// Make `dir` the library: made if need be, and its built-in templates
