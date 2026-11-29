@@ -66,6 +66,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { bump, compareVersions, notesFor, parseChangelog, release, unreleased } from "../src/changelog.ts";
+import { WORDS, linuxBuild, signedBy } from "./publish-lib.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const at = (...p) => path.join(root, ...p);
@@ -77,7 +78,10 @@ const opt = (name) => {
 };
 const dry = flag("dry-run");
 const tty = process.stdin.isTTY && process.stdout.isTTY;
-const WRANGLER = ["--yes", "wrangler@4"];
+// One exact version, raised on purpose (RELEASING.md: Settings): this is
+// the program that writes to the bucket installed copies update from, run
+// on the computer that holds the release key.
+const WRANGLER = ["--yes", "wrangler@4.169.1"];
 
 // --------------------------------------------------------------- output
 
@@ -287,6 +291,9 @@ function setVersion(version) {
   };
   edit("src-tauri/tauri.conf.json", /("version":\s*")([^"]+)(")/);
   edit("src-tauri/Cargo.toml", /^(version\s*=\s*")([^"]+)(")/m);
+  // The lock too: cargo rewrites it at the next build, which is after the
+  // version's commit and tag, so the tag would hold the old number.
+  edit("src-tauri/Cargo.lock", /(name = "simplesaurus"\nversion = ")([^"]+)(")/);
   // package.json and package-lock.json together.
   run("npm", ["version", version, "--no-git-tag-version", "--allow-same-version"], { capture: true });
 }
@@ -532,7 +539,7 @@ async function gatherBuilt(v, { ref = `v${v}`, dir = at("release", v), sha, chec
         if (!fs.existsSync(`${file}.sig`)) fail(`${p.name} wasn't signed`);
         // Checked as an installed copy will check it: a signature that doesn't
         // match the key built into the app must never reach latest.json.
-        const why = signedBy(file, fs.readFileSync(`${file}.sig`, "utf8"), pubkey, v);
+        const why = signedBy(fs.readFileSync(file), fs.readFileSync(`${file}.sig`, "utf8"), pubkey, v);
         if (why) fail(`${p.name}'s signature would be refused by installed copies: ${why}`);
         manifest.platforms[p.platform] = { signature: fs.readFileSync(`${file}.sig`, "utf8").trim(), url: `${downloads}/${encodeURIComponent(p.name)}` };
         say(green(`  ${p.name}: signed, and the signature matches the key installed copies trust.`));
@@ -543,29 +550,11 @@ async function gatherBuilt(v, { ref = `v${v}`, dir = at("release", v), sha, chec
   if (!check) fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
 }
 
-/** Why an installed copy would refuse `sig` (a Tauri .sig: a minisign
- *  signature, in base64) for `file` at `version`, or "" if it wouldn't.
- *  `pubkey` is tauri.conf.json's (a minisign public key, in base64). What
- *  the updater checks: the file's signature (minisign's prehashed form,
- *  Ed25519 over the file's BLAKE2b-512), the trusted comment's own
- *  signature, and that the comment names this version. */
-function signedBy(file, sig, pubkey, version) {
-  const text = (b64) => Buffer.from(b64.trim(), "base64").toString("utf8").split("\n");
-  const key = Buffer.from(text(pubkey)[1] ?? "", "base64"); // "Ed", an 8-byte key id, the 32-byte key
-  const [, sigLine, commentLine, globalLine] = text(sig);
-  const signature = Buffer.from(sigLine ?? "", "base64"); // "ED", the key id, the 64-byte signature
-  if (key.length !== 42 || signature.length !== 74 || signature.subarray(0, 2).toString() !== "ED") return "it isn't a signature of the kind the updater reads";
-  if (!key.subarray(2, 10).equals(signature.subarray(2, 10))) return "it was made with another key than the release key in tauri.conf.json (the key on this computer isn't the one installed copies trust)";
-  const publicKey = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), key.subarray(10)]), format: "der", type: "spki" });
-  const digest = crypto.createHash("blake2b512").update(fs.readFileSync(file)).digest();
-  if (!crypto.verify(null, digest, publicKey, signature.subarray(10))) return "it doesn't match the file";
-  const comment = (commentLine ?? "").replace(/^trusted comment: /, "");
-  if (!crypto.verify(null, Buffer.concat([signature.subarray(10), Buffer.from(comment, "utf8")]), publicKey, Buffer.from(globalLine ?? "", "base64"))) return "its comment (which carries the version) isn't signed";
-  if (!comment.split("\t").includes(`version:${version}`)) return `it isn't bound to version ${version} (its comment says: ${comment.replace(/\t/g, ", ")})`;
-  return "";
-}
-
 // ---------------------------------------------------------------- main
+
+// A word this script doesn't know is never taken for "publish": a typo, or
+// a command from an older version of these notes, would start a release.
+if (argv[0] && !argv[0].startsWith("--") && !WORDS.includes(argv[0])) fail(`unknown command “${argv[0]}” (the commands are ${WORDS.join(", ")}; none publishes)`);
 
 // Publishing and deploying start from main as it is on GitHub: checked (and
 // pulled, if need be) before the summary, which a pull can change.
@@ -666,6 +655,10 @@ const onGitHub = !retag && !target.fresh && tagged && (() => {
   return remote.status === 0 && remote.stdout.includes(git("rev-parse", tag));
 })();
 const isBuilt = built().includes(v) && !target.fresh && !retag;
+// The tag kept behind main: a Linux build here would be of main, not of
+// the tag the other systems' packages are built from.
+const linux = linuxBuild({ behind: !target.fresh && tagged && !retag && git("rev-list", "-n", "1", tag) !== head, built: isBuilt });
+if (linux === "refuse") fail(`${tag} isn't at main's newest commit and the Linux packages aren't built: built now, they would be of main (${head.slice(0, 7)}), not of ${tag}, which Windows and macOS are built from. Move the tag (run this again and answer yes), so every system is built from one commit.`);
 const gathered = isBuilt && !lacking().some((p) => !p.startsWith("linux-"));
 const video = config.video?.file ? path.resolve(root, config.video.file) : "";
 const videoKey = `media/${config.video?.name || "advert.mp4"}`;
@@ -675,7 +668,8 @@ const steps = [
   ...(target.fresh ? [{ id: "version", label: `Set the version to ${v} and date the changelog`, on: true, locked: true }] : []),
   ...(target.fresh || !tagged || retag ? [{ id: "commit", label: retag ? `Move ${tag} to main` : `Commit and tag ${tag}`, on: true, locked: true }] : []),
   ...(!onGitHub ? [{ id: "push", label: `Push main and ${tag} to GitHub`, detail: "starts the Windows and macOS builds there", on: true, locked: true }] : []),
-  { id: "build", label: isBuilt ? `Build the Linux packages again` : `Build and sign the Linux packages`, detail: isBuilt ? "they're built already, in release/" : "a few minutes, while GitHub builds the others", on: !isBuilt, locked: !isBuilt },
+  // (Kept as built when the tag stays behind main: building again would be of main.)
+  ...(linux === "keep" ? [] : [{ id: "build", label: isBuilt ? `Build the Linux packages again` : `Build and sign the Linux packages`, detail: isBuilt ? "they're built already, in release/" : "a few minutes, while GitHub builds the others", on: !isBuilt, locked: !isBuilt }]),
   { id: "gather", label: gathered ? "Fetch the Windows and macOS packages again" : "Fetch and sign the Windows and macOS packages", detail: gathered ? "they're here already, in release/" : "waits for GitHub's builds", on: !gathered, locked: !gathered },
   { id: "upload", label: "Upload every package, then latest.json", detail: `to ${config.bucket}, served at ${downloads}`, on: true },
   ...(video
@@ -767,6 +761,21 @@ if (does("upload")) {
   for (const p of Object.values(manifest.platforms)) {
     if (!p.url.startsWith(`${downloads}/`)) fail(`latest.json points to ${p.url}, not ${downloads}: it was built for another address (build it again)`);
     files.add(decodeURIComponent(p.url.slice(downloads.length + 1)));
+  }
+  // Each package's signature, checked as an installed copy will check it,
+  // against the file about to go up: the Linux ones too (signed by `tauri
+  // build`, with whatever key this computer has), and all of them again in
+  // case a package was built again after latest.json was written. A copy
+  // offered a version it refuses to install is stuck until the next one.
+  if (!dry) {
+    const pubkey = JSON.parse(fs.readFileSync(at("src-tauri", "tauri.conf.json"), "utf8")).plugins.updater.pubkey;
+    for (const [platform, p] of Object.entries(manifest.platforms)) {
+      const name = decodeURIComponent(p.url.slice(downloads.length + 1));
+      const local = path.join(dir, name);
+      if (!fs.existsSync(local)) fail(`${name} isn't in release/${v}`);
+      const why = signedBy(fs.readFileSync(local), p.signature, pubkey, v);
+      if (why) fail(`${name} (${platform}): its signature in latest.json would be refused by installed copies: ${why}`);
+    }
   }
   for (const f of files) {
     for (const name of [f, `${f}.sig`]) {
