@@ -69,8 +69,11 @@ function remember(url: string, e: Evaluation) {
 
 /** A source's readable text: what `simplesaurus source add` kept, else the page now. */
 export async function sourceText(url: string): Promise<string> {
-  const saved = await invoke<{ text: string } | null>("saved_source", { url }).catch(() => null);
+  const saved = await invoke<{ text: string; private?: boolean } | null>("saved_source", { url }).catch(() => null);
   if (saved?.text && saved.text.split(/\s+/).length > 150) return saved.text.replace(/⟦[^⟧]*⟧/g, " ");
+  // A private source's address is never fetched (source_view.rs): its
+  // kept text is all there is to check.
+  if (saved?.private) throw new Error("This private source's saved text is too short to check (150 words or more are needed), and private sources are never fetched from their address.");
   const page = await invoke<{ url: string; content_type: string; html: string }>("fetch_page", { url });
   if (!page.html) throw new Error("This source isn't a web page Simplesaurus can read (a PDF or a file), so it can't be checked.");
   return htmlToText(page.html, page.url).text.replace(/⟦[^⟧]*⟧/g, " ");
