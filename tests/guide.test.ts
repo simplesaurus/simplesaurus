@@ -10,7 +10,9 @@ const guide = fs.readFileSync(`${__dirname}/../src/docs/guide.md`, "utf8");
 describe("the guide", () => {
   it("has no table rows left outside a table", () => {
     const html = micromark(guide, { extensions: [gfm()], htmlExtensions: [gfmHtml()] });
-    const stray = [...html.matchAll(/<p>(\|[^<]{0,60})/g)].map((m) => m[1]);
+    // A row that is part of a table is a <tr>; one that isn't is left in
+    // the page as a line starting with a pipe.
+    const stray = html.split("\n").filter((line) => /^(<p>)?\|\s/.test(line)).map((line) => line.slice(0, 60));
     expect(stray).toEqual([]);
   });
 });
