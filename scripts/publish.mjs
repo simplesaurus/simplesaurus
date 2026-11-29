@@ -303,7 +303,14 @@ async function ensureWrangler() {
  *  time (production branch main). */
 function deploySite() {
   const dir = path.resolve(root, config.site.dir);
-  if (!dry && !fs.existsSync(path.join(dir, "index.html"))) fail(`no index.html in ${dir} (site.dir in scripts/publish.config.json)`);
+  if (!dry && !fs.existsSync(path.join(dir, "index.html"))) {
+    const repo = path.resolve(dir, "..");
+    fail(
+      fs.existsSync(path.join(repo, ".git"))
+        ? `no site in ${dir}: the website is on the media repository's website branch. Run: git -C ${repo} checkout website`
+        : `no website at ${dir}. The media repository goes next to this one, at ${repo}:\n  git clone -b website https://github.com/simplesaurus/simplesaurus-advert.git ${repo}\n(site.dir in scripts/publish.config.json is relative to ${root})`,
+    );
+  }
   if (!dry && wrangler("pages", "project", "list").stdout.split("\n").every((l) => !l.includes(` ${config.site.project} `))) {
     say(dim(`  Making the Pages project ${config.site.project}…`));
     run("npx", [...WRANGLER, "pages", "project", "create", config.site.project, "--production-branch", "main"]);
