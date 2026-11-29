@@ -1960,6 +1960,7 @@ body.dragging-doc .folder-tab[data-droppable="true"] { border-style: dashed; }
 .sync-line { display: flex; gap: 6px; }
 .sync-line input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); font-family: var(--font-mono); }
 .sync-status { font-size: 12px; color: var(--muted); }
+.sync-status.warning { color: var(--danger); }
 .sync-box > input { font: inherit; font-size: 13px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); font-family: var(--font-mono); }
 .share-keep { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); line-height: 1.4; } .share-keep input { margin-top: 2px; } .share-keep[hidden] { display: none; }
 .settings-pane .setting { align-items: flex-start; padding: 16px 0; }

@@ -184,15 +184,34 @@ function applySettings(tell = true) {
   if (tell) window.dispatchEvent(new CustomEvent("simplesaurus:settings"));
 }
 
+/** Whether a server at `address` would be talked to in the clear: an
+ *  http:// address that isn't this computer. The access key goes with
+ *  every sync, and live editing's text with it. */
+export function unencrypted(address: string): boolean {
+  try {
+    const u = new URL(address.trim());
+    return u.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** The server: its address, this member's access key, and Connect. */
 function serverBox(redraw: () => void): HTMLElement {
   const box = el("div", "sync-box");
   const url = el("input");
   url.placeholder = "https://simplesaurus.example.nz";
+  url.setAttribute("aria-label", "Server address");
   url.value = settings.serverUrl;
   url.spellcheck = false;
+  // Said as soon as the address is typed, before anything is sent to it.
+  const plain = el("div", "sync-status warning", "This address isn't encrypted (http://): anyone on the network between here and the server can read your access key and your documents. Ask your admin for its https:// address.");
+  const warn = () => (plain.hidden = !unencrypted(url.value));
+  url.addEventListener("input", warn);
+  warn();
   const key = el("input");
   key.type = "password";
+  key.setAttribute("aria-label", "Access key");
   key.placeholder = "Access key (plk_…)";
   key.value = settings.serverKey;
   key.autocomplete = "off";
@@ -217,7 +236,7 @@ function serverBox(redraw: () => void): HTMLElement {
   });
   const line = el("div", "sync-line");
   line.append(key, connect);
-  box.append(url, line, status);
+  box.append(url, plain, line, status);
   return box;
 }
 
