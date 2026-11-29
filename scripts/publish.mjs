@@ -525,11 +525,15 @@ async function gatherBuilt(v, { ref = `v${v}`, dir = at("release", v), sha, chec
         fs.renameSync(p.from, file);
         fs.rmSync(p.into, { recursive: true, force: true });
         fs.rmSync(`${file}.sig`, { force: true });
-        run("npx", ["tauri", "signer", "sign", ...keyArgs, file], { env });
+        // The version goes into the signature, as `tauri build` puts it for
+        // the Linux packages: copies refuse a signature without the version
+        // latest.json names (requireSignedVersion).
+        run("npx", ["tauri", "signer", "sign", ...keyArgs, "--app-version", v, file], { env });
         if (!fs.existsSync(`${file}.sig`)) fail(`${p.name} wasn't signed`);
         // Checked as an installed copy will check it: a signature that doesn't
         // match the key built into the app must never reach latest.json.
-        if (!signedBy(file, fs.readFileSync(`${file}.sig`, "utf8"), pubkey)) fail(`${p.name}'s signature doesn't match the release key in tauri.conf.json: the key on this computer isn't the one installed copies trust`);
+        const why = signedBy(file, fs.readFileSync(`${file}.sig`, "utf8"), pubkey, v);
+        if (why) fail(`${p.name}'s signature would be refused by installed copies: ${why}`);
         manifest.platforms[p.platform] = { signature: fs.readFileSync(`${file}.sig`, "utf8").trim(), url: `${downloads}/${encodeURIComponent(p.name)}` };
         say(green(`  ${p.name}: signed, and the signature matches the key installed copies trust.`));
       }
@@ -539,18 +543,26 @@ async function gatherBuilt(v, { ref = `v${v}`, dir = at("release", v), sha, chec
   if (!check) fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
 }
 
-/** Whether `sig` (a Tauri .sig: a minisign signature, in base64) is `file`
- *  signed by `pubkey` (tauri.conf.json's, a minisign public key in base64).
- *  Minisign's prehashed form: Ed25519 over the file's BLAKE2b-512. */
-function signedBy(file, sig, pubkey) {
-  const line2 = (b64) => Buffer.from(Buffer.from(b64.trim(), "base64").toString("utf8").split("\n")[1], "base64");
-  const key = line2(pubkey); // "Ed", an 8-byte key id, the 32-byte key
-  const signature = line2(sig); // "ED", the key id, the 64-byte signature
-  if (key.length !== 42 || signature.length !== 74 || signature.subarray(0, 2).toString() !== "ED") return false;
-  if (!key.subarray(2, 10).equals(signature.subarray(2, 10))) return false;
+/** Why an installed copy would refuse `sig` (a Tauri .sig: a minisign
+ *  signature, in base64) for `file` at `version`, or "" if it wouldn't.
+ *  `pubkey` is tauri.conf.json's (a minisign public key, in base64). What
+ *  the updater checks: the file's signature (minisign's prehashed form,
+ *  Ed25519 over the file's BLAKE2b-512), the trusted comment's own
+ *  signature, and that the comment names this version. */
+function signedBy(file, sig, pubkey, version) {
+  const text = (b64) => Buffer.from(b64.trim(), "base64").toString("utf8").split("\n");
+  const key = Buffer.from(text(pubkey)[1] ?? "", "base64"); // "Ed", an 8-byte key id, the 32-byte key
+  const [, sigLine, commentLine, globalLine] = text(sig);
+  const signature = Buffer.from(sigLine ?? "", "base64"); // "ED", the key id, the 64-byte signature
+  if (key.length !== 42 || signature.length !== 74 || signature.subarray(0, 2).toString() !== "ED") return "it isn't a signature of the kind the updater reads";
+  if (!key.subarray(2, 10).equals(signature.subarray(2, 10))) return "it was made with another key than the release key in tauri.conf.json (the key on this computer isn't the one installed copies trust)";
   const publicKey = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), key.subarray(10)]), format: "der", type: "spki" });
   const digest = crypto.createHash("blake2b512").update(fs.readFileSync(file)).digest();
-  return crypto.verify(null, digest, publicKey, signature.subarray(10));
+  if (!crypto.verify(null, digest, publicKey, signature.subarray(10))) return "it doesn't match the file";
+  const comment = (commentLine ?? "").replace(/^trusted comment: /, "");
+  if (!crypto.verify(null, Buffer.concat([signature.subarray(10), Buffer.from(comment, "utf8")]), publicKey, Buffer.from(globalLine ?? "", "base64"))) return "its comment (which carries the version) isn't signed";
+  if (!comment.split("\t").includes(`version:${version}`)) return `it isn't bound to version ${version} (its comment says: ${comment.replace(/\t/g, ", ")})`;
+  return "";
 }
 
 // ---------------------------------------------------------------- main
