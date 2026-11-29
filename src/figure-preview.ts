@@ -8,6 +8,7 @@ import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { figuresOf, type FigureInDoc } from "./figure-plugin";
 import { flash } from "./references";
+import { settings } from "./settings";
 
 const REF = "span.figure-ref";
 const OPEN_DELAY = 450;
@@ -118,7 +119,7 @@ export const figurePreview = $prose(
 
         const onOver = (e: MouseEvent) => {
           const ref = (e.target as HTMLElement).closest<HTMLElement>(REF);
-          if (!ref) return;
+          if (!ref || !settings.figurePreview) return;
           clearTimeout(showTimer);
           clearTimeout(hideTimer);
           if (shownFor === ref && !card.hidden) return;
@@ -134,7 +135,7 @@ export const figurePreview = $prose(
         const onTap = (e: PointerEvent) => {
           if (e.pointerType === "mouse") return;
           const ref = (e.target as HTMLElement).closest<HTMLElement>(REF);
-          if (ref && view.dom.contains(ref)) {
+          if (ref && view.dom.contains(ref) && settings.figurePreview) {
             clearTimeout(showTimer);
             clearTimeout(hideTimer);
             show(ref);

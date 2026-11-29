@@ -12,6 +12,8 @@ import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/dia
 import { forTarget, type Compat } from "../src/format/targets";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
+import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, parseAiSessions, recordSession } from "../src/format/ai-use";
+import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
 
@@ -588,4 +590,37 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
     else if (d.handEdited) problems.push({ kind: "diagram", detail: `A ${d.kind} diagram was edited by hand, so its drawing no longer matches its source. Redraw it from the source (simplesaurus diagram --redraw <doc> --force), or make it plain text in the app.` });
   }
   return problems;
+}
+
+// ------------------------------------------------------------ AI use
+
+/** Words in the prose a reader reads: no hidden blocks, comments, pending
+ *  suggestions, reference entries or the AI-use line. */
+export function proseWords(md: string): number {
+  const body = stripReview(withoutFrontMatter(stripSources(md)))
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/^\[\^[^\]\s]+\]:.*$/gm, "")
+    .replace(AI_LINE, "");
+  return wordsIn(body);
+}
+
+/** Notes and suggested edits in a file (a replacement, a deletion
+ *  followed by its insertion, is one). */
+export const reviewMarks = (md: string): number => (md.match(/<!--note:|<!--del-->[\s\S]*?<!--\/del-->(?:\u200b?<!--add:[\s\S]*?-->)?|<!--add:/g) ?? []).length;
+
+/** `after`, with this write by Claude session `id` recorded (ai-use.ts):
+ *  the hidden list of sessions, the AI-use line citing each one, and their
+ *  entries. `before` is the file as it was, to count what the write added. */
+export function recordAiUse(before: string, after: string, w: { id: string; date: string; url: string | null }): string {
+  const words = proseWords(after) - proseWords(before);
+  const reviews = reviewMarks(after) - reviewMarks(before);
+  const list = recordSession(parseAiSessions(readMeta(after, "ai").at(-1)?.body), { ...w, words, reviews });
+  let md = setMeta(after, "ai", writeMeta("ai", "", aiSessionsBody(list)));
+  const line = aiStatement(list, proseWords(md));
+  if (!line) return md;
+  // The line moves to the end of the body each time: it sums up the whole.
+  md = md.replace(new RegExp(`\\n*${AI_LINE.source}\\n*`, "m"), "\n\n");
+  md = appendBlock(md, line);
+  for (const s of list.filter((x) => x.words > 0 || x.reviews > 0)) md = setEntry(md, aiKey(s), aiEntry(s));
+  return md;
 }

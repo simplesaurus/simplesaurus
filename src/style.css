@@ -1534,6 +1534,9 @@ body::before {
 .figure-card-caption { color: var(--muted); font-size: 12.5px; }
 .figure-card-caption em { color: var(--text); }
 
+/* The Claude button while an agent works on the document (ai-actions.ts): switched on. */
+.tool-button.claude-button.working { background: var(--accent-soft); color: var(--accent); }
+
 /* Decisions (decisions/plugin.ts): the blocks between a decision's hidden
    comments are drawn as one box, with a line down its left side; margins
    become padding so the box has no gaps. */

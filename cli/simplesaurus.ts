@@ -32,9 +32,11 @@ import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
+import { sessionUrl } from "../src/format/ai-use";
+import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./review";
 import { decide, decisionMarkdown, freeDecisionId, parseDecisions, parseOptionsText, reopen, type Decision } from "../src/decisions/format";
 import {
-  TREE_SKIP, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
+  TREE_SKIP, recordAiUse, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
@@ -254,6 +256,12 @@ REVIEW (shown in the app as Google-Docs-style margin cards)
   simplesaurus suggest <doc> --replace "old text" --with "new text"
   simplesaurus suggest <doc> --delete "text"
   simplesaurus suggest <doc> --after "text" --insert "new text"
+  simplesaurus review <doc>                 List the notes and suggested edits, numbered
+  simplesaurus review <doc> accept <n>      Accept suggestion n (its text goes in)
+  simplesaurus review <doc> reject <n>      Reject suggestion n (the old text stays)
+  simplesaurus review <doc> resolve <n>     Resolve note n once dealt with (the note
+                                         goes, its text stays)
+      Numbers after n change with each action: each prints the list again.
 `;
 
 // ----------------------------------------------------------------- args
@@ -422,7 +430,12 @@ function noteAgentWrite(id: string) {
 function save(doc: Doc, text: string, seen?: string): string {
   // A figure deleted by this write takes its details with it (figures.ts).
   const before = fs.existsSync(doc.file) ? fs.readFileSync(doc.file, "utf8") : "";
-  const body = normalise(dropDeletedFigures(before, text));
+  let body = normalise(dropDeletedFigures(before, text));
+  // Written by Claude Code: which session, for the AI-use line (ai-use.ts).
+  const session = process.env.CLAUDE_CODE_SESSION_ID;
+  if (session && /^[0-9a-f-]{8,}$/.test(session) && readConfig().claudeAiUse !== false && !doc.id.startsWith("Templates/") && body !== normalise(before)) {
+    body = normalise(recordAiUse(before, body, { id: session, date: isoToday(), url: sessionUrl(process.env) }));
+  }
   const dir = path.dirname(doc.file);
   const current = path.basename(doc.file);
   const taken = new Set(fs.readdirSync(dir));
@@ -1470,6 +1483,8 @@ async function main() {
       const [what, ref, id] = rest;
       const doc = resolveDoc(ref, true);
       if (what === "add") {
+        if (readConfig().claudeDecisions === false)
+          fail("decisions are turned off in Simplesaurus (Settings → Claude → Decisions): make this choice yourself, and list it with why under “What I've assumed” for the user to check");
         const question = flag("question") ?? fail('decision add needs --question "…"');
         const text = input();
         const { briefing, options } = parseOptionsText(text);
@@ -1547,6 +1562,28 @@ async function main() {
         fail((e as Error).message);
       }
       return;
+    }
+
+    case "review": {
+      const [ref, action, num] = rest;
+      const doc = resolveDoc(ref, true);
+      const list = (md: string) => {
+        const items = reviewItems(md);
+        console.log(items.length ? items.map(describeItem).join("\n") : `No notes or suggestions left in ${doc.id}.`);
+      };
+      const md = fs.readFileSync(doc.file, "utf8");
+      if (!action) return list(md);
+      const n = Number(num);
+      if (!["accept", "reject", "resolve"].includes(action) || !Number.isInteger(n) || n < 1) fail("review <doc> [accept|reject|resolve <n>]");
+      let next = md;
+      try {
+        next = action === "resolve" ? resolveNote(md, n) : settleSuggestion(md, n, action === "accept");
+      } catch (e) {
+        fail((e as Error).message);
+      }
+      const id = save(doc, next, md);
+      process.stderr.write(`${action === "resolve" ? "Resolved" : action === "accept" ? "Accepted" : "Rejected"} item ${n} in ${id}. Left:\n`);
+      return list(fs.readFileSync(resolveDoc(id, true).file, "utf8"));
     }
 
     case "archived":

@@ -14,6 +14,9 @@ export function homeFor(home: string) {
     APPDATA: path.join(home, "AppData", "Roaming"),
     LOCALAPPDATA: path.join(home, "AppData", "Local"),
   };
+  // Not as written by Claude Code (these tests may run under it): a test
+  // that wants a session sets one (cli-ai-use.test.ts).
+  for (const k of Object.keys(env)) if (k.startsWith("CLAUDE_CODE_")) delete env[k];
   const sys = { platform: process.platform, env, home };
   return { env, config: path.join(configRoot(sys), "simplesaurus"), cache: path.join(cacheRoot(sys), "simplesaurus") };
 }

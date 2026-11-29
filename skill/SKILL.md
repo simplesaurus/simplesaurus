@@ -37,7 +37,7 @@ When asked to plan or design how software should be built, the user makes the bi
 1. **Where things stand, first.** Before proposing anything, show what exists: a diagram of the parts and what calls what, each part cited to its code (`source add <file> --lines`). Say what is built and what is only planned.
 2. **List what you assumed.** Every choice you made without asking (a library, a format, a boundary, something left out), one line each with why. Don't bury choices in the plan.
 3. **Put each real choice to the user as a decision.** `simplesaurus decision add <id> --question "…" --section "Decisions"`, with on stdin the briefing (what they need to know to choose: what it affects, which parts of the diagram) and then two to four options, each under a line `### Option: <title>`, with `(recommended)` after the one you'd pick. Each option gets a diagram of the system if it is chosen (`simplesaurus diagram`, whole block in the option's text), its costs, and what it would change in the code. The app shows it as a box with **Choose this** on each option.
-4. **Wait for the choice, then carry on from it.** `simplesaurus decisions <id> --wait` returns when the user chooses (exit 3 after 10 minutes: run it again), with their reason. Then rewrite The plan and any later decisions to fit, and tell the user what changed. `simplesaurus decisions <id>` lists every decision and what was chosen. Never choose for the user with `simplesaurus decide` unless they told you which in the conversation.
+4. **Wait for the choice, then carry on from it.** `simplesaurus decisions <id> --wait` returns when the user chooses (exit 3 after 10 minutes: run it again), with their reason. Then rewrite The plan and any later decisions to fit, and tell the user what changed. `simplesaurus decisions <id>` lists every decision and what was chosen. Never choose for the user with `simplesaurus decide` unless they told you which in the conversation. If `decision add` says decisions are turned off, the user wants you to choose: do, and list each choice with why under What I've assumed.
 
 ## Giving feedback on the user's document
 
@@ -45,6 +45,8 @@ When asked to review, comment or suggest, leave the user's text in their hands: 
 
 - `simplesaurus note <doc> --on "exact text" --text "…"` for a comment.
 - `simplesaurus suggest <doc> --replace "old" --with "new"`, `--delete "text"`, or `--after "text" --insert "new"` for a suggested edit. Only the words that differ are marked.
+
+When asked to deal with notes and suggestions on a document (yours or the user's), `simplesaurus review <doc>` lists them, numbered; `review <doc> accept <n>` or `reject <n>` settles a suggested edit, and `review <doc> resolve <n>` removes a note once you've made the change it asks for. Leave a note you can't settle (a question only the user can answer) and say why.
 
 `--on`, `--replace`, `--delete`, `--after` take text copied exactly from `simplesaurus read` output (prose, not code or comments); the first occurrence is used, so pick a phrase that is unique.
 
@@ -57,6 +59,7 @@ Simplesaurus files must read well in any Markdown viewer, so they stay plain GFM
 - **Diagrams come from `simplesaurus diagram`.** Hand-drawn art has no source, so the user can't edit it in the app.
 - **Hidden comments are the app's metadata** (`<!--note: …-->`, `<!--add: …-->`, `<!-- simplesaurus:diagram …-->`, `<!-- simplesaurus:figure …-->`, `<!-- simplesaurus:archive …-->`): keep them byte for byte, and add new ones only through the commands.
 - **Maths is TeX between dollar signs**, as Obsidian and Pandoc read it: `$x^2$` in a line, and a block as a line of `$$`, the TeX, and a line of `$$`. Never a ```` ```latex ```` fence or `\(…\)`. Prices need nothing (`$5 and $10` isn't maths: an opening `$` is followed by a non-space, a closing one is preceded by a non-space and not followed by a digit); write `\$` only where two dollar signs would otherwise pair up into maths.
+- **The `*AI use:*` line and its `[^ai-…]` entries are the command's**: it records which Claude session wrote or reviewed a document and keeps that line up to date. Don't edit or remove them.
 - **The first `# Heading` is the title** and names the file; `write` and `section` print the id, which changes when the title does.
 
 ## Gotchas

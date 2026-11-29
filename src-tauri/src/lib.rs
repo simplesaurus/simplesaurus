@@ -3,6 +3,7 @@
 
 mod archive;
 mod cite;
+mod agents;
 mod claude;
 mod config;
 mod library;
@@ -564,6 +565,10 @@ pub fn run() {
             problems::problem_report,
             problems::take_crash,
             claude::claude_code_found,
+            agents::claude_agents_ready,
+            agents::start_claude_agent,
+            agents::claude_agent_state,
+            agents::stop_claude_agent,
             server_check,
             merge_text,
             library::library_words,

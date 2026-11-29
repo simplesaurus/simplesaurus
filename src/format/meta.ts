@@ -16,6 +16,9 @@
 //   -->
 //   <!-- simplesaurus:layout a4 -->                 the page layout
 //   <!-- simplesaurus:figure fig-x 3f9a1c07 diagram -->  a figure's details (figures.ts)
+//   <!-- simplesaurus:ai                            Claude sessions that worked on it (ai-use.ts)
+//   5fa0040a-… words=812 reviews=0 first=2026-11-30 last=2026-11-30
+//   -->
 //
 // YAML front matter (Obsidian's Properties, "---" … "---" at the top) is
 // kept byte for byte at the top of the file. The editor never sees it as
@@ -31,7 +34,7 @@ import { stripReview } from "../review/format";
 import { figuresToEnd, stripFigures } from "../figures";
 import { stripDecisions } from "../decisions/format";
 
-export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure"] as const;
+export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "ai"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
 
 export interface Meta {

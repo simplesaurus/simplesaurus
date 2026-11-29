@@ -30,7 +30,7 @@ function library(files: Record<string, string>) {
   };
   const start = (...args: string[]) => spawn(process.execPath, [bundle, ...args], { env: homeFor(home).env });
   const file = (id: string) => path.join(lib, id);
-  return { run: (...a: string[]) => runWith("", ...a), runWith, start, file, read: (id: string) => fs.readFileSync(file(id), "utf8") };
+  return { run: (...a: string[]) => runWith("", ...a), runWith, start, file, read: (id: string) => fs.readFileSync(file(id), "utf8"), config: path.join(homeFor(home).config, "config.json") };
 }
 
 const PLAN = "# Plan\n\n## Decisions\n\nOne question for you.\n\n## Risks\n\nNone yet.\n";
@@ -58,6 +58,16 @@ describe("decisions from the command line", () => {
       "d1  How should the services talk?\n  open\n    a  REST calls (recommended)\n    b  A message queue\n",
     );
     expect(runWith(BODY, "decision", "add", "plan", "--question", "Which database?").out).toBe("d2\n");
+  });
+
+  it("refuses when decisions are turned off in Settings, saying what to do instead", () => {
+    const { runWith, config, read } = library({ "plan.md": PLAN });
+    fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config, "utf8")), claudeDecisions: false }));
+    const r = runWith(BODY, "decision", "add", "plan", "--question", "Q?");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("decisions are turned off in Simplesaurus");
+    expect(r.err).toContain("What I've assumed");
+    expect(read("plan.md")).toBe(PLAN);
   });
 
   it("refuses a decision with fewer than two options", () => {

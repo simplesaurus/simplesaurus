@@ -52,9 +52,18 @@ export interface Settings {
   autoUpdate: boolean;
   /** A small map of the whole document beside it (minimap.ts). */
   minimap: boolean;
+  /** Resting on "Figure 2" shows the figure (figure-preview.ts). */
+  figurePreview: boolean;
+  /** The Claude button in a document's bar: review, address suggestions (ai-actions.ts). */
+  claudeButton: boolean;
+  /** Claude puts big choices to the user as decisions (decisions/format.ts);
+   *  read by the simplesaurus command from the settings file. */
+  claudeDecisions: boolean;
+  /** The command keeps an AI use line in documents Claude works on (format/ai-use.ts). */
+  claudeAiUse: boolean;
 }
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, figurePreview: true, claudeButton: true, claudeDecisions: true, claudeAiUse: true };
 
 export let settings: Settings = { ...DEFAULTS };
 
@@ -153,7 +162,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "figurePreview", "claudeButton", "claudeDecisions", "claudeAiUse"]);
 
 export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
@@ -163,6 +172,7 @@ export async function update(patch: Partial<Settings>) {
   applySettings(Object.keys(patch).some((k) => !QUIET.has(k)));
   // The minimap is drawn beside the document, not in it: only it hears.
   if ("minimap" in patch) window.dispatchEvent(new Event("simplesaurus:minimap"));
+  if ("claudeButton" in patch) window.dispatchEvent(new Event("simplesaurus:claude-button"));
   const saved = settings;
   await inOrder("settings", () => invoke("save_settings", { settings: saved }));
 }
@@ -381,7 +391,7 @@ export function syncSummary(r: { result: string; changed: string[]; with_suggest
 }
 
 /** An on/off switch for one setting. */
-function toggle(key: "grammar" | "useCitoid" | "history" | "wordCompletion" | "autoUpdate" | "minimap"): HTMLElement {
+function toggle(key: "grammar" | "useCitoid" | "history" | "wordCompletion" | "autoUpdate" | "minimap" | "figurePreview" | "claudeButton" | "claudeDecisions" | "claudeAiUse"): HTMLElement {
   const label = document.createElement("label");
   label.className = "switch";
   label.innerHTML = `<input type="checkbox"><span></span>`;
@@ -682,6 +692,7 @@ function buildSettings(section?: string) {
         row("Document font", null, choice("docFont", [["sans", "Sans"], ["serif", "Serif"]])),
         row("Text size", "For every document. Page layout is set per document, from its top bar.", choice("fontScale", [[0.875, "Small"], [1, "Default"], [1.125, "Large"], [1.25, "Larger"]])),
         row("Show a minimap", "A small picture of the whole document at the right of the window, with headings, figures, tables and notes marked. Click or drag it to move through the document. Also in a document's ⋮ menu.", toggle("minimap")),
+        row("Preview figures", "Rest the pointer on a reference to a figure (“Figure 2”) to see the figure and its caption without scrolling to it.", toggle("figurePreview")),
       ],
     },
     {
@@ -764,6 +775,9 @@ function buildSettings(section?: string) {
       intro: "Let Claude write documents in your library.",
       rows: () => [
         row("Let Claude write here", "Claude makes documents with the simplesaurus command and the Simplesaurus skill. Connect checks the command works (installing it if needed) and installs the skill for Claude Code. Copy the skill to use it elsewhere.", claude),
+        row("Claude button", "Request review and Address suggestions in a document's bar: Claude reviews the document, leaving notes and suggested edits, or deals with them, in the background. It goes back to the Claude session that wrote the document when there is one. Needs Claude Code and the skill (Connect above).", toggle("claudeButton")),
+        row("Decisions", "When Claude plans software for you, it puts each big choice to you as a box of options to choose from. Off: Claude makes those choices itself and lists them in the plan for you to check.", toggle("claudeDecisions")),
+        row("AI use line", "Documents Claude writes or reviews end with a line saying so, citing each Claude session with a way to open it again. Off: the simplesaurus command stops adding and updating it (lines already in documents stay).", toggle("claudeAiUse")),
         row("Diagrams in chat", "A second skill for Claude Code, installed with the Simplesaurus skill: when a picture would help in its replies (a flow, states, a sequence of calls, a tree, a chart), Claude draws it with the simplesaurus command, so the boxes and arrows line up. Off takes the skill out of ~/.claude/skills and keeps it out.", diagramSkill),
       ],
     },

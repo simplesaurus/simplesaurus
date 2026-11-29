@@ -60,6 +60,7 @@ import { dragMove } from "./drag-move";
 import { figurePlugin } from "./figure-plugin";
 import { figurePreview } from "./figure-preview";
 import { decisionsPlugin } from "./decisions/plugin";
+import { claudeButton } from "./ai-actions";
 import { figuresToEnd, pandocFigures } from "./figures";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
@@ -419,6 +420,17 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   });
 
   const diagramBtn = toolButton(ICON.diagram, "Diagram", "Insert a box-drawing diagram", () => openDiagramEditor(editorView(), null));
+  // Claude: review, or deal with notes and suggestions (ai-actions.ts).
+  const claudeBtn =
+    readOnly || guest || isTemplate
+      ? null
+      : claudeButton({
+          library: () => invoke<string>("library_path"),
+          docId: () => saves.id,
+          title: () => titleOf(currentText()),
+          text: () => (crepe ? currentText() : ""),
+          flush,
+        });
   const commentBtn = iconButton(ICON.comment, "Add a note (Ctrl+Alt+M)", () => noteAtCursor());
 
   // Editing / Suggesting, as in Google Docs.
@@ -587,6 +599,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         presence,
         // The guide is read-only: no editing tools. Suggesting guests can't
         // switch to editing; page layout is the host's (or an editor's).
+        ...(claudeBtn ? [claudeBtn] : []),
         ...(readOnly ? [] : [citeInput, citeBtn, diagramBtn, commentBtn, h("span", { class: "bar-divider" }), ...(role === "suggest" ? [] : [modeBtn, layoutBtn])]),
         ...(builtIn || guest || isTemplate ? [] : [shareBtn]),
         exportBtn,
