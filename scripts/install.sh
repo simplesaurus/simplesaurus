@@ -25,6 +25,36 @@
 
 set -eu
 
+usage() {
+  cat <<'USAGE'
+Install Simplesaurus on Linux or macOS:
+
+  curl -fsSL <address>/install.sh | sh
+  curl -fsSL <address>/install.sh | sh -s -- --appimage
+
+It reads latest.json (written by `npm run release`, beside this script)
+for the newest version's packages, then installs one:
+
+  .deb       on Debian, Ubuntu, Mint and others with apt: installed with
+             apt (asks for your password), into the system's menus
+  AppImage   on other Linux systems, or with --appimage: into
+             ~/Applications, with a menu entry and icon for you alone
+  the app    on a Mac: Simplesaurus.app into /Applications (or
+             ~/Applications if you can't write there); no password
+
+Either way the app updates itself after that (Settings → Updates).
+
+  --appimage    the AppImage even where the .deb would do
+  --deb         the .deb (needs apt)
+  --uninstall   remove the AppImage, or the Mac app, this script installed
+USAGE
+}
+
+# Everything runs from `main`, called on the last line: `sh` runs a piped
+# script as it arrives, so a download cut off part way would otherwise run
+# the half that came (removing an old copy, say, and never putting the new
+# one in its place). A function is only run once all of it is here.
+main() {
 LATEST="${SIMPLESAURUS_LATEST:-@LATEST_URL@}"
 APP_DIR="$HOME/Applications"
 APPIMAGE="$APP_DIR/Simplesaurus.AppImage"
@@ -42,7 +72,7 @@ for arg in "$@"; do
     --appimage) kind=appimage ;;
     --deb) kind=deb ;;
     --uninstall) kind=uninstall ;;
-    -h|--help) sed -n '2,21p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) fail "unknown option $arg (try --help)" ;;
   esac
 done
@@ -203,3 +233,6 @@ if ! { ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; } && ! [ -e /usr/lib/
   else say "  your system's FUSE 2 package (libfuse.so.2)"
   fi
 fi
+}
+
+main "$@"
