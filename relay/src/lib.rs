@@ -80,6 +80,8 @@ struct Peer {
     admitted: bool,
     /// The code a waiting guest gives the host.
     code: String,
+    /// Their session key, once let in: it goes when they do.
+    session: Option<String>,
     tx: mpsc::UnboundedSender<Message>,
 }
 
@@ -470,7 +472,7 @@ async fn ws_upgrade(State(ctx): State<Ctx>, Path(tok): Path<String>, Query(join)
 /// The "you're in" message; in a kept room, a guest also gets a pass.
 fn admitted(room: &mut Room, role: Role, id: u64) -> serde_json::Value {
     let pass = if role != Role::Host && !room.members { room.kept.as_mut().map(|k| k.new_pass()) } else { None };
-    let session = new_session(room);
+    let session = new_session(room, id);
     // A members' room starts empty: the first person in who may change it
     // fills it. Anyone else let in while it is empty is told so ("empty"),
     // and waits for the document instead of filling it a second time (a
@@ -484,11 +486,26 @@ fn admitted(room: &mut Room, role: Role, id: u64) -> serde_json::Value {
     serde_json::json!({ "type": "admitted", "role": role, "title": room.title, "id": id, "pass": pass, "kept": room.kept.is_some() && !room.members, "session": session, "seed": seed, "empty": room.members.then_some(empty) })
 }
 
-/// A session key for someone just let in (see `Room::sessions`).
-fn new_session(room: &mut Room) -> String {
+/// A session key for peer `id`, just let in (see `Room::sessions`). It is
+/// theirs: `leave` takes it away with them.
+fn new_session(room: &mut Room, id: u64) -> String {
     let s = token();
     room.sessions.insert(s.clone());
+    if let Some(old) = room.peers.get_mut(&id).and_then(|p| p.session.replace(s.clone())) {
+        room.sessions.remove(&old);
+    }
     s
+}
+
+/// Peer `id` is out of the room (removed by the host, or its connection
+/// closed), and its session key with it: the lookups and attachments the
+/// key opened stop there, not when sharing does.
+fn leave(room: &mut Room, id: u64) -> Option<Peer> {
+    let peer = room.peers.remove(&id)?;
+    if let Some(s) = &peer.session {
+        room.sessions.remove(s);
+    }
+    Some(peer)
 }
 
 async fn peer(share: Relay, key: String, role: Role, name: String, pass: String, socket: WebSocket) {
@@ -514,10 +531,10 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
         let returning = !pass.is_empty() && room.kept.as_ref().is_some_and(|k| k.passes.contains(&pass));
         let open = host || returning || !room.verify.contains(&role);
         let code = if open { String::new() } else { new_code(room) };
-        room.peers.insert(id, Peer { name: name.clone(), role, admitted: open, code: code.clone(), tx: tx.clone() });
+        room.peers.insert(id, Peer { name: name.clone(), role, admitted: open, code: code.clone(), session: None, tx: tx.clone() });
         if open {
             let msg = if returning {
-                let session = new_session(room);
+                let session = new_session(room, id);
                 serde_json::json!({ "type": "admitted", "role": role, "title": room.title, "id": id, "pass": pass, "kept": true, "session": session })
             } else {
                 admitted(room, role, id)
@@ -578,7 +595,7 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
         drop(inner);
         share.close(&key);
     } else if let Some(room) = inner.rooms.get_mut(&key) {
-        room.peers.remove(&id);
+        leave(room, id);
         if room.members && room.peers.is_empty() {
             drop(inner);
             share.close(&key);
@@ -640,7 +657,7 @@ fn host_command(share: &Relay, key: &str, text: &str) {
             }
         }
         Some("remove") => {
-            if let Some(p) = room.peers.remove(&id) {
+            if let Some(p) = leave(room, id) {
                 send_text(&p.tx, serde_json::json!({ "type": "removed" }));
                 let _ = p.tx.send(Message::Close(None));
             }
@@ -692,8 +709,29 @@ mod tests {
             assert_eq!(code.len(), 2);
             assert!(room.peers.values().all(|p| p.code != code));
             let (tx, _rx) = mpsc::unbounded_channel();
-            room.peers.insert(i, Peer { name: String::new(), role: Role::Edit, admitted: false, code, tx });
+            room.peers.insert(i, Peer { name: String::new(), role: Role::Edit, admitted: false, code, session: None, tx });
         }
+    }
+
+    #[test]
+    fn a_guests_session_goes_when_they_do() {
+        let mut room = Room { title: String::new(), created: std::time::Instant::now(), tokens: HashMap::new(), peers: HashMap::new(), verify: vec![], kept: None, sessions: Default::default(), members: false, seeded: false, seeder: None };
+        let (tx, _rx) = mpsc::unbounded_channel();
+        for id in [1, 2] {
+            room.peers.insert(id, Peer { name: String::new(), role: Role::Edit, admitted: true, code: String::new(), session: None, tx: tx.clone() });
+        }
+        let session = |m: serde_json::Value| m["session"].as_str().unwrap().to_owned();
+        let (one, two) = (session(admitted(&mut room, Role::Edit, 1)), session(admitted(&mut room, Role::Edit, 2)));
+        assert!(room.sessions.contains(&one) && room.sessions.contains(&two));
+        // Removed by the host, or gone: that key opens nothing more; the
+        // other guest's still does.
+        assert!(leave(&mut room, 1).is_some());
+        assert!(!room.sessions.contains(&one));
+        assert!(room.sessions.contains(&two));
+        // Let in again (a new connection): one key each, never two.
+        let again = session(admitted(&mut room, Role::Edit, 2));
+        assert!(!room.sessions.contains(&two) && room.sessions.contains(&again));
+        assert_eq!(room.sessions.len(), 1);
     }
 
     #[test]
