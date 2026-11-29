@@ -24,7 +24,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-0f4c5c" alt="Licence: GPL 3.0 or later"></a>
-  <img src="https://img.shields.io/badge/platform-Linux-5fb3b3" alt="Platform: Linux">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-5fb3b3" alt="Platform: Linux, macOS and Windows">
   <img src="https://img.shields.io/badge/built%20with-Tauri%20%2B%20Rust-0f4c5c" alt="Built with Tauri and Rust">
 </p>
 
@@ -67,17 +67,26 @@ film.
 
 ## Install
 
-Simplesaurus runs on Linux, on 64-bit Intel and AMD. macOS and Windows are
-coming.
+Simplesaurus runs on Linux (64-bit Intel and AMD), on a Mac (Apple silicon
+and Intel) and on Windows (64-bit).
+
+**Linux and macOS:**
 
 ```sh
 curl -fsSL https://simplesaurus.app/install.sh | sh
 ```
 
 On Debian, Ubuntu and Mint this installs the .deb and asks for your password
-once. Elsewhere it puts the AppImage in `~/Applications`, with a menu entry.
-[Read the script](scripts/install.sh) first if you'd like to. The packages
-themselves are on the [website](https://simplesaurus.app/#download).
+once. On other Linux systems it puts the AppImage in `~/Applications`, with a
+menu entry. On a Mac it puts `Simplesaurus.app` in `/Applications`. The app
+isn't signed with Apple yet, so macOS refuses a copy downloaded in a
+browser: the script is the way to install it there.
+[Read the script](scripts/install.sh) first if you'd like to.
+
+**Windows:** the installer is on the [website](https://simplesaurus.app/#download),
+with the Linux packages. It installs for you alone, with no administrator
+password. It isn't signed with Microsoft yet, so Windows warns the first
+time: **More info**, then **Run anyway**.
 
 Simplesaurus then updates itself: Settings → Updates.
 
@@ -91,7 +100,7 @@ git clone https://github.com/simplesaurus/simplesaurus.git
 cd simplesaurus
 npm install
 npm run tauri dev      # run the app, rebuilding as you change it
-npm run tauri build    # make the .deb and the AppImage
+npm run tauri build    # make this system's packages
 ```
 
 The first run takes a while: it builds the Local AI helper and downloads the
