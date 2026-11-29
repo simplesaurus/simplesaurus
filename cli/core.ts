@@ -56,15 +56,24 @@ export function normalise(md: string): string {
 
 const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|\n(?=\[\^)|$))+)$/;
 
+/** The bibliography entries at the end of `body` (its hidden blocks taken
+ *  off, no blank lines after it), a blank line or a single line break
+ *  apart: where they start and their text. The one reading of "the entries
+ *  at the end", for everything that keeps them there or leaves them out. */
+function refsTail(body: string): { index: number; text: string } | null {
+  const tail = REFS_TAIL.exec(body);
+  return tail ? { index: tail.index, text: tail[1] } : null;
+}
+
 /** The reference list at the end in the order of first citation, as
  *  footnotes are numbered (entries never cited keep their place, last). */
 export function orderReferences(md: string): string {
   const hidden = metaBlocks(md);
   const body = stripSources(md).trimEnd();
-  const tail = REFS_TAIL.exec(body);
+  const tail = refsTail(body);
   if (!tail) return md;
   const main = body.slice(0, tail.index);
-  const entries = tail[1].trim().split(/\n+(?=\[\^[^\]\s]+\]:)/).map((e) => e.trimEnd());
+  const entries = tail.text.trim().split(/\n+(?=\[\^[^\]\s]+\]:)/).map((e) => e.trimEnd());
   const order = new Map<string, number>();
   for (const m of main.matchAll(/\[\^([^\]\s]+)\](?!:)/g)) if (!order.has(m[1])) order.set(m[1], order.size);
   const keyOf = (e: string) => /^\[\^([^\]\s]+)\]:/.exec(e)![1];
@@ -77,9 +86,9 @@ export function orderReferences(md: string): string {
 export function appendBlock(md: string, block: string): string {
   // Bibliography entries at the end stay at the end: new text goes above them.
   const body = stripSources(md).trimEnd();
-  const tail = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|$))+)$/.exec(body);
+  const tail = refsTail(body);
   const main = tail ? body.slice(0, tail.index).trimEnd() : body;
-  const refs = tail ? tail[1].trim() : "";
+  const refs = tail ? tail.text.trim() : "";
   return normalise([main, block.trim(), refs].filter(Boolean).join("\n\n") + "\n\n" + hiddenBlocks(md));
 }
 
@@ -405,7 +414,7 @@ export function headings(md: string): Heading[] {
     out.push({ level: m[1].length, text: m[2].replace(/​?<!--.*?-->/g, "").trim(), start: m.index!, bodyStart: m.index! + m[0].length, end: body.length });
   }
   // Bibliography entries at the end belong to no section.
-  const refs = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|$))+)$/.exec(body.trimEnd());
+  const refs = refsTail(body.trimEnd());
   const bodyEnd = refs ? refs.index : body.trimEnd().length;
   out.forEach((h, i) => {
     const next = out.slice(i + 1).find((n) => n.level <= h.level);

@@ -16,7 +16,7 @@ import { diagrams, findLinks } from "../src/diagrams/plugin";
 import { archivePlugin, readArchive } from "../src/archive-store";
 import {
   addNote, appendBlock, citeAfter, citedKey, replaceText, diagramBlock, entryText, exportMarkdown, freeKey, freeName, keyForUrl,
-  setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
+  setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf, headings, readSection, writeSection,
 } from "../cli/core";
 
 async function openInApp(markdown: string) {
@@ -138,5 +138,26 @@ describe("naming, as the app does it", () => {
 
   it("markers at the start of a line get the invisible U+200B, as in the app", () => {
     expect(addNote("Start here.", "Start", "n")).toBe("​<!--note: n-->Start<!--/note--> here.");
+  });
+});
+
+describe("a reference list whose entries are one line apart (as Obsidian and hand-written notes have them)", () => {
+  const md = "# Notes\n\n## First\n\nA claim.[^a]\n\n## Last\n\nAnother.[^b]\n\n[^a]: Entry A\n[^b]: Entry B\n";
+
+  it("belongs to no section", () => {
+    expect(readSection(md, "Last")).not.toContain("Entry");
+    expect(md.slice(headings(md).at(-1)!.end)).toContain("[^a]: Entry A");
+  });
+
+  it("is kept when the last section is written again", () => {
+    const out = writeSection(md, "Last", "New words.[^b]", "replace");
+    expect(out).toContain("New words.[^b]");
+    expect(out).toContain("[^a]: Entry A");
+    expect(out).toContain("[^b]: Entry B");
+  });
+
+  it("stays at the end when text is added", () => {
+    const out = appendBlock(md, "A new paragraph.");
+    expect(out.indexOf("A new paragraph.")).toBeLessThan(out.indexOf("[^a]: Entry A"));
   });
 });
