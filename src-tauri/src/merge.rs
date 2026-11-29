@@ -75,6 +75,22 @@ fn union(ours: &str, theirs: &str) -> String {
 /// Longest-common-subsequence matches between `a` and `b`: for each line of
 /// `a`, the line of `b` it is matched with.
 fn matches(a: &[String], b: &[String]) -> Vec<Option<usize>> {
+    // The lines the two start and end with alike are matched as they
+    // stand, and only what lies between is compared: the table below is
+    // lines by lines, which for two copies of a long document that differ
+    // in a few places (an agent's edit, a pause's typing) was hundreds of
+    // megabytes and most of a second, on every merge.
+    let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let (a_mid, b_mid) = (&a[start..a.len() - end], &b[start..b.len() - end]);
+    let mut out: Vec<Option<usize>> = (0..start).map(Some).collect();
+    out.extend(between(a_mid, b_mid).into_iter().map(|j| j.map(|j| j + start)));
+    out.extend((0..end).map(|k| Some(b.len() - end + k)));
+    out
+}
+
+/// `matches` for the part two texts don't share at their start and end.
+fn between(a: &[String], b: &[String]) -> Vec<Option<usize>> {
     let (n, m) = (a.len(), b.len());
     let mut lcs = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
@@ -331,6 +347,28 @@ mod tests {
             "# T\n\nText.\n\n<!-- simplesaurus:diagram flow 00\nA -> C\n-->\n\n<!-- simplesaurus:attachments\n.attachments/a.pdf | A\n.attachments/o.pdf | Ours\n.attachments/t.pdf | Theirs\n-->\n"
         );
         assert!(!m.text.contains("<!--add") && !m.text.contains("<!--del"), "{}", m.text);
+    }
+
+    #[test]
+    fn a_long_document_changed_in_two_places_merges_at_once() {
+        // 20,000 lines, one changed by each side: the table is of the two
+        // changed lines, not of 20,000 by 20,000 (1.6 GB, twice).
+        let line = |i: usize| format!("Line {i} of a long document.\n\n");
+        let text = |a: &str, b: &str| (0..10_000).map(|i| if i == 100 { a.to_owned() } else if i == 9_000 { b.to_owned() } else { line(i) }).collect::<String>();
+        let started = std::time::Instant::now();
+        let m = merge3(&text(&line(100), &line(9_000)), &text("Ours.\n\n", &line(9_000)), &text(&line(100), "Theirs.\n\n"));
+        assert_eq!(m.text, text("Ours.\n\n", "Theirs.\n\n"));
+        assert_eq!(m.conflicts, 0);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn matching_lines_is_the_same_with_and_without_the_shared_ends_taken_off() {
+        let lines = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        for (a, b) in [("x x", "x"), ("y x", "x"), ("x y x", "x"), ("x y x", "z x"), ("x x", "z x"), ("p x q x", "r x"), ("a b c", "a c"), ("a b c d", "a x c d"), ("a a a", "a a"), ("a b a b", "b a"), ("m n", "m n"), ("", "a"), ("a", "")] {
+            let (a, b) = (if a.is_empty() { vec![] } else { lines(a) }, if b.is_empty() { vec![] } else { lines(b) });
+            assert_eq!(matches(&a, &b), between(&a, &b), "{a:?} {b:?}");
+        }
     }
 
     #[test]
