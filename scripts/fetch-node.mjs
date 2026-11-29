@@ -55,8 +55,10 @@ try {
   fs.writeFileSync(path.join(tmp, archive), bytes);
   const member = `node-v${VERSION}-${platform}/${windows ? "node.exe" : "bin/node"}`;
   const licenceMember = `node-v${VERSION}-${platform}/LICENSE`;
-  // Windows's own tar (bsdtar) reads .zip files too.
-  execFileSync("tar", [windows ? "-xf" : "-xJf", archive, member, licenceMember], { cwd: tmp, stdio: "inherit" });
+  // Windows's own tar (bsdtar) reads .zip files too. By its full path: a
+  // GNU tar earlier on the PATH (Git's, on GitHub's runners) can't.
+  const tar = windows ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+  execFileSync(tar, [windows ? "-xf" : "-xJf", archive, member, licenceMember], { cwd: tmp, stdio: "inherit" });
   fs.mkdirSync(dir, { recursive: true });
   // In under a new name, then swapped: a build reading the old one is untouched.
   fs.copyFileSync(path.join(tmp, member), `${exe}.new`);

@@ -1,7 +1,7 @@
 # Releasing a new version
 
-Installed copies of Simplesaurus (the AppImage and the .deb) update
-themselves: once a day, after opening, they read `latest.json` at the
+Installed copies of Simplesaurus (the AppImage, the .deb and the Windows
+install) update themselves: once a day, after opening, they read `latest.json` at the
 update address, and offer to download, install and restart. Settings →
 Updates has Check now. The code is in `src-tauri/src/updates.rs` and
 `src/updates.ts`.
@@ -58,6 +58,45 @@ A run that stopped part way offers **Finish publishing** next time.
   version's names: build a new version.
 - `release/published.json` (not committed) records what was uploaded, and
   the advert's hash, so an unchanged video isn't sent again.
+
+## Windows
+
+Windows packages can only be built on Windows, so GitHub builds the
+installer and this computer signs and publishes it:
+
+```sh
+git push --follow-tags               # the release commit and its tag vX.Y.Z
+# wait for "Windows installer" to finish (the repository's Actions page)
+npm run publish-release -- windows   # add it to the published version
+```
+
+- **The build** is `.github/workflows/windows.yml`: for a pushed tag `v*`,
+  or run by hand from the Actions page for any branch or tag. It builds the
+  NSIS installer (`Simplesaurus_X.Y.Z_x64-setup.exe`) with the update
+  address from `scripts/publish.config.json` built in, and keeps it as the
+  run's `windows-installer` artifact for 30 days. It holds no secrets.
+- **`-- windows`** takes the version `latest.json` names. It downloads the
+  installer with `gh` (the build for that version's tag, else the newest
+  that succeeded; `--run <id>` for a particular one), refuses one whose
+  name carries another version, signs it with the release key on this
+  computer, checks the signature against the public key in
+  `tauri.conf.json`, uploads the installer and its `.sig`, and then adds
+  `windows-x86_64` to the live `latest.json`, leaving the other systems'
+  entries as they are. `--dry-run` shows the steps.
+- **`windows.json`** goes up beside `latest.json`: the newest Windows
+  installer's version and address. The website's Windows button reads it,
+  so the button keeps working while a newer version has only its Linux
+  packages.
+- **Between the two steps** `latest.json` has no Windows entry for the new
+  version. Windows copies then find nothing to update to (not an error) and
+  see the version once `-- windows` has run.
+- **Not signed for Windows yet.** The installer has the updater's signature
+  but no Authenticode one, so SmartScreen warns on first install (More
+  info → Run anyway), and Windows 11's Smart App Control blocks it. The
+  website says so beside the button. Signing it needs a certificate
+  (the hosting plan: Azure Artifact Signing).
+- It installs for the current user, without an administrator password, and
+  an update runs the new installer with a small progress window.
 
 ## Steps by hand
 

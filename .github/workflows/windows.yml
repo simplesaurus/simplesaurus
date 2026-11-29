@@ -1,0 +1,53 @@
+# The Windows installer (RELEASING.md: Windows). Windows packages can only be
+# built on Windows, so GitHub builds this one: for a pushed version tag, or
+# from the Actions page (Run workflow) for any branch or tag.
+#
+# It holds no secrets. The installer comes out unsigned for the updater;
+# `npm run publish-release -- windows` downloads it, signs it with the release
+# key on the publisher's computer, and uploads it beside the Linux packages.
+name: Windows installer
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # The app and the local AI helper are separate Rust builds.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            ai
+
+      - run: npm ci
+
+      # The address installed copies update from is built in: the same one
+      # the Linux packages get (scripts/publish.config.json).
+      - name: Set the update address
+        shell: bash
+        run: echo "SIMPLESAURUS_UPDATE_URL=$(node -p "require('./scripts/publish.config.json').downloads.replace(/\/+$/, '')")/latest.json" >> "$GITHUB_ENV"
+
+      - name: Build the installer
+        run: npx tauri build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 30

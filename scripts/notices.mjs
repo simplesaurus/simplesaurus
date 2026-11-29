@@ -44,7 +44,10 @@ const add = (e) => {
 
 // npm: what `npm ls` lists for production (it exits non-zero over peer
 // warnings, so its output is read either way), and the bundled dev ones.
-const prod = spawnSync("npm", ["ls", "--omit=dev", "--all", "--parseable"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n").slice(1);
+// (On Windows npm is npm.cmd, which only a shell can start.)
+const npmLs = spawnSync("npm", ["ls", "--omit=dev", "--all", "--parseable"], { cwd: root, encoding: "utf8", shell: process.platform === "win32" });
+if (npmLs.error || !npmLs.stdout) throw new Error(`notices: npm ls didn't run${npmLs.error ? ` (${npmLs.error.message})` : ""}`);
+const prod = npmLs.stdout.trim().split(/\r?\n/).slice(1);
 for (const dir of [...prod, ...BUNDLED.map((n) => path.join(root, "node_modules", n))]) {
   let pkg;
   try {
@@ -89,9 +92,9 @@ if (fs.existsSync(nodeLicence)) {
   add({ name: "Node.js", version, kind: "Shipped with the app", licence: "MIT, with its bundled parts' licences", texts: [fs.readFileSync(nodeLicence, "utf8")] });
 } else console.warn("notices: no node-runtime/LICENSE (run npm run fetch:node): Node.js isn't listed");
 
-// The AppImage carries the system's GTK and WebKitGTK libraries.
+// The AppImage carries the system's GTK and WebKitGTK libraries (Linux builds only).
 const lgpl = "/usr/share/common-licenses/LGPL-2.1";
-add({
+if (process.platform === "linux") add({
   name: "GTK 3, WebKitGTK, libsoup and other system libraries",
   version: "(the AppImage only)",
   kind: "Shipped with the app",

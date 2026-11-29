@@ -4,6 +4,8 @@
 //   npm run publish-release -- status    what's published, built and waiting
 //   npm run publish-release -- --dry-run show every step without changing anything
 //   npm run publish-release -- site      deploy only the website (site.dir)
+//   npm run publish-release -- windows   add the Windows installer to the published
+//                                        version (built on GitHub: see below)
 //
 // Publishing and deploying start by checking each repository is on main,
 // as on GitHub, with nothing uncommitted (offering to pull or push).
@@ -30,6 +32,16 @@
 //   7. Commits the version and changelog and tags it vX.Y.Z (on this
 //      computer: it never pushes).
 //
+// Windows. The installer can only be built on Windows, so GitHub builds it
+// (.github/workflows/windows.yml: for a pushed tag vX.Y.Z, or by hand from
+// the Actions page). `windows` then, for the version that is published:
+// downloads that installer (gh), signs it here with the release key (the
+// key never goes to GitHub), uploads it and its signature, adds
+// windows-x86_64 to the live latest.json, so Windows copies update to it,
+// and writes windows.json, which the website's Windows button reads.
+// --run <id> takes a particular Actions run; otherwise the newest that
+// succeeded for the tag, or failing that the newest that succeeded.
+//
 // A run that stopped part way (a failed upload) can be run again: a version
 // that is in the changelog and built but not published is offered as
 // "Finish publishing".
@@ -48,6 +60,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { bump, compareVersions, notesFor, parseChangelog, release, unreleased } from "../src/changelog.ts";
 
@@ -252,7 +265,7 @@ function run(cmd, args, opts = {}) {
 
 const step = (n, total, text) => say(`\n${blue(`[${n}/${total}]`)} ${bold(text)}`);
 
-const TYPES = { ".AppImage": "application/octet-stream", ".deb": "application/vnd.debian.binary-package", ".sig": "text/plain", ".json": "application/json", ".mp4": "video/mp4", ".sh": "text/plain; charset=utf-8" };
+const TYPES = { ".AppImage": "application/octet-stream", ".deb": "application/vnd.debian.binary-package", ".exe": "application/vnd.microsoft.portable-executable", ".sig": "text/plain", ".json": "application/json", ".mp4": "video/mp4", ".sh": "text/plain; charset=utf-8" };
 const typeOf = (f) => TYPES[Object.keys(TYPES).find((ext) => f.endsWith(ext))] ?? "application/octet-stream";
 
 function put(key, file, cacheControl) {
@@ -383,11 +396,120 @@ const siteRepo = () => {
 
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
+// -------------------------------------------------------------- Windows
+
+const WINDOWS_WORKFLOW = "windows.yml";
+const WINDOWS_ARTIFACT = "windows-installer";
+const WINDOWS_PLATFORM = "windows-x86_64";
+
+/** Add the Windows installer GitHub built to the published version. */
+async function publishWindows(live) {
+  if (!downloads) fail("set downloads in scripts/publish.config.json first");
+  if (!live || live.error) fail(`nothing is published at ${latestUrl} yet${live?.error ? ` (${live.error})` : ""}: publish a version first`);
+  const v = live.version;
+  if (dry) say(blue("Dry run: nothing is downloaded, signed or uploaded.\n"));
+  const gh = (...args) => spawnSync("gh", args, { cwd: root, encoding: "utf8" });
+  if (gh("auth", "status").status !== 0) fail("gh isn't signed in to GitHub (gh auth login): the installer is downloaded with it");
+
+  // Which build: the one asked for, the tag's, or the newest that succeeded.
+  let runId = opt("run");
+  if (!runId) {
+    const list = gh("run", "list", "--workflow", WINDOWS_WORKFLOW, "--status", "success", "--limit", "30", "--json", "databaseId,headBranch,headSha,createdAt");
+    if (list.status !== 0 && /not found on the default branch/.test(list.stderr)) fail(`GitHub doesn't have the Windows build yet: push .github/workflows/${WINDOWS_WORKFLOW} to main, then run "Windows installer" from the repository's Actions page`);
+    if (list.status !== 0) fail(`couldn't list the Windows builds: ${list.stderr.trim()}`);
+    const runs = JSON.parse(list.stdout);
+    const pick = runs.find((r) => r.headBranch === `v${v}`) ?? runs[0];
+    if (!pick) fail(`GitHub has no finished Windows build. Push the tag (git push origin v${v}) or run "Windows installer" from the repository's Actions page, wait for it, and run this again.`);
+    runId = String(pick.databaseId);
+    say(`Windows build ${bold(runId)} ${dim(`of ${pick.headBranch} at ${pick.headSha.slice(0, 7)}, ${pick.createdAt.slice(0, 10)}`)}`);
+  }
+
+  const total = 4;
+  let n = 0;
+  step(++n, total, "Download the installer");
+  const dir = at("release", v, "windows");
+  if (!dry) fs.rmSync(dir, { recursive: true, force: true });
+  run("gh", ["run", "download", runId, "--name", WINDOWS_ARTIFACT, "--dir", dir]);
+  const name = dry ? `Simplesaurus_${v}_x64-setup.exe` : fs.readdirSync(dir).find((f) => f.endsWith("-setup.exe"));
+  if (!name) fail(`build ${runId} has no installer (its ${WINDOWS_ARTIFACT} artifact may have expired: run the workflow again)`);
+  // Copies only update to the version latest.json names, so it must be this one.
+  if (!name.includes(`_${v}_`)) fail(`${name} isn't version ${v}, the published one: build ${runId} was made from another version (pass --run <id> for the right build)`);
+  const file = path.join(dir, name);
+
+  step(++n, total, "Sign it with the release key");
+  const env = { ...process.env };
+  const keyArgs = [];
+  if (!env.TAURI_SIGNING_PRIVATE_KEY) {
+    const key = path.join(os.homedir(), ".tauri/simplesaurus-updater.key");
+    if (!dry && !fs.existsSync(key)) fail(`no signing key: set TAURI_SIGNING_PRIVATE_KEY or put it at ${key}`);
+    keyArgs.push("--private-key-path", key);
+  }
+  env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ??= "";
+  if (!dry) fs.rmSync(`${file}.sig`, { force: true });
+  run("npx", ["tauri", "signer", "sign", ...keyArgs, file], { env });
+  if (!dry && !fs.existsSync(`${file}.sig`)) fail(`${name} wasn't signed`);
+  // Checked as an installed copy will check it: a signature that doesn't
+  // match the key built into the app must never reach latest.json.
+  if (!dry) {
+    const pubkey = JSON.parse(fs.readFileSync(at("src-tauri/tauri.conf.json"), "utf8")).plugins.updater.pubkey;
+    if (!signedBy(file, fs.readFileSync(`${file}.sig`, "utf8"), pubkey)) fail(`${name}'s signature doesn't match the release key in tauri.conf.json: the key on this computer isn't the one installed copies trust`);
+    say(green("  The signature matches the key installed copies trust."));
+  }
+
+  step(++n, total, "Upload");
+  await ensureWranglerUnlessDry();
+  put(name, file, "public, max-age=31536000, immutable");
+  put(`${name}.sig`, `${file}.sig`, "public, max-age=31536000, immutable");
+
+  step(++n, total, "Tell installed copies and the website");
+  const url = `${downloads}/${encodeURIComponent(name)}`;
+  if (!dry) {
+    // The live file again: a new version may have gone out meanwhile.
+    const now = await published();
+    if (now?.version !== v) fail(`${latestUrl} now says ${now?.version ?? now?.error ?? "nothing"}, not ${v}: run this again for that version`);
+    now.platforms = { ...now.platforms, [WINDOWS_PLATFORM]: { signature: fs.readFileSync(`${file}.sig`, "utf8").trim(), url } };
+    const manifestFile = at("release", v, "latest.json");
+    fs.writeFileSync(manifestFile, JSON.stringify(now, null, 2) + "\n");
+    fs.writeFileSync(path.join(dir, "windows.json"), JSON.stringify({ version: v, pub_date: new Date().toISOString(), url }, null, 2) + "\n");
+  }
+  // The website's Windows button reads this: it outlasts a later version
+  // that has no Windows installer yet.
+  put("windows.json", path.join(dir, "windows.json"), "public, max-age=300");
+  put("latest.json", at("release", v, "latest.json"), "public, max-age=300");
+  if (!dry) {
+    const back = await published();
+    if (!back?.platforms?.[WINDOWS_PLATFORM]) fail(`uploaded, but ${latestUrl} doesn't list Windows`);
+    const r = record();
+    r.versions[v] = { ...r.versions[v], windows: { published: new Date().toISOString(), file: name, run: runId } };
+    saveRecord(r);
+  }
+  say(green(bold(`\n${dry ? "Dry run done" : `Simplesaurus ${v} for Windows is out`}.`)));
+  if (!dry) say(`  ${url}`);
+}
+
+const ensureWranglerUnlessDry = async () => dry || (await ensureWrangler());
+
+/** Whether `sig` (a Tauri .sig: a minisign signature, in base64) is `file`
+ *  signed by `pubkey` (tauri.conf.json's, a minisign public key in base64).
+ *  Minisign's prehashed form: Ed25519 over the file's BLAKE2b-512. */
+function signedBy(file, sig, pubkey) {
+  const line2 = (b64) => Buffer.from(Buffer.from(b64.trim(), "base64").toString("utf8").split("\n")[1], "base64");
+  const key = line2(pubkey); // "Ed", an 8-byte key id, the 32-byte key
+  const signature = line2(sig); // "ED", the key id, the 64-byte signature
+  if (key.length !== 42 || signature.length !== 74 || signature.subarray(0, 2).toString() !== "ED") return false;
+  if (!key.subarray(2, 10).equals(signature.subarray(2, 10))) return false;
+  const publicKey = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), key.subarray(10)]), format: "der", type: "spki" });
+  const digest = crypto.createHash("blake2b512").update(fs.readFileSync(file)).digest();
+  return crypto.verify(null, digest, publicKey, signature.subarray(10));
+}
+
 // ---------------------------------------------------------------- main
 
 // Publishing and deploying start from main as it is on GitHub: checked (and
 // pulled, if need be) before the summary, which a pull can change.
-if (argv[0] !== "status" && argv[0] !== "login") {
+// (`windows` builds nothing here: its installer was built on GitHub, from a
+// commit there.)
+if (argv[0] !== "status" && argv[0] !== "login" && argv[0] !== "windows") {
   if (argv[0] !== "site") await upToDateMain(root, "app repository", RELEASE_FILES);
   const site = config.site?.dir && siteRepo();
   if (site) await upToDateMain(site, "website repository");
@@ -404,6 +526,10 @@ if (argv[0] === "site") {
   if (!dry) await ensureWrangler();
   deploySite();
   say(green(bold(`\n${dry ? "Dry run done" : "The website is deployed"}.`)));
+  process.exit(0);
+}
+if (argv[0] === "windows") {
+  await publishWindows(live);
   process.exit(0);
 }
 if (dry) say(blue("Dry run: nothing is changed, built or uploaded.\n"));

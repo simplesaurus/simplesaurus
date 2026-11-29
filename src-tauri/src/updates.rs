@@ -51,14 +51,14 @@ pub fn update_status(app: AppHandle) -> Status {
 pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result<Option<Found>, String> {
     let Some(url) = address() else { return Ok(None) };
     let url = url.parse().map_err(|_| format!("The update address isn't a web address: {url}"))?;
-    let update = app
-        .updater_builder()
-        .endpoints(vec![url])
-        .and_then(|b| b.build())
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| format!("Couldn't check for updates: {e}"))?;
+    let checked = app.updater_builder().endpoints(vec![url]).and_then(|b| b.build()).map_err(|e| e.to_string())?.check().await;
+    let update = match checked {
+        Ok(update) => update,
+        // The newest release has no package for this system yet (the Windows
+        // installer is added after the Linux packages): nothing to offer.
+        Err(tauri_plugin_updater::Error::TargetNotFound(_)) | Err(tauri_plugin_updater::Error::TargetsNotFound(_)) => None,
+        Err(e) => return Err(format!("Couldn't check for updates: {e}")),
+    };
     let found = update.as_ref().map(|u| Found { version: u.version.clone(), notes: u.body.clone() });
     *pending.0.lock().unwrap_or_else(|e| e.into_inner()) = update;
     Ok(found)
