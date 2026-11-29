@@ -20,8 +20,6 @@ Or with Docker: see the comments at the top of `Dockerfile`.
 
 In Simplesaurus: **Settings → Organisation**, enter the address and the access key in **Server**, and **Connect**.
 
-The server serves no web pages: only the Simplesaurus app talks to it.
-
 ## HTTPS and reaching it from outside
 
 The server speaks plain HTTP; put something in front that provides HTTPS. At home, **Cloudflare Tunnel** does it without opening router ports:

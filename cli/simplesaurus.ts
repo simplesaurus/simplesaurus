@@ -101,14 +101,14 @@ DIAGRAMS (box-drawing art, editable in the app)
       a chat or a terminal; add --ascii for . ' - | > in place of lines.
   simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
   simplesaurus diagram --redraw <doc> [--force]
+                                         Redraw a document's diagrams from their
+                                         sources (after a Simplesaurus update);
+                                         --force also redraws hand-edited ones
   simplesaurus skill diagrams [on|off]
       Claude Code's skill for diagrams in chat replies (Simplesaurus →
       Settings → Claude → Diagrams in chat): on unless turned off. Bare, says
       which; on or off when the user asks. Off removes the skill and keeps it
       out; sessions already running keep it until they end.
-                                         Redraw a document's diagrams from their
-                                         sources (after a Simplesaurus update);
-                                         --force also redraws hand-edited ones
   simplesaurus diagram --help               Source syntax for every kind
 
 SOURCES AND CITATIONS (a source must be read in full before it can be cited)

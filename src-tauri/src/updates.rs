@@ -67,8 +67,8 @@ pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result
     let checked = app.updater_builder().endpoints(vec![url]).and_then(|b| b.build()).map_err(|e| e.to_string())?.check().await;
     let update = match checked {
         Ok(update) => update,
-        // The newest release has no package for this system yet (the Windows
-        // installer is added after the Linux packages): nothing to offer.
+        // The newest release has no package for this system (a copy built
+        // from source for one no release is made for): nothing to offer.
         Err(tauri_plugin_updater::Error::TargetNotFound(_)) | Err(tauri_plugin_updater::Error::TargetsNotFound(_)) => None,
         Err(e) => return Err(format!("Couldn't check for updates: {e}")),
     };

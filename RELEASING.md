@@ -1,7 +1,7 @@
 # Releasing a new version
 
-Installed copies of Simplesaurus (the AppImage, the .deb and the Windows
-install) update themselves: once a day, after opening, they read `latest.json` at the
+Installed copies of Simplesaurus (the AppImage, the .deb, the Windows
+install and the Mac app) update themselves: once a day, after opening, they read `latest.json` at the
 update address, and offer to download, install and restart. Settings →
 Updates has Check now. The code is in `src-tauri/src/updates.rs` and
 `src/updates.ts`.
@@ -56,7 +56,7 @@ changed, and deploys the website. A run that stopped part way offers
   bucket's custom domain; `latest.json` is served from there, so it is the
   update address and never changes once a release is out), `bucket`,
   `site` (`dir` and Pages `project`; `dir` empty for none) and `video`
-  (`file` empty for none). Uploads go through wrangler (`wrangler@4`, by
+  (`file` empty for none). Uploads go through wrangler (one exact version, `WRANGLER` in the script, raised on purpose; by
   npx). Publishing checks the Cloudflare sign-in before building and, if
   there's none or it's an account without the bucket, offers to sign in
   then and there in the browser; `npm run publish-release -- login` does
@@ -74,7 +74,8 @@ A release is one version for Linux, Windows and macOS: `publish-release`
 uploads nothing until it has every package, so a copy on any system is
 offered the same version at the same time. `latest.json` then lists
 `linux-x86_64-appimage`, `linux-x86_64-deb`, `windows-x86_64`,
-`darwin-aarch64` and `darwin-x86_64`.
+`darwin-aarch64` and `darwin-x86_64` (and `linux-x86_64`, the AppImage
+again, for a copy that doesn't say which kind it is).
 
 - **Linux is built here; Windows and macOS on GitHub**, which has those
   systems: `.github/workflows/windows.yml` (the NSIS installer,

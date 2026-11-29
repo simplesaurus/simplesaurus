@@ -23,8 +23,10 @@ something that won't be merged. [ROADMAP.md](ROADMAP.md) has what's planned.
    its colours, its five kinds of button and its plain words.
 3. Add a test for it in `tests/` (the window) or beside the Rust code it
    changes.
-4. Run `npm test`, and `cargo test` in `src-tauri/`. After a change to the
-   editor, the home page or the styles, run `npm run perf` as well.
+4. Run `npx tsc` and `npm test`, and `cargo test` in the crate you changed
+   (`src-tauri/`, `relay/`, `server/` or `ai/`; after `relay/` or
+   `server/`, both). After a change to the editor, the home page or the
+   styles, run `npm run perf` as well.
 5. If people using the app will notice the change, add a line under
    **Unreleased** in [CHANGELOG.md](CHANGELOG.md), in the app's words.
 6. Open a pull request that says what it changes and why.
