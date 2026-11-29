@@ -4,8 +4,14 @@ How the app's interface looks and reads. Check new UI against this before
 adding it; if something here is wrong, change this file in the same edit.
 
 The look is quiet and flat, close to Google Docs: white or near-white
-surfaces, grey text for anything secondary, one blue for what matters, round
+surfaces, grey text for anything secondary, one teal for what matters, round
 shapes, no borders on controls. The document is the loudest thing on screen.
+
+The colours are the website's, which come from the plesiosaur logo: Deep
+Teal `#0f4c5c`, Lagoon `#5fb3b3` and Off-White `#f4f8f7`. Deep Teal is the
+accent in light mode and Lagoon in dark mode; Off-White is the background
+behind pages and bands. The website is the `site/` folder on the `website`
+branch of the media repository: change a brand colour in both places.
 
 ## Colour
 
@@ -18,16 +24,17 @@ has a dark-mode value, so a token-only rule works in both themes.
 | `--muted` | Secondary text, icons, idle toolbar buttons. |
 | `--faint` | Hints, disabled text. |
 | `--accent` | The primary button, links, selected state, focus rings. Only one primary action per area. |
-| `--on-accent` | Text and icons on an `--accent` or `--danger` fill. White in light mode, dark navy in dark mode (the dark-mode blue is too light for white text). Never hard-code `#fff`. |
+| `--on-accent` | Text and icons on an `--accent` or `--danger` fill. White in light mode, near-black teal in dark mode (Lagoon is too light for white text). Never hard-code `#fff`. |
 | `--accent-soft` | Background of a selected or switched-on control (with `--accent` text). |
 | `--surface` / `--surface-2` | Panels, menus, dialogs / tonal buttons and chips. |
 | `--hover` | Translucent overlay for hover on anything. |
 | `--border` | Dividers, input fields, cards. Not buttons. |
 | `--danger` | Destructive actions and errors only. |
 | `--suggest`, `--note-bg` | Suggestion and comment marks in the document. |
+| `--logo`, `--lagoon` | The logo only (`ICON.logo`): its body and its flippers. |
 | `--agent` | An agent editing the open document: its cursor, badge and the highlight on what it just added. |
 
-Blue text means "selected" or "this is a link". Don't use it to make an
+Accent-coloured text means "selected" or "this is a link". Don't use it to make an
 ordinary button stand out.
 
 ## Buttons
@@ -36,16 +43,16 @@ Five kinds. Pick one; don't invent a sixth.
 
 | Kind | Class | Looks | When |
 |---|---|---|---|
-| Primary | `primary` | Blue fill, white text, pill | The main action of a dialog or panel: Save, Insert, **+ New**. At most one per area. |
+| Primary | `primary` | Accent fill, white text, pill | The main action of a dialog or panel: Save, Insert, **+ New**. At most one per area. |
 | Secondary | `secondary` | Grey (`--surface-2`) fill, `--text` text, pill, no border | Other actions that need to look like buttons: Check all sources for AI, Check for uncited claims, Choose a file…, Replace. |
-| Text | `text-button` | Blue text, no fill until hover | Inline actions in a line of text or a list row: Restore, Edit as text, a link to Settings. |
+| Text | `text-button` | Accent text, no fill until hover | Inline actions in a line of text or a list row: Restore, Edit as text, a link to Settings. |
 | Ghost | `ghost` | `--muted` text, no fill until hover | Cancel, Not now, Pause, Delete in a list. Quiet ways out. |
 | Icon | `icon-button`, `source-icon`, `tool-button` | `--muted` icon, round hover | Toolbars, panel close ✕, the corner buttons. |
 
 Rules:
 
 - **No outlined buttons.** No `border` on a button. (The old `.outline`
-  class, blue text in a grey border, was removed for this reason.)
+  class, accent text in a grey border, was removed for this reason.)
 - **Shape:** pills, `border-radius: 18px` (14px at 28px height). Rows of list
   actions and the find bar's small square toggles may use 6px.
 - **Hover:** add `--hover` on top; for filled buttons use

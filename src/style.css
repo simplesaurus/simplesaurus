@@ -1,12 +1,15 @@
 /* ------------------------------------------------------------------ tokens */
 
+/* The colours are the website's, which are the plesiosaur logo's: Deep Teal
+   (#0f4c5c) for the accent, Lagoon (#5fb3b3) for the accent on dark, and
+   Off-White (#f4f8f7) behind the content. */
 :root {
   --app-bg: #ffffff;
-  --canvas: #f3f4f6;
-  --band: #f1f2f4;
+  --canvas: #f4f8f7;
+  --band: #eef4f3;
   --page: #ffffff;
   --surface: #ffffff;
-  --surface-2: #eef0f3;
+  --surface-2: #e9f0ef;
   --hover: rgb(60 64 67 / 0.08);
   --scrollbar: rgb(60 64 67 / 0.3);
   --scrollbar-hover: rgb(60 64 67 / 0.5);
@@ -14,9 +17,12 @@
   --muted: #5f6368;
   --faint: #80868b;
   --border: #dadce0;
-  --accent: #1e6fd9;
-  --accent-soft: #e8f0fe;
-  --accent-soft-strong: #a9c7fa;
+  --accent: #0f4c5c;
+  --accent-soft: #e2f1f0;
+  --accent-soft-strong: #a5d3d2;
+  /* The logo's body (icons.ts): Deep Teal, and Off-White on dark. Its flippers are --lagoon. */
+  --logo: #0f4c5c;
+  --lagoon: #5fb3b3;
   --on-accent: #ffffff;
   --danger: #c5221f;
   --shadow-page: 0 1px 3px rgb(60 64 67 / 0.15), 0 1px 1px rgb(60 64 67 / 0.08);
@@ -72,10 +78,11 @@
     --muted: #a8acb1;
     --faint: #8a8f95;
     --border: #3c3f44;
-    --accent: #8ab4f8;
-    --accent-soft: #263449;
-    --accent-soft-strong: #3d5a85;
-    --on-accent: #0b1d36;
+    --accent: #5fb3b3;
+    --accent-soft: #1c3a41;
+    --accent-soft-strong: #2e5d66;
+    --logo: #f4f8f7;
+    --on-accent: #06262e;
     --danger: #f28b82;
     --shadow-page: 0 1px 3px rgb(0 0 0 / 0.5);
     --shadow-pop: 0 4px 16px rgb(0 0 0 / 0.5);
@@ -119,10 +126,11 @@
   --muted: #a8acb1;
   --faint: #8a8f95;
   --border: #3c3f44;
-  --accent: #8ab4f8;
-  --accent-soft: #263449;
-  --accent-soft-strong: #3d5a85;
-  --on-accent: #0b1d36;
+  --accent: #5fb3b3;
+  --accent-soft: #1c3a41;
+  --accent-soft-strong: #2e5d66;
+  --logo: #f4f8f7;
+  --on-accent: #06262e;
   --danger: #f28b82;
   --shadow-page: 0 1px 3px rgb(0 0 0 / 0.5);
   --shadow-pop: 0 4px 16px rgb(0 0 0 / 0.5);
@@ -242,7 +250,7 @@ input { font: inherit; color: inherit; }
   background: var(--app-bg);
   border-bottom: 1px solid var(--border);
 }
-.brand { display: flex; align-items: center; gap: 8px; font-size: 20px; color: var(--muted); }
+.brand { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 500; letter-spacing: -0.01em; color: var(--text); }
 .brand svg { flex: none; }
 .app-bar-end { justify-self: end; }
 
@@ -418,7 +426,6 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 /* The home page's frame in index.html, drawn before the app's code runs;
    a guest's share link has no home page. */
 .guest-link .launch-frame { display: none; }
-.launch-logo { width: 26px; height: 26px; border-radius: 6px; background: var(--accent); }
 /* (Room for what the frame leaves out: the bar's buttons, the template
    names, the folder tabs.) */
 .launch-bar-end { width: 228px; }
