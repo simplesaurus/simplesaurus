@@ -31,6 +31,7 @@ import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
+import { wordsIn } from "../src/format/words";
 import {
   TREE_SKIP, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
@@ -924,7 +925,7 @@ async function main() {
       const text = input();
       if (!text.trim()) fail("nothing to write (give the Markdown on stdin or with --file)");
       const id = save(doc, keepFrontMatter(fs.readFileSync(doc.file, "utf8"), text));
-      const words = withoutFrontMatter(text).replace(/<!--[\s\S]*?-->/g, "").split(/\s+/).filter((w) => /\w/.test(w)).length;
+      const words = wordsIn(withoutFrontMatter(text).replace(/<!--[\s\S]*?-->/g, ""));
       process.stderr.write(`Wrote ${words} words to ${id}\n`);
       return console.log(id);
     }

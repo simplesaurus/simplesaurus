@@ -16,7 +16,7 @@ import { diagrams, findLinks } from "../src/diagrams/plugin";
 import { archivePlugin, readArchive } from "../src/archive-store";
 import {
   addNote, appendBlock, citeAfter, citedKey, replaceText, diagramBlock, entryText, exportMarkdown, freeKey, freeName, keyForUrl,
-  setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf, headings, readSection, writeSection,
+  setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf, headings, outline, readSection, writeSection,
 } from "../cli/core";
 
 async function openInApp(markdown: string) {
@@ -159,5 +159,12 @@ describe("a reference list whose entries are one line apart (as Obsidian and han
   it("stays at the end when text is added", () => {
     const out = appendBlock(md, "A new paragraph.");
     expect(out.indexOf("A new paragraph.")).toBeLessThan(out.indexOf("[^a]: Entry A"));
+  });
+});
+
+describe("word counts from the command", () => {
+  it("count words in any script, as the app's count does (not only Latin letters)", () => {
+    expect(outline("# Заголовок\n\nпривет мир\n")).toContain("(2 words)");
+    expect(outline("# 見出し\n\n## Part\n\nwell-known don't e.g. three\n")).toContain("Part  (4 words)");
   });
 });

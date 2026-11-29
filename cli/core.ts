@@ -11,6 +11,7 @@ import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClai
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { forTarget, type Compat } from "../src/format/targets";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
+import { wordsIn } from "../src/format/words";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
 
@@ -439,7 +440,7 @@ export function outline(md: string): string {
   return headings(md)
     .map((h) => {
       const own = body.slice(h.bodyStart, headings(md).find((n) => n.start > h.start)?.start ?? h.end);
-      const words = stripReview(own).split(/\s+/).filter((w) => /\w/.test(w)).length;
+      const words = wordsIn(stripReview(own));
       return `${"  ".repeat(h.level - 1)}${"#".repeat(h.level)} ${h.text}  (${words} words)`;
     })
     .join("\n");

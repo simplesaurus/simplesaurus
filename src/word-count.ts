@@ -18,11 +18,9 @@ import { metaOf } from "./meta-blocks";
 import { isAuthorDate, STYLES, type CitationStyle } from "./citestyle";
 import { settings, update } from "./settings";
 import { el, openOverlay } from "./ui";
+import { wordsIn } from "./format/words";
 
-/** A word: letters or digits, with inner apostrophes, hyphens and points
- *  ("don't", "well-known", "e.g"). Box-drawing and punctuation aren't words. */
-const WORD = /[\p{L}\p{N}]+(?:['’\-.][\p{L}\p{N}]+)*/gu;
-export const wordsIn = (s: string) => s.match(WORD)?.length ?? 0;
+export { wordsIn };
 
 export interface WordCounts {
   /** The writer's own text: headings, paragraphs, lists, tables, captions. */
