@@ -107,8 +107,14 @@ export async function openWelcome(open: (id: string) => Promise<void>) {
     }
     close();
     if (connect) {
-      void invoke<{ command: string }>("connect_claude", { library: $(".welcome-folder").textContent ?? library })
-        .then((r) => toast(r.command === "missing" ? "Claude couldn't be connected: see Settings → Claude" : "Claude Code is connected"))
+      void invoke<{ command: string; same_library: boolean }>("connect_claude", { library: $(".welcome-folder").textContent ?? library })
+        .then((r) =>
+          toast(
+            r.command === "missing" ? "Claude couldn't be connected: see Settings → Claude"
+            : !r.same_library ? "Claude Code is connected, but to a different library: see Settings → Claude"
+            : "Claude Code is connected",
+          ),
+        )
         .catch((e) => toast(`Claude couldn't be connected: ${e}`));
     }
     if (start === "sample") {

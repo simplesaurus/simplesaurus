@@ -4,6 +4,7 @@
 //
 // Run `simplesaurus help` for the commands.
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -264,7 +265,16 @@ function fail(msg: string): never {
 // -------------------------------------------------------------- library
 
 const HOME = os.homedir();
-const configDir = () => path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, ".config"), "simplesaurus");
+/** Where the app keeps its settings: the `dirs` crate's config_dir, which is
+ *  %APPDATA% on Windows and ~/Library/Application Support on macOS, not
+ *  ~/.config. XDG_CONFIG_HOME, where set, wins everywhere (as the tests set it). */
+function configBase(): string {
+  if (process.env.XDG_CONFIG_HOME) return process.env.XDG_CONFIG_HOME;
+  if (process.platform === "win32") return process.env.APPDATA || path.join(HOME, "AppData", "Roaming");
+  if (process.platform === "darwin") return path.join(HOME, "Library", "Application Support");
+  return path.join(HOME, ".config");
+}
+const configDir = () => path.join(configBase(), "simplesaurus");
 const configFile = () => path.join(configDir(), "config.json");
 
 function readConfig(): Record<string, unknown> {
@@ -275,8 +285,21 @@ function readConfig(): Record<string, unknown> {
   }
 }
 
-/** The XDG Documents folder (as the app's `dirs` crate finds it), else home. */
+/** The Documents folder as the app's `dirs` crate finds it: on Windows the
+ *  known folder (often moved into OneDrive, so asked of the registry), on
+ *  macOS ~/Documents, elsewhere the XDG one; else home. */
 function documentsDir(): string {
+  if (process.platform === "win32") {
+    try {
+      const out = execFileSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders", "/v", "Personal"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      const m = /Personal\s+REG_\w+\s+(.+)/.exec(out);
+      if (m && path.isAbsolute(m[1].trim())) return m[1].trim();
+    } catch {
+      /* no registry answer */
+    }
+    return path.join(HOME, "Documents");
+  }
+  if (process.platform === "darwin") return path.join(HOME, "Documents");
   try {
     const dirs = fs.readFileSync(path.join(HOME, ".config", "user-dirs.dirs"), "utf8");
     const m = /^XDG_DOCUMENTS_DIR="(.*)"$/m.exec(dirs);

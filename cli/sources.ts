@@ -46,7 +46,17 @@ export interface Source {
 /** Characters per page: well under what agent tools truncate. */
 export const PAGE = 12000;
 
-export const cacheDir = () => path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "simplesaurus", "sources");
+/** Where the app's source panel looks (source_view.rs: the `dirs` crate's
+ *  cache_dir, which is %LOCALAPPDATA% on Windows and ~/Library/Caches on
+ *  macOS). XDG_CACHE_HOME, where set, wins everywhere. */
+function cacheBase(): string {
+  if (process.env.XDG_CACHE_HOME) return process.env.XDG_CACHE_HOME;
+  if (process.platform === "win32") return process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Caches");
+  return path.join(os.homedir(), ".cache");
+}
+
+export const cacheDir = () => path.join(cacheBase(), "simplesaurus", "sources");
 
 export function saveSource(s: Source) {
   fs.mkdirSync(cacheDir(), { recursive: true });

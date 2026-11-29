@@ -1,0 +1,5 @@
+# LF in every checkout, Windows too (GitHub's Windows runner converts to
+# CRLF otherwise): the templates, skills and sample document are built into
+# the app as they are checked out, and a library synced between systems
+# must get the same bytes on each.
+* text=auto eol=lf

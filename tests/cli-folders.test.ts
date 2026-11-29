@@ -1,6 +1,7 @@
 // The `simplesaurus` command's folders and moves, run as agents run it,
 // against a library in a temporary folder: making and renaming folders, and
 // links between documents kept working when a document's path changes.
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
@@ -11,7 +12,7 @@ import path from "node:path";
 let bundle = "";
 beforeAll(() => {
   bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-cli-")), "simplesaurus.mjs");
-  buildSync({ entryPoints: [new URL("../cli/simplesaurus.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, loader: { ".md": "text" }, logLevel: "warning" });
+  buildSync({ entryPoints: [fileURLToPath(new URL("../cli/simplesaurus.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, loader: { ".md": "text" }, logLevel: "warning" });
 });
 
 function library(files: Record<string, string> = {}) {
