@@ -4,6 +4,7 @@
 //
 // Run `simplesaurus help` for the commands.
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -278,8 +279,21 @@ function readConfig(): Record<string, unknown> {
   }
 }
 
-/** The Documents folder (as the app's `dirs` crate finds it), else home. */
+/** The Documents folder as the app's `dirs` crate finds it, else home. On
+ *  Windows the known folder is asked of the registry (it is often moved
+ *  into OneDrive, which no rule about the home folder can tell); the app
+ *  also writes the library's folder into its settings the first time it
+ *  finds it, which is read before this. */
 function documentsDir(): string {
+  if (process.platform === "win32") {
+    try {
+      const out = execFileSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders", "/v", "Personal"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      const m = /Personal\s+REG_\w+\s+(.+)/.exec(out);
+      if (m && path.isAbsolute(m[1].trim())) return m[1].trim();
+    } catch {
+      /* no registry answer */
+    }
+  }
   let userDirs: string | null = null;
   try {
     userDirs = fs.readFileSync(path.join(configRoot(SYS), "user-dirs.dirs"), "utf8");

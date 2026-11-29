@@ -3,6 +3,7 @@
 // the new form (details at the end, tied to captions by key); captions
 // edited by the command keep their figure; check, list and tie; the
 // Pandoc/Quarto export; and a diagram drawn alone (--art).
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
@@ -11,7 +12,6 @@ import os from "node:os";
 import path from "node:path";
 import { captionKey, plainCaption } from "../src/figures";
 import { homeFor } from "./cli-home";
-import { fileURLToPath } from "node:url";
 
 let bundle = "";
 beforeAll(() => {

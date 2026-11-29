@@ -285,7 +285,7 @@ fn collect_docs(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DocSummary
         if !name.ends_with(".md") {
             continue;
         }
-        let text = fs::read_to_string(&path).unwrap_or_default();
+        let text = read_text(&path).unwrap_or_default();
         out.push(DocSummary {
             id: format!("{prefix}{name}"),
             title: title_of(&text).unwrap_or_else(|| name.trim_end_matches(".md").to_owned()),
@@ -500,6 +500,7 @@ fn strip_inline_comments(line: &str) -> String {
 /// `withoutFrontMatter` in src/format/meta.ts finds it: "---" on the first
 /// line, then a key ("tags:") or a comment, up to a line "---" or "...".
 pub(crate) fn without_front_matter(markdown: &str) -> &str {
+    let markdown = markdown.strip_prefix('\u{feff}').unwrap_or(markdown);
     let mut lines = markdown.split_inclusive('\n');
     let Some(first) = lines.next() else { return markdown };
     if first.trim_end_matches(['\r', '\n']).trim_end_matches([' ', '\t']) != "---" {
@@ -735,9 +736,21 @@ pub fn list_docs(templates: bool) -> Result<Vec<DocSummary>, String> {
     Ok(docs)
 }
 
+/// A document's text, without the byte-order mark many Windows programs
+/// (Notepad before 2019, PowerShell 5, Excel) put at the start of a UTF-8
+/// file: left in, it hides the first line's `# ` and the title with it.
+/// The next save writes the file without it.
+pub(crate) fn read_text(path: &Path) -> std::io::Result<String> {
+    let mut text = fs::read_to_string(path)?;
+    if text.starts_with('\u{feff}') {
+        text.drain(..'\u{feff}'.len_utf8());
+    }
+    Ok(text)
+}
+
 #[tauri::command]
 pub fn read_doc(id: String) -> Result<String, String> {
-    fs::read_to_string(doc_path(&id)?).map_err(|e| e.to_string())
+    read_text(&doc_path(&id)?).map_err(|e| e.to_string())
 }
 
 /// A new document's text from a template: the date filled in, and the
@@ -757,7 +770,7 @@ fn from_template(body: &str, date: &str) -> String {
 pub fn create_doc(template: Option<String>, as_template: bool, today: Option<String>, folder: Option<String>) -> Result<String, String> {
     let root = library_dir()?;
     let body = match &template {
-        Some(t) => fs::read_to_string(doc_path(t)?).map_err(|e| e.to_string())?,
+        Some(t) => read_text(&doc_path(t)?).map_err(|e| e.to_string())?,
         None => String::new(),
     };
     // The window passes its local date; the fallback is UTC, which can be a
@@ -1246,6 +1259,18 @@ mod tests {
         let got = fs::read_to_string(&file).unwrap();
         assert!(texts.contains(&got), "a mix of writes");
         assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "a hidden file left behind");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_hide_the_title() {
+        let d = std::env::temp_dir().join(format!("simplesaurus-bom-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("notes.md"), "\u{feff}# Notes\n\nFrom Notepad.\n").unwrap();
+        assert_eq!(read_text(&d.join("notes.md")).unwrap(), "# Notes\n\nFrom Notepad.\n");
+        assert_eq!(title_of("\u{feff}# Notes\n\nFrom Notepad.\n").as_deref(), Some("Notes"));
+        assert_eq!(without_front_matter("\u{feff}---\ntags: [a]\n---\nBody\n"), "Body\n");
         fs::remove_dir_all(&d).unwrap();
     }
 

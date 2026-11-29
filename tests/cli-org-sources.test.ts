@@ -2,6 +2,7 @@
 // line, as agents do: the source is the document at one commit of the
 // folder's history, read and cited like any other source, and its entry
 // links to the document by a relative link that moves keep working.
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildSync } from "esbuild";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -9,7 +10,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { homeFor } from "./cli-home";
-import { fileURLToPath } from "node:url";
 
 let bundle = "";
 beforeAll(() => {

@@ -8,6 +8,10 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Documents saved by Notepad and other Windows programs now show their title, not "# Title".
+
+## 0.1.0 (2026-11-29)
+
 - The first release of Simplesaurus: documents are plain Markdown files in a folder of your choosing, shown as you write.
 - Cite web pages and papers, with the reference list written for you.
 - Diagrams, maths, figures and tables, and export to PDF, Word, HTML and Markdown.

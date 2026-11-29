@@ -1,6 +1,7 @@
 // The `simplesaurus` command on an Obsidian note, run as agents run it,
 // against a library in a temporary folder: front matter (Properties) stays
 // at the top and out of titles and headings; wikilinks stay as written.
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
@@ -8,7 +9,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { homeFor } from "./cli-home";
-import { fileURLToPath } from "node:url";
 
 let bundle = "";
 beforeAll(() => {

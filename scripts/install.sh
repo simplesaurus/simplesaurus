@@ -117,6 +117,8 @@ case "$(uname -m)" in
   aarch64|arm64) arch=aarch64 ;;
   *) fail "there is no Simplesaurus for $(uname -m) processors yet." ;;
 esac
+# A Terminal running under Rosetta says x86_64 on Apple silicon: ask the Mac.
+if [ "$system" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch=aarch64; fi
 
 if has curl; then fetch() { curl -fsSL --proto '=https' --tlsv1.2 -o "$2" "$1"; }
 elif has wget; then fetch() { wget -q --https-only -O "$2" "$1"; }

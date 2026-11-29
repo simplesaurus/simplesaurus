@@ -1,6 +1,7 @@
 // The `simplesaurus` command's folders and moves, run as agents run it,
 // against a library in a temporary folder: making and renaming folders, and
 // links between documents kept working when a document's path changes.
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildSync } from "esbuild";
 import { spawn, spawnSync } from "node:child_process";
@@ -8,7 +9,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { homeFor } from "./cli-home";
-import { fileURLToPath } from "node:url";
 
 let bundle = "";
 beforeAll(() => {

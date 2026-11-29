@@ -96,7 +96,7 @@ pub(crate) fn launch_file_in(root: &Path, args: &[String], cwd: &Path) -> Option
             return Some((id, false));
         }
     }
-    let text = fs::read_to_string(&file).ok()?;
+    let text = crate::library::read_text(&file).ok()?;
     let name = file.file_name()?.to_string_lossy().into_owned();
     import_doc_in(root, "", &name, &text).ok().map(|id| (id, true))
 }
