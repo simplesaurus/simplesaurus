@@ -94,7 +94,9 @@ pub fn open_source_window(app: tauri::AppHandle, url: String) -> Result<(), Stri
 
 /// Refuse every permission a web page asks for (camera, microphone,
 /// location, notifications, …), without asking: Simplesaurus shows pages to
-/// read, and never needs any of them.
+/// read, and never needs any of them. The kinds Tauri knows are refused
+/// on every system by `on_permission_request` in lib.rs; this adds, in
+/// WebKitGTK, every other kind of request (pointer lock, device lists).
 pub fn deny_permissions(view: &tauri::Webview) {
     #[cfg(target_os = "linux")]
     let _ = view.with_webview(|wv| {

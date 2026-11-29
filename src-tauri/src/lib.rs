@@ -441,6 +441,13 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
+        // No page shown in Simplesaurus gets the camera, the microphone,
+        // the location or notifications, and none may ask: the app's own
+        // window, the source window and the live view alike, on every
+        // engine. (With no handler, WebView2 shows its own prompt and
+        // WKWebView grants a media request; source_view::deny_permissions
+        // also refuses everything else WebKitGTK can be asked for.)
+        .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
