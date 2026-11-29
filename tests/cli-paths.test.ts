@@ -4,25 +4,32 @@ import { describe, expect, it } from "vitest";
 import path from "node:path";
 import { cacheRoot, configRoot, documentsRoot } from "../cli/paths";
 
+/** A path as this system joins it (the tests run on Windows too: the rule
+ *  under test is which folders, not which slash). */
+const p = (...parts: string[]) => path.join(...parts);
+
 describe("where the simplesaurus command looks, as the app does", () => {
   it("on Linux: the XDG folders, or their defaults under the home folder", () => {
-    const s = { platform: "linux" as const, env: {}, home: "/home/ann" };
-    expect(configRoot(s)).toBe("/home/ann/.config");
-    expect(cacheRoot(s)).toBe("/home/ann/.cache");
-    expect(documentsRoot(s)).toBe("/home/ann");
-    expect(documentsRoot(s, 'XDG_DOCUMENTS_DIR="$HOME/Docs"\n')).toBe("/home/ann/Docs");
-    const x = { ...s, env: { XDG_CONFIG_HOME: "/x/config", XDG_CACHE_HOME: "/x/cache" } };
-    expect(configRoot(x)).toBe("/x/config");
-    expect(cacheRoot(x)).toBe("/x/cache");
+    const home = p("/home", "ann");
+    const s = { platform: "linux" as const, env: {}, home };
+    expect(configRoot(s)).toBe(p(home, ".config"));
+    expect(cacheRoot(s)).toBe(p(home, ".cache"));
+    expect(documentsRoot(s)).toBe(home);
+    expect(documentsRoot(s, 'XDG_DOCUMENTS_DIR="$HOME/Docs"\n')).toBe(`${home}/Docs`);
+    const full = path.resolve("x");
+    const x = { ...s, env: { XDG_CONFIG_HOME: p(full, "config"), XDG_CACHE_HOME: p(full, "cache") } };
+    expect(configRoot(x)).toBe(p(full, "config"));
+    expect(cacheRoot(x)).toBe(p(full, "cache"));
     // One that isn't a full path is ignored, as dirs does.
-    expect(configRoot({ ...s, env: { XDG_CONFIG_HOME: "config" } })).toBe("/home/ann/.config");
+    expect(configRoot({ ...s, env: { XDG_CONFIG_HOME: "config" } })).toBe(p(home, ".config"));
   });
 
   it("on a Mac: under Library, and Documents; XDG variables are not read there", () => {
-    const s = { platform: "darwin" as const, env: { XDG_CONFIG_HOME: "/x/config", XDG_CACHE_HOME: "/x/cache" }, home: "/Users/ann" };
-    expect(configRoot(s)).toBe("/Users/ann/Library/Application Support");
-    expect(cacheRoot(s)).toBe("/Users/ann/Library/Caches");
-    expect(documentsRoot(s)).toBe("/Users/ann/Documents");
+    const home = p("/Users", "ann");
+    const s = { platform: "darwin" as const, env: { XDG_CONFIG_HOME: path.resolve("x", "config"), XDG_CACHE_HOME: path.resolve("x", "cache") }, home };
+    expect(configRoot(s)).toBe(p(home, "Library", "Application Support"));
+    expect(cacheRoot(s)).toBe(p(home, "Library", "Caches"));
+    expect(documentsRoot(s)).toBe(p(home, "Documents"));
   });
 
   it("on Windows: the roaming and local application folders, and Documents", () => {

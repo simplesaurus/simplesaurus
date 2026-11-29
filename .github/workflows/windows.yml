@@ -49,6 +49,7 @@ jobs:
         run: echo "SIMPLESAURUS_UPDATE_URL=$(node -p "require('./scripts/publish.config.json').downloads.replace(/\/+$/, '')")/latest.json" >> "$GITHUB_ENV"
 
       - name: Build the installer
+        id: build
         run: npx tauri build
 
       # The suites, on this system too (they are written on Linux). After
@@ -58,7 +59,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      # (Run even when the unit tests failed, so one run shows everything.)
       - name: Backend tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo test --release --manifest-path src-tauri/Cargo.toml
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

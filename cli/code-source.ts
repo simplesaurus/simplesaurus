@@ -67,14 +67,28 @@ export function permalink(ref: CodeRef): string | null {
   return `${ref.web}/-/blob/${ref.commit}/${enc}${range || `#L${ref.from}-${ref.to}`}`;
 }
 
+/** `p` as the system itself spells it (links followed, Windows' short
+ *  names made long); `p` as given if it can't be read. */
+function realPath(p: string): string {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return p;
+  }
+}
+
 /** Look up everything a citation of `file` lines from–to needs. */
 export function codeRef(fileArg: string, from?: number, to?: number): { ref: CodeRef; text: string } {
-  const abs = path.resolve(fileArg);
-  if (!fs.statSync(abs).isFile()) throw new Error(`${fileArg} is not a file`);
+  if (!fs.statSync(path.resolve(fileArg)).isFile()) throw new Error(`${fileArg} is not a file`);
+  // The file and its repository each under the one name the system has for
+  // them: a path given through a link (macOS's /tmp), or under Windows'
+  // short spelling of a long folder name, isn't "inside" the folder git
+  // names until both are spelt the same way.
+  const abs = realPath(path.resolve(fileArg));
   const dir = path.dirname(abs);
   let root: string;
   try {
-    root = git(dir, "rev-parse", "--show-toplevel");
+    root = realPath(git(dir, "rev-parse", "--show-toplevel"));
   } catch {
     return localRef(abs, from, to);
   }

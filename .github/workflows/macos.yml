@@ -63,6 +63,7 @@ jobs:
       # Only the .app (no .dmg: nothing installs from one), signed ad hoc
       # all through, the helper programs inside it too.
       - name: Build the app
+        id: build
         run: npx tauri build --bundles app --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
 
       # The suites, on this system too (they are written on Linux). After
@@ -72,7 +73,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      # (Run even when the unit tests failed, so one run shows everything.)
       - name: Backend tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo test --release --manifest-path src-tauri/Cargo.toml
 
       - name: Pack it
