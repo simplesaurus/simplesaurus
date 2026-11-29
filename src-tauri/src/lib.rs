@@ -103,7 +103,10 @@ fn run_org_sync() -> Option<Result<sync::Outcome, String>> {
     let _one = lock(&HISTORY);
     let config = read_config();
     let author = config["shareName"].as_str().unwrap_or("").to_owned();
-    let earlier = |text: &[u8]| lock(&LIVE).as_ref().is_some_and(|l| l.had(text));
+    // (Sync's paths are inside the organisation's folder; the live
+    // document's are ids in the library.)
+    let folder = history::org_folder(&root).unwrap_or_default();
+    let earlier = |path: &str, text: &[u8]| lock(&LIVE).as_ref().is_some_and(|l| l.had(&format!("{folder}/{path}"), text));
     // A view member's pushes are refused: it only takes everyone's changes.
     let may_push = config["org"]["role"].as_str() != Some("view");
     Some(sync::sync_member(&org, &author, Some(&key), &sync::Member { may_push, earlier: &earlier }))

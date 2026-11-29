@@ -222,6 +222,8 @@ pub fn sync(root: &Path, author: &str, key: Option<&str>) -> Result<Outcome, Str
 pub struct Live {
     /// Its id in the library (it follows a new title).
     pub path: String,
+    /// Every id it has had in this session (a new title renames it).
+    paths: HashSet<String>,
     texts: HashSet<Oid>,
 }
 
@@ -231,7 +233,7 @@ fn blob_id(bytes: &[u8]) -> Option<Oid> {
 
 impl Live {
     pub fn new(path: &str) -> Live {
-        Live { path: path.to_owned(), texts: HashSet::new() }
+        Live { path: path.to_owned(), paths: HashSet::from([path.to_owned()]), texts: HashSet::new() }
     }
 
     /// This app had `text` for the document (it saved it, or joined with it).
@@ -239,9 +241,13 @@ impl Live {
         self.texts.extend(blob_id(text));
     }
 
-    /// Whether this app had `text` for the document in this session.
-    pub fn had(&self, text: &[u8]) -> bool {
-        blob_id(text).is_some_and(|id| self.texts.contains(&id))
+    /// Whether this app had `text` for the document in this session, and
+    /// `path` (an id in the library) is that document, under its name now
+    /// or an earlier one. The path matters: another document that happens
+    /// to hold one of those texts (two made from one template, one of them
+    /// put back to it) is not this room, and its change is taken as usual.
+    pub fn had(&self, path: &str, text: &[u8]) -> bool {
+        self.paths.contains(path) && blob_id(text).is_some_and(|id| self.texts.contains(&id))
     }
 
     /// Document `before` was saved with `text`, as `after` (a new title
@@ -250,6 +256,7 @@ impl Live {
         if self.path == before {
             self.saw(text);
             self.path = after.to_owned();
+            self.paths.insert(after.to_owned());
         }
     }
 }
@@ -263,11 +270,11 @@ pub struct Member<'a> {
     /// Whether a text is one this app had for the document open live (see
     /// [`Live`]): asked when the remote's text is known, so a save made
     /// while the fetch ran counts too.
-    pub earlier: &'a dyn Fn(&[u8]) -> bool,
+    pub earlier: &'a dyn Fn(&str, &[u8]) -> bool,
 }
 
 /// One computer of several, with nothing open live.
-const ANY: Member = Member { may_push: true, earlier: &|_| false };
+const ANY: Member = Member { may_push: true, earlier: &|_, _| false };
 
 /// Sync a history now. Unreachable remote: committed here, "offline".
 pub fn sync_at(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, String> {
@@ -370,7 +377,7 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &
             // it stays as it is, with no merge (two snapshots of one room
             // would clash where someone kept typing). Not for a file that is
             // new from the remote.
-            (_, _, Some(t)) if earlier(t) && !(o.is_none() && b.is_none()) => continue,
+            (_, _, Some(t)) if earlier(path, t) && !(o.is_none() && b.is_none()) => continue,
             _ if o == b => t,                     // only they changed it (or deleted it)
             (_, Some(_), None) => continue,       // deleted there, edited here: keep
             (_, None, Some(_)) => t,              // deleted here, edited there: keep
@@ -531,12 +538,40 @@ mod tests {
 
     /// What an app had for a document open live: its texts, as the
     /// question sync asks.
-    fn had(texts: &[&str]) -> impl Fn(&[u8]) -> bool {
+    fn had(texts: &[&str]) -> impl Fn(&str, &[u8]) -> bool {
         let mut live = Live::new("plan.md");
         for t in texts {
             live.saw(t.as_bytes());
         }
-        move |text| live.had(text)
+        move |path, text| live.had(path, text)
+    }
+
+    #[test]
+    fn another_document_with_a_text_the_live_one_had_is_still_taken() {
+        let (remote, a, b) = computers("live-other");
+        // Two documents made from one template; B has "plan.md" open live.
+        const T0: &str = "# Template
+
+Fill me in.
+";
+        put(&a, "plan.md", T0.as_bytes());
+        put(&a, "other.md", b"# Template
+
+Filled in by mistake.
+");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        // A puts the other document back as the template had it.
+        put(&a, "other.md", T0.as_bytes());
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        // B's sync, with the live document's texts (the template's among
+        // them): the other document's change is a real one, and comes in.
+        let m = sync_member(&Hist::library(&b), "B", None, &Member { may_push: true, earlier: &had(&[T0]) }).unwrap();
+        assert_eq!(m.changed, ["other.md"], "{m:?}");
+        assert_eq!(fs::read_to_string(b.join("other.md")).unwrap(), T0);
+        for d in [remote, a, b] {
+            let _ = fs::remove_dir_all(d);
+        }
     }
 
     #[test]
@@ -544,7 +579,7 @@ mod tests {
         let (remote, a, v) = computers("view");
         put(&a, "plan.md", b"# Plan\n\nIntro.\n\nBudget.\n");
         assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
-        let viewer = Member { may_push: false, earlier: &|_| false };
+        let viewer = Member { may_push: false, earlier: &|_, _| false };
         assert_eq!(sync_member(&Hist::library(&v), "V", None, &viewer).unwrap().result, "pulled");
         // The viewer's copy changed here (an app from before viewers stopped
         // saving, or an edit outside Simplesaurus); an editor changes
@@ -579,8 +614,10 @@ mod tests {
         live.saved("Acme/plan.md", "Acme/budget.md", b"# Budget\n");
         live.saved("Acme/budget.md", "Acme/budget.md", b"# Budget\n\nMore.\n");
         assert_eq!(live.path, "Acme/budget.md");
-        assert!(live.had(b"# Plan\n") && live.had(b"# Budget\n") && live.had(b"# Budget\n\nMore.\n"));
-        assert!(!live.had(b"# Other\n"), "another document's save isn't this one's");
+        // Under its name now or the one it had: sync may still meet either.
+        assert!(live.had("Acme/budget.md", b"# Plan\n") && live.had("Acme/plan.md", b"# Budget\n") && live.had("Acme/budget.md", b"# Budget\n\nMore.\n"));
+        assert!(!live.had("Acme/budget.md", b"# Other\n"), "another document's save isn't this one's");
+        assert!(!live.had("Acme/other.md", b"# Plan\n"), "nor is another document that holds one of its texts");
     }
 
     #[test]
@@ -599,7 +636,7 @@ mod tests {
             assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
             put(&b, "plan.md", XB.as_bytes());
             let earlier = had(&[T0, XA, XB]);
-            let not_live = |_: &[u8]| false;
+            let not_live = |_: &str, _: &[u8]| false;
             let me = Member { may_push: true, earlier: if live { &earlier } else { &not_live } };
             let m = sync_member(&Hist::library(&b), "B", None, &me).unwrap();
             if !live {
