@@ -3,7 +3,7 @@
 
 import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
-import { DocSaves, inTime, whileUnchanged } from "./doc-saves";
+import { DocSaves, inTime, pauseBeforeSaving, whileUnchanged } from "./doc-saves";
 import { wordCounter } from "./word-count";
 import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, confirm, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON, MATHS_ICON } from "./icons";
@@ -776,6 +776,8 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   // undo history, which is how changes from others arrive, so the host
   // would never save them.)
   let changeTimer = 0;
+  /** When the oldest change not yet turned into file text was made. */
+  let unsavedSince: number | null = null;
   const changed = (ctx: Ctx, doc: ProseNode) => {
     if (!loaded) return;
     const md = metaToEnd(fileMarkdown(ctx, doc));
@@ -798,18 +800,24 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
             update: (view, prev) => {
               if (view.state.doc.eq(prev.doc)) return;
               // Turning the document into file text takes a while in a long
-              // one: done in a pause, not between keystrokes.
+              // one: done in a pause, not between keystrokes. But not put
+              // off for ever: someone typing without a 0.7 s pause still
+              // has their words saved every ten seconds, where a crash
+              // would otherwise take everything since the last pause.
               clearTimeout(changeTimer);
+              unsavedSince ??= performance.now();
               catchUp = () => {
                 clearTimeout(changeTimer);
                 catchUp = null;
+                unsavedSince = null;
                 if (!view.isDestroyed) changed(ctx, view.state.doc);
               };
-              changeTimer = window.setTimeout(catchUp, 700);
+              changeTimer = window.setTimeout(catchUp, pauseBeforeSaving(performance.now() - unsavedSince));
             },
             destroy: () => {
               clearTimeout(changeTimer);
               catchUp = null;
+              unsavedSince = null;
             },
           }),
         }),

@@ -1,7 +1,7 @@
 // Saving the open document (src/doc-saves.ts), with the backend's save_doc
 // stood in for.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DocSaves, RETRY_MS, SAVE_TIMEOUT_MS, whileUnchanged } from "../src/doc-saves";
+import { DocSaves, PAUSE_MS, RETRY_MS, SAVE_TIMEOUT_MS, UNSAVED_AT_MOST_MS, pauseBeforeSaving, whileUnchanged } from "../src/doc-saves";
 
 type Call = { id: string; content: string };
 
@@ -447,5 +447,23 @@ describe("work made from the editor's text that takes a moment (a merge in the b
       async () => ++n,
     );
     expect(merged).toBe(3);
+  });
+});
+
+describe("how long typing waits to be saved", () => {
+  it("is a pause in typing, but never more than ten seconds of typing without one", () => {
+    expect(pauseBeforeSaving(0)).toBe(PAUSE_MS);
+    expect(pauseBeforeSaving(5000)).toBe(PAUSE_MS);
+    // A key every 300 ms for ten seconds: the timer is set again at each,
+    // and at the last it is set for now.
+    let waited = 0;
+    let saved = false;
+    for (let t = 0; t <= UNSAVED_AT_MOST_MS && !saved; t += 300) {
+      waited = t;
+      saved = pauseBeforeSaving(waited) < 300;
+    }
+    expect(saved).toBe(true);
+    expect(waited).toBeLessThanOrEqual(UNSAVED_AT_MOST_MS);
+    expect(pauseBeforeSaving(UNSAVED_AT_MOST_MS + 5000)).toBe(0);
   });
 });

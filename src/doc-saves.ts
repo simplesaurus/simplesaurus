@@ -64,6 +64,14 @@ export async function whileUnchanged<T>(stamp: () => unknown, run: () => Promise
   }
 }
 
+/** How long to wait after a change before turning the document into file
+ *  text to save, given how long the oldest unsaved change has waited
+ *  already (ms): a pause in typing (0.7 s), but never more than ten seconds
+ *  after that oldest change, however steadily someone types. */
+export const PAUSE_MS = 700;
+export const UNSAVED_AT_MOST_MS = 10000;
+export const pauseBeforeSaving = (waited: number) => Math.max(0, Math.min(PAUSE_MS, UNSAVED_AT_MOST_MS - waited));
+
 /** Why nothing is saved while the document's file has gone. */
 export const GONE = "its file was renamed, moved or deleted outside Simplesaurus";
 
