@@ -1,6 +1,6 @@
 {
   "downloads": "https://download.simplesaurus.app",
   "bucket": "simplesaurus-downloads",
-  "site": { "dir": "", "project": "simplesaurus" },
+  "site": { "dir": "../media/site", "project": "simplesaurus" },
   "video": { "file": "", "name": "advert.mp4" }
 }

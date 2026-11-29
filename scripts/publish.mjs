@@ -3,6 +3,7 @@
 //   npm run publish-release              pick the version, then build and upload it
 //   npm run publish-release -- status    what's published, built and waiting
 //   npm run publish-release -- --dry-run show every step without changing anything
+//   npm run publish-release -- site      deploy only the website (site.dir)
 //   npm run publish-release -- login     sign in to Cloudflare and check the bucket
 //                                        (publishing does this itself when needed)
 //
@@ -298,6 +299,18 @@ async function ensureWrangler() {
   say(green(`  Signed in, and ${config.bucket} is there.`));
 }
 
+/** Deploy the website to its Pages project, making the project the first
+ *  time (production branch main). */
+function deploySite() {
+  const dir = path.resolve(root, config.site.dir);
+  if (!dry && !fs.existsSync(path.join(dir, "index.html"))) fail(`no index.html in ${dir} (site.dir in scripts/publish.config.json)`);
+  if (!dry && wrangler("pages", "project", "list").stdout.split("\n").every((l) => !l.includes(` ${config.site.project} `))) {
+    say(dim(`  Making the Pages project ${config.site.project}…`));
+    run("npx", [...WRANGLER, "pages", "project", "create", config.site.project, "--production-branch", "main"]);
+  }
+  run("npx", [...WRANGLER, "pages", "deploy", dir, "--project-name", config.site.project, "--branch", "main", "--commit-dirty=true"]);
+}
+
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
 // ---------------------------------------------------------------- main
@@ -307,6 +320,13 @@ dashboard(live);
 if (argv[0] === "status") process.exit(0);
 if (argv[0] === "login") {
   await ensureWrangler();
+  process.exit(0);
+}
+if (argv[0] === "site") {
+  if (!config.site?.dir) fail("set site.dir in scripts/publish.config.json first");
+  if (!dry) await ensureWrangler();
+  deploySite();
+  say(green(bold(`\n${dry ? "Dry run done" : "The website is deployed"}.`)));
   process.exit(0);
 }
 if (dry) say(blue("Dry run: nothing is changed, built or uploaded.\n"));
@@ -454,7 +474,7 @@ if (does("video")) {
 
 if (does("site")) {
   step(++n, total, "Website");
-  run("npx", [...WRANGLER, "pages", "deploy", site, "--project-name", config.site.project, "--branch", "main", "--commit-dirty=true"]);
+  deploySite();
 }
 
 if (does("commit")) {
