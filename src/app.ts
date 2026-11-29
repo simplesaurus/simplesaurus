@@ -41,6 +41,7 @@ import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
 import { baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
+import { screenFits, type DocRole, type Made } from "./screens";
 import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
 import { grammar } from "./grammar";
 import guide from "./docs/guide.md?raw";
@@ -249,7 +250,7 @@ function markLive(id: string | null, text?: string) {
 
 /** What a document allows: a guest's role; in the organisation's folder,
  *  the member's role there (edit: as their own); otherwise all of it. */
-function roleFor(id: string, guest: GuestSession | null): "host" | "edit" | "suggest" | "view" {
+function roleFor(id: string, guest: GuestSession | null): DocRole {
   if (guest) return guest.role;
   if (settings.org && inOrgFolder(id)) return settings.org.role === "edit" ? "host" : settings.org.role;
   return "host";
@@ -598,13 +599,13 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
 }
 
 /** A screen made ahead (prepare), for the document it's for. */
-let prepared: { id: string; builtIn: boolean; screen: ReturnType<typeof buildScreen> } | null = null;
+let prepared: (Made & { screen: ReturnType<typeof buildScreen> }) | null = null;
 
 /** Make document `id`'s screen ahead of opening it: the pointer is resting
  *  on its card. Only from the home page; one at a time. */
 export function prepare(id: string, title: string, builtIn = false) {
   if (crepe || guestToken || (prepared?.id === id && prepared.builtIn === builtIn)) return;
-  prepared = { id, builtIn, screen: buildScreen(id, { builtIn, guest: null, title }) };
+  prepared = { id, builtIn, role: roleFor(id, null), screen: buildScreen(id, { builtIn, guest: null, title }) };
 }
 
 /** A new document's screen, shown at once while its file is made: the
@@ -612,7 +613,8 @@ export function prepare(id: string, title: string, builtIn = false) {
 export function showOpening(title: string, template = false) {
   if (crepe || guestToken) return;
   // (Built for a template's id when it's a template: its own badge and buttons.)
-  prepared = { id: "*", builtIn: false, screen: buildScreen(template ? "Templates/new" : "", { builtIn: false, guest: null, title }) };
+  const madeFor = template ? "Templates/new" : "";
+  prepared = { id: "*", builtIn: false, role: roleFor(madeFor, null), screen: buildScreen(madeFor, { builtIn: false, guest: null, title }) };
   parkHome(app);
   app.append(prepared.screen.page);
 }
@@ -628,7 +630,12 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   readOnly = !!builtIn || role === "view";
   // The screen first (made ahead if the pointer rested on the card), then
   // the document read into it.
-  const ready = !guest && (prepared?.id === id || prepared?.id === "*") && prepared.builtIn === !!builtIn ? prepared.screen : null;
+  // (Only one built for this role: a new document's is made before its
+  // folder is known, and in the organisation's folder a member who may
+  // only suggest or view gets their own bar, not an owner's.)
+  const ready = prepared && screenFits(prepared, { id, builtIn: !!builtIn, role, guest: !!guest }) ? prepared.screen : null;
+  // One made ahead and not used was put on the page by showOpening.
+  if (prepared && !ready) prepared.screen.page.remove();
   prepared = null;
   const screen = ready ?? buildScreen(id, { builtIn: !!builtIn, guest, title: guest ? guest.title : builtIn ? titleOf(builtIn.markdown) : "" });
   const { root, loading, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport } = screen;
