@@ -13,6 +13,8 @@
 //   pdf-<style>.html, .pdf      the page the app prints (laid out in pages by
 //                               its own script), and that page printed
 //   pdf-<style>-N.png           each page of the PDF (needs pdftoppm)
+//   pdf-<style>-pages.png       with --engine webkit: the pages as WebKit lays
+//                               them out, one under another
 //   word.docx, word.pdf, word-N.png   the Word file, and as LibreOffice shows
 //                               it (needs soffice)
 //
@@ -146,6 +148,16 @@ try {
         await view.pdf({ path: file(`pdf-${preset}.pdf`), width: `${a.widthMm}mm`, height: `${a.heightMm}mm`, printBackground: true, margin: { top: "0", bottom: "0", left: "0", right: "0" } });
         await view.close();
         pictures(file(`pdf-${preset}.pdf`), `pdf-${preset}`);
+      } else {
+        // Another engine can't print to a file here: a picture of the
+        // pages as it lays them out, one under another (WebKit is the
+        // engine the app itself prints with on Linux and macOS).
+        const view = await context.newPage();
+        await view.setViewportSize({ width: 900, height: 1200 });
+        await view.setContent(a.html, { waitUntil: "load" });
+        await view.waitForTimeout(1800);
+        await view.screenshot({ path: file(`pdf-${preset}-pages.png`), fullPage: true });
+        await view.close();
       }
       console.log(`pdf-${preset}`);
     }
