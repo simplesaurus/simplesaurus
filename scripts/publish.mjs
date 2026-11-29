@@ -246,7 +246,7 @@ function run(cmd, args, opts = {}) {
 
 const step = (n, total, text) => say(`\n${blue(`[${n}/${total}]`)} ${bold(text)}`);
 
-const TYPES = { ".AppImage": "application/octet-stream", ".deb": "application/vnd.debian.binary-package", ".sig": "text/plain", ".json": "application/json", ".mp4": "video/mp4" };
+const TYPES = { ".AppImage": "application/octet-stream", ".deb": "application/vnd.debian.binary-package", ".sig": "text/plain", ".json": "application/json", ".mp4": "video/mp4", ".sh": "text/plain; charset=utf-8" };
 const typeOf = (f) => TYPES[Object.keys(TYPES).find((ext) => f.endsWith(ext))] ?? "application/octet-stream";
 
 function put(key, file, cacheControl) {
@@ -498,3 +498,4 @@ if (does("commit")) {
 
 say(green(bold(`\n${dry ? "Dry run done" : `Simplesaurus ${v} is out`}.`)));
 if (!dry && does("upload")) say(`Installed copies see it at their next daily check, or with Settings → Updates → Check now.`);
+if (!dry && does("commit")) say(`The commit and tag are on this computer only. Share them with: ${bold("git push --follow-tags")}`);
