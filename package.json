@@ -4,6 +4,9 @@
   "license": "GPL-3.0-or-later",
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "vite",
     "build": "node scripts/notices.mjs && tsc && vite build && npm run build:cli",
@@ -28,7 +31,7 @@
     "@milkdown/crepe": "^7.23.0",
     "@milkdown/kit": "^7.23.0",
     "@milkdown/plugin-collab": "^7.23.0",
-    "@tauri-apps/api": "^2",
+    "@tauri-apps/api": "~2.12",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "docx": "9.15.3",
@@ -49,7 +52,7 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2",
+    "@tauri-apps/cli": "~2.12",
     "@types/mdast": "4.0.4",
     "@types/node": "^24.19.2",
     "esbuild": "^0.25.12",

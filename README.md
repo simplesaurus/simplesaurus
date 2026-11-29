@@ -83,7 +83,7 @@ Simplesaurus then updates itself: Settings → Updates.
 
 ## Build it from source
 
-You need [Node.js](https://nodejs.org) 20 or later, [Rust](https://rustup.rs)
+You need [Node.js](https://nodejs.org) 22.18 or later, [Rust](https://rustup.rs)
 and [what Tauri needs on your system](https://tauri.app/start/prerequisites/).
 
 ```sh
@@ -99,7 +99,7 @@ copy of Node.js that ships with the app.
 
 ```sh
 npm test                           # the window's tests
-cargo test                         # the backend's, from src-tauri/
+cargo test                         # the backend's, from src-tauri/ (relay/, server/ and ai/ have their own)
 npm run perf                       # the speed checks (perf/README.md)
 ```
 
