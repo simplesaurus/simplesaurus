@@ -3,12 +3,13 @@
 // without starting the app, and to capture screens for the website.
 //
 //   node scripts/shot.mjs --out home.png [--docs 8 | --docs-dir DIR] [--open doc.md]
-//        [--click ".selector"]… [--wait ".selector"] [--width 1300 --height 900]
+//        [--click ".selector"]… [--hover ".selector"] [--wait ".selector"] [--width 1300 --height 900]
 //        [--scale 2] [--dark] [--engine webkit] [--no-build] [--answer cmd=json]…
 //
 // --docs: that many documents on the home page (--docs-dir: the .md files
 // in DIR, newest first in the order listed); --open: open this file's
 // text as a document (after the home page); --click: press these in turn;
+// --hover: rest the pointer on this after the clicks (for hover cards);
 // --wait: wait for this before the picture; --answer: what a backend
 // command answers (first_run=true shows the welcome). Builds first (npm run build's
 // window part) unless --no-build.
@@ -56,6 +57,11 @@ try {
   for (const sel of all("click")) {
     await page.locator(sel).first().click();
     await page.waitForTimeout(250);
+  }
+  const hover = get("hover");
+  if (hover) {
+    await page.locator(hover).first().hover();
+    await page.waitForTimeout(700);
   }
   const wait = get("wait");
   if (wait) await until(page, wait);

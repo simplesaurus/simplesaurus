@@ -58,6 +58,7 @@ import { highlightMark } from "./highlight";
 import { selectionInk } from "./selection-ink";
 import { dragMove } from "./drag-move";
 import { figurePlugin } from "./figure-plugin";
+import { figurePreview } from "./figure-preview";
 import { figuresToEnd, pandocFigures } from "./figures";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
@@ -749,7 +750,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
-  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(citePreview).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(maths).use(firstBlock)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(citePreview).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(figurePreview).use(maths).use(firstBlock)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)

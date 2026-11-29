@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Rest the pointer on a reference to a figure ("Figure 2") to see the figure and its caption, with Go to figure to scroll to it.
+
 ## 0.1.1 (2026-11-29)
 
 - Documents saved by Notepad and other Windows programs now show their title, not "# Title".
