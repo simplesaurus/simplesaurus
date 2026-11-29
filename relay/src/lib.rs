@@ -394,10 +394,10 @@ impl Relay {
 
 /// What an old link shows: the document isn't shared (any more).
 const NOT_SHARED: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not shared · Simplesaurus</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:#f1f3f4;color:#202124}
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:#f4f8f7;color:#202124}
 .card{max-width:420px;margin:16px;padding:28px;background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.brand{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#1a73e8}h1{font-size:20px;font-weight:500;margin:10px 0 6px}p{margin:0;color:#5f6368}
-@media (prefers-color-scheme:dark){body{background:#202124;color:#e8eaed}.card{background:#2d2e31}p{color:#9aa0a6}}</style></head>
+.brand{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#0f4c5c}h1{font-size:20px;font-weight:500;margin:10px 0 6px}p{margin:0;color:#5f6368}
+@media (prefers-color-scheme:dark){body{background:#202124;color:#e8eaed}.card{background:#2d2e31}.brand{color:#5fb3b3}p{color:#9aa0a6}}</style></head>
 <body><div class="card"><div class="brand">Simplesaurus</div><h1>This document isn't shared any more</h1><p>The person who shared it has stopped sharing, so this link no longer works. Ask them for a new link if you still need it.</p></div></body></html>"#;
 
 async fn guest_page(State(ctx): State<Ctx>, Path(tok): Path<String>) -> Response {
