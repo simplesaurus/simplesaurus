@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { moveToTrash, writeWhole } from "../cli/files";
+import { Changed, moveToTrash, writeWhole } from "../cli/files";
 
 const library = () => fs.mkdtempSync(path.join(os.tmpdir(), "ss-files-"));
 
@@ -18,6 +18,21 @@ describe("simplesaurus writes files whole", () => {
     writeWhole(doc, "# Notes\n\nNew.\n");
     expect(fs.readFileSync(doc, "utf8")).toBe("# Notes\n\nNew.\n");
     expect(fs.readdirSync(lib)).toEqual(["notes.md"]);
+    fs.rmSync(lib, { recursive: true });
+  });
+
+  it("doesn't write over a file that no longer holds what the command read", () => {
+    const lib = library();
+    const doc = path.join(lib, "notes.md");
+    fs.writeFileSync(doc, "# Notes\n\nAs the command read it.\n");
+    // Simplesaurus saved the person's typing meanwhile.
+    fs.writeFileSync(doc, "# Notes\n\nTyped since.\n");
+    expect(() => writeWhole(doc, "# Notes\n\nAs the command read it.\n\nAdded.\n", "# Notes\n\nAs the command read it.\n")).toThrow(Changed);
+    expect(fs.readFileSync(doc, "utf8")).toBe("# Notes\n\nTyped since.\n");
+    expect(fs.readdirSync(lib)).toEqual(["notes.md"]);
+    // Unchanged, it is written.
+    writeWhole(doc, "# Notes\n\nTyped since.\n\nAdded.\n", "# Notes\n\nTyped since.\n");
+    expect(fs.readFileSync(doc, "utf8")).toBe("# Notes\n\nTyped since.\n\nAdded.\n");
     fs.rmSync(lib, { recursive: true });
   });
 

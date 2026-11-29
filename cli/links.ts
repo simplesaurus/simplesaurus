@@ -7,7 +7,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { writeWhole } from "./files";
+import { Changed, writeWhole } from "./files";
 
 // ------------------------------------------------------------- the text
 
@@ -345,17 +345,28 @@ export function relinkLibrary(lib: string, moves: Map<string, string>, write = w
     if (org && under(id, org) && !orgMoved) continue;
     const old = back.get(id) ?? id;
     const file = path.join(lib, id);
-    let text: string;
-    try {
-      text = fs.readFileSync(file, "utf8");
-    } catch {
-      continue;
+    // Written only if the file still holds what was read (Simplesaurus may
+    // have it open, and save meanwhile); else read and rewritten again, as
+    // the app's own rewriter does (links.rs `relink_file`).
+    for (let tries = 0; tries < 3; tries++) {
+      let text: string;
+      try {
+        text = fs.readFileSync(file, "utf8");
+      } catch {
+        break;
+      }
+      if (!mayLink(text, back.has(id), real)) break;
+      const next = relink(text, old, real, before);
+      if (next === text) break;
+      try {
+        write(file, next, text);
+      } catch (e) {
+        if (e instanceof Changed) continue;
+        throw e;
+      }
+      changed.push(id);
+      break;
     }
-    if (!mayLink(text, back.has(id), real)) continue;
-    const next = relink(text, old, real, before);
-    if (next === text) continue;
-    write(file, next);
-    changed.push(id);
   }
   return changed;
 }

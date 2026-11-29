@@ -11,7 +11,7 @@ import ignore from "ignore";
 import { KINDS, diagramWarnings, type DiagramKind } from "../src/diagrams/render";
 import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
-import { moveToTrash, writeWhole } from "./files";
+import { Changed, moveToTrash, writeWhole } from "./files";
 import { libraryIds, orgFolder, relinkLibrary } from "./links";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
@@ -380,8 +380,12 @@ function noteAgentWrite(id: string) {
 }
 
 /** Write a document; like the app, rename the file to match its title.
- *  Returns the (possibly new) id. */
-function save(doc: Doc, text: string): string {
+ *  Returns the (possibly new) id. `seen` is the file's text as this
+ *  command read it, when `text` was made from that: if the file has
+ *  changed since (Simplesaurus has it open and saved what was typed),
+ *  nothing is written and the command says to run it again, where writing
+ *  would put the older text back over the newer. */
+function save(doc: Doc, text: string, seen?: string): string {
   // A figure deleted by this write takes its details with it (figures.ts).
   const before = fs.existsSync(doc.file) ? fs.readFileSync(doc.file, "utf8") : "";
   const body = normalise(dropDeletedFigures(before, text));
@@ -394,7 +398,12 @@ function save(doc: Doc, text: string): string {
   // agent wrote it (to show the agent editing).
   noteAgentWrite(doc.id);
   if (id !== doc.id) noteAgentWrite(id);
-  writeWhole(doc.file, body);
+  try {
+    writeWhole(doc.file, body, seen);
+  } catch (e) {
+    if (e instanceof Changed) fail(e.message);
+    throw e;
+  }
   if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
   if (id !== doc.id) relinked(new Map([[doc.id, id]]));
   return id;
@@ -871,10 +880,22 @@ async function main() {
       if (path.resolve(dir) === path.resolve(path.dirname(doc.file))) return console.log(doc.id);
       const name = freeName(new Set<string>(fs.readdirSync(dir)), path.basename(doc.file, ".md"));
       // Its images from this computer go with it.
-      const text = fs.readFileSync(doc.file, "utf8");
-      const moved = carryImages(library(), path.dirname(doc.file), dir, text);
+      let text = fs.readFileSync(doc.file, "utf8");
+      let moved = carryImages(library(), path.dirname(doc.file), dir, text);
       fs.renameSync(doc.file, path.join(dir, name));
-      if (moved.text !== text) writeWhole(path.join(dir, name), moved.text);
+      // Its image links, rewritten for the new folder: over the text they
+      // were made from only (Simplesaurus may have saved it meanwhile; then
+      // from what it holds now).
+      for (let tries = 0; moved.text !== text; tries++) {
+        try {
+          writeWhole(path.join(dir, name), moved.text, text);
+          break;
+        } catch (e) {
+          if (!(e instanceof Changed) || tries === 2) throw e;
+          text = fs.readFileSync(path.join(dir, name), "utf8");
+          moved = carryImages(library(), path.dirname(doc.file), dir, text);
+        }
+      }
       tidyImages(library(), moved.old);
       const id = (to ? `${to}/` : "") + name;
       noteAgentWrite(id);
@@ -896,7 +917,8 @@ async function main() {
       const doc = resolveDoc(rest[0], true);
       const text = input();
       if (!text.trim()) fail("nothing to append");
-      return console.log(save(doc, appendBlock(fs.readFileSync(doc.file, "utf8"), text)));
+      const md = fs.readFileSync(doc.file, "utf8");
+      return console.log(save(doc, appendBlock(md, text), md));
     }
 
     case "open": {
@@ -961,8 +983,9 @@ async function main() {
         // Redraw from the stored sources: drawings from an older renderer
         // always; hand-edited ones only with --force.
         const doc = resolveDoc(flag("redraw")!, true);
-        const { md, redrawn, skipped } = redrawDiagrams(fs.readFileSync(doc.file, "utf8"), has("force"));
-        if (redrawn) save(doc, md);
+        const was = fs.readFileSync(doc.file, "utf8");
+        const { md, redrawn, skipped } = redrawDiagrams(was, has("force"));
+        if (redrawn) save(doc, md, was);
         process.stderr.write(`Redrew ${redrawn} diagram${redrawn === 1 ? "" : "s"} in ${doc.id}.${skipped ? ` ${skipped} edited by hand left as they are (add --force to redraw them from their source).` : ""}\n`);
         return;
       }
@@ -1004,7 +1027,7 @@ async function main() {
           const hidden = metaBlocks(markdown)[0] ?? "";
           next = writeSection(md, section, markdown.replace(hidden, "").trim(), "append").trimEnd() + "\n\n" + hidden + "\n";
         } else next = appendBlock(md, markdown);
-        const id = save(doc, next);
+        const id = save(doc, next, md);
         process.stderr.write(`Added this ${kind} diagram to ${section ? `“${findHeading(md, section).text}” in ` : ""}${id}:\n${art}\n`);
         if (figId) process.stderr.write(`It is figure “${figId}”: refer to it in the text as [[fig:${figId}]].\n`);
       } else console.log(markdown);
@@ -1106,10 +1129,11 @@ async function main() {
         s.docs = [...(s.docs ?? []), doc.id];
         saveSource(s);
       }
-      let md = fs.readFileSync(doc.file, "utf8");
+      const was = fs.readFileSync(doc.file, "utf8");
+      let md = was;
       const { key, isNew, entry } = ensureEntry(md, s, doc.id);
       md = citeAfter(setEntry(md, key, entry), after, key, has("narrative"));
-      save(doc, md);
+      save(doc, md, was);
       if (!s.verified) saveSource({ ...s, verified: true });
       if (isNew) process.stderr.write(`Added a bibliography entry [^${key}]: ${entry}\n`);
       process.stderr.write(`Cited [^${key}] after “${after}”, supported by: “${flag("quote")!.trim()}”\n`);
@@ -1137,7 +1161,7 @@ async function main() {
         if (!readFigures(md).orphans.some((o) => o.id === id))
           fail(figuresIn(md).some((f) => f.id === id) ? `figure “${id}” already has its caption` : `${doc.id} has no figure “${id}” (simplesaurus figure list ${doc.id})`);
         const tied = tieFigure(md, id, words) ?? fail(`no caption without a figure contains “${words}” (a caption is a paragraph starting *Figure N.*)`);
-        const saved = save(doc, tied);
+        const saved = save(doc, tied, md);
         const n = figuresIn(fs.readFileSync(resolveDoc(saved, true).file, "utf8")).find((f) => f.id === id)?.number;
         process.stderr.write(`Tied figure “${id}” to its caption: it is Figure ${n ?? "?"} in ${saved}.\n`);
         return;
@@ -1161,7 +1185,8 @@ async function main() {
       const doc = resolveDoc(flag("into") ?? fail("figure add needs --into <doc>"), true);
       process.stderr.write("Finding or making the Internet Archive's copy of the image…\n");
       const archived = await archivedImage(image.url);
-      let md = fs.readFileSync(doc.file, "utf8");
+      const was = fs.readFileSync(doc.file, "utf8");
+      let md = was;
       const { key, isNew, entry } = ensureEntry(md, s, doc.id);
       md = setEntry(md, key, entry);
       const id = flag("id") ?? figureId(caption, figureIds(md));
@@ -1172,7 +1197,7 @@ async function main() {
       else md = appendBlock(md, block);
       if (!s.docs?.includes(doc.id)) s.docs = [...(s.docs ?? []), doc.id];
       saveSource({ ...s, verified: true });
-      const saved = save(doc, md);
+      const saved = save(doc, md, was);
       const n = figuresIn(normalise(md)).findIndex((f) => f.id === id) + 1;
       if (isNew) process.stderr.write(`Added a bibliography entry [^${key}]: ${entry}\n`);
       process.stderr.write(`Added Figure ${n} (${id}) to ${saved}. Refer to it in the text as [[fig:${id}]]; it becomes “Figure ${n}” and stays numbered.\n`);
@@ -1184,7 +1209,8 @@ async function main() {
       const doc = resolveDoc(rest[0], true);
       const old = flag("old") ?? fail('replace needs --old "exact text" --new "new text"');
       const next = flag("new") ?? fail('replace needs --new "new text" (use --new "" to delete)');
-      const id = save(doc, replaceText(fs.readFileSync(doc.file, "utf8"), old, next));
+      const md = fs.readFileSync(doc.file, "utf8");
+      const id = save(doc, replaceText(md, old, next), md);
       process.stderr.write(`Replaced “${old}” in ${id}\n`);
       return console.log(id);
     }
@@ -1195,7 +1221,7 @@ async function main() {
       const want = rest[1];
       if (!want) return console.log(parseLayout(readMeta(md, "layout").at(-1)));
       if (!isLayout(want)) fail(`layouts: ${LAYOUTS.map((l) => l.id).join(", ")}`);
-      const id = save(doc, setMeta(md, "layout", layoutBlock(want)));
+      const id = save(doc, setMeta(md, "layout", layoutBlock(want)), md);
       return console.log(id);
     }
 
@@ -1267,17 +1293,19 @@ async function main() {
     case "section": {
       const doc = resolveDoc(rest[0], true);
       const name = rest[1] ?? fail('section needs a heading: simplesaurus section <doc> "Heading"');
+      // The text to write first: it takes as long as whatever is piped in,
+      // and Simplesaurus may save the document meanwhile. Then the file.
+      const writing = has("create") || has("write") || has("append");
+      const text = writing ? input() : "";
       const md = fs.readFileSync(doc.file, "utf8");
       if (has("create")) {
-        const text = input();
-        const id = save(doc, createSection(md, name, text, flag("after"), flag("level") ? Number(flag("level")) : undefined));
+        const id = save(doc, createSection(md, name, text, flag("after"), flag("level") ? Number(flag("level")) : undefined), md);
         process.stderr.write(`Added the section “${name}”${flag("after") ? ` after “${findHeading(md, flag("after")!).text}”` : " at the end"} in ${id}\n`);
         return console.log(id);
       }
-      if (!has("write") && !has("append")) return void process.stdout.write(readSection(md, name));
-      const text = input();
+      if (!writing) return void process.stdout.write(readSection(md, name));
       if (!text.trim()) fail("nothing to write into the section (stdin or --file)");
-      const id = save(doc, writeSection(md, name, text, has("append") ? "append" : "replace"));
+      const id = save(doc, writeSection(md, name, text, has("append") ? "append" : "replace"), md);
       process.stderr.write(`${has("append") ? "Added to" : "Rewrote"} “${findHeading(md, name).text}” in ${id}\n`);
       return console.log(id);
     }
@@ -1334,12 +1362,13 @@ async function main() {
       const doc = resolveDoc(rest[0], true);
       const text = rest[1] ?? fail('not-claim needs the text of a flagged sentence: simplesaurus not-claim <doc> "text"');
       let r;
+      const was = fs.readFileSync(doc.file, "utf8");
       try {
-        r = markNotClaim(fs.readFileSync(doc.file, "utf8"), text);
+        r = markNotClaim(was, text);
       } catch (e) {
         fail((e as Error).message);
       }
-      const id = save(doc, r!.md);
+      const id = save(doc, r!.md, was);
       process.stderr.write(`Not a claim: “${r!.sentence}”\n`);
       return console.log(id);
     }
@@ -1358,7 +1387,8 @@ async function main() {
       if (check.verdict === "confirm" && !has("confirm-public"))
         fail(`not archived: ${check.reason} Ask the user; only if they say it may be made public, run again with --confirm-public.`);
       const res = await archiveCopy(url);
-      save(doc, setArchive(fs.readFileSync(doc.file, "utf8"), url, res.url));
+      const md = fs.readFileSync(doc.file, "utf8");
+      save(doc, setArchive(md, url, res.url), md);
       console.log(res.url);
       process.stderr.write(res.fresh ? "Archived just now\n" : "The archive returned its latest existing copy\n");
       return;
@@ -1368,7 +1398,8 @@ async function main() {
       const doc = resolveDoc(rest[0], true);
       const on = flag("on") ?? fail('note needs --on "exact text in the document"');
       const text = flag("text") ?? fail('note needs --text "the note"');
-      return console.log(save(doc, addNote(fs.readFileSync(doc.file, "utf8"), on, text)));
+      const md = fs.readFileSync(doc.file, "utf8");
+      return console.log(save(doc, addNote(md, on, text), md));
     }
 
     case "suggest": {
@@ -1379,7 +1410,7 @@ async function main() {
       else if (flag("delete")) next = suggestEdit(md, flag("delete")!, "");
       else if (flag("after")) next = suggestInsert(md, flag("after")!, flag("insert") ?? fail("--after needs --insert"));
       else fail('suggest needs --replace "old" --with "new", --delete "text", or --after "text" --insert "new"');
-      return console.log(save(doc, next));
+      return console.log(save(doc, next, md));
     }
 
     case "archived":

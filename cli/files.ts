@@ -6,11 +6,31 @@ import path from "node:path";
 
 let next = 0;
 
+/** A file no longer holds what the command read from it. */
+export class Changed extends Error {
+  constructor(file: string) {
+    super(`${path.basename(file)} changed while this command ran (Simplesaurus saved it, or another command wrote it). Nothing was written: run the command again.`);
+  }
+}
+
+const read = (file: string) => {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
 /** Write `text` to `file` whole: to a hidden file beside it, confirmed on
  *  disk, then renamed over it, so a full disk or a killed process never
  *  leaves it empty or cut short. (The app's folder watcher ignores hidden
- *  names.) */
-export function writeWhole(file: string, text: string) {
+ *  names.) With `seen`, the text the new one was made from: the file is
+ *  replaced only if it still holds that, else `Changed` is thrown and it is
+ *  left alone. Simplesaurus may have the document open, and saves what is
+ *  typed within a second; the app's own saves make the same check
+ *  (library.rs `save_doc_now`), but its lock is inside the app, so the
+ *  command has to look for itself. */
+export function writeWhole(file: string, text: string, seen?: string) {
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}-${next++}.saving`);
   try {
     const fd = fs.openSync(tmp, "w");
@@ -22,6 +42,8 @@ export function writeWhole(file: string, text: string) {
     } finally {
       fs.closeSync(fd);
     }
+    // Looked at last, just before the file is replaced.
+    if (seen !== undefined && read(file) !== seen) throw new Changed(file);
     fs.renameSync(tmp, file);
   } catch (e) {
     fs.rmSync(tmp, { force: true });

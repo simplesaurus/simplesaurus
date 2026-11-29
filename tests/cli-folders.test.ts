@@ -3,7 +3,7 @@
 // links between documents kept working when a document's path changes.
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildSync } from "esbuild";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -92,5 +92,22 @@ describe("links follow a document from the command line", () => {
     expect(r.out).toBe("project-plan.md\n");
     expect(r.err).toMatch(/notes\.md/);
     expect(read("notes.md")).toBe("# Notes\n\n[[project-plan|the plan]] ![[project-plan#Goals]] [p](project-plan.md)\n");
+  });
+});
+
+describe("editing a document that Simplesaurus has open", () => {
+  it("adds to a section as the file is when the text to add has all arrived, not as it was when the command started", async () => {
+    const { lib, read } = library({ "plan.md": "# Plan\n\n## Risks\n\nOne.\n" });
+    const home = path.dirname(lib);
+    const child = spawn(process.execPath, [bundle, "section", "plan.md", "Risks", "--append"], { env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, "config") } });
+    const done = new Promise<number | null>((r) => child.on("close", r));
+    // The command has started and is waiting for its text (a pipeline
+    // upstream of it still running); the person types and the app saves.
+    await new Promise((r) => setTimeout(r, 400));
+    fs.writeFileSync(path.join(lib, "plan.md"), "# Plan\n\n## Risks\n\nOne.\n\nTyped meanwhile.\n");
+    child.stdin.end("From the agent.\n");
+    expect(await done).toBe(0);
+    expect(read("plan.md")).toContain("Typed meanwhile.");
+    expect(read("plan.md")).toContain("From the agent.");
   });
 });
