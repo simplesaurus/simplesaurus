@@ -44,7 +44,7 @@ pub struct LocalAi {
 /// Where the helper is: $SIMPLESAURUS_AI; next to the app (or in
 /// ../lib/simplesaurus, as the Linux packages install it); in a development
 /// build, where `npm run build:ai` leaves it.
-fn helper_path() -> Option<PathBuf> {
+pub(crate) fn helper_path() -> Option<PathBuf> {
     let exe = if cfg!(windows) { "simplesaurus-ai.exe" } else { "simplesaurus-ai" };
     let mut places: Vec<PathBuf> = std::env::var_os("SIMPLESAURUS_AI").map(PathBuf::from).into_iter().collect();
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {

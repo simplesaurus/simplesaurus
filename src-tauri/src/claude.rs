@@ -109,14 +109,18 @@ fn copy_program(from: &Path, to: &Path) -> Result<(), String> {
 /// Install the bundled command: the script under ~/.local/share/simplesaurus
 /// and a `simplesaurus` launcher in ~/.local/bin that runs it with Node.js.
 fn install_command() -> Result<(), String> {
-    install_command_in(&home()?, bundled_node().as_deref())
+    install_command_in(&home()?, bundled_node().as_deref(), crate::local_ai::helper_path().as_deref())
 }
 
 /// The command, installed in the home folder `home`. It runs on `bundled`
 /// (the app's own Node.js), copied beside the script: the app may move or
 /// update (an AppImage runs from a different place each time) and the
 /// command must keep working. Without it, on the computer's own Node.js.
-fn install_command_in(home: &Path, bundled: Option<&Path>) -> Result<(), String> {
+/// `helper` (the local AI program) is copied beside the script too, where
+/// the command looks for it (cli/local-ai.ts `helperPath`): without it,
+/// `simplesaurus source check-ai` and `simplesaurus claims` can't run for
+/// anyone who installed the app from a package.
+fn install_command_in(home: &Path, bundled: Option<&Path>, helper: Option<&Path>) -> Result<(), String> {
     let share = home.join(".local/share/simplesaurus");
     let bin = home.join(".local/bin");
     fs::create_dir_all(&share).and_then(|_| fs::create_dir_all(&bin)).map_err(|e| e.to_string())?;
@@ -129,6 +133,10 @@ fn install_command_in(home: &Path, bundled: Option<&Path>) -> Result<(), String>
         None => find("node").map_err(|_| "Node.js isn't installed, and the simplesaurus command needs it".to_string())?,
     };
     fs::write(share.join("simplesaurus.mjs"), CLI).map_err(|e| e.to_string())?;
+    if let Some(from) = helper {
+        // Best effort: the command's other tools don't need it.
+        let _ = copy_program(from, &share.join(if cfg!(windows) { "simplesaurus-ai.exe" } else { "simplesaurus-ai" }));
+    }
     let script = share.join("simplesaurus.mjs");
     let launcher = bin.join("simplesaurus");
     // A shell script (Linux, macOS, and Git Bash on Windows, which Claude
@@ -311,14 +319,17 @@ mod tests {
         }
         let home = std::env::temp_dir().join(format!("simplesaurus-node-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
-        install_command_in(&home, Some(&node)).unwrap();
+        // (A stand-in for the local AI program: any file will do.)
+        install_command_in(&home, Some(&node), Some(&node)).unwrap();
+        let helper = home.join(".local/share/simplesaurus").join(if cfg!(windows) { "simplesaurus-ai.exe" } else { "simplesaurus-ai" });
+        assert!(helper.is_file(), "the local AI program goes beside the command, where it looks for it");
         let copied = home.join(".local/share/simplesaurus").join(NODE);
         assert_eq!(fs::metadata(&copied).unwrap().len(), fs::metadata(&node).unwrap().len());
         let launcher = fs::read_to_string(home.join(".local/bin/simplesaurus")).unwrap();
         assert!(launcher.contains(&copied.display().to_string()));
         // Again: the copy is there already, and is kept.
         let before = fs::metadata(&copied).unwrap().modified().unwrap();
-        install_command_in(&home, Some(&node)).unwrap();
+        install_command_in(&home, Some(&node), None).unwrap();
         assert_eq!(fs::metadata(&copied).unwrap().modified().unwrap(), before);
         // Runs with nothing but the system's own folders on the PATH.
         let out = Command::new(home.join(".local/bin/simplesaurus")).arg("help").env("PATH", "/usr/bin:/bin").env("HOME", &home).output().unwrap();
