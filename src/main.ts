@@ -76,7 +76,7 @@ else {
   });
   void Promise.all([loadSettings(), fontsReady()])
     .then(() => launchStep("settings-fonts"))
-    .then(() => renderHome(page))
+    .then(() => renderHome(page, () => launchStep("docs-listed")))
     .then(nextPaint)
     .then(() => launchStep("home-drawn"))
     .then(app)

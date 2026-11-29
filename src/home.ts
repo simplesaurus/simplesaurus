@@ -346,15 +346,21 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
 /** The documents the home page last listed (for their titles). */
 let homeDocs: DocSummary[] = [];
 
-/** Draw the home page: new documents, templates, folders, documents. */
-export async function renderHome(app: HTMLElement) {
-  const [docs, templates, folders] = await Promise.all([
+/** Draw the home page: new documents, templates, folders, documents.
+ *  `listed` is told once the backend has answered with what's in the
+ *  library (the launch log's mark between the backend's work and the
+ *  window's). */
+export async function renderHome(app: HTMLElement, listed?: () => void) {
+  // All four asked for at once: none waits for another.
+  const [docs, templates, folders, trash] = await Promise.all([
     invoke<DocSummary[]>("list_docs", { templates: false }),
     invoke<DocSummary[]>("list_docs", { templates: true }),
     invoke<string[]>("list_folders").catch(() => [] as string[]),
+    invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[]),
   ]);
+  listed?.();
   homeDocs = docs;
-  const inTrash = (await invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[])).length;
+  const inTrash = trash.length;
   // The chosen folder, unless it has gone (renamed or removed outside).
   if (currentFolder() && currentFolder() !== NEW && !folders.includes(currentFolder())) setCurrentFolder("");
   homeFolders = folders;

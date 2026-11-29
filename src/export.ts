@@ -27,7 +27,6 @@ import { mayHaveMaths } from "./format/maths";
 import { exportMaths } from "./maths-render";
 import { toast, openOverlay, fromHtml, onPress } from "./ui";
 import { isLocal } from "./local-images";
-import { markdownToWord } from "./word";
 import { COMPAT_KEYS, TARGETS, applies, compatFor, forTarget, targetOf, type Compat, type Target } from "./format/targets";
 
 export { PRESETS };
@@ -524,6 +523,10 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
       go.disabled = true;
       go.textContent = "Making the file…";
       try {
+        // Loaded now, the first time a Word file is made: the library that
+        // writes one is a quarter of a megabyte the editor has no use for
+        // at launch (MAINTENANCE.md: Maths, What loads when).
+        const { markdownToWord } = await import("./word");
         const bytes = await markdownToWord(src.markdown(effective()), {
           title: src.title,
           paper: paperFor(o.paper, src.layout, o.preset),
