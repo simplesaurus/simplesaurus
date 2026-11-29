@@ -132,6 +132,7 @@ A copy built this way never checks for updates.
 | `relay/`, `server/` | Shared documents: the rooms, and a server to host yourself. |
 | `perf/`, `tests/` | The speed checks and the tests. |
 | `scripts/` | Building, releasing and installing. |
+| `nix/` | The Nix package (the released AppImage, wrapped). |
 
 More to read: [STYLE.md](STYLE.md) for how the interface looks and reads,
 [MAINTENANCE.md](MAINTENANCE.md) for the dependencies that need watching,
