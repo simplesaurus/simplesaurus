@@ -1,9 +1,11 @@
-// HTML and PDF documents for export, in five styles modelled on the
+// HTML and PDF documents for export, in six styles modelled on the
 // documents they imitate:
 //
 //   Simplesaurus  a modern technical document (AWS whitepapers, GOV.UK guidance)
 //   Academic   an APA 7 paper: title page, Times 12 pt, double spacing,
 //              centred level-1 headings, a References page with hanging indents
+//   School     a school assignment: Arial 12 pt, 1.5 line spacing, 1 inch
+//              margins, the title in the header and page numbers
 //   Report     a consulting or agency report (McKinsey Global Institute,
 //              BIT/UKRI): a cover, strong coloured section heads, a footer
 //              with the title and page number
@@ -26,8 +28,9 @@ import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { withoutFrontMatter } from "./format/meta";
 import { mathHtml, mathSyntax } from "./format/maths";
+import { cssLeading, fontById, type FontId, type TextSettings } from "./text-settings";
 
-export type PresetId = "simplesaurus" | "academic" | "report" | "book" | "compact";
+export type PresetId = "simplesaurus" | "academic" | "school" | "report" | "book" | "compact";
 
 export interface PaperSpec {
   /** In millimetres. */
@@ -59,12 +62,16 @@ interface Preset {
   /** Each level-2 heading starts a new page, as a chapter does, with no
    *  running head on its first page. */
   chapters?: boolean;
+  /** The font a Word file of this style is set in: the nearest of the
+   *  fonts Word has (TEXT_FONTS). */
+  word: FontId;
   css: string;
 }
 
 const MONO = `"DejaVu Sans Mono", "SF Mono", Menlo, Consolas, monospace`;
 const SANS = `Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Liberation Sans", sans-serif`;
 const SERIF_TIMES = `"Times New Roman", "Liberation Serif", "Nimbus Roman", "TeX Gyre Termes", Times, serif`;
+const ARIAL = `Arial, "Liberation Sans", Arimo, Helvetica, sans-serif`;
 const SERIF_BOOK = `"ETBembo", "Palatino Linotype", Palatino, "TeX Gyre Pagella", "URW Palladio L", "Book Antiqua", Georgia, serif`;
 
 /** What every style shares: structure, code, tables, figures, references. */
@@ -120,6 +127,7 @@ export const PRESETS: Preset[] = [
     head: "{title}||",
     foot: "{section}||{page}",
     plainFirst: true,
+    word: "arial",
     css: `
   :root { --font: ${SANS}; --size: 10.5pt; --leading: 1.55; --text: #1f2328; --muted: #59636e; --link: #0b5cad; --rule: #d6dbe1; --code-bg: #f3f5f7; --para-gap: 0.7em; --measure: 720px; }
   h1 { font-size: 24pt; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 0.35em; }
@@ -142,8 +150,9 @@ export const PRESETS: Preset[] = [
     opening: "title-page",
     head: "||{page}",
     referencesOnNewPage: true,
+    word: "times",
     css: `
-  :root { --font: ${SERIF_TIMES}; --size: 12pt; --leading: 2; --text: #000; --muted: #000; --link: #000; --rule: #000; --code-bg: transparent; --para-gap: 0; --measure: 6.5in; --table-size: 12pt; --ref-size: 12pt; }
+  :root { --font: ${SERIF_TIMES}; --size: 12pt; --leading: 2.3; --text: #000; --muted: #000; --link: #000; --rule: #000; --code-bg: transparent; --para-gap: 0; --measure: 6.5in; --table-size: 12pt; --ref-size: 12pt; }
   .opening { text-align: center; padding-top: 30%; }
   .opening h1 { margin-bottom: 1em; }
   .opening p { text-indent: 0; }
@@ -170,6 +179,28 @@ export const PRESETS: Preset[] = [
 `,
   },
   {
+    id: "school",
+    name: "School",
+    hint: "A school assignment: Arial 12 pt, 1.5 lines, 1 inch margins, page numbers.",
+    margins: [25.4, 25.4, 25.4, 25.4],
+    opening: "inline",
+    head: "{title}||",
+    foot: "||{page}",
+    plainFirst: true,
+    word: "arial",
+    css: `
+  :root { --font: ${ARIAL}; --size: 12pt; --leading: 1.725; --text: #000; --muted: #333; --link: #0b4fa3; --rule: #999; --code-bg: #f3f3f3; --para-gap: 0.6em; --measure: 6.5in; }
+  h1 { font-size: 18pt; font-weight: 700; line-height: 1.2; margin: 0 0 0.5em; }
+  h2 { font-size: 14pt; font-weight: 700; margin: 1.2em 0 0.3em; }
+  h3 { font-size: 12pt; font-weight: 700; margin: 1em 0 0.2em; }
+  h4 { font-size: 12pt; font-weight: 700; font-style: italic; margin: 0.8em 0 0.2em; }
+  th, td { padding: 0.3em 0.5em; border: 1px solid var(--rule); }
+  th { background: #eee; font-weight: 700; }
+  blockquote { margin: 0 0 var(--para-gap) 0.5in; }
+  .page-head, .page-foot { font-size: 10pt; color: var(--muted); }
+`,
+  },
+  {
     id: "report",
     name: "Report",
     hint: "Consulting-style report: a cover, coloured section heads, title and page in the footer.",
@@ -177,6 +208,7 @@ export const PRESETS: Preset[] = [
     opening: "cover",
     foot: "||{title}   {page}",
     plainFirst: true,
+    word: "arial",
     css: `
   :root { --font: ${SANS}; --size: 10pt; --leading: 1.55; --text: #1b2430; --muted: #5b6573; --link: #1f4e8c; --rule: #d3d9e0; --code-bg: #f2f4f7; --para-gap: 0.75em; --measure: 760px; --accent: #0d2c54; --accent-2: #2a6ac1; }
   /* The cover (full bleed): a colour field with the title at its foot, the
@@ -215,6 +247,7 @@ export const PRESETS: Preset[] = [
     versoHead: "|{title}|",
     rectoHead: "|{section}|",
     foot: "|{page}|",
+    word: "georgia",
     css: `
   :root { --font: ${SERIF_BOOK}; --size: 11pt; --leading: 1.38; --text: #1a1a1a; --muted: #444; --link: #1a1a1a; --rule: #bbb; --code-bg: transparent; --para-gap: 0; --measure: 540px; }
   body { hyphens: auto; -webkit-hyphens: auto; }
@@ -266,6 +299,7 @@ export const PRESETS: Preset[] = [
     opening: "inline",
     head: "{title}||{date}",
     foot: "{section}||{page} of {pages}",
+    word: "arial",
     css: `
   :root { --font: ${SANS}; --size: 9pt; --leading: 1.4; --text: #16191d; --muted: #646b74; --link: #0b5cad; --rule: #dfe3e8; --code-bg: #f4f5f7; --para-gap: 0.5em; --measure: 880px; --table-size: 0.95em; }
   h1 { font-size: 17pt; font-weight: 700; line-height: 1.15; margin: 0 0 0.3em; }
@@ -305,6 +339,8 @@ export interface PrintOptions {
    *  and KaTeX's styles with their fonts. Without it, maths shows as its
    *  TeX. */
   maths?: PrintMaths | null;
+  /** Font, size, line spacing and margins asked for, over the style's. */
+  text?: TextSettings;
 }
 
 export interface PrintMaths {
@@ -313,6 +349,34 @@ export interface PrintMaths {
   css: string;
 }
 
+
+/** A style's own text: its font list, size in points, line height (CSS)
+ *  and margins (mm), as its CSS sets them. */
+export function presetText(id: PresetId): { stack: string; size: number; leading: number; margins: number[]; word: FontId } {
+  const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
+  const root = /:root \{([^}]*)\}/.exec(p.css)?.[1] ?? "";
+  const get = (name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(root)?.[1]?.trim() ?? "";
+  return { stack: get("font"), size: parseFloat(get("size")) || 11, leading: parseFloat(get("leading")) || 1.5, margins: p.margins, word: p.word };
+}
+
+/** CSS that sets the text asked for over the style's: the font, the body
+ *  size (headings scaled with it, so they stay larger than the text, and
+ *  the style's lead paragraphs and quotes at the text's size), and the line
+ *  height. */
+function textCss(preset: Preset, t: TextSettings): string {
+  const font = fontById(t.font);
+  const vars = [font ? `--font: ${font.stack};` : "", t.size ? `--size: ${t.size}pt;` : "", t.spacing ? `--leading: ${cssLeading(t.spacing)};` : ""].join(" ").trim();
+  let css = vars ? `\n  :root { ${vars} }\n` : "";
+  if (t.size) {
+    const ratio = t.size / presetText(preset.id).size;
+    const scaled = (pt: string) => `${+(parseFloat(pt) * ratio).toFixed(2)}pt`;
+    for (const [, h, pt] of preset.css.matchAll(/^\s*(h[1-4]) \{ font-size: ([\d.]+)pt/gm)) css += `  ${h} { font-size: ${scaled(pt)}; }\n`;
+    // Tables and references set in points (Academic: 12 pt, as the text).
+    for (const [, name, pt] of preset.css.matchAll(/--((?:table|ref)-size):\s*([\d.]+)pt/g)) css += `  :root { --${name}: ${scaled(pt)}; }\n`;
+    css += `  h2 + p, blockquote { font-size: 1em; }\n`;
+  }
+  return css;
+}
 
 /** Markdown to the document: references and figure captions marked up for
  *  the style, then either a web page or a document that lays out its pages. */
@@ -328,14 +392,15 @@ export function buildDocument(md: string, o: PrintOptions): string {
   if (o.authorDate) body = body.replace(/<sup><a href="#user-content-fn-[^"]*" id="user-content-fnref-[^"]*" data-footnote-ref="" aria-describedby="footnote-label">\d+<\/a><\/sup>/g, "");
   const date = new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
   const paged = !!o.paper;
-  const css = BASE + preset.css + (paged ? pageCss(preset, o.paper!, !!o.preview) : webCss(preset));
+  const margins = o.text?.margin ? [o.text.margin, o.text.margin, o.text.margin, o.text.margin] : preset.margins;
+  const css = BASE + preset.css + (o.text ? textCss(preset, o.text) : "") + (paged ? pageCss(margins, o.paper!, !!o.preview) : webCss(preset));
   const cfg = paged
     ? JSON.stringify({
         title: o.title,
         date,
         mm: 96 / 25.4,
         paper: o.paper,
-        margins: preset.margins,
+        margins,
         opening: preset.opening,
         head: preset.head ?? "",
         foot: preset.foot ?? "",
@@ -508,12 +573,12 @@ function webCss(p: Preset): string {
   return common;
 }
 
-function pageCss(p: Preset, paper: PaperSpec, preview: boolean): string {
+function pageCss(margins: number[], paper: PaperSpec, preview: boolean): string {
   return `
   @page { size: ${paper.width}mm ${paper.height}mm; margin: 0; }
   html, body { margin: 0; padding: 0; }
   .doc { max-width: none; margin: 0; padding: 0; }
-  #pl-src { position: absolute; left: -10000px; top: 0; width: ${paper.width - p.margins[2] - p.margins[3]}mm; }
+  #pl-src { position: absolute; left: -10000px; top: 0; width: ${paper.width - margins[2] - margins[3]}mm; }
   .page { position: relative; width: ${paper.width}mm; height: ${paper.height}mm; overflow: hidden; background: #fff; break-after: page; page-break-after: always; }
   .page:last-of-type { break-after: auto; page-break-after: auto; }
   /* Printed: a page a hair shorter than the paper, so rounding never spills

@@ -1,0 +1,84 @@
+// The text settings an assignment asks for ("12 pt Times New Roman,
+// double-spaced, 2.54 cm margins"), for the PDF, Word and HTML exports.
+// Each one left unset keeps what the style (or Word's default) has.
+//
+// No browser-only API here: the Word export (word.ts) uses this in the
+// command-line tool too.
+
+export type FontId = "times" | "arial" | "calibri" | "cambria" | "georgia";
+
+export interface TextFont {
+  id: FontId;
+  /** The font's name, as a teacher would ask for it and as Word is told. */
+  name: string;
+  /** For PDF and HTML: the font, then fonts with the same letter widths
+   *  (made to stand in for it where it isn't installed), then a generic
+   *  family. */
+  stack: string;
+  generic: "serif" | "sans-serif";
+}
+
+export const TEXT_FONTS: TextFont[] = [
+  { id: "times", name: "Times New Roman", stack: `"Times New Roman", "Liberation Serif", Tinos, "TeX Gyre Termes", serif`, generic: "serif" },
+  { id: "arial", name: "Arial", stack: `Arial, "Liberation Sans", Arimo, sans-serif`, generic: "sans-serif" },
+  { id: "calibri", name: "Calibri", stack: `Calibri, Carlito, sans-serif`, generic: "sans-serif" },
+  { id: "cambria", name: "Cambria", stack: `Cambria, Caladea, serif`, generic: "serif" },
+  { id: "georgia", name: "Georgia", stack: `Georgia, Gelasio, serif`, generic: "serif" },
+];
+
+export const TEXT_SIZES = [10, 11, 12, 14];
+
+/** Line spacing as Word counts it: 1 single, 2 double. */
+export const LINE_SPACINGS: { value: number; name: string }[] = [
+  { value: 1, name: "Single" },
+  { value: 1.15, name: "1.15" },
+  { value: 1.5, name: "1.5 lines" },
+  { value: 2, name: "Double" },
+];
+
+/** Margins in millimetres, the same on every side. */
+export const MARGINS: { value: number; name: string }[] = [
+  { value: 20, name: "2 cm" },
+  { value: 25, name: "2.5 cm" },
+  { value: 25.4, name: "1 inch (2.54 cm)" },
+  { value: 30, name: "3 cm" },
+];
+
+export interface TextSettings {
+  font?: FontId;
+  /** Body text, in points. */
+  size?: number;
+  /** Line spacing (1 single, 2 double). */
+  spacing?: number;
+  /** Every margin, in millimetres. */
+  margin?: number;
+}
+
+export const fontById = (id: FontId | undefined) => TEXT_FONTS.find((f) => f.id === id);
+
+/** Word's single line is the font's own line: about 1.15 of its size for
+ *  these fonts (Times New Roman 1.15, Arial 1.15, Calibri 1.22). */
+const WORD_LINE = 1.15;
+
+/** A CSS line height from Word's line spacing, so double spacing is as
+ *  tall on the page as in Word. */
+export const cssLeading = (spacing: number) => +(WORD_LINE * spacing).toFixed(3);
+
+/** Word's line spacing from a CSS line height. */
+export const wordSpacing = (leading: number) => +(leading / WORD_LINE).toFixed(2);
+
+/** "double-spaced", "1.5 line spacing". */
+export function spacingText(spacing: number): string {
+  if (spacing === 1) return "single-spaced";
+  if (spacing === 2) return "double-spaced";
+  return `${spacing} line spacing`;
+}
+
+/** "2.54 cm margins" or "margins of 2.2 to 2.5 cm", from millimetres. */
+export function marginsText(margins: number[]): string {
+  const cm = (mm: number) => `${+(mm / 10).toFixed(2)}`;
+  const lo = Math.min(...margins);
+  const hi = Math.max(...margins);
+  if (lo === hi) return lo === 25.4 ? "1 inch (2.54 cm) margins" : `${cm(lo)} cm margins`;
+  return `margins of ${cm(lo)} to ${cm(hi)} cm`;
+}
