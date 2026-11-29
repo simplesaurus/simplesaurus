@@ -98,6 +98,38 @@ npm run publish-release -- windows   # add it to the published version
 - It installs for the current user, without an administrator password, and
   an update runs the new installer with a small progress window.
 
+## macOS
+
+The same two steps as Windows, with `macos` for `windows`:
+
+```sh
+git push --follow-tags               # the release commit and its tag vX.Y.Z
+# wait for "macOS app" to finish (the repository's Actions page)
+npm run publish-release -- macos     # add it to the published version
+```
+
+- **The build** is `.github/workflows/macos.yml`: one job for Apple silicon
+  and one for Intel, each leaving `Simplesaurus_X.Y.Z_<arch>.app.tar.gz`
+  (the app, packed as the updater takes it) as the artifact `macos-<arch>`.
+  No .dmg is made: nothing installs from one. It holds no secrets.
+- **`-- macos`** does for both packages what `-- windows` does for the
+  installer, adding `darwin-aarch64` and `darwin-x86_64` to the live
+  `latest.json`. It also writes `macos.json` (the newest version with a
+  macOS app, in `latest.json`'s form) and uploads `install.sh` from this
+  checkout, since that script is how a Mac gets its first copy.
+- **Installing** is the Linux command: `curl -fsSL <address>/install.sh |
+  sh`. On a Mac the script reads `macos.json`, downloads the package for
+  the Mac's processor, and puts `Simplesaurus.app` in `/Applications`
+  (`~/Applications` if that can't be written), replacing an older copy. It
+  refuses while Simplesaurus is open. `--uninstall` removes the app.
+- **Not signed with Apple.** The app has an ad-hoc signature (Apple silicon
+  runs nothing without one) but no Developer ID and no notarisation. A
+  copy downloaded in a browser is marked as from the Internet and macOS
+  refuses to open it; one fetched by `curl` isn't marked, which is why the
+  script is the only way offered. The app's own updates aren't marked
+  either. A Homebrew cask, or a .dmg on the website, needs the Apple
+  Developer Program ($99 a year) and notarisation first.
+
 ## Steps by hand
 
 1. Raise `"version"` in `src-tauri/tauri.conf.json` (and `package.json`,

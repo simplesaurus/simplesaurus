@@ -1,0 +1,76 @@
+# The macOS app (RELEASING.md: macOS). Mac packages can only be built on a
+# Mac, so GitHub builds them, one for each kind of processor: for a pushed
+# version tag, or from the Actions page (Run workflow) for any branch or tag.
+#
+# It holds no secrets. Each build leaves Simplesaurus_<version>_<arch>.app.tar.gz
+# (the app, as the updater and install.sh take it), not signed for the
+# updater; `npm run publish-release -- macos` downloads them, signs them with
+# the release key on the publisher's computer, and uploads them.
+#
+# The app has an ad-hoc signature only (Apple silicon runs nothing without
+# one): no Developer ID and no notarisation. So it is installed with
+# install.sh, which downloads it unmarked; a copy downloaded in a browser
+# would be refused by macOS.
+name: macOS app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest # Apple silicon
+            arch: aarch64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # The app and the local AI helper are separate Rust builds.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            ai
+
+      - run: npm ci
+
+      # The address installed copies update from is built in: the same one
+      # the Linux packages get (scripts/publish.config.json).
+      - name: Set the update address
+        run: echo "SIMPLESAURUS_UPDATE_URL=$(node -p "require('./scripts/publish.config.json').downloads.replace(/\/+$/, '')")/latest.json" >> "$GITHUB_ENV"
+
+      # Only the .app (no .dmg: nothing installs from one), signed ad hoc
+      # all through, the helper programs inside it too.
+      - name: Build the app
+        run: npx tauri build --bundles app --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
+
+      - name: Pack it
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          test "$(uname -m | sed 's/arm64/aarch64/')" = "${{ matrix.arch }}"
+          codesign --verify --deep --strict src-tauri/target/release/bundle/macos/Simplesaurus.app
+          # No ._ files beside the real ones.
+          COPYFILE_DISABLE=1 tar -czf "Simplesaurus_${version}_${{ matrix.arch }}.app.tar.gz" -C src-tauri/target/release/bundle/macos Simplesaurus.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: Simplesaurus_*_${{ matrix.arch }}.app.tar.gz
+          if-no-files-found: error
+          retention-days: 30

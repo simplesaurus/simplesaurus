@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Simplesaurus on Linux:
+# Install Simplesaurus on Linux or macOS:
 #
 #   curl -fsSL <address>/install.sh | sh
 #   curl -fsSL <address>/install.sh | sh -s -- --appimage
@@ -9,14 +9,19 @@
 #
 #   .deb       on Debian, Ubuntu, Mint and others with apt: installed with
 #              apt (asks for your password), into the system's menus
-#   AppImage   anywhere else, or with --appimage: into ~/Applications, with
-#              a menu entry and icon for you alone; no password
+#   AppImage   on other Linux systems, or with --appimage: into
+#              ~/Applications, with a menu entry and icon for you alone
+#   the app    on a Mac: Simplesaurus.app into /Applications (or
+#              ~/Applications if you can't write there); no password
 #
 # Either way the app updates itself after that (Settings → Updates).
 #
 #   --appimage    the AppImage even where the .deb would do
 #   --deb         the .deb (needs apt)
-#   --uninstall   remove the AppImage this script installed
+#   --uninstall   remove the AppImage, or the Mac app, this script installed
+#
+# On a Mac it reads macos.json, beside latest.json: the newest version that
+# has a macOS app (`npm run publish-release -- macos` writes it).
 #
 # `npm run release` writes this file into the release folder with the
 # address of latest.json filled in. SIMPLESAURUS_LATEST names another.
@@ -40,10 +45,27 @@ for arg in "$@"; do
     --appimage) kind=appimage ;;
     --deb) kind=deb ;;
     --uninstall) kind=uninstall ;;
-    -h|--help) sed -n '2,22p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unknown option $arg (try --help)" ;;
   esac
 done
+
+system="$(uname -s)"
+
+# Where the Mac app is, if this script (or anyone) installed it.
+mac_app() {
+  for d in /Applications "$HOME/Applications"; do
+    if [ -d "$d/Simplesaurus.app" ]; then printf '%s\n' "$d/Simplesaurus.app"; return 0; fi
+  done
+  return 1
+}
+
+if [ "$kind" = uninstall ] && [ "$system" = Darwin ]; then
+  app="$(mac_app)" || fail "Simplesaurus isn't in /Applications or ~/Applications."
+  rm -rf "$app" || fail "couldn't remove $app."
+  say "Removed $app. Your documents are kept."
+  exit 0
+fi
 
 if [ "$kind" = uninstall ]; then
   rm -f "$APPIMAGE" "$DESKTOP" "$ICON"
@@ -53,7 +75,11 @@ if [ "$kind" = uninstall ]; then
   exit 0
 fi
 
-[ "$(uname -s)" = Linux ] || fail "this script is for Linux."
+case "$system" in
+  Linux|Darwin) ;;
+  *) fail "this script is for Linux and macOS. For Windows, download the installer from the website." ;;
+esac
+if [ "$system" = Darwin ] && [ -n "$kind" ]; then fail "--$kind is for Linux: on a Mac, run it without options."; fi
 case "$LATEST" in
   @*) fail "no download address: set SIMPLESAURUS_LATEST to the address of latest.json." ;;
   https://*) ;;
@@ -73,12 +99,18 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-fetch "$LATEST" "$tmp/latest.json" || fail "couldn't download $LATEST. Check your connection and try again."
+# A Mac reads macos.json: the newest version with a macOS app, in the same form.
+[ "$system" = Darwin ] && LATEST="${LATEST%/*}/macos.json"
+if ! fetch "$LATEST" "$tmp/latest.json"; then
+  [ "$system" = Darwin ] && fail "couldn't download $LATEST. There may be no Simplesaurus for macOS yet; otherwise check your connection and try again."
+  fail "couldn't download $LATEST. Check your connection and try again."
+fi
 
 # The address of a package in latest.json (pretty-printed by release.mjs):
 #   "linux-x86_64-deb": { "signature": "…", "url": "https://…" }
+# by its name there (linux-x86_64-deb, darwin-aarch64).
 url_of() {
-  awk -v key="\"linux-$arch-$1\"" '
+  awk -v key="\"$1\"" '
     index($0, key) { inside = 1 }
     inside && /"url"/ { sub(/.*"url"[ \t]*:[ \t]*"/, ""); sub(/".*/, ""); print; exit }
     inside && /}/ { inside = 0 }
@@ -86,10 +118,41 @@ url_of() {
 }
 version="$(sed -n 's/.*"version"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' "$tmp/latest.json" | head -n 1)"
 
-if [ -z "$kind" ]; then
-  if has apt-get && has dpkg && [ -n "$(url_of deb)" ]; then kind=deb; else kind=appimage; fi
+if [ "$system" = Darwin ]; then
+  url="$(url_of "darwin-$arch")"
+  [ -n "$url" ] || fail "version ${version:-?} has no macOS app for $arch processors."
+  case "$url" in https://*) ;; *) fail "macos.json gives a download that isn't https: $url" ;; esac
+  say "Downloading Simplesaurus $version…"
+  fetch "$url" "$tmp/app.tar.gz" || fail "couldn't download $url."
+  mkdir "$tmp/app"
+  tar -xzf "$tmp/app.tar.gz" -C "$tmp/app" || fail "the download isn't a Simplesaurus app (it didn't unpack)."
+  [ -d "$tmp/app/Simplesaurus.app" ] || fail "the download isn't a Simplesaurus app."
+  # Where it already is, else /Applications if you may write there, else your own.
+  if app="$(mac_app)"; then dest="$(dirname "$app")"
+  elif [ -w /Applications ]; then dest=/Applications
+  else dest="$HOME/Applications"
+  fi
+  if pgrep -x simplesaurus >/dev/null 2>&1 || pgrep -x Simplesaurus >/dev/null 2>&1; then
+    fail "Simplesaurus is open: quit it (Simplesaurus → Quit), then run this again."
+  fi
+  mkdir -p "$dest"
+  # The new one in beside the old, then swapped, so a failure leaves the old one.
+  rm -rf "$dest/.Simplesaurus.app.new"
+  mv "$tmp/app/Simplesaurus.app" "$dest/.Simplesaurus.app.new" || fail "couldn't write to $dest."
+  rm -rf "$dest/Simplesaurus.app"
+  mv "$dest/.Simplesaurus.app.new" "$dest/Simplesaurus.app"
+  # Nothing downloaded this way is marked as "from the Internet"; cleared
+  # all the same, in case a tool on the way marked it.
+  xattr -dr com.apple.quarantine "$dest/Simplesaurus.app" >/dev/null 2>&1 || true
+  say "Simplesaurus $version is installed: $dest/Simplesaurus.app"
+  say "Open it from Launchpad or Spotlight, or with:  open -a Simplesaurus"
+  exit 0
 fi
-url="$(url_of "$kind")"
+
+if [ -z "$kind" ]; then
+  if has apt-get && has dpkg && [ -n "$(url_of "linux-$arch-deb")" ]; then kind=deb; else kind=appimage; fi
+fi
+url="$(url_of "linux-$arch-$kind")"
 [ -n "$url" ] || fail "version ${version:-?} has no $kind for $arch processors."
 case "$url" in https://*) ;; *) fail "latest.json gives a download that isn't https: $url" ;; esac
 
