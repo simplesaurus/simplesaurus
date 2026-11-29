@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { onAttachmentsChange, readAttachments, setAttachments, type Attachment } from "./attachments";
-import { el, nextPaint, placeholder } from "./ui";
+import { ask, confirm, el, nextPaint, placeholder, showMenu, type MenuItem } from "./ui";
 import { closePanel, openPanel } from "./side-panel";
 import { ATTACHMENTS_OPEN } from "./doc-moves";
 
@@ -152,11 +152,14 @@ export async function openAttachments(view: EditorView, docId: string, show?: st
   picker.setAttribute("aria-label", "Attachment");
   const add = el("button", "source-icon", "+");
   add.title = "Attach a file: an assignment brief, a rubric, a reading…";
+  add.setAttribute("aria-label", add.title);
   add.hidden = isGuest() || !view.editable;
   const more = el("button", "source-icon", "⋮");
   more.title = "More";
+  more.setAttribute("aria-label", more.title);
   const close = el("button", "source-icon", "✕");
   close.title = "Close";
+  close.setAttribute("aria-label", close.title);
   close.addEventListener("click", () => closeAttachments(docId));
   head.append(picker, add, more, close);
   const viewer = el("div", "attach-view");
@@ -302,45 +305,28 @@ export async function openAttachments(view: EditorView, docId: string, show?: st
     e.stopPropagation();
     if (!current) return;
     const a = current;
-    const items: { label: string; run: () => void; danger?: boolean }[] = [];
+    const items: MenuItem[] = [];
     if (!isGuest()) items.push({ label: "Open in its app", run: () => void invoke("open_attachment", { path: a.path }) });
     if (view.editable && !isGuest()) {
       items.push({
         label: "Rename…",
-        run: () => {
-          const name = prompt("Name", a.label)?.trim();
-          if (name) setAttachments(view, list().map((x) => (x.path === a.path ? { ...x, label: name } : x)));
-        },
+        run: () =>
+          void ask({ title: "Name", value: a.label, ok: "Rename" }).then((name) => {
+            if (name) setAttachments(view, list().map((x) => (x.path === a.path ? { ...x, label: name } : x)));
+          }),
       });
       if (!a.brief) items.push({ label: "Mark as the assignment brief", run: () => setAttachments(view, list().map((x) => ({ ...x, brief: x.path === a.path }))) });
       items.push({
         label: "Remove from this document",
         danger: true,
-        run: () => {
-          if (confirm(`Remove “${a.label}” from this document? The file stays in the library's attachments, in case another document uses it.`)) setAttachments(view, list().filter((x) => x.path !== a.path));
-        },
+        run: () =>
+          void confirm({ title: `Remove “${a.label}” from this document?`, body: ["The file stays in the library's attachments, in case another document uses it."], ok: "Remove" }).then((yes) => {
+            if (yes) setAttachments(view, list().filter((x) => x.path !== a.path));
+          }),
       });
     }
-    const menu = el("div", "menu attach-menu");
-    for (const it of items) {
-      const b = el("button", it.danger ? "danger" : undefined, it.label);
-      b.addEventListener("click", () => {
-        menu.remove();
-        it.run();
-      });
-      menu.append(b);
-    }
-    const r = more.getBoundingClientRect();
-    menu.style.position = "fixed";
-    menu.style.left = `${r.left}px`;
-    menu.style.top = `${r.bottom + 4}px`;
-    document.body.append(menu);
-    setTimeout(() => document.addEventListener("mousedown", function off(ev) {
-      if (!menu.contains(ev.target as Node)) {
-        menu.remove();
-        document.removeEventListener("mousedown", off);
-      }
-    }), 0);
+    // The app's own menu: its items take the keyboard, Escape closes it.
+    showMenu(more, items, "attach-menu");
   });
 
   // Files dropped on the panel are attached (the app sees their paths).

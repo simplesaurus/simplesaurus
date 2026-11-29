@@ -6,6 +6,7 @@ import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { collectItems, type Item } from "./model";
 import { acceptItem, rejectItem, removeNote, reviewKey, setEditingNote, setNoteText } from "./plugin";
+import { scrolling } from "../ui";
 
 const CHECK = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
 const CROSS = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`;
@@ -201,7 +202,7 @@ export const reviewMargin = $prose(
               if (!cards.size) setOpen(false);
               if (editing && editing !== shownEditing) setOpen(true);
               if (open && active && active !== lastActive) {
-                ordered.find((c) => c.item === active)?.el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                ordered.find((c) => c.item === active)?.el.scrollIntoView({ block: "nearest", behavior: scrolling() });
               }
               lastActive = active;
               if (editing !== shownEditing) shownEditing = editing;
@@ -252,7 +253,7 @@ export const reviewMargin = $prose(
             if (editing && editing !== shownEditing) {
               shownEditing = editing;
               const el = ordered.find((c) => c.item.kind === "note" && c.item.id === editing)?.el;
-              el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+              el?.scrollIntoView({ block: "nearest", behavior: scrolling() });
             }
             if (!editing) shownEditing = null;
           });

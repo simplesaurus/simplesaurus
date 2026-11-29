@@ -128,6 +128,7 @@ export function folderTabs(opts: {
     if (last) {
       const add = el("button", "folder-tab folder-add", "+");
       add.title = parent ? `New folder in ${parent}` : "New folder";
+      add.setAttribute("aria-label", add.title);
       add.addEventListener("click", () => {
         const input = el("input", "folder-new");
         input.placeholder = "Folder name";

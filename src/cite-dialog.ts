@@ -185,6 +185,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   const showLink = () => {
     const input = el("input", "cite-url-input");
     input.placeholder = "Paste a web address or DOI";
+    input.setAttribute("aria-label", "A web address or DOI to look up");
     input.value = opts.url ?? "";
     const look = el("button", "primary", "Look up");
     const lookup = async () => {
@@ -283,6 +284,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
     const citing = citingDoc();
     const search = el("input", "cite-url-input");
     search.placeholder = `Search ${org.organisation}'s documents`;
+    search.setAttribute("aria-label", search.placeholder);
     search.spellcheck = false;
     const list = el("div", "cite-org-list");
     list.setAttribute("role", "listbox");

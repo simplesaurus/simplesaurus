@@ -306,6 +306,7 @@ function syncBox(): HTMLElement {
   box.className = "sync-box";
   const url = document.createElement("input");
   url.placeholder = "git@github.com:you/notes.git";
+  url.setAttribute("aria-label", "Git remote");
   url.value = settings.historyRemote;
   url.spellcheck = false;
   const now = document.createElement("button");
@@ -472,6 +473,7 @@ function updatesBox(whatsNew: () => void): HTMLElement {
   return box;
 }
 
+let rows = 0;
 function row(title: string, detail: string | null, control: HTMLElement): HTMLElement {
   const el = document.createElement("div");
   el.className = "setting";
@@ -479,11 +481,19 @@ function row(title: string, detail: string | null, control: HTMLElement): HTMLEl
   const t = document.createElement("div");
   t.className = "setting-title";
   t.textContent = title;
+  t.id = `setting-${++rows}`;
   text.append(t);
+  // The row's control is named by its title (a switch is a bare checkbox,
+  // and a set of choices says "Small" without saying of what), and
+  // described by the line under it.
+  const named = control.matches("input, select, textarea, [role=radiogroup]") ? control : control.querySelector<HTMLElement>("input, select, textarea, [role=radiogroup]");
+  if (named && !named.hasAttribute("aria-label")) named.setAttribute("aria-labelledby", t.id);
   if (detail) {
     const d = document.createElement("div");
     d.className = "setting-detail";
     d.textContent = detail;
+    d.id = `${t.id}-detail`;
+    named?.setAttribute("aria-describedby", d.id);
     text.append(d);
   }
   el.append(text, control);
@@ -616,6 +626,7 @@ function buildSettings(section?: string) {
       chip.textContent = w;
       const x = document.createElement("button");
       x.title = `Remove “${w}”`;
+      x.setAttribute("aria-label", x.title);
       x.textContent = "✕";
       x.addEventListener("click", async () => {
         await setDictionary(settings.dictionary.filter((d) => d !== w));
@@ -627,6 +638,7 @@ function buildSettings(section?: string) {
     if (!settings.dictionary.length) list.textContent = "No words yet. Right-click an underlined word, or use its card, to add it.";
     const add = document.createElement("input");
     add.placeholder = "Add a word…";
+    add.setAttribute("aria-label", "A word to add to your dictionary");
     add.spellcheck = false;
     add.addEventListener("keydown", async (e) => {
       if (e.key !== "Enter" || !add.value.trim()) return;

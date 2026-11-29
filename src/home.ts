@@ -2,7 +2,7 @@
 // every document, with search and the trash.
 
 import { invoke } from "@tauri-apps/api/core";
-import { h, iconButton, toast, showMenu, confirm, whenPointerRests } from "./ui";
+import { h, iconButton, toast, showMenu, confirm, whenPointerRests, scrolling } from "./ui";
 import { ICON } from "./icons";
 import { docMoved, openSettings, prepareSettings, setSortBy, settings } from "./settings";
 import guide from "./docs/guide.md?raw";
@@ -439,7 +439,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   const bin = h("button", { class: "trash-bin", title: inTrash ? `Trash: ${inTrash} item${inTrash === 1 ? "" : "s"}` : "Trash (empty)", html: `${BIN_ICON}<span>Trash</span>${inTrash ? `<span class="trash-count">${inTrash}</span>` : ""}` });
   bin.addEventListener("click", () => {
     bin.hidden = true;
-    void showTrash(recent, () => void nav.home()).then(() => recent.scrollIntoView({ behavior: "smooth", block: "start" }));
+    void showTrash(recent, () => void nav.home()).then(() => recent.scrollIntoView({ behavior: scrolling(), block: "start" }));
   });
   const tabsSlot = h("div", { class: "folder-tabs-slot" });
   searchBox.addEventListener("input", () => {

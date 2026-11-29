@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { aiSupported, type Settings } from "./settings";
-import { el } from "./ui";
+import { confirm, el } from "./ui";
 
 export interface ModelStatus {
   id: string;
@@ -42,10 +42,12 @@ export const hasModel = (id: string) => models.some((m) => m.id === id && m.down
 export const TOOL_MODEL = { text: "qwen-0.5b", claims: "qwen-1.5b", evaluator: "qwen-1.5b", evaluatorAccurate: "qwen-7b" } as const;
 
 
-function switchFor(on: boolean, change: (on: boolean) => void): { label: HTMLLabelElement; box: HTMLInputElement } {
+function switchFor(name: string, on: boolean, change: (on: boolean) => void): { label: HTMLLabelElement; box: HTMLInputElement } {
   const label = el("label", "switch");
   label.innerHTML = `<input type="checkbox"><span></span>`;
   const box = label.querySelector("input")!;
+  // (The switch has no words of its own: named for a screen reader.)
+  box.setAttribute("aria-label", name);
   box.checked = on;
   box.addEventListener("change", () => change(box.checked));
   return { label, box };
@@ -82,8 +84,8 @@ function modelControl(id: string, usedBy: string[], onChange: () => void): HTMLE
     if (m.downloaded) {
       line.append(el("span", "ai-model-state ok", "Downloaded"));
       button("Delete", "ghost", async () => {
-        const also = usedBy.length ? `\n\nIt is also used by ${usedBy.join(" and ")}, which will stop working too.` : "";
-        if (!confirm(`Delete ${m.name} from this computer?${also}`)) return;
+        const also = usedBy.length ? [`It is also used by ${usedBy.join(" and ")}, which will stop working too.`] : [];
+        if (!(await confirm({ title: `Delete ${m.name} from this computer?`, body: ["It can be downloaded again.", ...also], ok: "Delete" }))) return;
         await invoke("ai_delete", { id });
         await refreshModels();
         onChange();
@@ -161,7 +163,7 @@ export function localAiSection(settings: Settings, update: (p: Partial<Settings>
     const card = el("section", "ai-tool");
     const head = el("div", "ai-tool-head");
     const title = el("div", "ai-tool-title", o.title);
-    const sw = switchFor(settings[o.key], (on) => void update({ [o.key]: on } as Partial<Settings>));
+    const sw = switchFor(o.title, settings[o.key], (on) => void update({ [o.key]: on } as Partial<Settings>));
     head.append(title, sw.label);
     const what = el("p", "ai-tool-what", o.what);
     const hint = el("p", "ai-tool-hint");
@@ -200,7 +202,7 @@ export function localAiSection(settings: Settings, update: (p: Partial<Settings>
 
   // The evaluator can use a larger model for a more careful judgement.
   const accurateRow = el("div", "ai-tool-option");
-  const accurate = switchFor(settings.aiEvaluatorAccurate, (on) => void update({ aiEvaluatorAccurate: on }));
+  const accurate = switchFor("Use the larger model", settings.aiEvaluatorAccurate, (on) => void update({ aiEvaluatorAccurate: on }));
   const accurateText = el("div");
   accurateText.append(el("div", "ai-tool-title small", "Use the larger model"), el("p", "ai-tool-what", "More accurate, especially on text from recent chatbots, but slower: up to a minute or two per source without a graphics card."));
   accurateRow.append(accurateText, accurate.label);

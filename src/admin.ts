@@ -183,11 +183,14 @@ export async function openAdmin() {
     const form = el("form", "admin-add");
     const name = el("input");
     name.placeholder = "Name";
+    name.setAttribute("aria-label", "New member's name");
     name.required = true;
     const org = el("select");
+    org.setAttribute("aria-label", "Organisation");
     for (const o of orgs) org.append(new Option(o.name, o.id));
     org.hidden = orgs.length < 2;
     const role = el("select");
+    role.setAttribute("aria-label", "Role");
     for (const [r, label] of ROLES) role.append(new Option(label, r));
     const add = el("button", "primary", "Add member");
     add.type = "submit";
@@ -219,6 +222,7 @@ export async function openAdmin() {
       if (orgs.length > 1) tr.append(el("td", undefined, m.organisation));
       const roleCell = el("td");
       const pick = el("select");
+      pick.setAttribute("aria-label", `${m.name}'s role`);
       for (const [r, label] of ROLES) pick.append(new Option(label, r));
       pick.value = m.role;
       pick.addEventListener("change", () => void ask("PATCH", `members/${encodeURIComponent(m.name)}`, { role: pick.value }).then(() => toast(`${m.name}: ${pick.selectedOptions[0].text.toLowerCase()}`), (e) => toast(errorText(e))));
@@ -227,6 +231,7 @@ export async function openAdmin() {
       const actions = el("td", "admin-row-actions");
       const more = el("button", "icon-button", "⋯");
       more.title = `More for ${m.name}`;
+      more.setAttribute("aria-label", more.title);
       onPress(more, () =>
         showMenu(more, [
           {
@@ -268,6 +273,7 @@ export async function openAdmin() {
     const form = el("form", "admin-add");
     const name = el("input");
     name.placeholder = "Organisation's name";
+    name.setAttribute("aria-label", "New organisation's name");
     name.required = true;
     const add = el("button", "primary", "Add organisation");
     add.type = "submit";

@@ -33,7 +33,7 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
       </header>
       <p class="dialog-help"></p>
       <div class="tree-tools" hidden>
-        <button class="ghost from-folder">📁 Generate from folder…</button>
+        <button class="ghost from-folder">Generate from folder…</button>
         <label>Depth <select class="tree-depth">
           <option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option>
         </select></label>

@@ -18,7 +18,7 @@ import { isChecking, setChecking } from "./claims-check";
  *  list can be closed and opened again while it runs. */
 const run = { active: false, stop: false, done: 0, total: 0, current: "" as string, failed: new Map<string, string>() };
 import { archivedCopy } from "./archive-store";
-import { el } from "./ui";
+import { confirm, el, scrolling } from "./ui";
 import { settings } from "./settings";
 
 
@@ -61,6 +61,7 @@ export function openCitations(view: EditorView, newCitation: () => void) {
   add.addEventListener("click", newCitation);
   const close = el("button", "source-icon", "✕");
   close.title = "Close";
+  close.setAttribute("aria-label", close.title);
   close.addEventListener("click", closeCitations);
   head.append(titles, add, close);
   // Every web source checked for AI writing (Settings → Local AI → Source evaluator).
@@ -118,6 +119,7 @@ export function openCitations(view: EditorView, newCitation: () => void) {
   });
   const search = el("input", "citations-search");
   search.placeholder = "Filter";
+  search.setAttribute("aria-label", "Filter sources");
   search.type = "search";
   const list = el("div", "citations-list");
   p.append(head, checkBar, search, list);
@@ -188,8 +190,8 @@ export function openCitations(view: EditorView, newCitation: () => void) {
       btn("Open", "Open the source here (the list comes back with ‹ Citations)", () =>
         void openSourcePanel({ url: url!, title: d.text.slice(0, 140), archived: archivedCopy(view.state.doc, url!), label, back: { label: "Citations", run: () => openCitations(view, newCitation) } }), !!url);
       btn("Remove", "Remove this source and its citations", () => {
-        const msg = used ? `Remove “${d.text.slice(0, 80)}”? It's cited ${used} ${used === 1 ? "time" : "times"}; those citations go too (Ctrl+Z brings them back).` : `Remove “${d.text.slice(0, 80)}”? Nothing cites it.`;
-        if (confirm(msg)) removeCitation(view, label);
+        const body = used ? `It's cited ${used} ${used === 1 ? "time" : "times"}; those citations go too (Ctrl+Z brings them back).` : "Nothing cites it.";
+        void confirm({ title: "Remove this source?", body: [`“${d.text.slice(0, 80)}”`, body], ok: "Remove" }).then((yes) => yes && removeCitation(view, label));
       }, view.editable);
       // A click opens its details to edit (read-only: shows it in the references).
       main.addEventListener("click", () => (view.editable ? void import("./cite-dialog").then((m) => m.openCiteDialog(view, { label })) : flash(view, d.pos)));
@@ -210,7 +212,7 @@ export function openCitations(view: EditorView, newCitation: () => void) {
         main.addEventListener("click", () => {
           const at = f.imagePos ?? f.captionPos ?? f.commentPos;
           view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at))).scrollIntoView());
-          (view.nodeDOM(at) as HTMLElement | null)?.scrollIntoView({ block: "center", behavior: "smooth" });
+          (view.nodeDOM(at) as HTMLElement | null)?.scrollIntoView({ block: "center", behavior: scrolling() });
         });
         const actions = el("div", "citation-actions");
         if (view.editable) {

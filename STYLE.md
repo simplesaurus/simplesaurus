@@ -53,6 +53,9 @@ Rules:
 
 - **No outlined buttons.** No `border` on a button. (The old `.outline`
   class, accent text in a grey border, was removed for this reason.)
+  A button that is a card or a tab (a template's thumbnail, a document's
+  card, a folder tab, an export style) keeps its `--border` edge: that is
+  the card's or the tab's, which would vanish on a white page without it.
 - **Shape:** pills, `border-radius: 18px` (14px at 28px height). Rows of list
   actions and the find bar's small square toggles may use 6px.
 - **Hover:** add `--hover` on top; for filled buttons use
@@ -114,8 +117,9 @@ own room beside the content, so it never covers text (WebKitGTK and macOS
 otherwise draw it over the right edge). Don't set `scrollbar-width` or
 `scrollbar-color` on it: either turns the shared rule off (WebKitGTK then
 draws an overlay scrollbar that hides until the pointer comes near). The
-one exception: a row that hides its scrollbar on purpose (`.doc-bar`, and
-`.folder-row`, whose scrollbar would sit between the tabs and their line).
+one exception: a row that hides its scrollbar on purpose (`.doc-bar`,
+`.folder-row`, whose scrollbar would sit between the tabs and their line,
+and the formatting bar at phone width).
 A scroller whose width the page's layout hangs on (`.home-scroll`,
 `.editor-root`) uses `overflow-y: scroll`, so its scrollbar's room is
 always there and the page doesn't shift when the content stops scrolling;
@@ -172,6 +176,15 @@ Tables and code in a document are not bars: the page keeps scrolling there.
 - Look at it at phone width (`max-width: 600px` rules).
 - Look at it in WebKitGTK as well as Chromium: the app runs on WebKitGTK.
 - Keyboard: every control reachable by Tab, with the 2px `--accent` focus
-  ring.
+  ring. A dialog made with `openOverlay` keeps Tab inside it and
+  gives focus back when it closes; a menu made with `showMenu` takes the
+  arrow keys. Use them, not the browser's own `confirm` or `prompt`
+  (`confirm` and `ask` in ui.ts).
+- Names: every control says what it is to a screen reader. A button whose
+  text is a symbol (✕, ⋮, +), a switch, and a field with only a
+  placeholder each need an `aria-label` (`iconButton` sets one; a
+  Settings row names its control by its title).
+- Motion: anything that slides or scrolls smoothly has a rule under
+  `prefers-reduced-motion` (style.css) or uses `scrolling()` (ui.ts).
 - `npm test` checks what can be counted in `style.css` (`tests/style-rules.test.ts`):
   the two dark blocks the same, and no token used that isn't defined.

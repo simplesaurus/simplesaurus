@@ -125,13 +125,21 @@ export function fromHtml(html: string): HTMLElement {
   return t.content.firstElementChild as HTMLElement;
 }
 
-/** A one-line message at the bottom left that goes away by itself. */
+/** How long a toast saying `text` stays: long enough to read. A short one
+ *  2.6 s; a longer one (a failure, with what to do) a twentieth of a second
+ *  more for each character past forty, up to ten seconds. */
+export const toastTime = (text: string) => Math.min(10000, 2600 + Math.max(0, text.length - 40) * 50);
+
+/** A one-line message at the bottom left that goes away by itself (not
+ *  while the pointer rests on it). */
 export function toast(text: string) {
   document.querySelector(".toast")?.remove();
   const t = el("div", "toast", text);
   t.setAttribute("role", "status");
   document.body.append(t);
-  setTimeout(() => t.remove(), 2600);
+  let timer = setTimeout(() => t.remove(), toastTime(text));
+  t.addEventListener("pointerenter", () => clearTimeout(timer));
+  t.addEventListener("pointerleave", () => (timer = setTimeout(() => t.remove(), 1500)));
 }
 
 /** An error from the backend as a sentence: "Error: x" → "x". */
@@ -146,6 +154,10 @@ export async function attempt<T>(what: string, run: () => Promise<T>): Promise<T
     return undefined;
   }
 }
+
+/** How to scroll something into view: smoothly, unless the person has
+ *  asked their system for less motion (then at once). */
+export const scrolling = (): ScrollBehavior => (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 // ------------------------------------------------------------------- menus
 
@@ -183,9 +195,25 @@ export function showMenu(at: HTMLElement | { x: number; y: number }, items: Menu
     menu.append(b);
   }
   const outside = (e: MouseEvent) => !menu.contains(e.target as Node) && close();
-  const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
+  const anchored = at instanceof HTMLElement;
+  // Escape closes it; the arrow keys, Home and End move through its items
+  // (Tab still does, too).
+  const esc = (e: KeyboardEvent) => {
+    if (e.key === "Escape") return close();
+    const move = { ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 }[e.key];
+    if (move === undefined || !menu.contains(document.activeElement)) return;
+    const all = [...menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+    const now = all.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : (now + move + all.length) % all.length;
+    e.preventDefault();
+    all[next]?.focus();
+  };
   const close = () => {
+    // The keyboard goes back to the button the menu opened from (only if
+    // it was in the menu: one opened by the mouse leaves focus where it is).
+    const back = anchored && menu.contains(document.activeElement);
     menu.remove();
+    if (back && at.isConnected) at.focus();
     document.removeEventListener("mousedown", outside, true);
     document.removeEventListener("keydown", esc, true);
     if (closeOpenMenu === close) closeOpenMenu = null;
@@ -194,7 +222,6 @@ export function showMenu(at: HTMLElement | { x: number; y: number }, items: Menu
   document.addEventListener("mousedown", outside, true);
   document.addEventListener("keydown", esc, true);
   document.body.append(menu);
-  const anchored = at instanceof HTMLElement;
   const r = anchored ? at.getBoundingClientRect() : { top: at.y, bottom: at.y, left: at.x };
   const below = r.bottom + 4 + menu.offsetHeight <= window.innerHeight;
   const top = below ? r.bottom + (anchored ? 4 : 0) : r.top - menu.offsetHeight - (anchored ? 4 : 0);
@@ -246,21 +273,54 @@ export const nextPaint = () => new Promise<void>((done) => requestAnimationFrame
  *  (unless `modal`); `onClose` runs however it closes. Returns `close`. */
 export function openOverlay(dialog: HTMLElement, opts: { onClose?: () => void; modal?: boolean; cls?: string } = {}) {
   const overlay = el("div", `dialog-overlay ${opts.cls ?? ""}`.trim());
+  // What had the keyboard when it opened: it gets it back on closing,
+  // unless closing moved it somewhere on purpose (back to the editor).
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let open = true;
   const close = () => {
     if (!open) return;
     open = false;
+    const held = overlay.contains(document.activeElement) || document.activeElement === document.body;
     overlay.remove();
     markOverlays();
     document.removeEventListener("keydown", onKey, true);
     opts.onClose?.();
+    if (held && (document.activeElement === document.body || !document.activeElement) && opener?.isConnected) opener.focus();
   };
+  const topmost = () => document.querySelector(".dialog-overlay:last-of-type") === overlay;
   const onKey = (e: KeyboardEvent) => {
+    // Tab stays inside the topmost dialog: past its last control it comes
+    // round to its first (the page behind is dimmed and not for pressing).
+    if (e.key === "Tab" && topmost()) {
+      const all = focusable(dialog);
+      if (!all.length) return e.preventDefault();
+      const [first, last] = [all[0], all[all.length - 1]];
+      const at = document.activeElement;
+      if (!dialog.contains(at)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && at === first) {
+        e.preventDefault();
+        last.focus();
+      }
+      return;
+    }
     // Only the topmost dialog answers Escape.
-    if (e.key !== "Escape" || opts.modal || document.querySelector(".dialog-overlay:last-of-type") !== overlay) return;
+    if (e.key !== "Escape" || opts.modal || !topmost()) return;
     e.stopPropagation();
     close();
   };
+  // Said to a screen reader as a dialog, named by its heading.
+  if (!dialog.hasAttribute("role")) dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  const heading = dialog.querySelector("h1, h2, h3");
+  if (heading && !dialog.hasAttribute("aria-label") && !dialog.hasAttribute("aria-labelledby")) {
+    heading.id ||= `dialog-title-${++dialogs}`;
+    dialog.setAttribute("aria-labelledby", heading.id);
+  }
   if (!opts.modal) overlay.addEventListener("mousedown", (e) => e.target === overlay && close());
   document.addEventListener("keydown", onKey, true);
   (overlay as HTMLElement & { closeOverlay?: () => void }).closeOverlay = close;
@@ -269,6 +329,14 @@ export function openOverlay(dialog: HTMLElement, opts: { onClose?: () => void; m
   markOverlays();
   return close;
 }
+
+let dialogs = 0;
+
+/** The controls of `root` that Tab stops at, in order. */
+const focusable = (root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]')].filter(
+    (e) => !(e as HTMLButtonElement).disabled && !e.hidden && e.getAttribute("aria-hidden") !== "true" && !e.closest("[hidden], [inert]"),
+  );
 
 /** `body.has-overlay` while a dialog is open (a class, not `body:has(…)`,
  *  which would make the browser re-check the page on every keystroke). */
@@ -282,6 +350,35 @@ export function closeAllOverlays(cls = "") {
     else o.remove();
   }
   markOverlays();
+}
+
+/** Ask for a line of text ("Name"), in the app's own dialog: resolves to
+ *  what was typed, trimmed, or null when cancelled or left empty. (The
+ *  browser's own `prompt` isn't themed, stops the window's script while it
+ *  is up, and not every system's webview shows one.) */
+export function ask(o: { title: string; value?: string; ok: string }): Promise<string | null> {
+  return new Promise((resolve) => {
+    let answer: string | null = null;
+    const dialog = el("div", "dialog confirm-dialog");
+    const input = el("input");
+    input.value = o.value ?? "";
+    input.setAttribute("aria-label", o.title);
+    const cancel = el("button", "ghost", "Cancel");
+    const go = el("button", "primary", o.ok);
+    const actions = el("div", "dialog-actions");
+    actions.append(cancel, go);
+    dialog.append(el("h2", undefined, o.title), input, actions);
+    const close = openOverlay(dialog, { onClose: () => resolve(answer) });
+    const done = () => {
+      answer = input.value.trim() || null;
+      close();
+    };
+    cancel.addEventListener("click", close);
+    go.addEventListener("click", done);
+    input.addEventListener("keydown", (e) => e.key === "Enter" && done());
+    input.focus();
+    input.select();
+  });
 }
 
 /** "Delete 2026 and its 4 documents?": resolves true to go ahead. The safe

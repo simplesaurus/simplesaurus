@@ -15,7 +15,7 @@
   --scrollbar-hover: rgb(60 64 67 / 0.5);
   --text: #1f2124;
   --muted: #5f6368;
-  --faint: #80868b;
+  --faint: #6f757a;
   --border: #dadce0;
   --accent: #0f4c5c;
   --accent-soft: #e2f1f0;
@@ -182,7 +182,7 @@ button {
   cursor: pointer;
   transition: transform 0.06s ease-out;
 }
-button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -219,7 +219,7 @@ input { font: inherit; color: inherit; }
 .secondary:hover { box-shadow: inset 0 0 0 100vmax var(--hover); }
 .secondary:disabled { color: var(--faint); cursor: default; box-shadow: none; }
 .primary { background: var(--accent); color: var(--on-accent); font-weight: 500; border-radius: 18px; }
-.primary:hover { filter: brightness(1.08); }
+.primary:hover { box-shadow: inset 0 0 0 100vmax var(--hover); }
 .ghost { color: var(--muted); border-radius: 18px; }
 .ghost:hover { background: var(--hover); color: var(--text); }
 .badge {
@@ -357,7 +357,9 @@ input { font: inherit; color: inherit; }
   box-shadow: var(--shadow-pop);
 }
 .menu-item { width: 100%; text-align: left; border-radius: 0; padding: 8px 18px; }
-.menu-item:hover, .menu-item:focus-visible { background: var(--hover); outline: none; }
+.menu-item:hover { background: var(--hover); }
+/* The keyboard's place in a menu: the ring, inside the item (hover's tint alone is 1.15:1 on white). */
+.menu-item:focus-visible { background: var(--hover); outline: 2px solid var(--accent); outline-offset: -2px; }
 .menu-item.danger { color: var(--danger); }
 .menu-sep { height: 1px; background: var(--border); margin: 6px 0; }
 
@@ -374,6 +376,14 @@ input { font: inherit; color: inherit; }
   animation: toast-in 0.18s ease-out;
 }
 @keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }
+/* Less motion asked for: nothing slides, rises, tilts or spins fast. (The
+   press, placeholders and the agent's fade have their own rules beside them.) */
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+  .rcard, .review-margin.drawer, .review-tab, .drag-ghost, .drag-ghost.dropping, .drag-ghost.returning { transition: none; }
+  .drag-ghost.lifted { transform: none; }
+  .join-spinner { animation-duration: 2.4s; }
+}
 
 /* ---------------------------------------------------------------- editor */
 
@@ -838,7 +848,7 @@ html, body { background: transparent; }
   padding: 10px 12px 12px;
   background: var(--surface);
   border-radius: 8px;
-  box-shadow: 0 1px 2px rgb(60 64 67 / 0.3), 0 1px 3px 1px rgb(60 64 67 / 0.15);
+  box-shadow: var(--shadow-pop);
   font: 13.5px/1.45 var(--font-ui);
   color: var(--text);
   cursor: pointer;
@@ -1095,7 +1105,7 @@ body.has-overlay .editor-root { overflow: hidden; }
 .milkdown .archive-copy { white-space: nowrap; }
 .milkdown .archive-sep { color: var(--faint); }
 .milkdown .archive-remove { margin-left: auto; padding: 0 6px; font-size: 11px; color: var(--faint); opacity: 0; }
-.milkdown .archive-row:hover .archive-remove { opacity: 1; }
+.milkdown .archive-row:hover .archive-remove, .milkdown .archive-remove:focus-visible { opacity: 1; }
 .milkdown .archive-remove:hover { color: var(--danger); }
 .link-archive-button.archived { color: var(--accent); }
 .cite-card-archived { align-self: center; padding: 4px 8px; font-size: 12.5px; color: var(--muted); text-decoration: none; }
@@ -1379,8 +1389,6 @@ body::before {
   padding: 10px 6px;
   border-radius: 10px 0 0 10px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-right: 0;
   box-shadow: var(--shadow-pop);
   color: var(--muted);
   transition: right 0.2s ease;
@@ -1425,7 +1433,7 @@ body::before {
   font-weight: 500;
   font-size: 13px;
 }
-.grammar-fix:hover { filter: brightness(1.08); }
+.grammar-fix:hover { box-shadow: inset 0 0 0 100vmax var(--hover); }
 
 /* The built-in guide is read-only: no handles or buttons for editing. */
 .editor-root.read-only .milkdown-block-handle,
@@ -1482,12 +1490,12 @@ body::before {
 /* In documents, selected text looks highlighted with a yellow highlighter
    (strokes drawn by selection-ink.ts); the native selection is hidden there.
    Elsewhere (fields, menus) a flat yellow, to match. */
-::selection { background: rgb(255 214 0 / 0.42); color: inherit; }
+::selection { background: rgb(var(--ink) / var(--ink-strong)); color: inherit; }
 .editor-root .ProseMirror ::selection,
 .editor-root .ProseMirror::selection { background: transparent; }
 .editor-root .ProseMirror .cm-editor ::selection { background: transparent; }
 .milkdown .cm-editor .cm-selectionBackground,
-.milkdown .cm-editor.cm-focused .cm-selectionBackground { background: rgb(255 214 0 / 0.42) !important; }
+.milkdown .cm-editor.cm-focused .cm-selectionBackground { background: rgb(var(--ink) / var(--ink-strong)) !important; }
 
 /* The page is its own stacking context, so the ink (z-index -1) is drawn
    above the page's white but below the text. */
@@ -1958,8 +1966,8 @@ body.dragging-doc .folder-tab[data-droppable="true"] { border-style: dashed; }
 .history-line { padding: 1px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .history-line.added { background: color-mix(in srgb, var(--suggest) 16%, transparent); }
 .history-line.removed { background: color-mix(in srgb, var(--suggest-del) 16%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--suggest-del) 60%, transparent); }
-.history-fold { margin: 2px 14px; padding: 2px 8px; font-size: 11.5px; color: var(--muted); border: 1px dashed var(--border); border-radius: 10px; }
-.history-fold:hover { color: var(--text); }
+.history-fold { margin: 2px 14px; padding: 2px 8px; font-size: 11.5px; color: var(--muted); background: var(--surface-2); border-radius: 6px; }
+.history-fold:hover { color: var(--text); box-shadow: inset 0 0 0 100vmax var(--hover); }
 .sync-box { display: grid; gap: 6px; width: min(360px, 100%); }
 .sync-line { display: flex; gap: 6px; }
 .sync-line input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); font-family: var(--font-mono); }
@@ -2266,7 +2274,7 @@ body.has-overlay .trash-bin { display: none; }
 .export-images small { display: block; color: var(--muted); }
 
 /* A newer version (updates.ts). */
-.update-notice { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(340px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); border: 1px solid var(--border); font-size: 13px; }
+.update-notice { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(340px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); border: 1px solid var(--border); font-size: 13px; }
 .update-notice p { margin: 0 0 10px; }
 .update-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .update-version { display: flex; align-items: center; gap: 12px; }

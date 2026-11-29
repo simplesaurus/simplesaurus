@@ -76,8 +76,10 @@ export function openTemplateGallery(all: TemplateDoc[], use: (id: string) => voi
   const search = el("input", "gallery-search");
   search.type = "search";
   search.placeholder = "Search templates";
+  search.setAttribute("aria-label", "Search templates");
   const x = el("button", "gallery-close", "✕");
   x.title = "Close";
+  x.setAttribute("aria-label", x.title);
   x.addEventListener("click", close);
   head.append(title, search, x);
   const body = el("div", "gallery-body");

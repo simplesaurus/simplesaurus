@@ -25,6 +25,7 @@ import { figuresOf } from "./figure-plugin";
 import { citePreview } from "./cite-preview";
 import { openSourcePanel } from "./source-panel";
 import { archivedCopy } from "./archive-store";
+import { scrolling } from "./ui";
 
 const EDIT_ICON = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`;
 const BESIDE_ICON = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M13.5 4.5v15M15.8 9h2.4M15.8 12h2.4M15.8 15h2.4"/></svg>`;
@@ -198,7 +199,7 @@ if (typeof document !== "undefined") document.addEventListener("pointerdown", (e
 export function flash(view: EditorView, pos: number) {
   const dom = view.nodeDOM(pos) as HTMLElement | null;
   if (!dom) return;
-  dom.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  dom.scrollIntoView?.({ behavior: scrolling(), block: "center" });
   dom.classList.remove("flash");
   void dom.offsetWidth;
   dom.classList.add("flash");
@@ -399,7 +400,7 @@ const picker = suggest({
     if (isUrl(query)) {
       const existing = entryFor(state.doc, query);
       if (existing) return [{ key: `use:${existing}`, label: existing, detail: `Already in the references: cite it again`, icon: order.has(existing) ? `[${order.get(existing)}]` : "·" }];
-      return [{ key: "url", label: "Cite this URL", detail: query, icon: "🔗" }];
+      return [{ key: "url", label: "Cite this URL", detail: query, icon: "↗" }];
     }
     const found: SuggestItem[] = [...defs]
       .filter(([label, d]) => !q || label.toLowerCase().includes(q) || d.text.toLowerCase().includes(q))
@@ -421,7 +422,7 @@ const picker = suggest({
       found.push({ key: "new", label: `New source “${query}”`, detail: "add an entry at the end", icon: "+" });
     }
     if (!q && found.length === 0) {
-      found.push({ key: "hint", label: "Type a short key, or paste a URL", icon: "📚", disabled: true });
+      found.push({ key: "hint", label: "Type a short key, or paste a URL", icon: "·", disabled: true });
     }
     return found;
   },
