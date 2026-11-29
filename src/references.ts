@@ -22,7 +22,6 @@ import { settings } from "./settings";
 import { inText, isAuthorDate, sourceInfos, type CitationStyle, type SourceInfo, entryParts, citesAddress, freeKeyAmong, keyForUrl, type Citation } from "./citestyle";
 import { FIGREF, NARRATIVE, mapTextblocks } from "./review/model";
 import { figuresOf } from "./figure-plugin";
-import { citePreview } from "./cite-preview";
 import { openSourcePanel } from "./source-panel";
 import { archivedCopy } from "./archive-store";
 import { scrolling } from "./ui";
@@ -610,4 +609,7 @@ export function setNarrative(view: EditorView, pos: number, narrative: boolean) 
   view.dispatch(tr);
 }
 
-export const references = [decorations, picker, citePreview];
+// (The preview on hover is its own plugin, cite-preview.ts, registered
+// beside this list in app.ts: holding it here made this module need that
+// one to have loaded first, and the two import each other.)
+export const references = [decorations, picker];

@@ -16,6 +16,7 @@ import { TextSelection } from "@milkdown/kit/prose/state";
 import { emoji } from "../src/emoji";
 import { references } from "../src/references";
 import { archivePlugin } from "../src/archive-store";
+import { citePreview } from "../src/cite-preview";
 
 async function editor(markdown: string) {
   const root = document.createElement("div");
@@ -29,6 +30,7 @@ async function editor(markdown: string) {
     .use(gfm)
     .use(emoji)
     .use(references)
+    .use(citePreview)
     .use(archivePlugin(() => {}))
     .create();
   const view = e.action((ctx) => ctx.get(editorViewCtx));
