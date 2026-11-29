@@ -1,0 +1,437 @@
+// Publish a release to Cloudflare (RELEASING.md: Publishing).
+//
+//   npm run publish-release              pick the version, then build and upload it
+//   npm run publish-release -- status    what's published, built and waiting
+//   npm run publish-release -- --dry-run show every step without changing anything
+//
+// Without a terminal (or to skip the questions): --version patch|minor|major|
+// x.y.z (or "this", the checkout's version) and --yes.
+//
+// What it does, in order:
+//   1. Shows the versions: this checkout's, the published one (the live
+//      latest.json), the ones built in release/, the git tags, and the
+//      changes under Unreleased in CHANGELOG.md.
+//   2. Asks for the new version (a patch, minor or major step), and which
+//      steps to run.
+//   3. Raises the version in tauri.conf.json, package.json (and its lock)
+//      and Cargo.toml, and makes CHANGELOG.md's Unreleased section that
+//      version's, dated today.
+//   4. Builds and signs it (scripts/release.mjs), with that section as the
+//      release's notes.
+//   5. Uploads the packages and signatures to the R2 bucket, then
+//      latest.json last, and reads latest.json back from the live address.
+//   6. Uploads the advert video if it changed, and deploys the website.
+//   7. Commits the version and changelog and tags it vX.Y.Z (on this
+//      computer: it never pushes).
+//
+// A run that stopped part way (a failed upload) can be run again: a version
+// that is in the changelog and built but not published is offered as
+// "Finish publishing".
+//
+// Settings are in scripts/publish.config.json:
+//   downloads   the R2 bucket's custom domain, e.g. "https://dl.simplesaurus.com".
+//               latest.json is served from there and that address is built
+//               into every copy, so it never changes once a release is out.
+//   bucket      the R2 bucket's name.
+//   site        dir: the website's folder (relative to the repository; ""
+//               for none), project: its Cloudflare Pages project.
+//   video       file: the advert to upload ("" for none), name: its name in
+//               the bucket, under media/.
+// Uploads use wrangler (`npx wrangler login` once on this computer).
+
+import { execFileSync, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { bump, compareVersions, notesFor, parseChangelog, release, unreleased } from "../src/changelog.ts";
+
+const root = path.resolve(import.meta.dirname, "..");
+const at = (...p) => path.join(root, ...p);
+const argv = process.argv.slice(2);
+const flag = (name) => argv.includes(`--${name}`);
+const opt = (name) => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const dry = flag("dry-run");
+const tty = process.stdin.isTTY && process.stdout.isTTY;
+const WRANGLER = ["--yes", "wrangler@4"];
+
+// --------------------------------------------------------------- output
+
+const paint = (code) => (s) => (process.stdout.isTTY ? `\x1b[${code}m${s}\x1b[0m` : String(s));
+const bold = paint("1");
+const dim = paint("2");
+const green = paint("32");
+const red = paint("31");
+const blue = paint("34");
+const say = (s = "") => console.log(s);
+const fail = (m) => {
+  console.error(red(`publish: ${m}`));
+  process.exit(1);
+};
+
+// ------------------------------------------------------ terminal questions
+
+/** Keys from the terminal, one at a time, until `onKey` returns a value. */
+function readKeys(onKey) {
+  return new Promise((resolve) => {
+    const { stdin } = process;
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+    const done = (v) => {
+      stdin.off("data", handler);
+      stdin.setRawMode(false);
+      stdin.pause();
+      resolve(v);
+    };
+    const handler = (k) => {
+      if (k === "\u0003") {
+        stdin.setRawMode(false);
+        process.stdout.write("\x1b[?25h\n");
+        process.exit(130);
+      }
+      const v = onKey(k);
+      if (v !== undefined) done(v);
+    };
+    stdin.on("data", handler);
+  });
+}
+
+/** Draw `lines` in place of the last drawing of `height` lines. */
+function redraw(lines, height) {
+  if (height) process.stdout.write(`\x1b[${height}A`);
+  for (const l of lines) process.stdout.write(`\x1b[2K${l}\n`);
+  return lines.length;
+}
+
+/** Pick one of `options` ({label, detail}) with ↑ ↓ and Enter. */
+async function choose(title, options, start = 0) {
+  say(bold(title));
+  let i = start;
+  process.stdout.write("\x1b[?25l");
+  const draw = (h) =>
+    redraw(
+      options.map((o, j) => (j === i ? `${blue("›")} ${bold(o.label)}  ${dim(o.detail ?? "")}` : `  ${o.label}  ${dim(o.detail ?? "")}`)),
+      h,
+    );
+  let h = draw(0);
+  const picked = await readKeys((k) => {
+    if (k === "\x1b[A" || k === "k") i = (i + options.length - 1) % options.length;
+    else if (k === "\x1b[B" || k === "j") i = (i + 1) % options.length;
+    else if (k === "\r" || k === "\n") return i;
+    else if (k === "q" || k === "\x1b") return -1;
+    h = draw(h);
+    return undefined;
+  });
+  process.stdout.write("\x1b[?25h");
+  if (picked < 0) fail("stopped");
+  return options[picked];
+}
+
+/** Tick any of `items` ({label, detail, on, locked}) with Space, then Enter. */
+async function tick(title, items) {
+  say(bold(title));
+  say(dim("  ↑ ↓ to move, Space to tick or untick, Enter to go, q to stop"));
+  let i = 0;
+  process.stdout.write("\x1b[?25l");
+  const draw = (h) =>
+    redraw(
+      items.map((it, j) => `${j === i ? blue("›") : " "} ${it.on ? green("[x]") : "[ ]"} ${j === i ? bold(it.label) : it.label}  ${dim(it.detail ?? "")}`),
+      h,
+    );
+  let h = draw(0);
+  const go = await readKeys((k) => {
+    if (k === "\x1b[A" || k === "k") i = (i + items.length - 1) % items.length;
+    else if (k === "\x1b[B" || k === "j") i = (i + 1) % items.length;
+    else if (k === " " && !items[i].locked) items[i].on = !items[i].on;
+    else if (k === "\r" || k === "\n") return true;
+    else if (k === "q" || k === "\x1b") return false;
+    h = draw(h);
+    return undefined;
+  });
+  process.stdout.write("\x1b[?25h");
+  if (!go) fail("stopped");
+  return items;
+}
+
+async function yes(question) {
+  if (!tty) return flag("yes");
+  process.stdout.write(`${bold(question)} ${dim("[y/N]")} `);
+  const k = await readKeys((k) => k);
+  say(k);
+  return k.toLowerCase() === "y";
+}
+
+// ------------------------------------------------------------ the state
+
+const config = JSON.parse(fs.readFileSync(at("scripts/publish.config.json"), "utf8"));
+const downloads = (config.downloads ?? "").replace(/\/+$/, "");
+const latestUrl = downloads ? `${downloads}/latest.json` : "";
+
+const checkoutVersion = () => JSON.parse(fs.readFileSync(at("src-tauri/tauri.conf.json"), "utf8")).version;
+const changelog = () => fs.readFileSync(at("CHANGELOG.md"), "utf8");
+const built = () =>
+  fs.existsSync(at("release"))
+    ? fs
+        .readdirSync(at("release"))
+        .filter((v) => fs.existsSync(at("release", v, "latest.json")))
+        .sort(compareVersions)
+    : [];
+const tags = () => {
+  try {
+    return execFileSync("git", ["tag", "-l", "v*"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
+};
+const RECORD = at("release/published.json");
+const record = () => (fs.existsSync(RECORD) ? JSON.parse(fs.readFileSync(RECORD, "utf8")) : { versions: {}, media: {} });
+const saveRecord = (r) => dry || (fs.mkdirSync(at("release"), { recursive: true }), fs.writeFileSync(RECORD, JSON.stringify(r, null, 2) + "\n"));
+
+/** The published latest.json: {version, pub_date}, null if there's none,
+ *  or {error} when the address can't be reached. */
+async function published() {
+  if (!latestUrl) return null;
+  try {
+    const r = await fetch(`${latestUrl}?t=${Date.now()}`, { signal: AbortSignal.timeout(6000), cache: "no-store" });
+    if (r.status === 404) return null;
+    if (!r.ok) return { error: `${r.status} ${r.statusText}` };
+    return await r.json();
+  } catch (e) {
+    return { error: e.cause?.code ?? e.message };
+  }
+}
+
+function dashboard(live) {
+  const v = checkoutVersion();
+  const items = unreleased(changelog());
+  const releases = parseChangelog(changelog()).filter((r) => r.version);
+  say();
+  say(bold("Simplesaurus releases"));
+  const line = (k, val) => say(`  ${k.padEnd(18)}${val}`);
+  line("This checkout", bold(v));
+  line(
+    "Published",
+    !latestUrl
+      ? dim("no address yet: set downloads in scripts/publish.config.json")
+      : live?.error
+        ? red(`couldn't read ${latestUrl} (${live.error})`)
+        : live
+          ? `${bold(live.version)} ${dim(`on ${live.pub_date?.slice(0, 10)}, ${latestUrl}`)}`
+          : dim(`nothing yet (${latestUrl})`),
+  );
+  line("Built here", built().join(", ") || dim("none"));
+  line("Tagged", tags().join(", ") || dim("none"));
+  line("In the changelog", releases.map((r) => r.version).join(", ") || dim("none"));
+  say();
+  say(bold(`Unreleased (CHANGELOG.md)${items.length ? "" : ": nothing yet"}`));
+  for (const i of items) say(`  - ${i}`);
+  say();
+}
+
+// ---------------------------------------------------------- doing things
+
+function run(cmd, args, opts = {}) {
+  say(dim(`$ ${cmd} ${args.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a)).join(" ")}`));
+  if (dry) return "";
+  const r = spawnSync(cmd, args, { cwd: root, stdio: opts.capture ? ["inherit", "pipe", "inherit"] : "inherit", encoding: "utf8", env: opts.env ?? process.env });
+  if (r.status !== 0) fail(`${cmd} ${args[0] ?? ""} failed${r.status === null ? "" : ` (exit ${r.status})`}`);
+  return r.stdout ?? "";
+}
+
+const step = (n, total, text) => say(`\n${blue(`[${n}/${total}]`)} ${bold(text)}`);
+
+const TYPES = { ".AppImage": "application/octet-stream", ".deb": "application/vnd.debian.binary-package", ".sig": "text/plain", ".json": "application/json", ".mp4": "video/mp4" };
+const typeOf = (f) => TYPES[Object.keys(TYPES).find((ext) => f.endsWith(ext))] ?? "application/octet-stream";
+
+function put(key, file, cacheControl) {
+  run("npx", [...WRANGLER, "r2", "object", "put", `${config.bucket}/${key}`, "--file", file, "--remote", "--content-type", typeOf(file), "--cache-control", cacheControl]);
+}
+
+/** Write `version` into every file that names the app's version. */
+function setVersion(version) {
+  const edit = (file, re) => {
+    const p = at(file);
+    const before = fs.readFileSync(p, "utf8");
+    if (!re.test(before)) fail(`couldn't find the version in ${file}`);
+    const after = before.replace(re, (_m, a, _v, b) => `${a}${version}${b}`);
+    say(dim(`  ${file} → ${version}`));
+    if (!dry) fs.writeFileSync(p, after);
+  };
+  edit("src-tauri/tauri.conf.json", /("version":\s*")([^"]+)(")/);
+  edit("src-tauri/Cargo.toml", /^(version\s*=\s*")([^"]+)(")/m);
+  // package.json and package-lock.json together.
+  run("npm", ["version", version, "--no-git-tag-version", "--allow-same-version"], { capture: true });
+}
+
+const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+
+// ---------------------------------------------------------------- main
+
+const live = await published();
+dashboard(live);
+if (argv[0] === "status") process.exit(0);
+if (dry) say(blue("Dry run: nothing is changed, built or uploaded.\n"));
+
+if (!downloads) fail("set downloads in scripts/publish.config.json first (the address installed copies update from)");
+if (!/^https:\/\//.test(downloads)) fail(`downloads must start with https:// (it's ${downloads})`);
+if (live?.error && !(await yes(`Couldn't read the published latest.json (${live.error}). Carry on anyway?`))) fail("stopped");
+const liveVersion = live && !live.error ? live.version : null;
+if (!tty && !flag("yes") && !dry) fail("not in a terminal: pass --version and --yes");
+
+// Which version, and whether it's new (bump + changelog) or a finish.
+const current = checkoutVersion();
+const inChangelog = (v) => parseChangelog(changelog()).some((r) => r.version === v);
+const notPublished = (v) => !liveVersion || compareVersions(v, liveVersion) > 0;
+const options = [];
+if (inChangelog(current) && notPublished(current))
+  options.push({ label: `Finish publishing ${current}`, detail: "it's in the changelog but not published", version: current, fresh: false });
+
+let pending = unreleased(changelog());
+if (!pending.length && !options.length && tty) {
+  if (await yes("Nothing under Unreleased in CHANGELOG.md. Open it in your editor now?")) {
+    const editor = process.env.VISUAL || process.env.EDITOR || "nano";
+    spawnSync(editor, [at("CHANGELOG.md")], { stdio: "inherit", shell: true });
+    pending = unreleased(changelog());
+    say(pending.length ? green(`\n${pending.length} change(s) under Unreleased.`) : "");
+  }
+}
+if (pending.length) {
+  const base = liveVersion && compareVersions(liveVersion, current) > 0 ? liveVersion : current;
+  const first = !liveVersion && !inChangelog(current) && !tags().includes(`v${current}`);
+  if (first) options.push({ label: current, detail: "this checkout's version, for the first release", version: current, fresh: true });
+  options.push(
+    { label: bump(base, "patch"), detail: "patch: fixes only", version: bump(base, "patch"), fresh: true },
+    { label: bump(base, "minor"), detail: "minor: something new", version: bump(base, "minor"), fresh: true },
+    { label: bump(base, "major"), detail: "major: changes that break what people rely on", version: bump(base, "major"), fresh: true },
+  );
+}
+if (!options.length) fail("nothing to publish: add the changes to CHANGELOG.md under ## Unreleased");
+
+let target;
+const asked = opt("version");
+if (asked) {
+  const v = { this: current, patch: bump(current, "patch"), minor: bump(current, "minor"), major: bump(current, "major") }[asked] ?? asked;
+  target = options.find((o) => o.version === v) ?? fail(`can't publish ${v} now (the choices are ${options.map((o) => o.version).join(", ")})`);
+} else if (tty) target = await choose("Which version?", options);
+else target = options[0];
+const v = target.version;
+if (liveVersion && compareVersions(v, liveVersion) <= 0) fail(`${v} isn't newer than the published ${liveVersion}: installed copies would never take it`);
+
+// Which steps.
+const isBuilt = built().includes(v) && !target.fresh;
+const video = config.video?.file ? path.resolve(root, config.video.file) : "";
+const videoKey = `media/${config.video?.name || "advert.mp4"}`;
+const videoChanged = video && fs.existsSync(video) && record().media?.[videoKey] !== sha256(video);
+const site = config.site?.dir ? path.resolve(root, config.site.dir) : "";
+const steps = [
+  ...(target.fresh ? [{ id: "version", label: `Set the version to ${v} and date the changelog`, on: true, locked: true }] : []),
+  { id: "build", label: isBuilt ? `Build ${v} again` : `Build and sign ${v}`, detail: isBuilt ? "it's built already, in release/" : "a few minutes", on: !isBuilt, locked: !isBuilt },
+  { id: "upload", label: "Upload the packages, then latest.json", detail: `to ${config.bucket}, served at ${downloads}`, on: true },
+  ...(video
+    ? [{ id: "video", label: `Upload the advert (${path.basename(video)})`, detail: !fs.existsSync(video) ? "the file isn't there" : videoChanged ? "it changed" : "unchanged since the last upload", on: !!videoChanged, locked: !fs.existsSync(video) }]
+    : []),
+  ...(site ? [{ id: "site", label: "Deploy the website", detail: `${path.relative(root, site)} to Pages project ${config.site.project}`, on: fs.existsSync(site) }] : []),
+  { id: "commit", label: `Commit and tag v${v}`, detail: "on this computer; nothing is pushed", on: target.fresh || !tags().includes(`v${v}`) },
+];
+say();
+if (tty && !flag("yes")) await tick(`Publishing Simplesaurus ${v}:`, steps);
+const doing = steps.filter((s) => s.on);
+const does = (id) => doing.some((s) => s.id === id);
+
+const notes = target.fresh ? pending.map((i) => `- ${i}`).join("\n") : notesFor(changelog(), v);
+say(bold("\nRelease notes (shown in the update notice):"));
+say(notes.split("\n").map((l) => `  ${l}`).join("\n"));
+if (!(await yes(`\n${doing.length} step(s) for ${v}. Go?`)) && !dry) fail("stopped");
+
+// Wrangler signed in, before the build's minutes go by.
+if (doing.some((s) => ["upload", "video", "site"].includes(s.id))) {
+  say(dim("\nChecking wrangler is signed in…"));
+  if (!dry) {
+    const who = spawnSync("npx", [...WRANGLER, "whoami"], { cwd: root, encoding: "utf8" });
+    if (who.status !== 0 || /not authenticated/i.test(who.stdout + who.stderr)) fail("wrangler isn't signed in: run `npx wrangler login` once, then again");
+  }
+}
+
+let n = 0;
+const total = doing.length;
+
+if (does("version")) {
+  step(++n, total, `Version ${v}`);
+  setVersion(v);
+  const today = new Date().toISOString().slice(0, 10);
+  if (!dry) fs.writeFileSync(at("CHANGELOG.md"), release(changelog(), v, today));
+  say(dim(`  CHANGELOG.md: Unreleased → ${v} (${today})`));
+}
+
+if (does("build")) {
+  step(++n, total, `Build and sign ${v}`);
+  run("node", ["scripts/release.mjs", "--notes", notes, ...(built().includes(v) ? ["--again"] : [])], {
+    env: { ...process.env, SIMPLESAURUS_UPDATE_URL: latestUrl },
+  });
+}
+
+if (does("upload")) {
+  step(++n, total, "Upload");
+  const dir = at("release", v);
+  const manifestFile = path.join(dir, "latest.json");
+  if (!dry && !fs.existsSync(manifestFile)) fail(`release/${v}/latest.json isn't there: build it first`);
+  const manifest = dry && !fs.existsSync(manifestFile) ? { version: v, platforms: {} } : JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+  if (manifest.version !== v) fail(`release/${v}/latest.json is for ${manifest.version}`);
+  if (dry && !fs.existsSync(manifestFile)) say(dim(`  (not built yet, so the packages latest.json will name aren't listed)`));
+  // Every package latest.json names must be where it says, beside it.
+  const files = new Set();
+  for (const p of Object.values(manifest.platforms)) {
+    if (!p.url.startsWith(`${downloads}/`)) fail(`latest.json points to ${p.url}, not ${downloads}: it was built for another address (build it again)`);
+    files.add(decodeURIComponent(p.url.slice(downloads.length + 1)));
+  }
+  for (const f of files) {
+    for (const name of [f, `${f}.sig`]) {
+      const local = path.join(dir, name);
+      if (!dry && !fs.existsSync(local)) fail(`${name} isn't in release/${v}`);
+      // The names carry the version, so they never change once up.
+      put(name, local, "public, max-age=31536000, immutable");
+    }
+  }
+  // Last, and short-lived, so copies see a new release within minutes.
+  put("latest.json", manifestFile, "public, max-age=300");
+  if (!dry) {
+    const back = await published();
+    if (back?.version !== v) fail(`uploaded, but ${latestUrl} still says ${back?.version ?? back?.error ?? "nothing"}`);
+    say(green(`  ${latestUrl} says ${v}.`));
+    const r = record();
+    r.versions[v] = { published: new Date().toISOString(), files: [...files] };
+    saveRecord(r);
+  }
+}
+
+if (does("video")) {
+  step(++n, total, "Advert video");
+  put(videoKey, video, "public, max-age=86400");
+  const r = record();
+  r.media = { ...r.media, [videoKey]: sha256(video) };
+  saveRecord(r);
+  say(dim(`  ${downloads}/${videoKey}`));
+}
+
+if (does("site")) {
+  step(++n, total, "Website");
+  run("npx", [...WRANGLER, "pages", "deploy", site, "--project-name", config.site.project, "--branch", "main", "--commit-dirty=true"]);
+}
+
+if (does("commit")) {
+  step(++n, total, `Commit and tag v${v}`);
+  const changed = ["CHANGELOG.md", "package.json", "package-lock.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"].filter(
+    (f) => dry || execFileSync("git", ["status", "--porcelain", "--", f], { cwd: root, encoding: "utf8" }).trim(),
+  );
+  if (changed.length) {
+    run("git", ["add", "--", ...changed]);
+    run("git", ["commit", "-m", `Simplesaurus ${v}.\n\n${notes}`]);
+  }
+  if (!tags().includes(`v${v}`)) run("git", ["tag", "-a", `v${v}`, "-m", `Simplesaurus ${v}`]);
+}
+
+say(green(bold(`\n${dry ? "Dry run done" : `Simplesaurus ${v} is out`}.`)));
+if (!dry && does("upload")) say(`Installed copies see it at their next daily check, or with Settings → Updates → Check now.`);

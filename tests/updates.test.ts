@@ -33,6 +33,13 @@ describe("checking for updates after launching", () => {
     expect(calls).toEqual([]);
   });
 
+  it("lists the first few of the new version's notes", async () => {
+    answer(true, { version: "0.2.0", notes: "- One.\n- Two `x`.\n- Three.\n- Four.\n- Five." });
+    await checkAfterLaunch();
+    const items = [...document.querySelectorAll(".update-notes li")].map((li) => li.textContent);
+    expect(items).toEqual(["One.", "Two x.", "Three.", "and 2 more"]);
+  });
+
   it("never asks when it's switched off, or the copy has no update address", async () => {
     answer(true, { version: "0.2.0", notes: null });
     settings.autoUpdate = false;

@@ -2266,6 +2266,17 @@ body.has-overlay .trash-bin { display: none; }
 .update-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .update-version { display: flex; align-items: center; gap: 12px; }
 .update-version .update-status { margin: 0; }
+.update-notes { margin: -4px 0 10px; padding-left: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+
+/* Settings → What's new (whats-new.ts): each version's changes. */
+.changelog-version { padding: 16px 0; border-top: 1px solid var(--border); }
+.changelog-version:first-child { border-top: none; }
+.changelog-head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 500; }
+.changelog-this { padding: 2px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; font-weight: 500; }
+.changelog-date { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+.changelog-version ul { margin: 8px 0 0; padding-left: 20px; font-size: 13.5px; line-height: 1.5; max-width: 620px; }
+.changelog-version li + li { margin-top: 4px; }
+.changelog-version code { font-family: var(--font-mono); font-size: 0.9em; padding: 0 3px; border-radius: 4px; background: var(--surface-2); }
 
 /* ------------------------------------------------------------- maths */
 

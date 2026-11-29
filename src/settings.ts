@@ -2,7 +2,7 @@
 
 import { inOrder } from "./in-order";
 import { moveAttachmentFlags, movedKeys } from "./doc-moves";
-import { confirm, el, onPress, openOverlay, toast } from "./ui";
+import { confirm, el, onPress, openOverlay, placeholder, toast } from "./ui";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
@@ -399,15 +399,28 @@ function reportButton(): HTMLElement {
   return b;
 }
 
+/** Settings → What's new: each version's changes (whats-new.ts, loaded
+ *  once the section is shown). */
+function whatsNewBox(): HTMLElement {
+  const box = el("div");
+  box.append(placeholder("changelog-placeholder", [30, 90, 75, 0, 30, 85]));
+  void Promise.all([import("./whats-new"), updateStatus().catch(() => ({ version: "" }))]).then(([w, s]) => box.replaceChildren(w.whatsNewList(s.version)));
+  return box;
+}
+
 /** Settings → Updates: the version, Check now, and checking by itself. A copy
- *  built without an update address says it doesn't update itself. */
-function updatesBox(): HTMLElement {
+ *  built without an update address says it doesn't update itself.
+ *  `whatsNew` shows Settings → What's new. */
+function updatesBox(whatsNew: () => void): HTMLElement {
   const box = el("div");
   const status = el("p", "setting-detail update-status");
   const check = el("button", "secondary", "Check now");
   const version = el("div", "update-version");
   version.append(status, check);
-  box.append(row("Version", null, version));
+  const see = el("button", "text-button", "See what's new");
+  see.addEventListener("click", whatsNew);
+  const whatsNewRow = row("What's new", "The changes in each version.", see);
+  box.append(row("Version", null, version), whatsNewRow);
   status.textContent = "…";
   void updateStatus().then((s) => {
     if (!s.enabled) {
@@ -416,7 +429,7 @@ function updatesBox(): HTMLElement {
       return;
     }
     status.textContent = s.version;
-    box.append(row("Check for updates by itself", "Once a day, after Simplesaurus opens. It asks before installing anything.", toggle("autoUpdate")));
+    box.insertBefore(row("Check for updates by itself", "Once a day, after Simplesaurus opens. It asks before installing anything.", toggle("autoUpdate")), whatsNewRow);
     onPress(check, async () => {
       status.textContent = `${s.version}: checking…`;
       try {
@@ -688,7 +701,13 @@ function buildSettings(section?: string) {
       id: "updates",
       name: "Updates",
       intro: "New versions of Simplesaurus, downloaded and installed from here.",
-      rows: () => [updatesBox()],
+      rows: () => [updatesBox(() => show("whats-new"))],
+    },
+    {
+      id: "whats-new",
+      name: "What's new",
+      intro: "The changes in each version of Simplesaurus, newest first.",
+      rows: () => [whatsNewBox()],
     },
     {
       id: "help",

@@ -6,7 +6,43 @@ update address, and offer to download, install and restart. Settings →
 Updates has Check now. The code is in `src-tauri/src/updates.rs` and
 `src/updates.ts`.
 
-## Steps
+## Publishing (the usual way)
+
+```sh
+npm run publish-release              # pick the version, then build and upload it
+npm run publish-release -- status    # what's published, built and waiting
+npm run publish-release -- --dry-run # every step, without changing anything
+```
+
+`scripts/publish.mjs` shows the versions (this checkout's, the published
+`latest.json`'s, those built in `release/`, the git tags) and the changes
+under **Unreleased** in `CHANGELOG.md`, asks for the next version (patch,
+minor or major) and which steps to run, then: raises the version in every
+file that has it, dates the changelog, builds and signs (the steps below),
+uploads the packages to the R2 bucket and `latest.json` last, reads
+`latest.json` back from the live address, uploads the advert video if it
+changed, deploys the website, and commits and tags `vX.Y.Z` (never pushes).
+A run that stopped part way offers **Finish publishing** next time.
+
+- **The changelog.** Add a line under `## Unreleased` in `CHANGELOG.md`
+  for each change people will notice, as you make it. Publishing makes it
+  the version's section; those lines are the release's notes (the update
+  notice shows the first three) and Settings → What's new shows every
+  version's (`src/whats-new.ts`, from the copy built into the app).
+- **Settings** are in `scripts/publish.config.json`: `downloads` (the
+  bucket's custom domain; `latest.json` is served from there, so it is the
+  update address and never changes once a release is out), `bucket`,
+  `site` (`dir` and Pages `project`; `dir` empty for none) and `video`
+  (`file` empty for none). Uploads go through wrangler: `npx wrangler
+  login` once on this computer.
+- **Caching.** Packages carry the version in their names and are cached for
+  a year; `latest.json` for five minutes, so copies see a release within
+  minutes of it going up. Never upload different files under a published
+  version's names: build a new version.
+- `release/published.json` (not committed) records what was uploaded, and
+  the advert's hash, so an unchanged video isn't sent again.
+
+## Steps by hand
 
 1. Raise `"version"` in `src-tauri/tauri.conf.json` (and `package.json`,
    `src-tauri/Cargo.toml` to match). Copies only update to a higher version.

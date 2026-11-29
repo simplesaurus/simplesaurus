@@ -31,7 +31,7 @@ import "@milkdown/crepe/theme/common/diff.css";
 import "@milkdown/crepe/theme/frame.css";
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
-import { loadSettings } from "./settings";
+import { loadSettings, openSettings } from "./settings";
 import { renderHome, setNav } from "./home";
 import { installWindowFrame } from "./window";
 import { installFastPress, installSideScroll, nextPaint, placeholder } from "./ui";
@@ -81,11 +81,16 @@ else {
     .then(() => launchStep("home-drawn"))
     .then(app)
     .then((a) => (launchStep("editor-code", true), a.start()))
-    // Once launching is over: a newer version? (at most once a day) And
-    // Claude Code's diagram skill, kept up to date while it's on.
+    // Once launching is over: just updated? (What's new) A newer version?
+    // (at most once a day) And Claude Code's diagram skill, kept up to date
+    // while it's on.
     .then(() =>
       setTimeout(() => {
-        void import("./updates").then((u) => u.checkAfterLaunch());
+        void Promise.all([import("./updates"), import("./whats-new")]).then(async ([u, w]) => {
+          const s = await u.updateStatus().catch(() => null);
+          if (s) w.noticeAfterUpdate(s.version, () => void openSettings("whats-new"));
+          await u.checkAfterLaunch();
+        });
         void invoke("keep_diagram_skill").catch(() => {});
       }, 4000),
     );

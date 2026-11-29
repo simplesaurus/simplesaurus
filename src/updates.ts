@@ -62,7 +62,17 @@ export function showUpdateNotice(found: Found) {
   const go = el("button", "primary", "Update");
   const actions = el("div", "update-actions");
   actions.append(later, go);
-  box.append(text, actions);
+  box.append(text);
+  // What's new in it (the release's notes: CHANGELOG.md's lines for that
+  // version, scripts/publish.mjs), the first few.
+  const notes = (found.notes ?? "").split("\n").map((l) => l.replace(/^\s*[-*]\s+/, "").trim()).filter(Boolean);
+  if (notes.length) {
+    const ul = el("ul", "update-notes");
+    for (const n of notes.slice(0, 3)) ul.append(el("li", undefined, n.replace(/`/g, "")));
+    if (notes.length > 3) ul.append(el("li", undefined, `and ${notes.length - 3} more`));
+    box.append(ul);
+  }
+  box.append(actions);
   let installed = false;
   later.addEventListener("click", () => box.remove());
   go.addEventListener("click", async () => {
