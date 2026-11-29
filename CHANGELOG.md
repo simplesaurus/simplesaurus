@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+## 0.1.1 (2026-11-29)
+
 - Documents saved by Notepad and other Windows programs now show their title, not "# Title".
 - On Windows, opening a source beside a document no longer freezes Simplesaurus, updating no longer closes it without saving, and syncing and Local AI no longer open console windows.
 - On a Mac, opening a Markdown file with Simplesaurus from Finder opens it.
