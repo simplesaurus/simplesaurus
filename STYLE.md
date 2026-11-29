@@ -29,9 +29,10 @@ has a dark-mode value, so a token-only rule works in both themes.
 | `--hover` | Translucent overlay for hover on anything. |
 | `--border` | Dividers, input fields, cards. Not buttons. |
 | `--danger` | Destructive actions and errors only. |
-| `--suggest`, `--note-bg` | Suggestion and comment marks in the document. |
+| `--suggest`, `--suggest-del`, `--note-bg` | Suggestion and comment marks in the document; `--suggest` also says "good" (Connected, reads like human writing). A soft fill of one is `color-mix(in srgb, var(--suggest) 12%, transparent)`, never the light value written out: that fill doesn't change with the theme. |
 | `--logo`, `--lagoon` | The logo only (`ICON.logo`): its body and its flippers. |
 | `--agent` | An agent editing the open document: its cursor, badge and the highlight on what it just added. |
+| `--warning` | Something to look at again, not an error: a sentence that may need a source, a source not cited yet, a source that reads partly like AI writing. |
 
 Accent-coloured text means "selected" or "this is a link". Don't use it to make an
 ordinary button stand out.
@@ -172,3 +173,5 @@ Tables and code in a document are not bars: the page keeps scrolling there.
 - Look at it in WebKitGTK as well as Chromium: the app runs on WebKitGTK.
 - Keyboard: every control reachable by Tab, with the 2px `--accent` focus
   ring.
+- `npm test` checks what can be counted in `style.css` (`tests/style-rules.test.ts`):
+  the two dark blocks the same, and no token used that isn't defined.
