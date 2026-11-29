@@ -1,0 +1,16 @@
+name: An idea
+description: Something Simplesaurus could do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you're trying to do
+      description: The writing or the task this would help with, and what gets in the way now.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you imagine it working. Pictures and examples from other apps are welcome.

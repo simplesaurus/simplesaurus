@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A security problem
+    url: https://github.com/simplesaurus/simplesaurus/security/advisories/new
+    about: Report it privately, not as an issue.
+  - name: The Simplesaurus website
+    url: https://simplesaurus.app
+    about: The tour, the film and the download.

@@ -1,0 +1,43 @@
+name: A problem
+description: Something in Simplesaurus doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps, from opening the app. A small Markdown file that shows it helps most.
+      placeholder: |
+        1. Open a document
+        2. Press Cite
+        3. …
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From Settings → Updates.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: How you installed it
+      options:
+        - The .deb
+        - The AppImage
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: Ubuntu 26.04, GNOME, Wayland
