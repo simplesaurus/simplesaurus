@@ -9,13 +9,14 @@
 //   tables                                              Word tables
 //   footnotes (citations, notes)                        Word footnotes
 //   code and diagrams                                   monospaced text
-//   maths                                               its TeX, in Cambria Math
+//   maths                                               Word equations (word-maths.ts); its TeX where
+//                                                       a formula uses something that isn't known
+//   ==highlight==                                       highlighted; %%comments%% left out
 //   images from this computer                           embedded, fitted to the page
 
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfm } from "micromark-extension-gfm";
 import { gfmFromMarkdown } from "mdast-util-gfm";
-import { math } from "micromark-extension-math";
 import { mathFromMarkdown } from "mdast-util-math";
 import type { Nodes, Parents, PhrasingContent, RootContent, Root, ListItem, Table } from "mdast";
 import {
@@ -32,6 +33,8 @@ import {
   Paragraph,
   ShadingType,
   Table as WordTable,
+  TabStopType,
+  TableLayoutType,
   TableCell,
   TableRow,
   TextRun,
@@ -40,6 +43,8 @@ import {
   type ParagraphChild,
 } from "docx";
 import { fontById, type TextSettings } from "./text-settings";
+import { mathSyntax } from "./format/maths";
+import { wordMaths } from "./word-maths";
 
 /** An image's file, for embedding. */
 export type ImageFile = { bytes: Uint8Array };
@@ -99,7 +104,7 @@ export function imageInfo(b: Uint8Array): { type: ImageKind; width: number; heig
 
 // ------------------------------------------------------------- building
 
-type Style = Pick<IRunOptions, "bold" | "italics" | "strike" | "font" | "shading" | "superScript">;
+type Style = Pick<IRunOptions, "bold" | "italics" | "strike" | "font" | "shading" | "superScript" | "size">;
 
 interface Ctx {
   footnotes: Map<string, number>;
@@ -109,6 +114,8 @@ interface Ctx {
   textWidth: number;
   /** Ordered lists so far: each starts its own numbering. */
   lists: number;
+  /** The text's size, in points. */
+  size: number;
 }
 
 /** The plain text under `n`. */
@@ -120,10 +127,16 @@ function runs(nodes: PhrasingContent[], ctx: Ctx, style: Style = {}): ParagraphC
   const out: ParagraphChild[] = [];
   for (const n of nodes) {
     switch (n.type) {
-      case "text":
+      case "text": {
         // A line break inside a paragraph is a space, as Markdown reads it.
-        out.push(new TextRun({ text: n.value.replace(/\s*\n\s*/g, " "), ...style }));
+        // Obsidian's ==highlight== is one; its %%comments%% are the
+        // writer's own and are left out.
+        const text = n.value.replace(/\s*\n\s*/g, " ").replace(/%%[^%]*?%%/g, "");
+        text.split(/==(?=\S)([^=\n]*?\S)==/).forEach((part, i) => {
+          if (part) out.push(new TextRun({ text: part, ...style, ...(i % 2 ? { highlight: "yellow" as const } : {}) }));
+        });
         break;
+      }
       case "strong":
         out.push(...runs(n.children, ctx, { ...style, bold: true }));
         break;
@@ -156,7 +169,7 @@ function runs(nodes: PhrasingContent[], ctx: Ctx, style: Style = {}): ParagraphC
         break;
       }
       case "inlineMath":
-        out.push(new TextRun({ text: n.value, ...style, font: MATHS, italics: true }));
+        out.push(wordMaths(n.value) ?? new TextRun({ text: n.value, ...style, font: MATHS, italics: true }));
         break;
       case "html":
         if (/^<br\s*\/?>$/i.test(n.value.trim())) out.push(new TextRun({ text: "", break: 1 }));
@@ -184,13 +197,19 @@ function imageRun(img: ImageFile & NonNullable<ReturnType<typeof imageInfo>>, al
 function codeBlock(text: string, o: { font: string; italics?: boolean; center?: boolean } = { font: MONO }): Paragraph {
   const lines = text.replace(/\n+$/, "").split("\n");
   return new Paragraph({
-    keepLines: true,
+    // A drawing, or a short piece of code, stays on one page; a long
+    // listing carries on over the page (kept whole, it left most of a page
+    // blank before it).
+    keepLines: DIAGRAM.test(text) || lines.length < 12,
     alignment: o.center ? AlignmentType.CENTER : undefined,
     shading: o.center ? undefined : codeShade,
     spacing: { before: 120, after: 120, line: 240 },
     children: lines.map((line, i) => new TextRun({ text: line, font: o.font, size: 18, italics: o.italics, break: i ? 1 : 0 })),
   });
 }
+
+/** Box-drawing characters: a block of code that has them is a drawing. */
+const DIAGRAM = /[┌┐└┘│─╭╮╰╯├┤┬┴┼]/;
 
 function blocks(nodes: RootContent[], ctx: Ctx, quote = 0): (Paragraph | WordTable)[] {
   const out: (Paragraph | WordTable)[] = [];
@@ -214,14 +233,18 @@ function blocks(nodes: RootContent[], ctx: Ctx, quote = 0): (Paragraph | WordTab
       case "code":
         out.push(codeBlock(n.value));
         break;
-      case "math":
-        out.push(codeBlock(n.value, { font: MATHS, italics: true, center: true }));
+      case "math": {
+        const drawn = wordMaths(n.value);
+        out.push(drawn ? new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 120, after: 160 }, children: [drawn] }) : codeBlock(n.value, { font: MATHS, italics: true, center: true }));
         break;
+      }
       case "list":
         out.push(...list(n.children, n.ordered ? ctx.lists++ : null, n.start ?? 1, 0, ctx));
         break;
       case "table":
-        out.push(table(n, ctx));
+        // (And a little room under it: a table has no spacing of its own,
+        // and what follows would sit against its last rule.)
+        out.push(table(n, ctx), new Paragraph({ spacing: { before: 0, after: 0, line: 160 }, children: [] }));
         break;
       case "thematicBreak":
         out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "BBBBBB", space: 1 } }, children: [] }));
@@ -238,7 +261,8 @@ function blocks(nodes: RootContent[], ctx: Ctx, quote = 0): (Paragraph | WordTab
 function list(items: ListItem[], instance: number | null, start: number, level: number, ctx: Ctx): (Paragraph | WordTable)[] {
   const out: (Paragraph | WordTable)[] = [];
   for (const item of items) {
-    const box = item.checked === true ? "☑ " : item.checked === false ? "☐ " : "";
+    // A task: its box in place of the bullet, not after one.
+    const box = item.checked === true ? "☑\t" : item.checked === false ? "☐\t" : "";
     let first = true;
     for (const child of item.children) {
       if (child.type === "list") {
@@ -255,7 +279,11 @@ function list(items: ListItem[], instance: number | null, start: number, level: 
         first
           ? new Paragraph({
               children,
-              ...(instance === null ? { bullet: { level } } : { numbering: { reference: start === 1 ? "numbers" : `numbers-${start}`, level, instance } }),
+              ...(box
+                ? { indent: { left: 720 * (level + 1), hanging: 360 }, tabStops: [{ type: TabStopType.LEFT, position: 720 * (level + 1) }] }
+                : instance === null
+                  ? { bullet: { level } }
+                  : { numbering: { reference: start === 1 ? "numbers" : `numbers-${start}`, level, instance } }),
             })
           : // A list item's later paragraphs: under its first, not numbered again.
             new Paragraph({ children, indent: { left: 720 * (level + 1) } }),
@@ -266,20 +294,46 @@ function list(items: ListItem[], instance: number | null, start: number, level: 
   return out;
 }
 
+/** A table as a document sets one: rules between the rows and none between
+ *  the columns, a shaded heading row that repeats on each page, rows that
+ *  don't break across pages, and columns as wide as what they hold (even
+ *  columns made a column of long notes wrap while one of numbers stood
+ *  mostly empty). */
 function table(t: Table, ctx: Ctx): WordTable {
   const align = (a: string | null | undefined) => (a === "center" ? AlignmentType.CENTER : a === "right" ? AlignmentType.RIGHT : undefined);
+  const columns = Math.max(...t.children.map((r) => r.children.length), 1);
+  const cells = (c: number) => t.children.map((r) => textOf(r.children[c] ?? { type: "text", value: "" }));
+  // Each column's share of the width: its longest cell, within limits so
+  // that one long cell doesn't squeeze the others to nothing, and never
+  // less than its longest word, so that a heading isn't cut in two.
+  const word = Array.from({ length: columns }, (_, c) => Math.max(3, ...cells(c).flatMap((text, r) => text.split(/\s+/).map((w) => Math.ceil(w.length * (r === 0 ? 1.25 : 1))))) + 3);
+  const need = word.map((w, c) => Math.max(w, Math.min(45, Math.max(...cells(c).map((text) => text.length)) + 2)));
+  const total = need.reduce((a, b) => a + b, 0);
+  const widths = need.map((n) => Math.round((n / total) * ctx.textWidth * (TWIPS_PER_MM / PX_PER_MM)));
+  // A table with more columns than fit at the text's size is set smaller
+  // (to three quarters at most): about two characters to an em.
+  const fits = (ctx.textWidth * 0.75) / (ctx.size * 0.52);
+  const wordsWide = word.reduce((a, b) => a + b, 0);
+  const size = wordsWide > fits ? Math.round(ctx.size * Math.max(0.75, fits / wordsWide) * 2) : undefined;
+  const rule = { style: BorderStyle.SINGLE, size: 4, color: "C8CDD3" };
+  const none = { style: BorderStyle.NONE, size: 0, color: "auto" };
   return new WordTable({
     width: { size: 100, type: WidthType.PERCENTAGE },
+    columnWidths: widths,
+    layout: TableLayoutType.FIXED,
+    borders: { top: rule, bottom: rule, insideHorizontal: rule, left: none, right: none, insideVertical: none },
     rows: t.children.map(
       (row, r) =>
         new TableRow({
           tableHeader: r === 0,
+          cantSplit: true,
           children: row.children.map(
             (cell, c) =>
               new TableCell({
-                shading: r === 0 ? { type: ShadingType.CLEAR, color: "auto", fill: "F3F4F6" } : undefined,
-                margins: { top: 60, bottom: 60, left: 100, right: 100 },
-                children: [new Paragraph({ alignment: align(t.align?.[c] ?? null), children: runs(cell.children, ctx, r === 0 ? { bold: true } : {}) })],
+                width: { size: widths[c], type: WidthType.DXA },
+                shading: r === 0 ? { type: ShadingType.CLEAR, color: "auto", fill: "EEF1F4" } : undefined,
+                margins: { top: 50, bottom: 50, left: 90, right: 90 },
+                children: [new Paragraph({ alignment: align(t.align?.[c] ?? null), spacing: { before: 0, after: 0 }, children: runs(cell.children, ctx, { ...(r === 0 ? { bold: true } : {}), ...(size ? { size } : {}) }) })],
               }),
           ),
         }),
@@ -314,7 +368,9 @@ const numbering = (start: number) => ({
 
 /** `markdown` as a Word file. */
 export async function markdownToWord(markdown: string, o: WordOptions): Promise<Uint8Array> {
-  const root = fromMarkdown(markdown, { extensions: [gfm(), math()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()] });
+  // (The app's own reading of maths, not the plain extension's: a price
+  // such as "$5 and $10" is text, by the dollar rule in format/maths.ts.)
+  const root = fromMarkdown(markdown, { extensions: [gfm(), mathSyntax()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()] });
   // Footnotes, numbered in the order they're first referred to.
   const definitions = new Map<string, RootContent[]>();
   const footnotes = new Map<string, number>();
@@ -335,7 +391,7 @@ export async function markdownToWord(markdown: string, o: WordOptions): Promise<
   const [top, bottom, left, right] = (o.text?.margin ? [o.text.margin, o.text.margin, o.text.margin, o.text.margin] : (o.margins ?? [WORD_TEXT.margin, WORD_TEXT.margin, WORD_TEXT.margin, WORD_TEXT.margin])).map((mm) => Math.round(mm * TWIPS_PER_MM));
   // Headings keep their size beside the text: 18, 15, 13 and 11 pt at 11 pt.
   const heading = (pt: number) => Math.round(pt * (size / WORD_TEXT.size) * 2);
-  const ctx: Ctx = { footnotes, definitions, images, textWidth: (o.paper.width * TWIPS_PER_MM - left - right) / TWIPS_PER_MM * PX_PER_MM, lists: 0 };
+  const ctx: Ctx = { footnotes, definitions, images, textWidth: (o.paper.width * TWIPS_PER_MM - left - right) / TWIPS_PER_MM * PX_PER_MM, lists: 0, size };
   const body = blocks(root.children, ctx);
   const notes: Record<number, { children: Paragraph[] }> = {};
   for (const [id, n] of footnotes) {

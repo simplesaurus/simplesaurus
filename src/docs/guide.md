@@ -516,7 +516,7 @@ The layout button in the top bar sets the document's layout. The file stores it 
 | Simplesaurus Markdown | The file as Simplesaurus saves it, with notes, suggestions and diagram sources. |
 | HTML | A standalone web page in one file, with styles, made from the clean Markdown. It keeps the style's opening: a title block or coloured banner, with the details line under it. |
 | PDF | The pages as previewed. On Linux, **Download PDF** saves them to a file you choose, at the document's paper size. On other systems it opens the print dialog. **Print…** opens the print dialog, for a printer or its Save as PDF. |
-| Word | A `.docx` to edit in Word, Google Docs or Pages: headings, lists, tables, images, citations as footnotes, and diagrams in Courier New. **Paper** sets the page size; **Style** and **Text** set its font, size, line spacing and margins. Maths goes in as its TeX. `simplesaurus export <doc> --format docx --out <file>` makes the same file. |
+| Word | A `.docx` to edit in Word, Google Docs or Pages: headings, lists, tables, images, citations as footnotes, diagrams in Courier New, and maths as Word equations you can edit (a formula with something Word's equations can't be made from here, such as a matrix, is shown as its TeX). **Paper** sets the page size; **Style** and **Text** set its font, size, line spacing and margins. Maths goes in as its TeX. `simplesaurus export <doc> --format docx --out <file>` makes the same file. |
 
 Markdown settings (at the top of Settings when Markdown is chosen). **For** says where the Markdown is going and sets the tick boxes it needs; you can change any of them after, and **For** then says *Your own settings*. Only the tick boxes that would change this document are shown.
 

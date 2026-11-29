@@ -16,6 +16,7 @@ now, in the app's words (STYLE.md: Words).
 - Working together in an organisation's folder: opening a document first no longer puts an older text back over a colleague's, and a change where one person deleted a paragraph another edited is offered for resolving.
 - The simplesaurus command keeps a reference list whose entries are one line apart.
 - A long document says Opening… until it can be typed in.
+- Exports look better. PDF and HTML: task lists show their boxes, tables keep their column alignment and never cut a heading in two, diagrams' lines join, long code wraps instead of shrinking and carries on over the page, a figure stays in its own section, and ==highlight== is highlighted. Word: maths is real equations, prices are no longer taken for maths, and tables are lighter with columns sized to what they hold.
 - Simplesaurus says when version history couldn't keep a version, and when it can't watch your library's folder.
 
 ## 0.1.0 (2026-11-29)

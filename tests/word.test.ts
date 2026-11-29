@@ -61,7 +61,9 @@ describe("Word export", () => {
     expect(html).toContain('<a href="https://example.org">a link</a>');
     expect(html).toMatch(/<ul><li>One<ul><li>One point one<\/li><\/ul><\/li><li>Two<\/li><\/ul>/);
     expect(html).toMatch(/<ol><li>First<\/li><li>Second<\/li><\/ol>/);
-    expect(html).toContain("☑ Done");
+    // (Its box in place of a bullet, a tab before its words.)
+    expect(html).toMatch(/☑\s+Done/);
+    expect(html).not.toMatch(/<li>\s*☑/);
     expect(html).toMatch(/<table>.*Apples.*3.*<\/table>/s);
     expect(html).toContain("│ Hi │");
     expect(html).toContain("Smith, J. (2024).");

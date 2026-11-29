@@ -94,12 +94,27 @@ const BASE = `
   td code, th code { overflow-wrap: anywhere; }
   /* Nothing wider than the text: a long link or word breaks rather than run off the page. */
   body { overflow-wrap: break-word; }
-  th, td { overflow-wrap: anywhere; }
+  /* A cell's long word breaks only when the table has been made as small
+     as it may be and still doesn't fit ("tight", set by the page's script):
+     otherwise columns are as wide as their longest word, and a heading
+     such as "Quarter" is never cut in two. */
+  th, td { overflow-wrap: break-word; }
+  table.tight th, table.tight td { overflow-wrap: anywhere; }
   blockquote { margin: 0 0 var(--para-gap); }
   hr { border: 0; border-top: 1px solid var(--rule); margin: 1.4em 0; }
   table { width: 100%; border-collapse: collapse; margin: 0.4em 0 var(--para-gap); font-size: var(--table-size, 0.92em); line-height: 1.35; font-variant-numeric: tabular-nums; }
-  th, td { padding: 0.45em 0.6em; text-align: left; vertical-align: top; }
+  th, td { padding: 0.45em 0.6em; vertical-align: top; }
+  /* A column's alignment is the Markdown's (:--, :-:, --:); left without one. */
+  th:not([align]), td:not([align]) { text-align: left; }
   mark { background: #fff1a8; color: inherit; padding: 0 0.1em; }
+  /* A drawing in box characters: its lines close up so they join. */
+  pre.diagram { line-height: 1.2; }
+  /* A task list: a box in place of the bullet. */
+  li.task-list-item { list-style: none; }
+  /* Drawn, not a character: the box characters come out of whatever font
+     the reader's computer has for them, and look like it. */
+  .task-box { display: inline-block; position: relative; width: 0.82em; height: 0.82em; margin: 0 0.58em 0 -1.4em; vertical-align: -0.07em; border: 0.09em solid currentColor; border-radius: 0.14em; opacity: 0.85; }
+  .task-box.done::after { content: ""; position: absolute; left: 0.2em; top: 0; width: 0.22em; height: 0.46em; border: solid currentColor; border-width: 0 0.12em 0.12em 0; transform: rotate(45deg); }
   /* A figure's caption ("Figure 2. …"), right under its picture. */
   p.figure-caption { font-size: 0.88em; color: var(--muted); margin-top: -0.2em; }
   p.figure-caption > em:first-child { font-style: normal; font-weight: 600; color: var(--text); }
@@ -110,7 +125,7 @@ const BASE = `
   [data-footnote-backref] { display: none; }
   /* The rest of a paragraph split across pages: not a new paragraph. */
   p.continued { text-indent: 0 !important; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   /* References in author-date styles: alphabetical, hanging indent, no numbers. */
   .footnotes.author-date ol { list-style: none; padding-left: 0; }
   .footnotes.author-date li { padding-left: 2em; text-indent: -2em; }
@@ -252,7 +267,8 @@ export const PRESETS: Preset[] = [
   :root { --font: ${SERIF_BOOK}; --size: 11pt; --leading: 1.38; --text: #1a1a1a; --muted: #444; --link: #1a1a1a; --rule: #bbb; --code-bg: transparent; --para-gap: 0; --measure: 540px; }
   body { hyphens: auto; -webkit-hyphens: auto; }
   p, li { text-align: justify; }
-  .footnotes, .footnotes p, td, th, p.figure-caption { hyphens: manual; text-align: left; }
+  .footnotes, .footnotes p, td, th, p.figure-caption { hyphens: manual; }
+  .footnotes, .footnotes p, td:not([align]), th:not([align]), p.figure-caption { text-align: left; }
   /* The title page: the title a third of the way down, the subtitle or
      author under it in italic. */
   h1 { font-size: 24pt; font-weight: 400; line-height: 1.2; text-align: center; letter-spacing: 0.02em; margin: 0 0 0.8em; }
@@ -383,7 +399,7 @@ function textCss(preset: Preset, t: TextSettings): string {
 export function buildDocument(md: string, o: PrintOptions): string {
   const preset = PRESETS.find((p) => p.id === o.preset) ?? PRESETS[0];
   // Front matter (Properties) has no place on the page.
-  let body = sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm(), mathSyntax()], htmlExtensions: [gfmHtml(), mathHtml(o.maths ? (tex, display) => o.maths!.render(tex, display) : null)] }))
+  let body = polish(sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm(), mathSyntax()], htmlExtensions: [gfmHtml(), mathHtml(o.maths ? (tex, display) => o.maths!.render(tex, display) : null)] })))
     .replace(/<p>(?:&nbsp;|\u00a0)<\/p>/g, '<div class="page-break"></div>')
     // A figure's caption: the paragraph that starts "*Figure N.*".
     .replace(/<p><em>(Figure \d+\.)<\/em>/g, '<p class="figure-caption"><em>$1</em>')
@@ -443,6 +459,19 @@ export function sanitize(html: string): string {
   t.innerHTML = html;
   // Gone with what's in them.
   t.content.querySelectorAll("script, style, iframe, object, embed, template, noscript, frame, frameset, applet, set, animate").forEach((n) => n.remove());
+  // A task list's box: drawn as a character (the control itself goes below).
+  t.content.querySelectorAll('li input[type="checkbox"]').forEach((box) => {
+    const done = box.hasAttribute("checked");
+    const drawn = document.createElement("span");
+    drawn.className = done ? "task-box done" : "task-box";
+    // Named for a screen reader. (No hidden text inside it: a printed
+    // page showed it as a dot in the box.)
+    drawn.setAttribute("role", "img");
+    drawn.setAttribute("aria-label", done ? "Done" : "Not done");
+    // (Its item has no bullet: the box stands where the bullet would.)
+    box.closest("li")?.classList.add("task-list-item");
+    box.replaceWith(drawn);
+  });
   // Gone, keeping what's in them.
   t.content.querySelectorAll("link, meta, base, form, input, button, textarea, select").forEach((n) => n.replaceWith(...n.childNodes));
   t.content.querySelectorAll("*").forEach((n) => {
@@ -454,6 +483,44 @@ export function sanitize(html: string): string {
   });
   return t.innerHTML;
 }
+
+/** What Markdown's HTML doesn't say, for a page that reads well: a drawing
+ *  in box characters is marked as one (its lines are set to join, and it is
+ *  scaled whole, never wrapped); `==text==` is a highlight, as Obsidian
+ *  shows it; and Obsidian's `%%comments%%`, which are the writer's own, are
+ *  left out. Text in code is never touched. */
+export function polish(html: string): string {
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  for (const pre of t.content.querySelectorAll("pre")) if (DIAGRAM.test(pre.textContent ?? "")) pre.classList.add("diagram");
+  const walk = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (!(n.parentElement?.closest("pre, code, .katex, [role=math], math, script, style"))) texts.push(n as Text);
+  for (const text of texts) {
+    const value = text.data;
+    if (!value.includes("==") && !value.includes("%%")) continue;
+    const without = value.replace(/%%[^%]*?%%/g, "");
+    const parts = without.split(/==(?=\S)([^=\n]*?\S)==/);
+    if (parts.length === 1 && without === value) continue;
+    const out: Node[] = [];
+    parts.forEach((part, i) => {
+      if (!part) return;
+      if (i % 2) {
+        const mark = document.createElement("mark");
+        mark.textContent = part;
+        out.push(mark);
+      } else out.push(document.createTextNode(part));
+    });
+    text.replaceWith(...out);
+  }
+  // A paragraph that was only a comment.
+  // (Not one holding a no-break space: that is a page break.)
+  for (const p of t.content.querySelectorAll("p")) if (/^[ \t\n]*$/.test(p.textContent ?? "") && !p.children.length) p.remove();
+  return t.innerHTML;
+}
+
+/** Box-drawing characters: a block of code that has them is a drawing. */
+const DIAGRAM = /[┌┐└┘│─╭╮╰╯├┤┬┴┼]/;
 
 const ADDRESSES = new Set(["href", "src", "xlink:href", "action", "poster", "background", "cite", "data"]);
 
@@ -500,30 +567,55 @@ const PREVIEW = String.raw`
 })();
 `;
 
-/** A web page's wide blocks fit the text's width, as on a PDF's pages: a
- *  diagram is scaled down whole (its lines must not break); code shrinks a
- *  little, then wraps. Again when the window is resized. */
+/** Wide blocks made to fit the text's width (`root`: where to look).
+ *  - A drawing is scaled down whole: its lines must not break.
+ *  - Code shrinks a little (a listing set small because of one long line
+ *    can't be read), then its long lines wrap.
+ *  - A table shrinks its type, down to about three quarters; if it is
+ *    still too wide its cells may break words ("tight").
+ *  Used by the web page (again when the window is resized) and by the
+ *  paged document (once, at the column's width). */
+const FIT = String.raw`
+const plFit = (root) => {
+  for (const pre of root.querySelectorAll("pre")) {
+    pre.style.fontSize = pre.style.whiteSpace = pre.style.overflowWrap = "";
+    const cs = getComputedStyle(pre);
+    const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+    const base = parseFloat(cs.fontSize);
+    const diagram = pre.classList.contains("diagram");
+    const floor = base * (diagram ? 0.3 : 0.85);
+    let size = base;
+    for (let i = 0; i < 6 && pre.scrollWidth > pre.clientWidth + 1 && size > floor; i++) {
+      size = Math.max(floor, size * ((pre.clientWidth - pad) / (pre.scrollWidth - pad)) * 0.99);
+      pre.style.fontSize = size + "px";
+    }
+    if (pre.scrollWidth > pre.clientWidth + 1 && !diagram) {
+      pre.style.whiteSpace = "pre-wrap";
+      pre.style.overflowWrap = "anywhere";
+    }
+  }
+  for (const table of root.querySelectorAll("table")) {
+    table.style.fontSize = "";
+    table.classList.remove("tight");
+    const box = getComputedStyle(table.parentElement);
+    const room = table.parentElement.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight);
+    const base = parseFloat(getComputedStyle(table).fontSize);
+    const floor = base * 0.75;
+    let size = base;
+    for (let i = 0; i < 6 && table.offsetWidth > room + 1 && size > floor; i++) {
+      size = Math.max(floor, size * (room / table.offsetWidth) * 0.99);
+      table.style.fontSize = size + "px";
+    }
+    if (table.offsetWidth > room + 1) table.classList.add("tight");
+  }
+};`;
+
+/** A web page's wide blocks fit the text's width, as on a PDF's pages
+ *  (FIT). Again when the window is resized. */
 const WEB_FIT = String.raw`
 (() => {
-  const fit = () => {
-    for (const pre of document.querySelectorAll("pre")) {
-      pre.style.fontSize = pre.style.whiteSpace = pre.style.overflowWrap = "";
-      const cs = getComputedStyle(pre);
-      const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-      const base = parseFloat(cs.fontSize);
-      const diagram = /[┌┐└┘│─╭╮╰╯]/.test(pre.textContent);
-      const floor = base * (diagram ? 0.3 : 0.7);
-      let size = base;
-      for (let i = 0; i < 6 && pre.scrollWidth > pre.clientWidth + 1 && size > floor; i++) {
-        size = Math.max(floor, size * ((pre.clientWidth - pad) / (pre.scrollWidth - pad)) * 0.99);
-        pre.style.fontSize = size + "px";
-      }
-      if (pre.scrollWidth > pre.clientWidth + 1 && !diagram) {
-        pre.style.whiteSpace = "pre-wrap";
-        pre.style.overflowWrap = "anywhere";
-      }
-    }
-  };
+  ${FIT}
+  const fit = () => plFit(document);
   fit();
   let timer = 0;
   window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(fit, 100); });
@@ -614,25 +706,10 @@ const PAGINATE = String.raw`function plLayout() {
   const [mt, mb, mi, mo] = cfg.margins;
   ${SORT_REFERENCES}
 
-  // Wide preformatted blocks fit the text column: a diagram is scaled down
-  // whole (its lines must not break); code shrinks a little, then wraps.
-  // (The source is laid out at the column's width, the same on every page.)
-  for (const pre of src.querySelectorAll("pre")) {
-    const cs = getComputedStyle(pre);
-    const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-    const base = parseFloat(cs.fontSize);
-    const diagram = /[┌┐└┘│─╭╮╰╯]/.test(pre.textContent);
-    const floor = base * (diagram ? 0.3 : 0.7);
-    let size = base;
-    for (let i = 0; i < 6 && pre.scrollWidth > pre.clientWidth + 1 && size > floor; i++) {
-      size = Math.max(floor, size * ((pre.clientWidth - pad) / (pre.scrollWidth - pad)) * 0.99);
-      pre.style.fontSize = size + "px";
-    }
-    if (pre.scrollWidth > pre.clientWidth + 1 && !diagram) {
-      pre.style.whiteSpace = "pre-wrap";
-      pre.style.overflowWrap = "anywhere";
-    }
-  }
+  // Wide drawings, code and tables fit the text column (FIT). (The source
+  // is laid out at the column's width, the same on every page.)
+  ${FIT}
+  plFit(src);
 
   // A figure (an image or a diagram) and its caption are one block.
   for (const cap of [...src.querySelectorAll(":scope > p.figure-caption")]) {
@@ -767,17 +844,20 @@ const PAGINATE = String.raw`function plLayout() {
     if (el.tagName === "PRE") {
       const lines = el.textContent.replace(/\n$/, "").split("\n");
       if (lines.length < 4) return el;
-      // A diagram or code block that fits on a page of its own moves there whole.
+      // A drawing that fits on a page of its own moves there whole, and so
+      // does a short piece of code. A longer listing carries on over the
+      // page: moved whole, it left most of a page blank before it.
       body.append(el);
       const tooTall = el.offsetHeight > body.clientHeight;
       el.remove();
-      if (!tooTall && body.children.length) return el;
+      const whole = el.classList.contains("diagram") || lines.length < 12;
+      if (!tooTall && body.children.length && whole) return el;
       const make = (ls) => { const p = el.cloneNode(false); const c = document.createElement("code"); c.textContent = ls.join("\n"); p.append(c); return p; };
       const head = make([]);
       body.append(head);
       let k = 0;
       while (k < lines.length) { head.firstChild.textContent = lines.slice(0, k + 1).join("\n"); if (over()) break; k++; }
-      if (k < 2 || lines.length - k < 2) { head.remove(); return el; }
+      if (k < 3 || lines.length - k < 3) { head.remove(); return el; }
       head.firstChild.textContent = lines.slice(0, k).join("\n");
       return make(lines.slice(k));
     }
@@ -836,12 +916,18 @@ const PAGINATE = String.raw`function plLayout() {
     const el = queue.shift();
     if (el.classList.contains("page-break")) { if (body.children.length) newPage(); continue; }
     if (el.tagName === "H2") section = el.textContent.trim();
+    // (The reference list is a section too, headed inside its own block.)
+    if (el.matches("section.footnotes:not(.continued)")) section = el.querySelector(":scope > h2")?.textContent.trim() || section;
     // A chapter starts a new page (and its first page has no running head).
     if (cfg.chapters && el.tagName === "H2") {
       if (body.children.length) newPage();
       body.parentElement.classList.add("chapter-page");
       body.parentElement._parts.sec = section;
     }
+    // A picture waiting for the next page doesn't wait past the start of
+    // the next section: it would turn up under another heading, in the
+    // middle of that section's text or table. The page ends here instead.
+    while (waiting.length && (el.tagName === "H1" || el.tagName === "H2")) newPage();
     // The references start a new page in styles that want it.
     if (cfg.refsNewPage && el === refsFirst && body.children.length) newPage();
     body.append(el);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { PRESETS, buildDocument } from "../src/print";
+import { PRESETS, buildDocument, polish } from "../src/print";
 
 const md = "# Title\n\n**Date:** 2026-11-17\n\nText (Smith, 2024)[^s] and more[^a].\n\n```text\n┌───┐\n│ A │\n└───┘\n```\n\n*Figure 1.* A box.\n\n[^s]: Smith, J. (2024). *Zeta*.\n\n[^a]: Adams, B. (2020). *Alpha*.\n";
 
@@ -35,6 +35,41 @@ describe("a PDF's running head and foot", () => {
       const html = buildDocument(md, { title: "Title", preset: p.id, paper: { name: "A4", width: 210, height: 297 }, authorDate: true });
       for (const code of scripts(html)) expect(() => new Function(code)).not.toThrow();
     }
+  });
+});
+
+describe("what an exported page shows", () => {
+  const page = (md: string) => buildDocument(md, { title: "T", preset: "simplesaurus", paper: null, authorDate: true });
+
+  it("a task list's boxes, ticked or not (the checkbox control itself is never kept)", () => {
+    const html = page("# T\n\n- [ ] To do\n- [x] Done\n");
+    expect(html).not.toContain("<input");
+    // (No bullet beside the box.)
+    expect(html.match(/<li class="task-list-item">/g)).toHaveLength(2);
+    expect(html).toMatch(/<span class="task-box" role="img" aria-label="Not done"><\/span>\s*To do/);
+    expect(html).toMatch(/<span class="task-box done" role="img" aria-label="Done"><\/span>\s*Done/);
+  });
+
+  it("a table's columns aligned as the Markdown says", () => {
+    const html = page("# T\n\n| A | B |\n| --- | ---: |\n| x | 1 |\n");
+    expect(html).toContain('<td align="right">1</td>');
+    // Left only where the Markdown gives no alignment.
+    expect(html).toContain("th:not([align]), td:not([align]) { text-align: left; }");
+    expect(html).not.toMatch(/th, td \{[^}]*text-align: left/);
+  });
+
+  it("==highlight== as a highlight, and none of the writer's %%comments%%", () => {
+    const html = polish("<p>Some ==marked words== here.%% private %% And <code>==code==</code> and 2 == 2 stay.</p><p>%%only a comment%%</p>");
+    expect(html).toBe("<p>Some <mark>marked words</mark> here. And <code>==code==</code> and 2 == 2 stay.</p>");
+  });
+
+  it("a drawing in box characters marked as one, and code left as code", () => {
+    const html = polish("<pre><code>┌───┐\n│ A │\n└───┘</code></pre><pre><code>x = 1</code></pre>");
+    expect(html).toBe('<pre class="diagram"><code>┌───┐\n│ A │\n└───┘</code></pre><pre><code>x = 1</code></pre>');
+  });
+
+  it("keeps a page break (a paragraph holding a no-break space)", () => {
+    expect(page("# T\n\nOne.\n\n&nbsp;\n\nTwo.\n")).toContain('<div class="page-break"></div>');
   });
 });
 
