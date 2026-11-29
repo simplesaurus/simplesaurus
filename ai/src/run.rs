@@ -32,6 +32,9 @@ pub struct LocalAi {
     loading: Mutex<()>,
     /// The newest text-prediction request: older ones give up.
     pub latest_completion: AtomicU64,
+    /// Requests being answered now (`serve` counts them, an unload among
+    /// them): while another is, there is still work to do.
+    pub in_flight: std::sync::atomic::AtomicUsize,
 }
 
 impl LocalAi {
@@ -44,11 +47,15 @@ impl LocalAi {
         model(self, id).map(|_| ())
     }
 
-    /// Free a model's memory. Whether any model is still loaded.
+    /// Free a model's memory. Whether there is anything left to stay for:
+    /// a model still loaded, or another request being answered. (A model
+    /// is "loaded" only once it has been read, which takes seconds: an
+    /// unload for another model arriving meanwhile used to find nothing
+    /// loaded and end the program under the request that was loading.)
     pub fn unload(&self, id: &str) -> bool {
         let mut l = lock(&self.loaded);
         l.remove(id);
-        !l.is_empty()
+        !l.is_empty() || self.in_flight.load(Ordering::SeqCst) > 1
     }
 }
 

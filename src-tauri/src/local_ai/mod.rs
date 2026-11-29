@@ -41,6 +41,9 @@ pub struct LocalAi {
     next: AtomicU64,
 }
 
+/// How long a download may send nothing before it counts as stopped.
+const STALLED: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Where the helper is: $SIMPLESAURUS_AI; next to the app (or in
 /// ../lib/simplesaurus, as the Linux packages install it); in a development
 /// build, where `npm run build:ai` leaves it.
@@ -190,7 +193,16 @@ async fn fetch(url: &str, to: &std::path::Path, size: u64, stop: &AtomicBool, mu
         std::fs::remove_file(&part).ok();
         have = 0;
     }
-    let client = reqwest::Client::builder().user_agent("Simplesaurus (local AI models)").build().map_err(|e| e.to_string())?;
+    // A connection that goes quiet (the lid closed, a changed network) is
+    // given up after a minute, which leaves the part downloaded to carry
+    // on from: without a limit the download sat at "downloading" for good,
+    // and could be neither paused nor started again.
+    let client = reqwest::Client::builder()
+        .user_agent("Simplesaurus (local AI models)")
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .read_timeout(STALLED)
+        .build()
+        .map_err(|e| e.to_string())?;
     let mut req = client.get(url);
     if have > 0 {
         req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));

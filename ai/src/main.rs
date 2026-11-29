@@ -94,13 +94,19 @@ fn serve() {
             state.latest_completion.fetch_max(id.as_u64().unwrap_or(0), Ordering::Relaxed);
         }
         let (state, out) = (state.clone(), out.clone());
-        std::thread::spawn(move || match answer(&state, &req) {
-            Ok(Some(v)) => send(&out, json!({ "id": id, "ok": v })),
-            Ok(None) => {
-                send(&out, json!({ "id": id, "ok": null }));
-                std::process::exit(0);
+        // Counted from before its thread starts until it has answered.
+        state.in_flight.fetch_add(1, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            let answered = answer(&state, &req);
+            state.in_flight.fetch_sub(1, Ordering::SeqCst);
+            match answered {
+                Ok(Some(v)) => send(&out, json!({ "id": id, "ok": v })),
+                Ok(None) => {
+                    send(&out, json!({ "id": id, "ok": null }));
+                    std::process::exit(0);
+                }
+                Err(e) => send(&out, json!({ "id": id, "err": e })),
             }
-            Err(e) => send(&out, json!({ "id": id, "err": e })),
         });
     }
 }
@@ -162,7 +168,12 @@ mod tests {
         let state = LocalAi::default();
         assert!(answer(&state, &json!({ "id": 1, "cmd": "guess" })).unwrap_err().contains("unknown command"));
         assert!(answer(&state, &json!({ "id": 1, "cmd": "complete" })).unwrap_err().contains("context"));
-        // Unloading the last model (none loaded): time to stop.
+        // An unload while another request is being answered (a model being
+        // read for it): not the time to stop.
+        state.in_flight.store(2, std::sync::atomic::Ordering::SeqCst);
+        assert!(answer(&state, &json!({ "id": 1, "cmd": "unload", "model": "qwen-0.5b" })).unwrap().is_some());
+        // Unloading the last model (none loaded, nothing else running): time to stop.
+        state.in_flight.store(1, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(answer(&state, &json!({ "id": 1, "cmd": "unload", "model": "qwen-0.5b" })).unwrap(), None);
     }
 }
