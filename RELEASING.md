@@ -24,6 +24,23 @@ Updates has Check now. The code is in `src-tauri/src/updates.rs` and
 3. Upload that folder's files to the same place as `latest.json`,
    **`latest.json` last**, so nobody is offered a file that isn't there yet.
 
+## Installing for the first time
+
+The release folder also has `install.sh` (from `scripts/install.sh`, with
+the address of `latest.json` filled in). Uploaded with the rest, it installs
+the newest version for someone who hasn't got Simplesaurus:
+
+```sh
+curl -fsSL https://example.org/simplesaurus/install.sh | sh
+```
+
+With apt (Debian, Ubuntu, Mint) it installs the .deb, asking for the
+password; elsewhere, or with `--appimage`, the AppImage goes in
+`~/Applications` with a menu entry and icon, and no password. `--uninstall`
+removes that AppImage. Either way the copy then updates itself. It refuses
+an address that isn't `https://`; `SIMPLESAURUS_LATEST` points it at another
+`latest.json`.
+
 The address must be `https://`; installed copies refuse anything else. A
 copy built without an address (`npm run tauri dev`, `tauri build` by hand,
 the dash launcher's build) never checks for updates, and Settings → Updates

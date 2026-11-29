@@ -75,6 +75,10 @@ for (const [dir, ext, kind] of [["appimage", ".AppImage", "appimage"], ["deb", "
 platforms[`linux-${arch}`] = platforms[`linux-${arch}-appimage`];
 const manifest = { version, notes: arg("notes") ?? "", pub_date: new Date().toISOString(), platforms };
 fs.writeFileSync(path.join(out, "latest.json"), JSON.stringify(manifest, null, 2) + "\n");
+// The install script (curl -fsSL <base>install.sh | sh), reading this latest.json.
+const install = fs.readFileSync(path.join(root, "scripts/install.sh"), "utf8").replace("@LATEST_URL@", url);
+fs.writeFileSync(path.join(out, "install.sh"), install, { mode: 0o755 });
 console.log(`\nrelease/${version}:`);
 for (const f of fs.readdirSync(out)) console.log(`  ${f}`);
 console.log(`\nUpload these to ${base} (latest.json last).`);
+console.log(`People without Simplesaurus install it with:\n  curl -fsSL ${base}install.sh | sh`);
