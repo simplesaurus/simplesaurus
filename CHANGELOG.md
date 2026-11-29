@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Decisions: when Claude plans software for you, it puts each big choice to you as a box of options, each with a diagram and what it would cost. Choose one, say why if you like, and Claude carries on from your choice; the others fold away and you can change your mind. A new Architecture plan template starts a plan this way.
 - Rest the pointer on a reference to a figure ("Figure 2") to see the figure and its caption, with Go to figure to scroll to it.
 
 ## 0.1.1 (2026-11-29)

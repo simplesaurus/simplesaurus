@@ -32,6 +32,7 @@ import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
+import { decide, decisionMarkdown, freeDecisionId, parseDecisions, parseOptionsText, reopen, type Decision } from "../src/decisions/format";
 import {
   TREE_SKIP, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
@@ -232,6 +233,22 @@ LONG DOCUMENTS
                                          claims stop listing it. Cite real claims
                                          instead.
 
+DECISIONS (a choice for the reader: two to four options, chosen in the app)
+  simplesaurus decision add <doc> --question "…" [--section "Heading"] [--file F]
+      Body from stdin or --file: a briefing (what the reader needs to know to
+      choose), then each option under a heading line "### Option: <title>",
+      "(recommended)" after the title of the one you recommend. Goes at the
+      end of the section (or the document); prints the decision's id.
+  simplesaurus decisions <doc> [--json]     List decisions: open or chosen, and why
+  simplesaurus decisions <doc> --wait [--id ID] [--timeout SECONDS]
+      Wait until the reader chooses (any open decision, or ID), then print
+      what they chose and why. Exit 3 if the time runs out first (default
+      600 seconds): run it again to keep waiting.
+  simplesaurus decide <doc> <id> <option> [--why "…"]
+                                         Choose an option (when the reader has
+                                         said which, in the conversation)
+  simplesaurus decision reopen <doc> <id>   Make a decision open again
+
 REVIEW (shown in the app as Google-Docs-style margin cards)
   simplesaurus note <doc> --on "exact text" --text "the note"
   simplesaurus suggest <doc> --replace "old text" --with "new text"
@@ -250,7 +267,7 @@ for (let i = 0; i < argv.length; i++) {
     const [k, v] = a.slice(2).split("=", 2);
     const next = argv[i + 1];
     if (v !== undefined) flags.set(k, v);
-    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate"].includes(k)) {
+    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait"].includes(k)) {
       flags.set(k, next);
       i++;
     } else flags.set(k, true);
@@ -838,6 +855,13 @@ function folderTree(root: string, maxDepth: number, hidden: boolean): string {
 }
 
 // ------------------------------------------------------------- commands
+
+/** A decision for an agent to read: open, or what was chosen and why. */
+function describeDecision(d: Decision): string {
+  const opts = d.options.map((o) => `    ${o.key}  ${o.title}${o.recommended ? " (recommended)" : ""}${o.key === d.chose ? "  ← chosen" : ""}`).join("\n");
+  const status = d.chose ? `chosen: ${d.chose}${d.why ? `, because: ${d.why}` : " (no reason given)"}` : "open";
+  return `${d.id}  ${d.question}\n  ${status}\n${opts}`;
+}
 
 const DIAGRAM_HELP = KINDS.map((k) => `${k.name} (${k.kind})\n  ${k.help}\n  Example:\n${k.example.split("\n").map((l) => "    " + l).join("\n")}`).join("\n\n");
 
@@ -1440,6 +1464,89 @@ async function main() {
       else if (flag("after")) next = suggestInsert(md, flag("after")!, flag("insert") ?? fail("--after needs --insert"));
       else fail('suggest needs --replace "old" --with "new", --delete "text", or --after "text" --insert "new"');
       return console.log(save(doc, next, md));
+    }
+
+    case "decision": {
+      const [what, ref, id] = rest;
+      const doc = resolveDoc(ref, true);
+      if (what === "add") {
+        const question = flag("question") ?? fail('decision add needs --question "…"');
+        const text = input();
+        const { briefing, options } = parseOptionsText(text);
+        if (options.length < 2) fail('a decision needs two to four options, each under a heading line "### Option: <title>"');
+        if (options.length > 4) fail("give four options at most: the reader has to weigh each one");
+        const md = fs.readFileSync(doc.file, "utf8");
+        const did = freeDecisionId(md);
+        let block: string;
+        try {
+          block = decisionMarkdown(did, question, briefing, options);
+        } catch (e) {
+          fail((e as Error).message);
+        }
+        const next = flag("section") ? writeSection(md, flag("section")!, block!, "append") : appendBlock(md, block!);
+        const saved = save(doc, next, md);
+        process.stderr.write(`Added decision ${did} with ${options.length} options to ${saved}${flag("section") ? ` in “${findHeading(md, flag("section")!).text}”` : ""}\n`);
+        return console.log(did);
+      }
+      if (what === "reopen" && id) {
+        const md = fs.readFileSync(doc.file, "utf8");
+        try {
+          return console.log(save(doc, reopen(md, id), md));
+        } catch (e) {
+          fail((e as Error).message);
+        }
+      }
+      return fail("decision add <doc> --question \"…\", or decision reopen <doc> <id>");
+    }
+
+    case "decisions": {
+      const doc = resolveDoc(rest[0], true);
+      const read = () => parseDecisions(fs.readFileSync(doc.file, "utf8"));
+      if (!has("wait")) {
+        const ds = read();
+        if (has("json")) return console.log(JSON.stringify(ds.map(({ start, end, intro, ...d }) => d), null, 2));
+        if (!ds.length) return console.log(`${doc.id} has no decisions.`);
+        for (const d of ds) console.log(describeDecision(d));
+        return;
+      }
+      // Waiting for the reader: the app writes the file when they choose.
+      const want = flag("id");
+      const before = new Map(read().map((d) => [d.id, d.chose]));
+      if (want && !before.has(want)) fail(`no decision “${want}” in ${doc.id}`);
+      const open = [...before].filter(([d, chose]) => (want ? d === want : chose === null)).map(([d]) => d);
+      if (!open.length) fail(want ? `decision ${want} isn't open: it's chosen already (decision reopen to open it again)` : `${doc.id} has no open decisions`);
+      const limit = Date.now() + Number(flag("timeout") ?? 600) * 1000;
+      while (Date.now() < limit) {
+        let now: Decision[] = [];
+        try {
+          now = read();
+        } catch {
+          /* mid-save: read it next time */
+        }
+        const done = now.filter((d) => open.includes(d.id) && d.chose !== null && d.chose !== before.get(d.id));
+        if (done.length) {
+          for (const d of done) console.log(describeDecision(d));
+          const left = now.filter((d) => d.chose === null).length;
+          if (left) console.log(`\n${left} decision${left === 1 ? " is" : "s are"} still open.`);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      process.stdout.write(`No choice yet (${open.join(", ")} still open). Run the same command again to keep waiting.\n`);
+      process.exit(3);
+    }
+
+    case "decide": {
+      const [ref, id, key] = rest;
+      const doc = resolveDoc(ref, true);
+      if (!id || !key) fail("decide <doc> <id> <option>, e.g. decide plan d1 b");
+      const md = fs.readFileSync(doc.file, "utf8");
+      try {
+        return console.log(save(doc, decide(md, id, key, flag("why") ?? ""), md));
+      } catch (e) {
+        fail((e as Error).message);
+      }
+      return;
     }
 
     case "archived":

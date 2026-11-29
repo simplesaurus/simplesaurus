@@ -1,6 +1,6 @@
 ---
 name: simplesaurus
-description: Simplesaurus is the user's Markdown document app; this skill makes documents, reports, notes and diagrams in it, which the user sees in the app's window as they are written. Use it whenever written work is meant for the user to read rather than for the codebase (a report, spike write-up, plan, summary, notes), when the user says Simplesaurus, when they want a box-drawing diagram (flowchart, state machine, sequence, tree, layers, timeline) in a document, when sources need citing in a document, and when they ask for feedback, notes or suggested edits on one of their Simplesaurus documents.
+description: Simplesaurus is the user's Markdown document app; this skill makes documents, reports, notes and diagrams in it, which the user sees in the app's window as they are written. Use it whenever written work is meant for the user to read rather than for the codebase (a report, spike write-up, plan, summary, notes), when the user says Simplesaurus, when they want software planned or an architecture designed (it puts the big choices to them as decisions with options), when they want a box-drawing diagram (flowchart, state machine, sequence, tree, layers, timeline) in a document, when sources need citing in a document, and when they ask for feedback, notes or suggested edits on one of their Simplesaurus documents.
 ---
 
 # Simplesaurus
@@ -29,6 +29,15 @@ Work in this order; each step has a test for done.
 6. **Check and show.** `simplesaurus check <id>` lists what keeps the document from being finished, including sentences that look like claims with no citation (numbers, “studies show”, superlatives, history). Those are rules, so some are wrong: cite each real claim (step 5), and record one that isn't a claim with `simplesaurus not-claim <id> "text from it"`. The rules miss claims that read like ordinary sentences, so once `check` is clean, get a second opinion with `simplesaurus claims <id>`: a model on this computer reads each uncited sentence the rules didn't flag and lists those it thinks need a source. Treat its list like the rules': cite the real claims, `not-claim` the rest. If it exits 2, the model isn't downloaded: skip it. Step 5's judgement still decides what needs a source. *Done when* `check` and `claims` print `OK`, `simplesaurus read <id>` reads well from top to bottom, and `simplesaurus open <id>` says it's on screen (if it says the app isn't running, tell the user where the document is).
 
 For a short note with no sources, steps 1, 3 and 6 are enough: `simplesaurus write <id>` can replace the whole body in one go.
+
+## Planning software architecture
+
+When asked to plan or design how software should be built, the user makes the big choices, and they can only choose well if they understand what exists and what you have already assumed. So the plan's first job is bringing them up to speed; asking comes second. Start from the template: `simplesaurus new --title "Architecture plan: …" --template architecture-plan`.
+
+1. **Where things stand, first.** Before proposing anything, show what exists: a diagram of the parts and what calls what, each part cited to its code (`source add <file> --lines`). Say what is built and what is only planned.
+2. **List what you assumed.** Every choice you made without asking (a library, a format, a boundary, something left out), one line each with why. Don't bury choices in the plan.
+3. **Put each real choice to the user as a decision.** `simplesaurus decision add <id> --question "…" --section "Decisions"`, with on stdin the briefing (what they need to know to choose: what it affects, which parts of the diagram) and then two to four options, each under a line `### Option: <title>`, with `(recommended)` after the one you'd pick. Each option gets a diagram of the system if it is chosen (`simplesaurus diagram`, whole block in the option's text), its costs, and what it would change in the code. The app shows it as a box with **Choose this** on each option.
+4. **Wait for the choice, then carry on from it.** `simplesaurus decisions <id> --wait` returns when the user chooses (exit 3 after 10 minutes: run it again), with their reason. Then rewrite The plan and any later decisions to fit, and tell the user what changed. `simplesaurus decisions <id>` lists every decision and what was chosen. Never choose for the user with `simplesaurus decide` unless they told you which in the conversation.
 
 ## Giving feedback on the user's document
 

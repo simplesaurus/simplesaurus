@@ -34,6 +34,7 @@ const TEMPLATES: &str = "Templates";
 /// The built-in templates, added to every library (once each: a removed
 /// template stays removed).
 const STARTER_TEMPLATES: &[(&str, &str)] = &[
+    ("architecture-plan.md", include_str!("../templates/architecture-plan.md")),
     ("case-study.md", include_str!("../templates/case-study.md")),
     ("decision-record.md", include_str!("../templates/decision-record.md")),
     ("essay.md", include_str!("../templates/essay.md")),

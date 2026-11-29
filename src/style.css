@@ -1534,6 +1534,40 @@ body::before {
 .figure-card-caption { color: var(--muted); font-size: 12.5px; }
 .figure-card-caption em { color: var(--text); }
 
+/* Decisions (decisions/plugin.ts): the blocks between a decision's hidden
+   comments are drawn as one box, with a line down its left side; margins
+   become padding so the box has no gaps. */
+.milkdown .ProseMirror .decision-marker { display: none; }
+.milkdown .ProseMirror .decision-part,
+.milkdown .decision-head,
+.milkdown .decision-option-head,
+.milkdown .decision-foot {
+  margin: 0;
+  padding: 6px 20px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.milkdown .ProseMirror .decision-part.folded { display: none; }
+.milkdown .ProseMirror .decision-part.not-chosen { opacity: 0.6; }
+.milkdown .decision-head,
+.milkdown .decision-option-head,
+.milkdown .decision-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 13px/1.5 var(--font-ui); color: var(--muted); user-select: none; }
+.milkdown .decision-head { margin-top: 20px; padding-top: 12px; border-radius: 0 10px 0 0; }
+.milkdown .decision-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; color: var(--accent); }
+.milkdown .decision-option-head { padding-top: 12px; border-top: 1px solid var(--border); }
+.milkdown .decision-option-letter { font-weight: 500; color: var(--text); }
+.milkdown .decision-spacer { flex: 1; }
+.milkdown .decision-chip { padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: var(--surface-2); color: var(--muted); }
+.milkdown .decision-chip.recommended { background: var(--accent-soft); color: var(--accent); }
+.milkdown .decision-chip.done { background: color-mix(in srgb, var(--suggest) 14%, transparent); color: var(--suggest); }
+/* The box is tinted the grey of a secondary button: the page colour keeps it a button. */
+.milkdown .decision-choose { padding: 5px 14px; font-size: 13px; background: var(--page); }
+.milkdown .decision-foot { margin-bottom: 20px; padding-bottom: 10px; border-top: 1px solid var(--border); border-radius: 0 0 10px 0; }
+.milkdown .decision-foot .text-button { padding: 4px 8px; font-size: 13px; }
+.milkdown .decision-why { color: var(--text); }
+.decision-why-label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.decision-why-label input { font: inherit; font-size: 13.5px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); }
+
 .figure-dialog { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; padding: 18px 20px 0; }
 .figure-dialog h2 { margin: 0 0 4px; font-size: 17px; font-weight: 500; }
 .figure-dialog .dialog-help { margin: 0 0 12px; }

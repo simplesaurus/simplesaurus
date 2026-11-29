@@ -29,6 +29,7 @@
 
 import { stripReview } from "../review/format";
 import { figuresToEnd, stripFigures } from "../figures";
+import { stripDecisions } from "../decisions/format";
 
 export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
@@ -107,10 +108,10 @@ export function stripMeta(md: string): string {
 }
 
 /** Markdown for other tools: no hidden blocks, no pending suggestions or
- *  notes, no figure markers. Front matter stays at the top. */
+ *  notes, no figure markers, decisions as plain text (decisions/format.ts). Front matter stays at the top. */
 export function cleanMarkdown(md: string): string {
   const { front, body } = splitFrontMatter(metaToEnd(md));
-  const clean = stripFigures(stripReview(stripMeta(body))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  const clean = stripDecisions(stripFigures(stripReview(stripMeta(body)))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
   if (!front) return clean;
   const rest = clean.replace(/^\n+/, "");
   return rest.trim() ? `${front}${/^\n*/.exec(body)![0] || "\n"}${rest}` : `${front}\n`;
