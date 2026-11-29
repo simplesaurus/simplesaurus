@@ -105,6 +105,7 @@ Simplesaurus has 25 built-in templates in three groups:
 - On disk the trash is the library's `.trash` folder. `.trash/.index.json` records where each item came from. `simplesaurus delete` also writes it.
 - **Search** matches titles and an excerpt of each document's text, case-insensitively.
 - The list refreshes 250 ms after the library folder changes.
+- **Import…** brings files from outside the library in as documents: Markdown and text files as they are, Word files (`.docx`) turned into Markdown with their images and footnotes, or a whole folder of them, which keeps its folders. The files you chose stay where they were. Opening a Markdown file with Simplesaurus from the file manager does the same for that one file, unless it is already in the library.
 
 ## 3. Saving and outside changes
 
@@ -649,6 +650,9 @@ Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the 
 | Local AI | Source evaluator: use the larger model | On, off (needs the 4.7 GB model) |
 | Updates | Check now | Looks for a newer version. If there is one, **Update** downloads and installs it, and **Restart** opens it. A copy built without an update address (a development build, or one built from source) doesn't update itself and says so here. |
 | Updates | Check for updates by itself | On (once a day, after Simplesaurus opens; it asks before installing anything), off |
+| What's new | | Each version's changes, newest first. |
+| Help | Report a problem | Shows exactly what would be sent (the version, your system and recent errors, with folder names hidden), with a box for what you were doing, and opens your mail program with it. Nothing is sent unless you send that message. |
+| Help | Open-source licences | The licences of everything Simplesaurus is built with. |
 | Claude | Connect to Claude | Checks that the `simplesaurus` command runs as an agent runs it and sees this library. Installs the command in `~/.local/bin` if missing (it runs on the Node.js that comes with Simplesaurus). Installs the Simplesaurus skill in `~/.claude/skills/simplesaurus/`, keeping a different older copy as `SKILL.md.bak`. |
 | Claude | Copy skill | Copies the skill's text, for a Claude project or another agent |
 | Claude | Diagrams in chat | On unless turned off. A second skill in `~/.claude/skills/simplesaurus-diagrams/`: when a picture would help in a reply, Claude Code draws it with `simplesaurus diagram --art`, so its boxes and arrows line up. Connect installs it with the Simplesaurus skill, and once Claude is connected each launch keeps it up to date. Off removes the skill (leaving a `turned-off` note in its folder) and keeps it out. Claude can turn it on or off when you ask, with `simplesaurus skill diagrams on` or `off`; the switch shows the change the next time Settings opens. |
