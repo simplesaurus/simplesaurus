@@ -421,6 +421,10 @@ Checking uses Harper, an open-source checker compiled to WebAssembly and run in 
 | Citing a document in the organisation's shared folder | Nothing: its text stays on this computer, and its link can't be archived | — |
 | Spelling and grammar, diagrams, saving, code citations | Nothing | — |
 | The Live source view (section 7.1) | A normal visit to the cited page, as in a browser | The page's own server |
+| The Copy and Text source views, and Check for AI writing on a source with no saved text | A normal request for the cited page, with any sign-in made in Simplesaurus's own windows. Never for a private source | The page's own server |
+| Showing a document that has images from the web (in the editor and in Export) | A normal request for each image, each time it is shown | The image's own server |
+| Figures (section 8) | A request for each figure's image; choosing a figure from a page fetches that page's images | web.archive.org; the page's own server when choosing |
+| Report a problem (Settings → Help) | Nothing by itself: it opens your mail program with the report (version, system, recent errors) for you to read and send | The address in the report, if you send it |
 | Update checks (section 18; off in copies built without an update address) | A request for the list of releases, once a day | The update server the release was built with |
 | Local AI model downloads (section 19) | Requests for the model files, when you download one | Hugging Face |
 | Syncing (section 16.2) and the organisation's shared folder (section 17) | Your library's history, or the shared folder's | The remote or server you set up |
@@ -645,7 +649,7 @@ Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the 
 | Local AI | Source evaluator: use the larger model | On, off (needs the 4.7 GB model) |
 | Updates | Check now | Looks for a newer version. If there is one, **Update** downloads and installs it, and **Restart** opens it. A copy built without an update address (a development build, or one built from source) doesn't update itself and says so here. |
 | Updates | Check for updates by itself | On (once a day, after Simplesaurus opens; it asks before installing anything), off |
-| Claude | Connect to Claude | Checks that the `simplesaurus` command runs as an agent runs it and sees this library. Installs the command in `~/.local/bin` if missing (needs Node.js). Installs the Simplesaurus skill in `~/.claude/skills/simplesaurus/`, keeping a different older copy as `SKILL.md.bak`. |
+| Claude | Connect to Claude | Checks that the `simplesaurus` command runs as an agent runs it and sees this library. Installs the command in `~/.local/bin` if missing (it runs on the Node.js that comes with Simplesaurus). Installs the Simplesaurus skill in `~/.claude/skills/simplesaurus/`, keeping a different older copy as `SKILL.md.bak`. |
 | Claude | Copy skill | Copies the skill's text, for a Claude project or another agent |
 | Claude | Diagrams in chat | On unless turned off. A second skill in `~/.claude/skills/simplesaurus-diagrams/`: when a picture would help in a reply, Claude Code draws it with `simplesaurus diagram --art`, so its boxes and arrows line up. Connect installs it with the Simplesaurus skill, and once Claude is connected each launch keeps it up to date. Off removes the skill (leaving a `turned-off` note in its folder) and keeps it out. Claude can turn it on or off when you ask, with `simplesaurus skill diagrams on` or `off`; the switch shows the change the next time Settings opens. |
 
@@ -752,8 +756,6 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | `simplesaurus folder new <path>` | Make a folder, with its parents (`Clients/Acme`). Prints its path. Names follow the app's rules: not empty, not starting with `.`, not `Templates`. |
 | `simplesaurus folder rename <path> <name>` | Rename a folder (its last part) and print its new path. The organisation's folder, or a folder holding it, can't be renamed. |
 | `simplesaurus move <doc> --to <folder>` | Move a document into a folder. `""` is the top of the library. Prints the new id. |
-
-Links between documents are kept working when a document's path changes: `move`, `folder rename`, and any command whose new title renames the file (section 4.3). The documents whose links changed are listed on standard error.
 | `simplesaurus templates` | List template names for `new --template`, each with its purpose. |
 | `simplesaurus read <doc>` | Print the document's Markdown. |
 | `simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]` | Create a document and print its id. `--folder` puts it in that folder, creating it if needed. `--stdin` reads the body from standard input. |
@@ -763,6 +765,8 @@ Links between documents are kept working when a document's path changes: `move`,
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
 | `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds Pandoc or Quarto figures and `--ascii` diagrams in plain characters to any of them. |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
+
+Links between documents are kept working when a document's path changes: `move`, `folder rename`, and any command whose new title renames the file (section 4.3). The documents whose links changed are listed on standard error.
 
 ### 22.3 Long documents
 
@@ -860,7 +864,7 @@ The target text is matched like `cite --after`: the first match in the prose is 
 
 ## 23. Window
 
-Simplesaurus draws its own title bar. Drag the bar to move the window. Double-click it to maximise. The buttons at the right minimise, maximise and close. The window has rounded corners, a shadow and an outline. While a dialog is open, the page behind it doesn't scroll.
+On Linux and Windows Simplesaurus draws its own title bar; on a Mac it keeps the system's. Drag the bar to move the window. Double-click it to maximise. The buttons at the right minimise, maximise and close. The window has rounded corners, a shadow and an outline. While a dialog is open, the page behind it doesn't scroll.
 
 ## 24. Troubleshooting
 
