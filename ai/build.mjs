@@ -17,6 +17,11 @@ const exe = process.platform === "win32" ? "simplesaurus-ai.exe" : "simplesaurus
 export function buildHelper({ quiet = false } = {}) {
   const env = { ...process.env, PATH: `${path.join(os.homedir(), ".cargo", "bin")}${path.delimiter}${process.env.PATH ?? ""}` };
   if (process.arch === "x64") env.RUSTFLAGS = `${env.RUSTFLAGS ?? ""} -C target-cpu=x86-64-v3`.trim();
+  // On Windows, the C runtime built in, as tauri-build does for the app:
+  // otherwise the helper needs vcruntime140.dll, which Windows doesn't
+  // ship, and Local AI fails on a computer without the Visual C++
+  // Redistributable.
+  if (process.platform === "win32") env.RUSTFLAGS = `${env.RUSTFLAGS ?? ""} -C target-feature=+crt-static`.trim();
   delete env.CARGO_TARGET_DIR;
   const target = path.join(crate, "target");
   const r = spawnSync("cargo", ["build", "--release", "--bin", "simplesaurus-ai", "--target-dir", target], { cwd: crate, env, stdio: quiet ? "ignore" : "inherit" });
