@@ -416,14 +416,19 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &
     if !writes.iter().all(|(path, _)| unchanged(path)) {
         return busy();
     }
+    // Each file is written beside its place first (the part that waits for
+    // the disk). Then all of them are checked and put in place together,
+    // under the lock the window's saves take: all or none. One at a time,
+    // a save landing between two of them left the first merged in and the
+    // sync given up as busy, with its clashes unrecorded, and the next sync
+    // merged that file's suggestions a second time.
+    let mut staged = Vec::new();
     for (path, bytes) in &writes {
         if !safe_path(path) {
             continue;
         }
         let file = root.join(path);
-        // Written beside it first; then checked and put in place under the
-        // lock the window's saves take, so neither writes over the other.
-        let staged = match bytes {
+        let new = match bytes {
             Some(b) => {
                 if let Some(dir) = file.parent() {
                     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -432,14 +437,19 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &
             }
             None => None,
         };
+        staged.push((path, file, new));
+    }
+    {
         let _one = crate::lock(&DOC_WRITES);
-        if !unchanged(path) {
+        if !staged.iter().all(|(path, ..)| unchanged(path)) {
             return busy();
         }
-        match staged {
-            Some(s) => s.finish()?,
-            None => {
-                let _ = fs::remove_file(&file);
+        for (_, file, new) in staged {
+            match new {
+                Some(s) => s.finish()?,
+                None => {
+                    let _ = fs::remove_file(&file);
+                }
             }
         }
     }
