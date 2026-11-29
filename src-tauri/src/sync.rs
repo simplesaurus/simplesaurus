@@ -71,7 +71,12 @@ fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("git");
     // Check what is fetched before taking it, so a malformed tree (a ".."
     // entry, say) is refused by git as well as by `safe_path`.
-    let mut config = vec![("fetch.fsckObjects".to_owned(), "true".to_owned())];
+    let mut config = vec![
+        ("fetch.fsckObjects".to_owned(), "true".to_owned()),
+        // A history has no hooks of its own: none is ever run, whatever
+        // has got into its folder.
+        ("core.hooksPath".to_owned(), if cfg!(windows) { "NUL" } else { "/dev/null" }.to_owned()),
+    ];
     if let Some(key) = key {
         config.push(("http.extraHeader".to_owned(), format!("Authorization: Bearer {key}")));
     }
@@ -143,14 +148,34 @@ fn blob(repo: &Repository, tree: &Tree, path: &str) -> Option<Vec<u8>> {
 }
 
 /// A path from a remote's tree that stays inside the folder it is synced
-/// into: plain names only, no "." or "..", no backslash, and nothing in the
-/// app's own `.simplesaurus` folder. Git's tree reader doesn't check entry
+/// into: plain names only, no "." or "..", no backslash, and nothing
+/// hidden but `.attachments`, which is all a history holds of hidden names
+/// (`history::EXCLUDE`). So nothing lands in the app's own `.simplesaurus`
+/// folder (its git data, where a file can be a program git runs), under
+/// any spelling a disk takes for it: one that ignores capitals (macOS,
+/// Windows) reads `.Simplesaurus` as that folder, and Windows drops a
+/// name's last dots and spaces. Git's tree reader doesn't check entry
 /// names, so a tree made by hand could otherwise climb out.
 fn safe_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.contains('\\')
-        && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && part != history::DIR)
-        && Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+    let plain = |part: &str| {
+        // As the most forgiving disk would read the name. (A last dot or
+        // space on an ordinary name is refused only where it changes which
+        // file is meant: "Notes." is a fine folder everywhere else.)
+        let folded = part.trim_end_matches(['.', ' ']);
+        let as_written = folded.len() == part.len();
+        !part.is_empty() && part != "." && part != ".." && (!part.starts_with('.') || part == ATTACHMENTS) && (as_written || !cfg!(windows)) && !short_name(part)
+    };
+    !path.is_empty() && !path.contains('\\') && path.split('/').all(plain) && Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+/// The one hidden folder a history holds.
+const ATTACHMENTS: &str = ".attachments";
+
+/// Windows' short spelling of a long name (`SIMPLE~1` for `.simplesaurus`),
+/// which finds the same folder there. Only Windows has them, so names with
+/// a `~` stay fine everywhere else.
+fn short_name(part: &str) -> bool {
+    cfg!(windows) && part.split_once('~').is_some_and(|(_, n)| n.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 fn files(tree: &Tree) -> BTreeSet<String> {
@@ -862,10 +887,16 @@ mod tests {
 
     #[test]
     fn only_plain_paths_come_from_a_remote() {
-        for ok in ["notes.md", "2026/jan/notes.md", ".attachments/logo.png", "a b/c (other computer).pdf"] {
+        for ok in ["notes.md", "2026/jan/notes.md", ".attachments/logo.png", ".attachments/brief-1.pdf", "a b/c (other computer).pdf", "v1.2 notes.md", "~drafts/notes.md"] {
             assert!(safe_path(ok), "{ok}");
         }
         for bad in ["", "..", "../x.md", "a/../../x.md", "a//b.md", "./x.md", "a/./x.md", "/etc/x", "a\\..\\x.md", ".simplesaurus/org", "a/.simplesaurus/x", "a/"] {
+            assert!(!safe_path(bad), "{bad}");
+        }
+        // The app's own folder under any spelling a disk may take for it (one
+        // that ignores capitals, or Windows dropping a last dot or space),
+        // and any other hidden name: the app's own commits hold none.
+        for bad in [".Simplesaurus/org", ".SIMPLESAURUS/history.git/hooks/pre-push", ".simplesaurus./x", ".simplesaurus /x", ".bashrc", "a/.hidden/x", ".Attachments/x.png", ".attachments./x.png", ".git/config"] {
             assert!(!safe_path(bad), "{bad}");
         }
     }
