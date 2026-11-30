@@ -350,7 +350,7 @@ Its details are a hidden line at the end of the file, with the other hidden bloc
 - **The image is the Internet Archive's copy**, so it can't change or disappear. It goes through the public-link check (section 12.2) and a confirmation first. If the archive doesn't have it yet, Simplesaurus archives it. Figures never use a copy on this computer, so images from non-public pages can't be figures (an image from this computer can go in as an ordinary image, section 4.6).
 - **The credit line** reads "From *Title*, Author (Year)". With *Adapted* ticked (cropped, redrawn, or only part of the data) it reads "Adapted from…". The author and year are a narrative citation, so they follow the citation style and the source appears in the reference list. Publishing someone else's figure may still need the copyright holder's permission.
 - **Numbers are automatic.** Figures are numbered in order. Adding, removing or moving one renumbers all captions and references.
-- **Referring to a figure:** type **[^** and pick it from the list of sources and figures. The text reads "Figure 2" and is stored as `Figure 2<!--fig: id-->`. A reference to a removed figure reads "Figure ?".
+- **Referring to a figure:** type **[^** and pick it from the list of sources and figures. The text reads "Figure 2" and is stored as a link to the figure, `[Figure 2](#id)`, so it reads the same in other editors (older documents' `Figure 2<!--fig: id-->` is written as a link on the next save). A reference to a removed figure reads "Figure ?".
 - **Other viewers** show the image, the caption and the credit line, without the hidden lines and markers.
 - **Editing a caption** in Simplesaurus keeps its figure. In another editor, a caption you change stays tied to its figure while it is in the same place, between the same figures and under the same image or drawing. A caption that is changed and also moved or swapped in another editor loses its figure: its number stays as it was, references to it read "Figure ?", and its details are kept at the end of the file. `simplesaurus check` says which figure lost its caption, and `simplesaurus figure tie` ties it again. Deleting a figure in Simplesaurus deletes its details; cutting and pasting it keeps them.
 - **Older files** with each figure's details on the line after its caption still open as before; the next save moves the details to the end of the file.
@@ -686,7 +686,7 @@ Speed on a laptop without a graphics card: a phrase in a second or two at most, 
 | --- | --- | --- |
 | `[^key]` / `[^key]: …` | Citation and its reference | Inline / end of document |
 | `<!--cite: narrative-->` | The preceding citation is narrative | Inline |
-| `Figure 2<!--fig: ID-->` | A reference to a figure | Inline |
+| `[Figure 2](#ID)` | A reference to a figure (older documents: `Figure 2<!--fig: ID-->`) | Inline |
 | `<!-- simplesaurus:figure ID HASH source=KEY [adapted] original=URL -->` | A figure's details: its source's reference key and the image's original address. `HASH` is worked out from its caption's words and ties the two. A diagram figure's reads `ID HASH diagram`. Older files have it without `HASH`, on the line after the caption | End of document, in the figures' order |
 | `<mark>…</mark>` | Highlight from other editors, kept unchanged | Inline |
 | `<!--note: …-->…<!--/note-->` | Note on the enclosed text | Inline |

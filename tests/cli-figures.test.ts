@@ -42,7 +42,8 @@ const DETAILS = (k = key(CAP)) => `<!-- simplesaurus:figure fig-a ${k} source=va
 const REFS = "[^valkey]: Linux Foundation (2024). *Valkey*. <https://valkey.io>";
 const BODY = `# Report\n\n## Results\n\nAs Figure 1<!--fig: fig-a--> shows.\n\n![Latency](${IMG})\n\n*Figure 1.* ${CAP}`;
 const OLD = `${BODY}\n\n<!-- simplesaurus:figure fig-a source=valkey original=https://example.com/a.png -->\n\n## End\n\nDone.\n\n${REFS}\n`;
-const NEW = `${BODY}\n\n## End\n\nDone.\n\n${REFS}\n\n${DETAILS()}\n`;
+// Saved, references to figures are links.
+const NEW = `${BODY}\n\n## End\n\nDone.\n\n${REFS}\n\n${DETAILS()}\n`.replace(/Figure (\d+|\?)<!--fig: ([a-z0-9-]+)-->/g, "[Figure $1](#$2)");
 const ART = "```text\n┌───┐\n│ A │\n└─┬─┘\n  │\n  ▼\n┌───┐\n│ B │\n└───┘\n```";
 
 describe("figures from the command line", () => {

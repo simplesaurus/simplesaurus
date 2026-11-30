@@ -10,7 +10,7 @@
 //
 //   *Figure 2.* Request latency by cache size. Adapted from *Valkey 8.0 performance*, [^valkey]<!--cite: narrative-->.
 //
-// and in the text, "As Figure 2<!--fig: fig-latency--> shows, …". What only
+// and in the text a link to it, "As [Figure 2](#fig-latency) shows, …". What only
 // Simplesaurus needs, the figure's details, is a hidden block at the end of
 // the file (format/meta.ts), one line a figure, in the figures' order:
 //
@@ -60,11 +60,15 @@ export interface FigureEntry extends FigureMeta {
 /** One figure's details line (either form), anywhere at the start of a line. */
 const ENTRY_RE = /^<!--\s*simplesaurus:figure\s+([a-z0-9][a-z0-9-]*)((?:\s+[^\s>]+)*)\s*-->[ \t]*$/;
 const ENTRY_LINES = /^<!--\s*simplesaurus:figure\s+[a-z0-9][a-z0-9-]*(?:\s+[^\s>]+)*\s*-->[ \t]*$/gm;
-/** A reference to a figure in the text: "Figure 2<!--fig: fig-latency-->". */
-export const REF_RE = /\bFigure\s+(\d+|\?)<!--fig:\s*([a-z0-9-]+)\s*-->/g;
+/** A reference to a figure in the text: a link to it, "[Figure 2](#fig-latency)",
+ *  or in files from before 1 December 2026 "Figure 2<!--fig: fig-latency-->"
+ *  (written as a link on the next save). The id is `refId(match)`. */
+export const REF_RE = /\[Figure\s+(\d+|\?)\]\(#([a-z0-9-]+)\)|\bFigure\s+(\d+|\?)<!--fig:\s*([a-z0-9-]+)\s*-->/g;
+export const refId = (m: RegExpMatchArray | string[]) => m[2] ?? m[4];
 /** What an author (or agent) writes to refer to a figure; becomes a REF. */
 export const PLACEHOLDER_RE = /\[\[fig:\s*([a-z0-9-]+)\s*\]\]/g;
-export const REF_MARKER = (id: string) => `<!--fig: ${id}-->`;
+/** A reference to figure `id`, numbered `n`. */
+export const figureRef = (n: number | string, id: string) => `[Figure ${n}](#${id})`;
 /** A caption's label in the file: "*Figure 2.*" at the start of a paragraph. */
 const LABEL_MD = /^([*_])Figure (\d+|\?)\.\1/;
 /** The key of details whose caption is gone (old files' captionless figures). */
@@ -435,8 +439,8 @@ export function entryTitle(md: string, key: string): string | null {
  *  a figure that doesn't exist (or whose caption isn't tied) reads "Figure ?". */
 export function renumberFigures(md: string): string {
   const num = new Map(figuresIn(md).map((f) => [f.id, f.number]));
-  let out = md.replace(PLACEHOLDER_RE, (_, id: string) => `Figure ${num.get(id) ?? "?"}${REF_MARKER(id)}`);
-  out = out.replace(REF_RE, (_, _n: string, id: string) => `Figure ${num.get(id) ?? "?"}${REF_MARKER(id)}`);
+  let out = md.replace(PLACEHOLDER_RE, (_, id: string) => figureRef(num.get(id) ?? "?", id));
+  out = out.replace(REF_RE, (...m: string[]) => figureRef(num.get(refId(m)) ?? "?", refId(m)));
   for (const f of [...figuresIn(out)].reverse()) {
     const at = f.caption.at;
     out = out.slice(0, at) + out.slice(at).replace(LABEL_MD, (_m, d: string) => `${d}Figure ${f.number}.${d}`);
@@ -448,7 +452,7 @@ export function renumberFigures(md: string): string {
 export function stripFigures(md: string): string {
   return md
     .replace(ENTRY_LINES, "")
-    .replace(/<!--fig:\s*[a-z0-9-]+\s*-->/g, "")
+    .replace(REF_RE, (...m: string[]) => `Figure ${m[1] ?? m[3]}`)
     .replace(/\n{3,}/g, "\n\n");
 }
 
@@ -460,7 +464,7 @@ export function figureProblems(md: string): string[] {
   const ids = new Set(figures.map((f) => f.id));
   const all = new Set([...ids, ...orphans.map((o) => o.id)]);
   const out: string[] = [];
-  for (const m of md.matchAll(REF_RE)) if (!all.has(m[2])) out.push(`A reference to figure “${m[2]}” points at no figure (it reads “Figure ?”).`);
+  for (const m of md.matchAll(REF_RE)) if (!all.has(refId(m))) out.push(`A reference to figure “${refId(m)}” points at no figure (it reads “Figure ?”).`);
   for (const m of md.matchAll(PLACEHOLDER_RE)) if (!all.has(m[1])) out.push(`[[fig:${m[1]}]] points at no figure.`);
   for (const o of orphans)
     out.push(
@@ -502,7 +506,7 @@ export function pandocFigures(md: string): string {
     out = out.slice(0, from) + block + out.slice(c.end);
   }
   const ref = (id: string, whole: string) => (ids.has(id) ? `@${label(id)}` : whole);
-  return out.replace(REF_RE, (m, _n: string, id: string) => ref(id, m)).replace(PLACEHOLDER_RE, (m, id: string) => ref(id, m));
+  return out.replace(REF_RE, (...m: string[]) => ref(refId(m), m[0])).replace(PLACEHOLDER_RE, (m, id: string) => ref(id, m));
 }
 
 /** The Internet Archive's raw copy of a capture: "/web/<ts>/" -> "/web/<ts>id_/". */

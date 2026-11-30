@@ -19,14 +19,14 @@ describe("figures", () => {
   it("numbers figures in order and keeps references in step", () => {
     let md = doc(`See [[fig:fig-b]] and [[fig:fig-a]].\n\n${fig("fig-a", "First")}\n\n${fig("fig-b", "Second")}\n\nAgain, Figure 7<!--fig: fig-a--> and [[fig:nope]].`);
     md = renumberFigures(md);
-    expect(md).toContain("See Figure 2<!--fig: fig-b--> and Figure 1<!--fig: fig-a-->.");
+    expect(md).toContain("See [Figure 2](#fig-b) and [Figure 1](#fig-a).");
     expect(md).toContain("*Figure 1.* First.");
     expect(md).toContain("*Figure 2.* Second.");
-    expect(md).toContain("Again, Figure 1<!--fig: fig-a--> and Figure ?<!--fig: nope-->.");
+    expect(md).toContain("Again, [Figure 1](#fig-a) and [Figure ?](#nope).");
     expect(figureProblems(md)).toEqual([expect.stringContaining("“nope”")]);
     // moving a figure renumbers everything
     const moved = renumberFigures(md.replace(fig("fig-a", "First").replace("Figure 0", "Figure 1"), "").replace("Again,", `${fig("fig-a", "First")}\n\nAgain,`));
-    expect(moved).toContain("See Figure 1<!--fig: fig-b--> and Figure 2<!--fig: fig-a-->.");
+    expect(moved).toContain("See [Figure 1](#fig-b) and [Figure 2](#fig-a).");
   });
 
   it("export keeps the visible text only", () => {
@@ -89,7 +89,7 @@ describe("figures in the editor", () => {
     const first = figuresOf(view.state.doc)[0];
     const end = first.commentPos + view.state.doc.nodeAt(first.commentPos)!.nodeSize;
     view.dispatch(view.state.tr.delete(first.imagePos!, end));
-    expect(file()).toContain("As Figure 1<!--fig: fig-b--> shows.");
+    expect(file()).toContain("As [Figure 1](#fig-b) shows.");
     expect(file()).toContain("*Figure 1.* Second.");
   });
 });
@@ -97,7 +97,7 @@ describe("figures in the editor", () => {
 describe("diagrams and charts as figures", () => {
   it("are numbered with image figures and have no credit line or problems", () => {
     const md = renumberFigures(doc(`See [[fig:fig-chart]].\n\n${fig("fig-a", "First")}\n\n\`\`\`text\nA │██ 1\n\`\`\`\n\n${diagramCaption("fig-chart", "Timings")}`));
-    expect(md).toContain("See Figure 2<!--fig: fig-chart-->.");
+    expect(md).toContain("See [Figure 2](#fig-chart).");
     expect(md).toContain(`*Figure 2.* Timings.\n\n<!-- simplesaurus:figure fig-chart ${captionKey("Timings.")} diagram -->`);
     expect(figuresIn(md)[1]).toMatchObject({ id: "fig-chart", diagram: true });
     expect(figureProblems(md)).toEqual([]);
@@ -118,23 +118,27 @@ const BODY = (a = CAP_A, b = "Timings.") =>
 /** A file from before the details moved: each after its caption. */
 const OLD = `${BODY().replace(CAP_A, `${CAP_A}\n\n${A_OLD}`).replace("*Figure 2.* Timings.", "*Figure 2.* Timings.\n\n<!-- simplesaurus:figure fig-b diagram -->")}\n\n${REFS}\n`;
 /** The same file now: the body plain Markdown, the details at the end. */
-const NEW = `${BODY()}\n\n${REFS}\n\n${A_NEW()}\n\n${B_NEW()}\n`;
+// Saved, references to figures are links.
+const linked = (s: string) => s.replace(/Figure (\d+|\?)<!--fig: ([a-z0-9-]+)-->/g, "[Figure $1](#$2)");
+/** The details moved to the end (references are written as links by the editor and the command, not here). */
+const MOVED = `${BODY()}\n\n${REFS}\n\n${A_NEW()}\n\n${B_NEW()}\n`;
+const NEW = linked(MOVED);
 
 describe("figure details at the end of the file", () => {
   it("the key is the caption's words: not its number, Markdown, citations or references", () => {
     expect(captionKey("Timings.")).toBe("7cfefe0c"); // fixed: files depend on it
     expect(key("Timings")).toBe(key("*Timings.*"));
     expect(key(CAP_A)).toBe(captionKey("Figure 3. First. From Valkey 8.0 performance, ."));
-    expect(key("See [the plan](a/plan.md) and Figure 2<!--fig: x-->, `code`.")).toBe(captionKey("See the plan and , code."));
+    expect(key("See [the plan](a/plan.md) and [Figure 2](#x), `code`.")).toBe(captionKey("See the plan and , code."));
     expect(key("Timings")).not.toBe(key("Timing"));
   });
 
   it("an old file is read as before, and saved in the new form", () => {
     expect(figuresIn(OLD).map((f) => [f.id, f.number, f.old])).toEqual([["fig-a", 1, true], ["fig-b", 2, true]]);
     expect(figuresIn(NEW).map((f) => [f.id, f.number, f.old, f.source])).toEqual([["fig-a", 1, false, "valkey"], ["fig-b", 2, false, ""]]);
-    expect(metaToEnd(OLD)).toBe(NEW);
+    expect(metaToEnd(OLD)).toBe(MOVED);
     expect(metaToEnd(NEW)).toBe(NEW);
-    expect(forEditor(OLD)).toBe(NEW);
+    expect(forEditor(OLD)).toBe(MOVED);
     expect(figureProblems(OLD)).toEqual([]);
     expect(figureProblems(NEW)).toEqual([]);
   });
@@ -157,7 +161,7 @@ describe("figure details at the end of the file", () => {
     const art = `${ART}\n\n*Figure 2.* Timings.`;
     const moved = NEW.replace(`\n\n${art}`, "").replace(`![First]`, `${art}\n\n![First]`);
     const saved = renumberFigures(metaToEnd(moved));
-    expect(saved).toContain("As Figure 1<!--fig: fig-b--> shows, and Figure 2<!--fig: fig-a-->.");
+    expect(saved).toContain("As [Figure 1](#fig-b) shows, and [Figure 2](#fig-a).");
     expect(saved).toContain("*Figure 1.* Timings.");
     expect(saved).toContain("*Figure 2.* First.");
     expect(saved.trimEnd().endsWith(`${B_NEW()}\n\n${A_NEW()}`)).toBe(true);
@@ -166,12 +170,12 @@ describe("figure details at the end of the file", () => {
   it("a figure added or deleted renumbers the rest", () => {
     const added = renumberFigures(metaToEnd(NEW.replace("# Doc\n\n", `# Doc\n\n${fig("fig-c", "Zeroth")}\n\n`)));
     expect(figuresIn(added).map((f) => [f.id, f.number])).toEqual([["fig-c", 1], ["fig-a", 2], ["fig-b", 3]]);
-    expect(added).toContain("As Figure 3<!--fig: fig-b--> shows, and Figure 2<!--fig: fig-a-->.");
+    expect(added).toContain("As [Figure 3](#fig-b) shows, and [Figure 2](#fig-a).");
     // Deleted in Simplesaurus (the command): the caption and its details go.
     const cut = NEW.replace(`![First](${IMG})\n\n*Figure 1.* ${CAP_A}\n\n`, "");
     const after = renumberFigures(metaToEnd(dropDeletedFigures(NEW, cut)));
     expect(after).not.toContain("fig-a ");
-    expect(after).toContain("As Figure 1<!--fig: fig-b--> shows, and Figure ?<!--fig: fig-a-->.");
+    expect(after).toContain("As [Figure 1](#fig-b) shows, and [Figure ?](#fig-a).");
     // Changed elsewhere, the same text keeps its details (never lost).
     expect(readFigures(metaToEnd(cut)).orphans.map((o) => o.id)).toEqual(["fig-a"]);
   });
@@ -306,7 +310,7 @@ describe("figure details in the editor", () => {
     const cap = view.state.doc.nodeAt(a.captionPos)!;
     view.dispatch(view.state.tr.delete(a.imagePos!, a.captionPos + cap.nodeSize));
     expect(file()).not.toContain("fig-a ");
-    expect(file()).toContain("As Figure 1<!--fig: fig-b--> shows, and Figure ?<!--fig: fig-a-->.");
+    expect(file()).toContain("As [Figure 1](#fig-b) shows, and [Figure ?](#fig-a).");
     expect(file()).toContain("*Figure 1.* Timings.");
   });
 
@@ -317,7 +321,7 @@ describe("figure details in the editor", () => {
     const slice = view.state.doc.slice(b.imagePos!, end);
     const a = figuresOf(view.state.doc)[0];
     view.dispatch(view.state.tr.delete(b.imagePos!, end).insert(a.imagePos!, slice.content));
-    expect(file()).toContain("As Figure 1<!--fig: fig-b--> shows, and Figure 2<!--fig: fig-a-->.");
+    expect(file()).toContain("As [Figure 1](#fig-b) shows, and [Figure 2](#fig-a).");
     expect(file().trimEnd().endsWith(`${B_NEW()}\n\n${A_NEW()}`)).toBe(true);
   });
 
@@ -329,7 +333,7 @@ describe("figure details in the editor", () => {
     view.dispatch(view.state.tr.delete(b.imagePos!, end));
     expect(file()).not.toContain("fig-b ");
     view.dispatch(view.state.tr.insert(figuresOf(view.state.doc)[0].imagePos!, slice.content));
-    expect(file()).toContain("As Figure 1<!--fig: fig-b--> shows, and Figure 2<!--fig: fig-a-->.");
+    expect(file()).toContain("As [Figure 1](#fig-b) shows, and [Figure 2](#fig-a).");
     expect(figuresOf(view.state.doc).map((x) => x.id)).toEqual(["fig-b", "fig-a"]);
   });
 

@@ -28,7 +28,7 @@ export const NARRATIVE = "cite_narrative";
 /** Highlighter formatting (see highlight.ts); stored as <mark>…</mark>. */
 export const HIGHLIGHT = "highlight";
 /** On "Figure 2" in the text: a reference to the figure with this id,
- *  stored as "Figure 2<!--fig: id-->" (see figures.ts). */
+ *  stored as a link to it, "[Figure 2](#id)" (see figures.ts). */
 export const FIGREF = "figure_ref";
 const REVIEW = new Set([ADD, DEL, NOTE, NARRATIVE, HIGHLIGHT, FIGREF]);
 
@@ -191,16 +191,24 @@ export function toFileDoc(doc: PMNode, schema: Schema, inlineMd: (nodes: PMNode[
         openDel = isDel;
       }
       setHighlight(c.marks.some((m) => m.type.name === HIGHLIGHT));
-      out.push(withoutReview(c));
-      if (c.marks.some((m) => m.type.name === NARRATIVE)) out.push(html(NARRATIVE_MARKER));
+      // A reference to a figure is written as a link to it.
       const ref = c.marks.find((m) => m.type.name === FIGREF);
-      if (ref && kids[i + 1]?.marks.find((m) => m.type.name === FIGREF)?.attrs.id !== ref.attrs.id) out.push(html(`<!--fig: ${ref.attrs.id}-->`));
+      const plain = withoutReview(c);
+      out.push(ref && schema.marks.link ? plain.mark(schema.marks.link.create({ href: `#${ref.attrs.id}` }).addToSet(plain.marks)) : plain);
+      if (c.marks.some((m) => m.type.name === NARRATIVE)) out.push(html(NARRATIVE_MARKER));
     }
     setHighlight(false);
     if (openDel) marker("<!--/del-->");
     if (openNote) marker("<!--/note-->");
     return out;
   });
+}
+
+/** "Figure 2" linked to "#id": a reference to a figure in the file. */
+function figureLink(c: PMNode): { id: string; mark: Mark } | null {
+  if (!c.isText || !/^Figure\s+(?:\d+|\?)$/.test(c.text!)) return null;
+  const mark = c.marks.find((m) => m.type.name === "link" && /^#[a-z0-9-]+$/.test(String(m.attrs.href)));
+  return mark ? { id: String(mark.attrs.href).slice(1), mark } : null;
 }
 
 /** The reverse of `toFileDoc`: turn comment markers back into marks.
@@ -218,7 +226,7 @@ export function fromFileDoc(doc: PMNode, schema: Schema, parseInline: (md: strin
         kids = parseInline(ZWSP + v);
       }
     }
-    if (!kids.some((c) => c.type.name === "html" && (RE_ANY.test(c.attrs.value) || /^<\/?mark>$/i.test(c.attrs.value.trim())))) return null;
+    if (!kids.some((c) => (c.type.name === "html" && (RE_ANY.test(c.attrs.value) || /^<\/?mark>$/i.test(c.attrs.value.trim()))) || figureLink(c))) return null;
     changed = true;
 
     const out: PMNode[] = [];
@@ -286,7 +294,10 @@ export function fromFileDoc(doc: PMNode, schema: Schema, parseInline: (md: strin
         if (v === "<!--del-->") { stripZwsp(); del = true; continue; }
         if (v === "<!--/del-->") { stripZwsp(); del = false; continue; }
       }
-      out.push(c.mark(extra().reduce((acc, mk) => mk.addToSet(acc), c.marks)));
+      // "[Figure 2](#id)": the link becomes the reference.
+      const link = figureLink(c);
+      const marks = link && schema.marks[FIGREF] ? schema.marks[FIGREF].create({ id: link.id }).addToSet(link.mark.removeFromSet(c.marks)) : c.marks;
+      out.push(c.mark(extra().reduce((acc, mk) => mk.addToSet(acc), marks)));
     }
     return out;
   });
