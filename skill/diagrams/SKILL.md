@@ -30,9 +30,11 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | `sequence` | `A -> B: message`, `A ..> B: reply` (dashed), `A -> A: self call`. Columns follow first mention; list `participant Name` lines first to set the order. |
 | `tree` | One item per line; indent children with spaces. `--from-folder DIR` draws a real folder. |
 | `layers` | One layer per line, top to bottom; split a layer into boxes side by side with `\|`. |
-| `timeline` | `when: what`, one event per line. |
+| `timeline` | `when: what`, one event per line, top to bottom. |
+| `events` | `when: what`, one event per line, drawn left to right; keep it to about six events so it stays under 80 columns. `now: 2.4` shows where you are (past event 2, 40% of the way to event 3): solid line done, dotted to come. |
 | `bar` | `Label: value`, one bar per line; a unit after the number is shown (`Postgres: 120 ms`). |
 | `line` | `x: 1, 2, 4`, then one series per line, `Name: y1, y2, y3`. |
+| `progress` | `Label: 60%` or `Label: 3/5 tasks`, one bar per line, each out of its own total; the value is shown under its bar. |
 
 ## Making it read well
 

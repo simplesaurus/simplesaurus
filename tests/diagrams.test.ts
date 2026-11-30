@@ -221,6 +221,37 @@ describe("charts", () => {
     expect(none).toBe("None     │                                         0");
     expect(diagramWarnings("bar", "Postgres\nX: -3")).toEqual([expect.stringContaining("no value"), expect.stringContaining("negative")]);
   });
+  it("draws progress bars out of their own totals, the value under each bar", () => {
+    expect(render("progress", "Design: 100%\nBuild: 7/10 tasks\nNot yet: 0%")).toBe(
+      [
+        "Design  │████████████████████│",
+        "                 100%",
+        "Build   │██████████████░░░░░░│",
+        "           7/10 tasks · 70%",
+        "Not yet │░░░░░░░░░░░░░░░░░░░░│",
+        "                  0%",
+      ].join("\n"),
+    );
+    // Started shows a cell, and only finished is full.
+    const bar = (v: string) => render("progress", `A: ${v}`).split("\n")[0];
+    expect(bar("1%")).toContain("│█░");
+    expect(bar("99%")).toContain("█░│");
+    expect(bar("3 of 4")).toBe(bar("75%"));
+    expect(diagramWarnings("progress", "A: 60\nB: 3/0\nC: 120%\nD")).toEqual([
+      expect.stringContaining("no % or total"),
+      expect.stringContaining("out of zero"),
+      expect.stringContaining("over 100%"),
+      expect.stringContaining("no value"),
+    ]);
+  });
+  it("draws an event timeline across, each event centred on its marker", () => {
+    expect(render("events", "2026-09: Spike started\n2026-11: GA")).toBe(["2026-09   2026-11", "   ●─────────◆", " Spike       GA", "started"].join("\n"));
+    // Now: solid up to it, dotted after, events not reached yet hollow.
+    expect(render("events", "A: one\nB: two\nC: three\nnow: 1.5").split("\n")[1]).toBe("  ●────┈┈┈○┈┈┈┈┈┈┈◇");
+    expect(render("events", "A: one\nB: two\nnow: 2").split("\n")[1]).toBe(render("events", "A: one\nB: two").split("\n")[1]);
+    expect(diagramWarnings("events", "A: one\nB: two\nnow: 7\nnow: soon")).toEqual([expect.stringContaining("drawn as an event"), expect.stringContaining("off the timeline")]);
+    expect(diagramWarnings("events", Array.from({ length: 9 }, (_, i) => `Week ${i}: Something happened`).join("\n"))).toEqual([expect.stringContaining("wider than most windows")]);
+  });
   it("draws line charts with axes, markers and a legend", () => {
     const art = render("line", "x: 1, 2, 3\nUp: 0, 5, 10\nFlat: 2, 2, 2");
     expect(art).toContain("└┬");

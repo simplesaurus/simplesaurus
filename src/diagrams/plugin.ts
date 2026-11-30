@@ -23,7 +23,7 @@ import { KINDS, render, type DiagramKind } from "./render";
 import { captionKey, figureComment, figureId } from "../figures";
 import { figureIdsOf, figuresOf, plainOf } from "../figure-plugin";
 import { RENDERER, hash, makeComment, parseComment, type Source } from "./format";
-import { isPlainKind, lineTable, parseBarArt, plainOk, tableCells, tableSource } from "./chart-file";
+import { drawnChartSource, isPlainKind, lineTable, plainOk, tableCells, tableSource } from "./chart-file";
 import { sourceOfArt } from "./read-art";
 import { isRemote } from "../collab";
 export { hash, makeComment };
@@ -101,7 +101,7 @@ function chartLinks(doc: PMNode): Link[] {
     const art = node.textContent;
     let source = "";
     let table: number | undefined;
-    if (kind === "bar") source = parseBarArt(art) ?? "";
+    if (kind === "bar" || kind === "progress") source = drawnChartSource(kind, art) ?? "";
     else if (kind !== "line") source = sourceOfArt(kind, art) ?? "";
     else {
       const fig = figs.find((f) => f.imagePos === pos);

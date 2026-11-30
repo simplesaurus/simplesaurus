@@ -1,7 +1,7 @@
 // Charts as plain Markdown (src/diagrams/chart-file.ts): a bar chart is its
 // drawing; a line chart's data is a table, in the appendix for a figure.
 import { describe, expect, it } from "vitest";
-import { addChartData, chartBlock, chartsIn, lineTable, parseBarArt, redrawCharts, removeChartData, tableCells, tableSource, upgradeCharts } from "../src/diagrams/chart-file";
+import { addChartData, drawnChartSource, chartBlock, chartsIn, lineTable, parseBarArt, redrawCharts, removeChartData, tableCells, tableSource, upgradeCharts } from "../src/diagrams/chart-file";
 import { render } from "../src/diagrams/render";
 import { makeComment } from "../src/diagrams/format";
 import { diagramCaption, renumberFigures } from "../src/figures";
@@ -9,6 +9,22 @@ import { metaToEnd } from "../src/format/meta";
 
 const BAR = "Postgres: 120 ms\nMySQL: 95 ms\nSQL Server: 1,400.5 ms\nOracle: 0.001";
 const LINE = "x: 1, 2, 4, 8, 16\nMeasured: 1, 1.9, 3.4, 5.8, 8.1\nIdeal: 1, 2, 4, 8, 16";
+
+describe("a progress chart", () => {
+  const P = "Design: 100%\nBuild: 7/10 tasks\nDocs: 2 of 3";
+  it("is read back from its drawing exactly", () => {
+    expect(drawnChartSource("progress", render("progress", P))).toBe(P);
+  });
+  it("is drawn again when a value is retyped under its bar, a stale percent dropped", () => {
+    const md = `# R\n\n${chartBlock("progress", P)}\n`;
+    const edited = md.replace("7/10 tasks · 70%", "9/10 tasks · 70%");
+    expect(chartsIn(edited)[0].source).toContain("Build: 9/10 tasks");
+    expect(redrawCharts(edited)).toBe(`# R\n\n${chartBlock("progress", P.replace("7/10", "9/10"))}\n`);
+  });
+  it("isn't one when a bar has no value under it", () => {
+    expect(drawnChartSource("progress", "A │███░│")).toBeNull();
+  });
+});
 
 describe("a bar chart", () => {
   it("is read back from its drawing exactly, units and number formats too", () => {

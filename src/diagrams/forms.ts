@@ -531,9 +531,26 @@ function timelineForm(root: HTMLElement, src: string, change: Change) {
   draw();
 }
 
+// --------------------------------------------------------- events across
+
+/** The timeline's events, and under them where "now" is. */
+function eventsForm(root: HTMLElement, src: string, change: Change) {
+  const isNow = (l: string) => /^now\s*:/i.test(l.trim());
+  let now = lines(src).filter(isNow).map((l) => l.trim().replace(/^now\s*:\s*/i, "")).pop() ?? "";
+  let events = lines(src).filter((l) => !isNow(l)).join("\n");
+  const emit = () => change([events, now.trim() ? `now: ${clean(now)}` : ""].filter(Boolean).join("\n"));
+  const list = el("div");
+  timelineForm(list, events, (v) => ((events = v), emit()));
+  const s = section("Now", "Where you are: 2.4 is past the 2nd event and 40% of the way to the 3rd. Leave it empty to show no progress.");
+  s.append(input(now, "2.4", (v) => ((now = v), emit()), "f-input f-when"));
+  root.append(list, s);
+}
+
 // ------------------------------------------------------------------- bar
 
-function barForm(root: HTMLElement, src: string, change: Change) {
+/** Label and value rows: a bar chart's, or (with its own wording) a
+ *  progress chart's. */
+function barForm(root: HTMLElement, src: string, change: Change, words = { title: "Bars", hint: "One per row. The value is a number, optionally with a unit: 120 ms.", value: "Value" }) {
   let m = lines(src).map((l) => {
     const i = l.lastIndexOf(":");
     return i < 0 ? [l.trim(), ""] : [l.slice(0, i).trim(), l.slice(i + 1).trim()];
@@ -542,10 +559,10 @@ function barForm(root: HTMLElement, src: string, change: Change) {
   const emit = () => change(m.filter(([a, b]) => a.trim() || b.trim()).map(([a, b]) => `${clean(a).replace(/:/g, "") || "?"}: ${clean(b)}`).join("\n"));
   const draw = () => {
     root.replaceChildren();
-    const s = section("Bars", "One per row. The value is a number, optionally with a unit: 120 ms.");
+    const s = section(words.title, words.hint);
     m.forEach((bar, i) => {
       const row = el("div", "f-row");
-      const value = input(bar[1], "Value", (v) => ((bar[1] = v), emit()), "f-input f-when");
+      const value = input(bar[1], words.value, (v) => ((bar[1] = v), emit()), "f-input f-when");
       value.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && i === m.length - 1) {
           m.push(["", ""]);
@@ -604,6 +621,8 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
   tree: treeForm,
   layers: layersForm,
   timeline: timelineForm,
+  progress: (root, src, change) => barForm(root, src, change, { title: "Bars", hint: "One per row, each out of its own total: 60%, 3/5 or 3 of 5. Words after it are shown: 3/5 tasks.", value: "60% or 3/5" }),
+  events: eventsForm,
 };
 
 // Exported for tests.

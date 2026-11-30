@@ -34,9 +34,10 @@ import { strWidth } from "./canvas";
 import { RENDERER, hash, parseComment } from "./format";
 import { metaBlocks } from "../format/meta";
 import { figuresIn, figureRef } from "../figures";
+import { parseProgressArt } from "./charts";
 
-export type ChartKind = "bar" | "line";
-export const CHART_KINDS: ChartKind[] = ["bar", "line"];
+export type ChartKind = "bar" | "line" | "progress";
+export const CHART_KINDS: ChartKind[] = ["bar", "line", "progress"];
 export const isChartKind = (k: string): k is ChartKind => (CHART_KINDS as string[]).includes(k);
 
 /** Kinds kept in the file as their drawing alone, no hidden source: the
@@ -53,6 +54,10 @@ export const APPENDIX = "Appendix: Data for figures";
 // ------------------------------------------------------------------ bar
 
 const BAR_LINE = /^(.*?)[ \t]*│[█▉▊▋▌▍▎▏]*[ \t]*(.*)$/;
+
+/** A bar or progress chart's source from its drawing, or null. */
+export const drawnChartSource = (kind: DiagramKind, art: string): string | null =>
+  kind === "bar" ? parseBarArt(art) : kind === "progress" ? parseProgressArt(art) : null;
 
 /** A bar chart's source from its drawing ("Label: 120 ms" a bar), or null
  *  when a line isn't a bar. */
@@ -187,7 +192,7 @@ export function chartsIn(md: string): ChartInFile[] {
         if (t) table = { ...t, caption: null };
       }
     }
-    const source = kind === "bar" ? (parseBarArt(art) ?? "") : kind === "line" ? (table ? tableSource(tableCells(table.md)) : "") : (sourceOfArt(kind, art) ?? "");
+    const source = kind === "bar" || kind === "progress" ? (drawnChartSource(kind, art) ?? "") : kind === "line" ? (table ? tableSource(tableCells(table.md)) : "") : (sourceOfArt(kind, art) ?? "");
     out.push({ kind, art, source, start, end, figure: fig?.id ?? null, table });
   }
   return out;

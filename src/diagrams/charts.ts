@@ -72,6 +72,93 @@ export function barWarnings(src: string): string[] {
   return out;
 }
 
+// ---------------------------------------------------------------- progress
+
+export const PROGRESS_WIDTH = 20;
+
+interface Progress {
+  label: string;
+  /** How far along, 0 to 1 (not clamped), or null when there's no value. */
+  done: number | null;
+  /** The value as written, with any words after it: "3/5 tasks". */
+  text: string;
+  how: "percent" | "fraction" | "number" | "none";
+}
+
+/** "Label: 60%", "Label: 3/5", "Label: 3 of 5 tasks". */
+function splitProgress(line: string): Progress {
+  const i = line.lastIndexOf(":");
+  if (i < 0) return { label: line, done: null, text: "", how: "none" };
+  const label = line.slice(0, i).trim();
+  const text = line.slice(i + 1).trim().replace(/\s+/g, " ");
+  const a = readNumber(text);
+  if (!a) return { label, done: null, text, how: "none" };
+  const rest = text.slice(a[1].length);
+  if (/^\s*%/.test(rest)) return { label, done: a[0] / 100, text, how: "percent" };
+  const of = /^\s*(?:\/|of\s)\s*/i.exec(rest);
+  const b = of ? readNumber(rest.slice(of[0].length)) : null;
+  if (b) return { label, done: b[0] > 0 ? a[0] / b[0] : 0, text, how: "fraction" };
+  return { label, done: a[0] / 100, text, how: "number" };
+}
+
+/** Whole cells: anything started shows a cell, and only finished is full. */
+function cellsDone(done: number): number {
+  if (done >= 1) return PROGRESS_WIDTH;
+  if (done <= 0) return 0;
+  return Math.min(PROGRESS_WIDTH - 1, Math.max(1, Math.round(done * PROGRESS_WIDTH)));
+}
+
+export function progressChart(src: string): string {
+  const rows = lines(src).map(splitProgress).filter((p) => p.label && p.done !== null);
+  if (!rows.length) return "";
+  const labelW = Math.max(...rows.map((p) => strWidth(p.label)));
+  return rows
+    .map((p) => {
+      const n = cellsDone(p.done!);
+      // Under the bar, centred on it: the value as written, and for a
+      // fraction its percent too.
+      const under = progressText(p);
+      const at = labelW + 2 + Math.max(0, Math.floor((PROGRESS_WIDTH - strWidth(under)) / 2));
+      return `${pad(p.label, labelW)} │${"█".repeat(n)}${"░".repeat(PROGRESS_WIDTH - n)}│\n${" ".repeat(at)}${under}`;
+    })
+    .join("\n");
+}
+
+/** The line under a bar: "60%", or "7/10 tasks · 70%" for a fraction. */
+const progressText = (p: Progress) => (p.how === "fraction" ? `${p.text} · ${Math.round(p.done! * 100)}%` : p.text);
+
+/** A progress chart's source from its drawing (a bar line, then its value
+ *  under it), or null when the drawing isn't one. A fraction's percent is
+ *  worked out again, so a stale one (its total changed elsewhere) is dropped. */
+export function parseProgressArt(art: string): string | null {
+  const rows = art.split("\n").filter((l) => l.trim());
+  if (!rows.length || rows.length % 2) return null;
+  const out: string[] = [];
+  for (let i = 0; i < rows.length; i += 2) {
+    const m = /^(.*?)[ \t]*│[█░]*│[ \t]*$/.exec(rows[i]);
+    if (!m || !m[1].trim()) return null;
+    let text = rows[i + 1].trim();
+    const pct = / · -?\d+(?:\.\d+)?%$/.exec(text);
+    if (pct && splitProgress(`x: ${text.slice(0, pct.index)}`).how === "fraction") text = text.slice(0, pct.index);
+    out.push(`${m[1].trim()}: ${text}`);
+  }
+  return out.join("\n");
+}
+
+export function progressWarnings(src: string): string[] {
+  const out: string[] = [];
+  for (const l of lines(src)) {
+    const p = splitProgress(l);
+    if (p.done === null) out.push(`“${l}” has no value: write it as “Label: 60%” or “Label: 3/5”.`);
+    else if (!p.label) out.push(`A bar with the value ${p.text} has no label.`);
+    else if (p.how === "number") out.push(`“${p.label}: ${p.text}” has no % or total, so it is drawn as ${p.text}%: write “${p.text}%” or “${p.text}/total”.`);
+    else if (p.how === "fraction" && !/[1-9]/.test(p.text.split(/\/|\bof\b/i)[1] ?? "")) out.push(`“${p.label}” is out of zero, so it is drawn empty.`);
+    else if (p.done < 0) out.push(`“${p.label}” is below zero (${p.text}), so it is drawn empty.`);
+    else if (p.done > 1) out.push(`“${p.label}” is over 100% (${p.text}), so it is drawn full.`);
+  }
+  return out;
+}
+
 // -------------------------------------------------------------------- line
 
 const MARKERS = ["●", "○", "◆", "▲", "■", "✕"];
