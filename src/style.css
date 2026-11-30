@@ -1538,34 +1538,71 @@ body::before {
 .tool-button.claude-button.working { background: var(--accent-soft); color: var(--accent); }
 
 /* Decisions (decisions/plugin.ts): the blocks between a decision's hidden
-   comments are drawn as one box, with a line down its left side; margins
-   become padding so the box has no gaps. */
+   comments are drawn as one box: an accent line down its left side, the
+   text on the page as usual (so diagrams and code keep their own look), and
+   tinted bands for the decision's head, each option's head and the foot.
+   The line is each block's ::before, reaching into the gaps between them. */
 .milkdown .ProseMirror .decision-marker { display: none; }
-.milkdown .ProseMirror .decision-part,
+.milkdown .ProseMirror .decision-part { position: relative; margin-left: 20px; }
+.milkdown .ProseMirror .decision-part::before {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: -14px;
+  bottom: -14px;
+  width: 3px;
+  background: var(--accent);
+  pointer-events: none;
+}
+/* A code block's ::before starts inside its 1px border. */
+.milkdown .ProseMirror .milkdown-code-block.decision-part::before { left: -21px; }
+.milkdown .ProseMirror .decision-part.folded { display: none; }
+.milkdown .ProseMirror[contenteditable="false"] .decision-edit { display: none; }
+/* A diagram's label row (diagrams/plugin.ts) sits just before its drawing:
+   inside a decision it lines up with the drawing and carries the line too. */
+.milkdown .ProseMirror .diagram-bar:has(+ .decision-part) { position: relative; margin-left: 20px; }
+.milkdown .ProseMirror .diagram-bar:has(+ .decision-part.folded) { display: none; }
+.milkdown .ProseMirror .diagram-bar:has(+ .decision-part)::before { content: ""; position: absolute; left: -20px; top: -18px; bottom: -10px; width: 3px; background: var(--accent); pointer-events: none; }
+.milkdown .ProseMirror .decision-part.not-chosen { opacity: 0.55; }
+.milkdown .ProseMirror .decision-question { font-size: 1.18em; }
+.milkdown .ProseMirror .decision-option-title { font-size: 1.1em; }
 .milkdown .decision-head,
 .milkdown .decision-option-head,
 .milkdown .decision-foot {
-  margin: 0;
-  padding: 6px 20px;
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px 8px 20px;
   box-shadow: inset 3px 0 0 var(--accent);
+  font: 13px/1.5 var(--font-ui);
+  color: var(--muted);
+  user-select: none;
 }
-.milkdown .ProseMirror .decision-part.folded { display: none; }
-.milkdown .ProseMirror .decision-part.not-chosen { opacity: 0.6; }
-.milkdown .decision-head,
-.milkdown .decision-option-head,
-.milkdown .decision-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 13px/1.5 var(--font-ui); color: var(--muted); user-select: none; }
-.milkdown .decision-head { margin-top: 20px; padding-top: 12px; border-radius: 0 10px 0 0; }
-.milkdown .decision-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; color: var(--accent); }
-.milkdown .decision-option-head { padding-top: 12px; border-top: 1px solid var(--border); }
-.milkdown .decision-option-letter { font-weight: 500; color: var(--text); }
+.milkdown .decision-head { margin-top: 24px; background: var(--accent-soft); border-radius: 0 10px 10px 0; }
+.milkdown .decision-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; color: var(--accent); }
+.milkdown .decision-option-head { margin-top: 18px; background: var(--surface-2); border-radius: 0 8px 8px 0; }
+.milkdown .decision-option-letter {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--page);
+  font-size: 12px;
+  font-weight: 600;
+}
+.milkdown .decision-option-word { font-weight: 500; color: var(--text); }
 .milkdown .decision-spacer { flex: 1; }
-.milkdown .decision-chip { padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: var(--surface-2); color: var(--muted); }
-.milkdown .decision-chip.recommended { background: var(--accent-soft); color: var(--accent); }
-.milkdown .decision-chip.done { background: color-mix(in srgb, var(--suggest) 14%, transparent); color: var(--suggest); }
-/* The box is tinted the grey of a secondary button: the page colour keeps it a button. */
-.milkdown .decision-choose { padding: 5px 14px; font-size: 13px; background: var(--page); }
-.milkdown .decision-foot { margin-bottom: 20px; padding-bottom: 10px; border-top: 1px solid var(--border); border-radius: 0 0 10px 0; }
+.milkdown .decision-chip { padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: var(--page); color: var(--muted); }
+.milkdown .decision-chip.recommended { background: var(--page); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.milkdown .decision-chip.done { background: color-mix(in srgb, var(--suggest) 14%, var(--page)); color: var(--suggest); }
+/* Milkdown clears every button's background in the editor: give it back. */
+.milkdown .decision-choose.primary { padding: 5px 16px; font-size: 13px; font-weight: 500; background: var(--accent); color: var(--on-accent); border-radius: 18px; }
+.milkdown .decision-how { color: var(--text); }
+.milkdown .decision-foot { margin-top: 18px; margin-bottom: 24px; background: var(--accent-soft); border-radius: 0 10px 10px 0; }
 .milkdown .decision-foot .text-button { padding: 4px 8px; font-size: 13px; }
 .milkdown .decision-why { color: var(--text); }
 .decision-why-label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }

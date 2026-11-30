@@ -56,9 +56,9 @@ describe("decisions in the editor", () => {
   it("hide the comments and show a heading for the decision and each option", async () => {
     const { view } = await editor();
     expect(view.dom.querySelectorAll(".decision-marker")).toHaveLength(4);
-    expect(view.dom.querySelector(".decision-head")?.textContent).toBe("Decision2 options to choose from");
+    expect(view.dom.querySelector(".decision-head")?.textContent).toBe("Decision2 options to choose fromRead them, then press Choose on the one you want.");
     const heads = [...view.dom.querySelectorAll(".decision-option-head")].map((h) => h.textContent);
-    expect(heads).toEqual(["Option AClaude recommendsChoose this", "Option BChoose this"]);
+    expect(heads).toEqual(["AOption AClaude recommendsChoose A", "BOption BChoose B"]);
     expect(view.dom.querySelectorAll(".decision-part").length).toBeGreaterThanOrEqual(6);
     expect(scanDecisions(view.state.doc).decisions[0]).toMatchObject({ id: "d1", question: "How should the services talk?", chose: null });
   });
@@ -70,13 +70,13 @@ describe("decisions in the editor", () => {
     expect(file()).toBe(DOC.replace("<!--decision: d1-->", "<!--decision: d1 chose=b why: We need retries-->"));
     expect(view.dom.querySelector(".decision-head")?.textContent).toBe("DecisionDecided");
     // Option A is folded away; its heading isn't drawn.
-    expect([...view.dom.querySelectorAll(".decision-option-head")].map((h) => h.textContent)).toEqual(["Option BChosen"]);
+    expect([...view.dom.querySelectorAll(".decision-option-head")].map((h) => h.textContent)).toEqual(["BOption BChosen"]);
     expect(view.dom.querySelectorAll(".decision-option.folded").length).toBeGreaterThan(0);
     const show = [...view.dom.querySelectorAll<HTMLButtonElement>(".decision-foot button")].find((b) => b.textContent!.startsWith("Show"))!;
     expect(view.dom.querySelector(".decision-why")?.textContent).toBe("Why: We need retries");
     show.click();
     expect(view.dom.querySelectorAll(".decision-option.folded")).toHaveLength(0);
-    expect([...view.dom.querySelectorAll(".decision-option-head")].map((h) => h.textContent)).toEqual(["Option AClaude recommendsNot chosen", "Option BChosen"]);
+    expect([...view.dom.querySelectorAll(".decision-option-head")].map((h) => h.textContent)).toEqual(["AOption AClaude recommendsNot chosen", "BOption BChosen"]);
     setChoice(view, "d1", null);
     expect(file()).toBe(DOC);
   });

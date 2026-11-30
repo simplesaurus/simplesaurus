@@ -175,7 +175,10 @@ function headWidget(d: DecisionInDoc) {
     if (chosen) {
       head.append(chip("Decided", "done"));
       head.classList.add("decided");
-    } else head.append(chip(`${d.options.length} options to choose from`));
+    } else {
+      head.append(chip(`${d.options.length} options to choose from`));
+      head.append(el("span", "decision-how", "Read them, then press Choose on the one you want."));
+    }
     return head;
   };
 }
@@ -184,12 +187,16 @@ function optionWidget(d: DecisionInDoc, o: OptionInDoc, i: number) {
   return (view: EditorView) => {
     const head = el("div", "decision-option-head");
     head.contentEditable = "false";
-    head.append(el("span", "decision-option-letter", `Option ${String.fromCharCode(65 + i)}`));
+    const letter = String.fromCharCode(65 + i);
+    head.append(el("span", "decision-option-letter", letter), el("span", "decision-option-word", `Option ${letter}`));
     if (o.recommended) head.append(chip("Claude recommends", "recommended"));
     if (d.chose === o.key) head.append(chip("Chosen", "done"));
     else if (d.chose) head.append(chip("Not chosen"));
     head.append(el("span", "decision-spacer"));
-    if (!d.chose && view.editable) head.append(button("Choose this", "secondary decision-choose", `Choose “${o.title}” for this decision`, () => chooseDialog(view, d, o)));
+    // Drawn whether or not the document can be edited yet (it loads read-only
+    // and the widget is kept): CSS hides it in a read-only view, and a click
+    // checks again.
+    if (!d.chose) head.append(button(`Choose ${letter}`, "primary decision-choose decision-edit", `Choose “${o.title}” for this decision`, () => view.editable && chooseDialog(view, d, o)));
     return head;
   };
 }
@@ -213,7 +220,7 @@ function footWidget(d: DecisionInDoc, open: boolean) {
         view.dispatch(view.state.tr.setMeta(key, next));
       }),
     );
-    if (view.editable) foot.append(button("Change", "text-button", "Open this decision again to choose another option", () => setChoice(view, d.id, null)));
+    foot.append(button("Change", "text-button decision-edit", "Open this decision again to choose another option", () => view.editable && setChoice(view, d.id, null)));
     return foot;
   };
 }
@@ -229,22 +236,28 @@ function decorations(state: EditorState): DecorationSet {
   if (!markers.length) return DecorationSet.empty;
   const decos: Decoration[] = markers.map((m) => Decoration.node(m.pos, m.pos + m.size, { class: "decision-marker" }));
   const shown = unfolded(state);
-  const blocks = (from: number, to: number, cls: string) =>
+  // `first`: a class for the first block too (the question, an option's title).
+  const blocks = (from: number, to: number, cls: string, first = "") => {
+    let n0 = true;
     state.doc.nodesBetween(from, to, (n, pos) => {
-      if (pos >= from && pos < to) decos.push(Decoration.node(pos, pos + n.nodeSize, { class: cls }));
+      if (pos >= from && pos < to) {
+        decos.push(Decoration.node(pos, pos + n.nodeSize, { class: n0 && first ? `${cls} ${first}` : cls }));
+        n0 = false;
+      }
       return false;
     });
+  };
   for (const d of decisions) {
     const open = shown.has(d.id);
     // Each widget's key says everything it shows, so it's made again only when that changes.
     const sig = `${d.id}:${d.chose}:${d.why}`;
     decos.push(Decoration.widget(d.introFrom, headWidget(d), { side: -1, key: `dh:${sig}:${d.question}`, ignoreSelection: true }));
-    blocks(d.introFrom, d.options[0].marker, "decision-part decision-intro");
+    blocks(d.introFrom, d.options[0].marker, "decision-part decision-intro", "decision-question");
     d.options.forEach((o, i) => {
       const folded = !!d.chose && d.chose !== o.key && !open;
       const cls = `decision-part decision-option${d.chose === o.key ? " chosen" : ""}${d.chose && d.chose !== o.key ? " not-chosen" : ""}${folded ? " folded" : ""}`;
       if (!folded) decos.push(Decoration.widget(o.from, optionWidget(d, o, i), { side: -1, key: `do:${sig}:${o.key}:${o.recommended}:${o.title}`, ignoreSelection: true }));
-      blocks(o.from, o.to, cls);
+      blocks(o.from, o.to, cls, "decision-option-title");
     });
     decos.push(Decoration.widget(d.endMarker, footWidget(d, open), { side: -1, key: `df:${sig}:${open}`, ignoreSelection: true }));
   }

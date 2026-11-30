@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Decision boxes are easier to read and to use: each option starts with a band showing its letter and a Choose button, the question and option titles are larger, the text sits on the page as usual, and diagrams inside them look like any other diagram. Choose buttons also show in a document that was still loading when they were drawn.
 - The AI use line says what Claude did rather than guessing how much, names the model (Claude Opus 5.5, or a subagent's), and cites each Claude session as an ordinary reference in APA's form for AI models, so it follows your citation style. Write your own statement after its first sentence (how you used Claude, that you checked its work): it is kept. Turn on Settings → Claude → Ask for my AI statement and Check lists the document until you have written it.
 - The simplesaurus command can rename something everywhere, diagrams included (replace --all), make several changes at once or none (replace --from-file), put a diagram after a given paragraph (diagram --after), and redraw a diagram whose drawing was changed outside Simplesaurus.
 - The minimap is quieter: soft lines for text, a short coloured mark for each heading and light tints for figures, tables and code, with the section under the pointer named beside it. Main section titles show in it too; turn them off in Settings → General. A document with pages shows them as pages in the minimap, side by side for two-page view, which no longer puts the minimap over the right-hand page.

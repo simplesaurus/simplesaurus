@@ -4,14 +4,15 @@
 //
 //   node scripts/shot.mjs --out home.png [--docs 8 | --docs-dir DIR] [--open doc.md]
 //        [--click ".selector"]… [--hover ".selector"] [--wait ".selector"] [--width 1300 --height 900]
-//        [--scale 2] [--dark] [--engine webkit] [--no-build] [--answer cmd=json]…
+//        [--scale 2] [--dark] [--engine webkit] [--no-build] [--answer cmd=json]… [--eval js]…
 //
 // --docs: that many documents on the home page (--docs-dir: the .md files
 // in DIR, newest first in the order listed); --open: open this file's
 // text as a document (after the home page); --click: press these in turn;
 // --hover: rest the pointer on this after the clicks (for hover cards);
 // --wait: wait for this before the picture; --answer: what a backend
-// command answers (first_run=true shows the welcome). Builds first (npm run build's
+// command answers (first_run=true shows the welcome); --eval: print what
+// this expression gives in the page, before the picture (styles, sizes). Builds first (npm run build's
 // window part) unless --no-build.
 
 import { build, preview } from "vite";
@@ -66,6 +67,7 @@ try {
   const wait = get("wait");
   if (wait) await until(page, wait);
   await page.waitForTimeout(300);
+  for (const js of all("eval")) console.log(JSON.stringify(await page.evaluate(js), null, 1));
   await page.screenshot({ path: out, scale: Number(get("scale", "1")) > 1 ? "device" : "css" });
   if (errors.length) console.error(`page errors:\n  ${errors.join("\n  ")}`);
   console.log(out);
