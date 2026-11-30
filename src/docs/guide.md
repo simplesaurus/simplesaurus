@@ -778,10 +778,11 @@ Links between documents are kept working when a document's path changes: `move`,
 | --- | --- |
 | `simplesaurus outline <doc>` | Headings with word counts. |
 | `simplesaurus section <doc> "Heading"` | Print one section: the heading and everything up to the next heading of the same or higher level. |
-| `simplesaurus section <doc> "Heading" --write [--file F]` | Replace a section's body. If the text starts with the same heading, that line is dropped. |
+| `simplesaurus section <doc> "Heading" --write [--file F]` | Replace a section's body, subsections included (a section runs to the next heading of its level or higher). If the text starts with the same heading, that line is dropped. |
 | `simplesaurus section <doc> "Heading" --append [--file F]` | Add to the end of a section. |
 | `simplesaurus section <doc> "New heading" --create [--after "Heading"] [--level N]` | Add a section, with its body from standard input. `--after` puts it after that section and its subsections, at the same level. Otherwise it goes at the end, at level 2. |
-| `simplesaurus replace <doc> --old "text" --new "text"` | Change wording directly, without a suggestion. The old text must occur exactly once. Citations and hidden comments are kept. |
+| `simplesaurus replace <doc> --old "text" --new "text" [--all]` | Change wording directly, without a suggestion. The old text must occur exactly once. Citations and hidden comments are kept. `--all` changes every occurrence, in diagrams' sources too, which are redrawn: the way to rename something. |
+| `simplesaurus replace <doc> --from-file F` | Several changes at once. F is JSON: a list of `{"old": "…", "new": "…", "all": true}` (`all` optional), applied in order. If any old text isn't found, nothing changes and the error says which. |
 | `simplesaurus pages <doc> [--json]` | Where each page starts in the app's on-screen layout: the line in the file, what is there (a heading, a paragraph, row N of a table, item N of a list, line N of a diagram), the section, and pages that end early. The app saves the layout in the library's hidden `.simplesaurus-pages` folder each time it lays the document out. If the document changed since, the command waits briefly for the app. Failing that, it asks for `simplesaurus open <doc>` first. Change the layout with `simplesaurus layout`. |
 | `simplesaurus check <doc>` | List what keeps the document from being finished. Exit status 1 if anything is found. |
 | `simplesaurus claims <doc>` | A second opinion after `check`: the Citation prediction model (section 19) reads each uncited sentence the rules didn't flag and lists those it thinks need a source. Exit status 1 if any, 2 if the model isn't downloaded. |
@@ -799,15 +800,16 @@ Links between documents are kept working when a document's path changes: `move`,
 - diagrams whose source no longer draws completely, drawings edited by hand, and drawings that are missing
 - figure problems, and the same source cited under two keys
 - sentences that look like claims with no citation (section 7.2)
+- an AI use line (section 22.9) still waiting for the author's own statement
 
 ### 22.4 Diagrams
 
 | Command | Does |
 | --- | --- |
-| `simplesaurus diagram KIND [--file F] [--caption "…"] [--into <doc> [--section "Heading"]]` | Draw a diagram from source (section 9). Prints the drawing and its hidden source as Markdown. `--caption` makes it a numbered figure. `--into` appends it to the document. `--section` appends it to the end of that section. |
+| `simplesaurus diagram KIND [--file F] [--caption "…"] [--into <doc> [--section "Heading" \| --after "text"]]` | Draw a diagram from source (section 9). Prints the drawing and its hidden source as Markdown. `--caption` makes it a numbered figure. `--into` appends it to the document. `--section` appends it to the end of that section; `--after` puts it just after the paragraph holding that text. |
 | `simplesaurus diagram KIND --art [--ascii]` | Print the drawing alone, with no code fence and no hidden source, to show in a chat or a terminal. `--ascii` draws it with `. ' - \| >`. |
 | `simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]` | Draw a folder as a tree, folders first. Skips files in `.gitignore`. `--hidden` includes hidden files and ignored ones. |
-| `simplesaurus diagram --redraw <doc> [--force]` | Redraw a document's diagrams from their sources. Drawings from older Simplesaurus versions are redrawn. Hand-edited drawings are redrawn only with `--force`. |
+| `simplesaurus diagram --redraw <doc> [--force]` | Redraw a document's diagrams from their sources. Drawings from older Simplesaurus versions are redrawn, and so is a drawing changed outside Simplesaurus that lost its tie to its source (found by its likeness to what the source draws). Hand-edited drawings are redrawn only with `--force`. |
 | `simplesaurus diagram --help` | Source syntax and an example for every kind. |
 | `simplesaurus skill diagrams [on\|off]` | Turn Claude Code's skill for diagrams in chat on or off, as **Settings → Claude → Diagrams in chat** does; bare, say which. |
 
@@ -859,12 +861,35 @@ Agents can cite sources with the command. A source can be cited only after **all
 | `simplesaurus suggest <doc> --replace "old" --with "new"` | Suggest replacing text. |
 | `simplesaurus suggest <doc> --delete "text"` | Suggest deleting text. |
 | `simplesaurus suggest <doc> --after "text" --insert "new"` | Suggest inserting text. |
+| `simplesaurus review <doc>` | List the notes and suggested edits, numbered. |
+| `simplesaurus review <doc> accept <n>` / `reject <n>` | Accept (the suggested text goes in) or reject (the old text stays) suggestion n. |
+| `simplesaurus review <doc> resolve <n>` | Remove note n once it has been dealt with; the text it was on stays. |
 
-The target text is matched like `cite --after`: the first match in the prose is used. Notes and suggestions appear as cards in the app. Accept or reject them there.
+The target text is matched like `cite --after`: the first match in the prose is used. Notes and suggestions appear as cards in the app. Accept or reject them there, or with `review`. Numbers after the one acted on change: each `review` action prints the list again.
 
-### 22.7 The Claude skill
+### 22.7 Decisions
+
+| Command | Does |
+| --- | --- |
+| `simplesaurus decision add <doc> --question "…" [--section "Heading"]` | Add a decision for the reader, from standard input: a briefing, then each option under a line `### Option: Title`, with `(recommended)` after the one recommended. Two to four options. Refused when **Settings → Claude → Decisions** is off. |
+| `simplesaurus decisions <doc> [--json]` | List the decisions: open, or the option chosen and why. |
+| `simplesaurus decisions <doc> --wait [--id ID] [--timeout S]` | Wait until the reader chooses, then print the choice. Exit status 3 if the time runs out (default 600 seconds). |
+| `simplesaurus decide <doc> <id> <option> [--why "…"]` | Choose an option. |
+| `simplesaurus decision reopen <doc> <id>` | Make a decision open again. |
+
+### 22.8 The Claude skill
 
 `~/.claude/skills/simplesaurus/SKILL.md` teaches Claude to write documents with this command: plan, read sources in full, draft section by section, add diagrams, cite with quotes, run `check`, and open the result. Claude uses it for reports, summaries, notes and diagrams meant for you.
+
+### 22.9 The AI use line
+
+When Claude Code writes to a document with this command, the command records the session (and the model that wrote: a subagent's, when one did) in a hidden `simplesaurus:ai` block, and keeps a paragraph at the end of the text:
+
+`*AI use:* Claude (Anthropic) drafted text in this document[^ai-5fa0040a] and reviewed it[^ai-238c32cd].`
+
+It says what Claude did, not how much: the command sees only what is written through it. Each session is an ordinary reference, in the form APA gives for AI models, so it is cited in the chosen citation style: `Anthropic (2026). *Claude Opus 5.5* [Large language model]. Claude Code session 5fa0040a.`, then the session's public page if it has one, or how to open it again (`claude --resume <id>`).
+
+The first sentence is the command's and is kept up to date. After it, write your own statement: how you used Claude and that you checked its work, as journals and universities ask (for example "I used it to draft sections from my notes, then reviewed and edited them, and take responsibility for the content."). It is kept when the line is updated; until it is there, `check` lists it as waiting for a person. **Settings → Claude → AI use line** turns the recording off.
 
 ## 23. Window
 

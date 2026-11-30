@@ -1,0 +1,64 @@
+// Edits an agent makes through the command instead of on the file
+// (cli/core.ts): renaming everywhere, many edits at once, and diagrams
+// whose drawing was changed outside Simplesaurus.
+import { describe, expect, it } from "vitest";
+import { diagramBlock, diagramsIn, normalise, redrawDiagrams, replaceAll, replaceMany } from "../cli/core";
+
+const flow = diagramBlock("flow", "Offload CLI -> Offload daemon\nOffload daemon -> EC2");
+const DOC = normalise(`# Offload\n\nOffload runs builds on EC2. Offload is configured per repository.\n\n${flow.markdown}\n\nThe \`offload\` command stays the same.\n`);
+
+describe("replace --all", () => {
+  it("renames in the prose and in diagrams, which stay tied to their sources", () => {
+    const { md, count } = replaceAll(DOC, "Offload", "Broncio");
+    expect(md).toContain("# Broncio\n\nBroncio runs builds on EC2. Broncio is configured per repository.");
+    expect(md).not.toMatch(/Offload/);
+    // The diagram was redrawn from its renamed source and is still found.
+    const [d] = diagramsIn(md);
+    expect(d.source).toBe("Broncio CLI -> Broncio daemon\nBroncio daemon -> EC2");
+    expect(d.block).not.toBeNull();
+    expect(d.art).toContain("Broncio daemon");
+    expect(d.handEdited).toBe(false);
+    expect(count).toBe(4);
+    // Inline code is part of the prose too, but only whole matches change.
+    expect(md).toContain("The `offload` command");
+  });
+
+  it("says so when the text isn't there", () => {
+    expect(() => replaceAll(DOC, "Nowhere", "x")).toThrow(/Couldn't find/);
+  });
+});
+
+describe("replace --from-file", () => {
+  it("makes every edit, in order", () => {
+    const { md, count } = replaceMany(DOC, [
+      { old: "runs builds on EC2", new: "runs builds and tests on EC2" },
+      { old: "Offload", new: "Broncio", all: true },
+    ]);
+    expect(md).toContain("Broncio runs builds and tests on EC2.");
+    expect(count).toBe(5);
+  });
+
+  it("changes nothing if any edit's text is missing, and says which", () => {
+    expect(() => replaceMany(DOC, [{ old: "runs builds", new: "runs" }, { old: "not in it", new: "x" }])).toThrow(/edit 2 of 2: Couldn't find “not in it”[\s\S]*Nothing was changed\./);
+    expect(() => replaceMany(DOC, [{ old: "x" } as { old: string; new: string }])).toThrow(/needs "old" and "new"/);
+  });
+});
+
+describe("diagram --redraw after an edit outside Simplesaurus", () => {
+  it("finds a drawing that lost its source and draws it again", () => {
+    // What sed over the file did: the drawing and its source both changed,
+    // so the fingerprint no longer matches the drawing.
+    const broken = DOC.split("Offload").join("Broncio");
+    expect(diagramsIn(broken)[0].block).toBeNull();
+    const { md, redrawn } = redrawDiagrams(broken);
+    expect(redrawn).toBe(1);
+    const [d] = diagramsIn(md);
+    expect(d.block).not.toBeNull();
+    expect(d.art).toContain("Broncio daemon");
+  });
+
+  it("leaves a drawing alone that is nothing like any source", () => {
+    const other = DOC.replace(flow.art, "just some text\nin a block");
+    expect(redrawDiagrams(other).redrawn).toBe(0);
+  });
+});

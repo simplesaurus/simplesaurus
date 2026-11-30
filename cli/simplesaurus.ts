@@ -33,10 +33,11 @@ import { Unavailable, claimChances, evaluateText, evaluationText } from "./local
 import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
 import { sessionUrl } from "../src/format/ai-use";
+import { writingModel } from "./ai-session";
 import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./review";
 import { decide, decisionMarkdown, freeDecisionId, parseDecisions, parseOptionsText, reopen, type Decision } from "../src/decisions/format";
 import {
-  TREE_SKIP, recordAiUse, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
+  TREE_SKIP, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
@@ -96,18 +97,21 @@ DOCUMENTS
                                          lists, headings to level 3, ☐ ☑)
 
 DIAGRAMS (box-drawing art, editable in the app)
-  simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading"]] [--art [--ascii]]
+  simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading" | --after "text"]] [--art [--ascii]]
       kinds: ${KINDS.map((k) => k.kind).join(", ")} (bar and line are charts).
       Source from stdin or --file. --caption makes it a numbered figure,
       referred to in text as [[fig:<id>]].
       Prints the Markdown to paste; with --into, appends it to the document
-      (with --section, to the end of that section).
+      (with --section, to the end of that section; with --after, just after
+      the paragraph holding that text).
       --art: print the drawing alone (no fence, no hidden source), to show in
       a chat or a terminal; add --ascii for . ' - | > in place of lines.
   simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
   simplesaurus diagram --redraw <doc> [--force]
                                          Redraw a document's diagrams from their
-                                         sources (after a Simplesaurus update);
+                                         sources (after a Simplesaurus update, or
+                                         when a drawing was changed outside
+                                         Simplesaurus and lost its source);
                                          --force also redraws hand-edited ones
   simplesaurus skill diagrams [on|off]
       Claude Code's skill for diagrams in chat replies (Simplesaurus →
@@ -201,14 +205,24 @@ LONG DOCUMENTS
   simplesaurus section <doc> "Heading" --write|--append [--file F]
                                          Replace or extend a section (stdin): the
                                          body only; a leading copy of the
-                                         heading is dropped
+                                         heading is dropped. A section runs to the
+                                         next heading of its level or higher, so
+                                         --write replaces its subsections too
   simplesaurus section <doc> "New heading" --create [--after "Heading"] [--level N] [--file F]
                                          Add a section (stdin: its body): after
                                          that section and its subsections, at the
                                          same level; else at the end, as ##
-  simplesaurus replace <doc> --old "text" --new "text"
+  simplesaurus replace <doc> --old "text" --new "text" [--all]
                                          Change wording directly (not a suggestion),
-                                         keeping citations and metadata
+                                         keeping citations and metadata. The text
+                                         must occur once; --all changes every
+                                         occurrence, in diagrams too (redrawn from
+                                         their changed sources): use it to rename
+  simplesaurus replace <doc> --from-file F  Many changes at once: F is JSON, a list of
+                                         {"old": "…", "new": "…", "all": true?},
+                                         applied in order, all or none (if any old
+                                         text isn't found, nothing changes). The way
+                                         to make several edits: no shell quoting
   simplesaurus layout <doc> [page|full|a4|a4-landscape|a4-book]
                                          Show or set the document's page layout
   simplesaurus pages <doc> [--json]         Where each page starts, as the app lays
@@ -275,7 +289,7 @@ for (let i = 0; i < argv.length; i++) {
     const [k, v] = a.slice(2).split("=", 2);
     const next = argv[i + 1];
     if (v !== undefined) flags.set(k, v);
-    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait"].includes(k)) {
+    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all"].includes(k)) {
       flags.set(k, next);
       i++;
     } else flags.set(k, true);
@@ -421,6 +435,13 @@ function noteAgentWrite(id: string) {
   }
 }
 
+/** The Claude Code session running this command, when its writes are to
+ *  be recorded for the AI use line (Settings → Claude → AI use line). */
+function aiSession(): string | null {
+  const id = process.env.CLAUDE_CODE_SESSION_ID;
+  return id && /^[0-9a-f-]{8,}$/.test(id) && readConfig().claudeAiUse !== false ? id : null;
+}
+
 /** Write a document; like the app, rename the file to match its title.
  *  Returns the (possibly new) id. `seen` is the file's text as this
  *  command read it, when `text` was made from that: if the file has
@@ -432,9 +453,9 @@ function save(doc: Doc, text: string, seen?: string): string {
   const before = fs.existsSync(doc.file) ? fs.readFileSync(doc.file, "utf8") : "";
   let body = normalise(dropDeletedFigures(before, text));
   // Written by Claude Code: which session, for the AI-use line (ai-use.ts).
-  const session = process.env.CLAUDE_CODE_SESSION_ID;
-  if (session && /^[0-9a-f-]{8,}$/.test(session) && readConfig().claudeAiUse !== false && !doc.id.startsWith("Templates/") && body !== normalise(before)) {
-    body = normalise(recordAiUse(before, body, { id: session, date: isoToday(), url: sessionUrl(process.env) }));
+  const session = aiSession();
+  if (session && !doc.id.startsWith("Templates/") && body !== normalise(before)) {
+    body = normalise(recordAiUse(before, body, { id: session, date: isoToday(), url: sessionUrl(process.env), model: writingModel(path.join(HOME, ".claude", "projects"), session) }));
   }
   const dir = path.dirname(doc.file);
   const current = path.basename(doc.file);
@@ -910,18 +931,27 @@ async function main() {
       return void process.stdout.write(fs.readFileSync(resolveDoc(rest[0], true).file, "utf8"));
 
     case "new": {
-      let body = has("stdin") ? readStdin() : "";
+      const written = has("stdin") ? readStdin() : "";
+      let template = "";
       if (flag("template")) {
         const t = resolveDoc(flag("template")!.replace(/^Templates\//, "Templates/"), true);
         // The template's own name-and-category line stays with the template.
-        const text = fs.readFileSync(t.file, "utf8").replace(/^[ \t]*<!-- simplesaurus:template[^\n]*-->[ \t]*\n(?:[ \t]*\n)?/m, "");
-        body = text.replaceAll("{{date}}", isoToday()) + (body ? `\n${body}` : "");
+        template = fs.readFileSync(t.file, "utf8").replace(/^[ \t]*<!-- simplesaurus:template[^\n]*-->[ \t]*\n(?:[ \t]*\n)?/m, "").replaceAll("{{date}}", isoToday());
       }
-      if (flag("title")) {
-        // Replace the template's first heading, or start with one.
-        body = /^# .*$/m.test(body) ? body.replace(/^# .*$/m, `# ${flag("title")}`) : `# ${flag("title")}\n\n${body}`;
+      // Replace the template's first heading, or start with one.
+      const titled = (body: string) =>
+        !flag("title") ? body : /^# .*$/m.test(body) ? body.replace(/^# .*$/m, `# ${flag("title")}`) : `# ${flag("title")}\n\n${body}`;
+      const body = titled(template + (template && written ? `\n${written}` : written));
+      const id = create(body || "# Untitled\n", has("as-template"), flag("folder") ?? "");
+      // What an agent wrote into it counts for the AI use line; the
+      // template's guide and the title don't.
+      const session = aiSession();
+      if (written.trim() && session && !has("as-template")) {
+        const doc = resolveDoc(id, true);
+        const md = fs.readFileSync(doc.file, "utf8");
+        writeWhole(doc.file, normalise(recordAiUse(titled(template), md, { id: session, date: isoToday(), url: sessionUrl(process.env), model: writingModel(path.join(HOME, ".claude", "projects"), session) })), md);
       }
-      return console.log(create(body || "# Untitled\n", has("as-template"), flag("folder") ?? ""));
+      return console.log(id);
     }
 
     case "folders":
@@ -1087,14 +1117,24 @@ async function main() {
         const md = fs.readFileSync(doc.file, "utf8");
         const section = flag("section");
         let next: string;
-        if (section) {
+        const after = flag("after");
+        if (after && section) fail("give --section or --after, not both");
+        if (after) {
+          // Just after the paragraph holding that text (its source moves to
+          // the end of the file on save).
+          try {
+            next = insertAfterParagraph(md, after, markdown);
+          } catch (e) {
+            fail((e as Error).message);
+          }
+        } else if (section) {
           // The drawing goes at the end of the section; its hidden source
           // goes with the others at the end of the file.
           const hidden = metaBlocks(markdown)[0] ?? "";
           next = writeSection(md, section, markdown.replace(hidden, "").trim(), "append").trimEnd() + "\n\n" + hidden + "\n";
         } else next = appendBlock(md, markdown);
         const id = save(doc, next, md);
-        process.stderr.write(`Added this ${kind} diagram to ${section ? `“${findHeading(md, section).text}” in ` : ""}${id}:\n${art}\n`);
+        process.stderr.write(`Added this ${kind} diagram to ${section ? `“${findHeading(md, section).text}” in ` : after ? `after “${after}” in ` : ""}${id}:\n${art}\n`);
         if (figId) process.stderr.write(`It is figure “${figId}”: refer to it in the text as [[fig:${figId}]].\n`);
       } else console.log(markdown);
       return;
@@ -1273,11 +1313,36 @@ async function main() {
 
     case "replace": {
       const doc = resolveDoc(rest[0], true);
+      if (flag("from-file")) {
+        let edits: unknown;
+        try {
+          edits = JSON.parse(fs.readFileSync(flag("from-file")!, "utf8"));
+        } catch (e) {
+          fail(`--from-file: not JSON (${(e as Error).message})`);
+        }
+        if (!Array.isArray(edits)) fail('--from-file: a JSON list of {"old": "…", "new": "…"}');
+        const md = fs.readFileSync(doc.file, "utf8");
+        let r: { md: string; count: number };
+        try {
+          r = replaceMany(md, edits as { old: string; new: string; all?: boolean }[]);
+        } catch (e) {
+          fail((e as Error).message);
+        }
+        const id = save(doc, r!.md, md);
+        process.stderr.write(`Made ${(edits as unknown[]).length} edit${(edits as unknown[]).length === 1 ? "" : "s"} (${r!.count} place${r!.count === 1 ? "" : "s"}) in ${id}\n`);
+        return console.log(id);
+      }
       const old = flag("old") ?? fail('replace needs --old "exact text" --new "new text"');
       const next = flag("new") ?? fail('replace needs --new "new text" (use --new "" to delete)');
       const md = fs.readFileSync(doc.file, "utf8");
-      const id = save(doc, replaceText(md, old, next), md);
-      process.stderr.write(`Replaced “${old}” in ${id}\n`);
+      let r: { md: string; count: number };
+      try {
+        r = has("all") ? replaceAll(md, old, next) : { md: replaceText(md, old, next), count: 1 };
+      } catch (e) {
+        fail((e as Error).message);
+      }
+      const id = save(doc, r!.md, md);
+      process.stderr.write(`Replaced “${old}”${has("all") ? ` in ${r!.count} place${r!.count === 1 ? "" : "s"}` : ""} in ${id}\n`);
       return console.log(id);
     }
 

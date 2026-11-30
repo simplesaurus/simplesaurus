@@ -12,7 +12,7 @@ import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/dia
 import { forTarget, type Compat } from "../src/format/targets";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
-import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, parseAiSessions, recordSession } from "../src/format/ai-use";
+import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
@@ -261,7 +261,25 @@ export function redrawDiagrams(md: string, force = false): { md: string; redrawn
   let out = md;
   let redrawn = 0;
   let skipped = 0;
-  for (const d of diagramsIn(md)) {
+  // A drawing changed outside Simplesaurus (a search and replace over the
+  // file) no longer matches its source's fingerprint: find it among the
+  // drawings no source claims, by likeness, and draw it again from the source.
+  const all = diagramsIn(md);
+  const claimed = new Set(all.flatMap((d) => (d.block ? [d.block] : [])));
+  const loose = [...md.matchAll(/^```text\n([\s\S]*?)\n```[ \t]*$/gm)].filter((b) => !claimed.has(b[0]));
+  for (const d of all.filter((x) => !x.block)) {
+    const want = render(d.kind, d.source);
+    let best: { block: string; score: number } | null = null;
+    for (const b of loose) {
+      const score = likeness(b[1], want);
+      if (!best || score > best.score) best = { block: b[0], score };
+    }
+    if (!best || best.score < 0.6) continue;
+    loose.splice(loose.findIndex((b) => b[0] === best!.block), 1);
+    out = out.replace(best.block, "```text\n" + want + "\n```").replace(d.comment, makeComment(d.kind, want, d.source));
+    redrawn++;
+  }
+  for (const d of diagramsIn(out).filter((x) => all.some((y) => y.comment === x.comment && y.block))) {
     if (!d.block || !(d.outdated || (d.handEdited && force))) {
       if (d.handEdited) skipped++;
       continue;
@@ -271,6 +289,24 @@ export function redrawDiagrams(md: string, force = false): { md: string; redrawn
     redrawn++;
   }
   return { md: out, redrawn, skipped };
+}
+
+/** How alike two drawings are, 0 to 1: the share of their non-space
+ *  characters they have in common, line by line. */
+function likeness(a: string, b: string): number {
+  const count = (s: string) => {
+    const m = new Map<string, number>();
+    for (const ch of s.replace(/\s/g, "")) m.set(ch, (m.get(ch) ?? 0) + 1);
+    return m;
+  };
+  const ca = count(a);
+  const cb = count(b);
+  let common = 0;
+  let total = 0;
+  for (const [ch, n] of ca) common += Math.min(n, cb.get(ch) ?? 0);
+  for (const n of [...ca.values(), ...cb.values()]) total += n;
+  const lines = Math.min(a.split("\n").length, b.split("\n").length) / Math.max(a.split("\n").length, b.split("\n").length);
+  return total ? ((2 * common) / total) * lines : 0;
 }
 
 export function diagramBlock(kind: DiagramKind, source: string): { art: string; markdown: string } {
@@ -348,6 +384,57 @@ export function replaceText(md: string, old: string, next: string): string {
   if (at < 0) throw notFound(md, old);
   if (findPhrase(md.slice(at + 1), old) >= 0) throw new Error(`“${old}” occurs more than once: include more of the sentence`);
   return md.slice(0, at) + next + md.slice(at + old.length);
+}
+
+/** Every occurrence of `old` replaced with `next`: in the prose, and in
+ *  diagrams' sources, whose drawings are redrawn (so renaming something
+ *  renames it in the diagrams too, and they stay tied to their sources).
+ *  `count` says how many places changed. */
+export function replaceAll(md: string, old: string, next: string): { md: string; count: number } {
+  if (!old) throw new Error("--old is empty");
+  let out = md;
+  let count = 0;
+  for (let from = 0; ; ) {
+    const rel = findPhrase(out.slice(from), old);
+    if (rel < 0) break;
+    const at = from + rel;
+    out = out.slice(0, at) + next + out.slice(at + old.length);
+    from = at + next.length;
+    count++;
+  }
+  for (const d of diagramsIn(out)) {
+    if (!d.source.includes(old)) continue;
+    const source = d.source.split(old).join(next);
+    const art = render(d.kind, source);
+    if (d.block) out = out.replace(d.block, "```text\n" + art + "\n```");
+    out = out.replace(d.comment, makeComment(d.kind, art, source));
+    count++;
+  }
+  if (!count) throw notFound(md, old);
+  return { md: out, count };
+}
+
+/** Several replacements, each checked, applied together or not at all:
+ *  `{ old, new, all? }` in order, each on the text the ones before left. */
+export function replaceMany(md: string, edits: { old: string; new: string; all?: boolean }[]): { md: string; count: number } {
+  let out = md;
+  let count = 0;
+  edits.forEach((e, i) => {
+    if (typeof e?.old !== "string" || typeof e?.new !== "string") throw new Error(`edit ${i + 1}: needs "old" and "new" text`);
+    try {
+      if (e.all) {
+        const r = replaceAll(out, e.old, e.new);
+        out = r.md;
+        count += r.count;
+      } else {
+        out = replaceText(out, e.old, e.new);
+        count++;
+      }
+    } catch (err) {
+      throw new Error(`edit ${i + 1} of ${edits.length}: ${(err as Error).message} Nothing was changed.`);
+    }
+  });
+  return { md: out, count };
 }
 
 // --------------------------------------------------------- archived links
@@ -580,6 +667,15 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
 
   // Diagrams: every source must still draw its art, and draw it fully.
   for (const f of figureProblems(md)) problems.push({ kind: "figure", detail: f });
+  // The command writes what Claude did; how the author used it and that
+  // they checked its work is theirs to say (ai-use.ts).
+  const ai = AI_LINE.exec(stripSources(md))?.[0];
+  if (ai && !authorsPart(ai))
+    problems.push({
+      kind: "needs input",
+      detail:
+        "Waiting for a person: the AI use line says what Claude did; after it, the author says how they used it and that they checked its work (for example “I used it to draft sections from my notes, then reviewed and edited them, and take responsibility for the content.”). Leave this for the user.",
+    });
 
   // Claims that may need a source (claims.ts): rules, so some are wrong;
   // `simplesaurus not-claim` records a sentence that isn't one.
@@ -594,33 +690,46 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
 
 // ------------------------------------------------------------ AI use
 
-/** Words in the prose a reader reads: no hidden blocks, comments, pending
- *  suggestions, reference entries or the AI-use line. */
-export function proseWords(md: string): number {
-  const body = stripReview(withoutFrontMatter(stripSources(md)))
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/^\[\^[^\]\s]+\]:.*$/gm, "")
-    .replace(AI_LINE, "");
-  return wordsIn(body);
-}
-
 /** Notes and suggested edits in a file (a replacement, a deletion
  *  followed by its insertion, is one). */
 export const reviewMarks = (md: string): number => (md.match(/<!--note:|<!--del-->[\s\S]*?<!--\/del-->(?:\u200b?<!--add:[\s\S]*?-->)?|<!--add:/g) ?? []).length;
 
-/** `after`, with this write by Claude session `id` recorded (ai-use.ts):
- *  the hidden list of sessions, the AI-use line citing each one, and their
+/** Words `after` has that `before` hasn't: each word counted as often as
+ *  it occurs more often (so rewriting a passage counts the new words, not
+ *  the change in length, and replacing a template's guide counts in full). */
+export function wordsAdded(before: string, after: string): number {
+  const words = (md: string) => {
+    const m = new Map<string, number>();
+    const body = stripReview(withoutFrontMatter(stripSources(md)))
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/^\[\^[^\]\s]+\]:.*$/gm, "")
+      .replace(AI_LINE, "");
+    for (const w of body.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []) m.set(w, (m.get(w) ?? 0) + 1);
+    return m;
+  };
+  const a = words(before);
+  let n = 0;
+  for (const [w, c] of words(after)) n += Math.max(0, c - (a.get(w) ?? 0));
+  return n;
+}
+
+/** `after`, with this write by Claude session `id` (as `model`) recorded
+ *  (ai-use.ts): the hidden list of sessions, the AI use paragraph's first
+ *  sentence citing each (the author's own words after it kept), and their
  *  entries. `before` is the file as it was, to count what the write added. */
-export function recordAiUse(before: string, after: string, w: { id: string; date: string; url: string | null }): string {
-  const words = proseWords(after) - proseWords(before);
+export function recordAiUse(before: string, after: string, w: { id: string; date: string; url: string | null; model?: string | null }): string {
+  const words = wordsAdded(before, after);
   const reviews = reviewMarks(after) - reviewMarks(before);
   const list = recordSession(parseAiSessions(readMeta(after, "ai").at(-1)?.body), { ...w, words, reviews });
   let md = setMeta(after, "ai", writeMeta("ai", "", aiSessionsBody(list)));
-  const line = aiStatement(list, proseWords(md));
+  const line = aiStatement(list);
   if (!line) return md;
-  // The line moves to the end of the body each time: it sums up the whole.
+  // The paragraph moves to the end of the body each time: it sums up the
+  // whole. What the author wrote after the command's sentence stays.
+  const old = AI_LINE.exec(md)?.[0];
+  const own = old ? authorsPart(old) : "";
   md = md.replace(new RegExp(`\\n*${AI_LINE.source}\\n*`, "m"), "\n\n");
-  md = appendBlock(md, line);
+  md = appendBlock(md, own ? `${line} ${own}` : line);
   for (const s of list.filter((x) => x.words > 0 || x.reviews > 0)) md = setEntry(md, aiKey(s), aiEntry(s));
   return md;
 }

@@ -6,7 +6,7 @@ import { writeMeta } from "../src/format/meta";
 
 const doc = { id: 'Clients/Acme "Q3" plan.md', title: "Q3 plan" };
 const withSessions = (...s: [string, number, number][]) =>
-  `# Q3 plan\n\nText.\n\n${writeMeta("ai", "", aiSessionsBody(s.map(([id, words, reviews]) => ({ id, words, reviews, first: "2026-11-30", last: "2026-11-30", url: null }))))}\n`;
+  `# Q3 plan\n\nText.\n\n${writeMeta("ai", "", aiSessionsBody(s.map(([id, words, reviews]) => ({ id, words, reviews, first: "2026-11-30", last: "2026-11-30", url: null, models: [] }))))}\n`;
 
 describe("agent prompts", () => {
   it("name the document with its id quoted for the shell", () => {
