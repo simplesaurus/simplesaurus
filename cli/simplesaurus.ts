@@ -1449,7 +1449,7 @@ async function main() {
         const [kind, ...src] = both.split("\n");
         const source = src.join("\n");
         return diagramWarnings(kind as DiagramKind, source);
-      });
+      }, { aiStatement: readConfig().claudeAiStatement === true });
       if (!problems.length) return console.log(`OK: ${doc.id} has no problems.`);
       for (const p of problems) console.log(`- ${p.kind}: ${p.detail}`);
       process.exit(1);

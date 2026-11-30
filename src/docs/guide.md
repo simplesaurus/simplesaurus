@@ -800,7 +800,7 @@ Links between documents are kept working when a document's path changes: `move`,
 - diagrams whose source no longer draws completely, drawings edited by hand, and drawings that are missing
 - figure problems, and the same source cited under two keys
 - sentences that look like claims with no citation (section 7.2)
-- an AI use line (section 22.9) still waiting for the author's own statement
+- an AI use line (section 22.9) still waiting for the author's own statement, when **Settings → Claude → Ask for my AI statement** is on
 
 ### 22.4 Diagrams
 
@@ -889,7 +889,7 @@ When Claude Code writes to a document with this command, the command records the
 
 It says what Claude did, not how much: the command sees only what is written through it. Each session is an ordinary reference, in the form APA gives for AI models, so it is cited in the chosen citation style: `Anthropic (2026). *Claude Opus 5.5* [Large language model]. Claude Code session 5fa0040a.`, then the session's public page if it has one, or how to open it again (`claude --resume <id>`).
 
-The first sentence is the command's and is kept up to date. After it, write your own statement: how you used Claude and that you checked its work, as journals and universities ask (for example "I used it to draft sections from my notes, then reviewed and edited them, and take responsibility for the content."). It is kept when the line is updated; until it is there, `check` lists it as waiting for a person. **Settings → Claude → AI use line** turns the recording off.
+The first sentence is the command's and is kept up to date. After it, write your own statement: how you used Claude and that you checked its work, as journals and universities ask (for example "I used it to draft sections from my notes, then reviewed and edited them, and take responsibility for the content."). It is kept when the line is updated. With **Settings → Claude → Ask for my AI statement** on, `check` lists the document as waiting for a person until it is there. **Settings → Claude → AI use line** turns the recording off.
 
 ## 23. Window
 

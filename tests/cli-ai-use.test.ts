@@ -155,16 +155,19 @@ describe("the AI-use line from the command line", () => {
     expect(read(id)).toContain("*AI use:* Claude (Anthropic) drafted text in this document[^ai-5fa0040a].");
   });
 
-  it("keeps what the author added after its sentence, and check asks for it until then", () => {
+  it("keeps what the author added after its sentence, and check asks for it until then when that's on", () => {
     const { run, read, lib } = library();
     const id = run(null, "", "new", "--title", "Queue choice");
     run(A, DRAFT, "write", id);
-    expect(checkDocument(read(id), []).map((p) => p.detail).join("\n")).toContain("the author says how they used it and that they checked its work");
+    const asks = () => checkDocument(read(id), [], undefined, { aiStatement: true }).map((p) => p.detail).join("\n");
+    expect(asks()).toContain("the author says how they used it and that they checked its work");
+    // Off (the default), check doesn't ask.
+    expect(checkDocument(read(id), []).map((p) => p.detail).join("\n")).not.toContain("the author says how");
     const own = "I used it to draft the comparison, then checked each claim and take responsibility for the content.";
     fs.writeFileSync(path.join(lib, id), read(id).replace(/(\*AI use:\*[^\n]*)/, `$1 ${own}`));
     run(B, "", "note", id, "--on", "fast and cheap", "--text", "Source?");
     expect(read(id)).toContain(`*AI use:* Claude (Anthropic) drafted text in this document[^ai-5fa0040a] and reviewed it[^ai-238c32cd]. ${own}`);
-    expect(checkDocument(read(id), []).map((p) => p.detail).join("\n")).not.toContain("the author says how");
+    expect(asks()).not.toContain("the author says how");
   });
 
   it("records nothing when the AI use line is turned off in Settings", () => {

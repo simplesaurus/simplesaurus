@@ -63,9 +63,12 @@ export interface Settings {
   claudeDecisions: boolean;
   /** The command keeps an AI use line in documents Claude works on (format/ai-use.ts). */
   claudeAiUse: boolean;
+  /** `simplesaurus check` asks for the author's own statement after the
+   *  AI use line's sentence (format/ai-use.ts). */
+  claudeAiStatement: boolean;
 }
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, figurePreview: true, claudeButton: true, claudeDecisions: true, claudeAiUse: true };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, figurePreview: true, claudeButton: true, claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false };
 
 export let settings: Settings = { ...DEFAULTS };
 
@@ -164,7 +167,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "figurePreview", "claudeButton", "claudeDecisions", "claudeAiUse"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "figurePreview", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"]);
 
 export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
@@ -393,7 +396,7 @@ export function syncSummary(r: { result: string; changed: string[]; with_suggest
 }
 
 /** An on/off switch for one setting. */
-function toggle(key: "grammar" | "useCitoid" | "history" | "wordCompletion" | "autoUpdate" | "minimap" | "minimapTitles" | "figurePreview" | "claudeButton" | "claudeDecisions" | "claudeAiUse"): HTMLElement {
+function toggle(key: "grammar" | "useCitoid" | "history" | "wordCompletion" | "autoUpdate" | "minimap" | "minimapTitles" | "figurePreview" | "claudeButton" | "claudeDecisions" | "claudeAiUse" | "claudeAiStatement"): HTMLElement {
   const label = document.createElement("label");
   label.className = "switch";
   label.innerHTML = `<input type="checkbox"><span></span>`;
@@ -781,6 +784,7 @@ function buildSettings(section?: string) {
         row("Claude button", "Request review and Address suggestions in a document's bar: Claude reviews the document, leaving notes and suggested edits, or deals with them, in the background. It goes back to the Claude session that wrote the document when there is one. Needs Claude Code and the skill (Connect above).", toggle("claudeButton")),
         row("Decisions", "When Claude plans software for you, it puts each big choice to you as a box of options to choose from. Off: Claude makes those choices itself and lists them in the plan for you to check.", toggle("claudeDecisions")),
         row("AI use line", "Documents Claude writes or reviews end with a line saying so, citing each Claude session with a way to open it again. Off: the simplesaurus command stops adding and updating it (lines already in documents stay).", toggle("claudeAiUse")),
+        row("Ask for my AI statement", "After the AI use line's sentence you can say how you used Claude and that you checked its work, as journals and universities ask. On: Claude's checks list a document as waiting for you until you have written it.", toggle("claudeAiStatement")),
         row("Diagrams in chat", "A second skill for Claude Code, installed with the Simplesaurus skill: when a picture would help in its replies (a flow, states, a sequence of calls, a tree, a chart), Claude draws it with the simplesaurus command, so the boxes and arrows line up. Off takes the skill out of ~/.claude/skills and keeps it out.", diagramSkill),
       ],
     },

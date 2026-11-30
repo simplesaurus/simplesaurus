@@ -609,7 +609,7 @@ export interface Problem { kind: string; detail: string }
 /** Everything that keeps a document from being finished. `templates` are
  *  the library's template texts: lines copied from them unchanged are
  *  guidance that was meant to be replaced. */
-export function checkDocument(md: string, templates: string[] = [], diagramsOk: (src: string) => string[] = () => []): Problem[] {
+export function checkDocument(md: string, templates: string[] = [], diagramsOk: (src: string) => string[] = () => [], opts: { aiStatement?: boolean } = {}): Problem[] {
   const problems: Problem[] = [];
   const body = stripReview(withoutFrontMatter(stripSources(md)));
   const prose = proseRanges(body).map(([a, b]) => body.slice(a, b)).join("\n");
@@ -668,9 +668,10 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
   // Diagrams: every source must still draw its art, and draw it fully.
   for (const f of figureProblems(md)) problems.push({ kind: "figure", detail: f });
   // The command writes what Claude did; how the author used it and that
-  // they checked its work is theirs to say (ai-use.ts).
+  // they checked its work is theirs to say (ai-use.ts), asked for only when
+  // Settings → Claude → Ask for my AI statement is on.
   const ai = AI_LINE.exec(stripSources(md))?.[0];
-  if (ai && !authorsPart(ai))
+  if (opts.aiStatement && ai && !authorsPart(ai))
     problems.push({
       kind: "needs input",
       detail:
