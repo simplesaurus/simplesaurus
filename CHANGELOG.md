@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Flowcharts no longer show connections that don't exist: a box with several arrows enters a box it shares with others by an arrow of its own, so its line never joins theirs, and where lines cross, one is drawn over the other rather than joined. Rewriting a section that held a diagram no longer leaves the old diagram's source behind.
 - Archiving a link now points the link (and its reference entry) at the archived copy, so it works in other editors and in exports. Simplesaurus still offers the current page beside it.
 - Trees, layers, timelines and sequence diagrams are saved as their drawing alone, which Simplesaurus reads back, so they can be changed in other editors too. Flowcharts and state diagrams keep their hidden source for now.
 - Suggested edits and notes are saved as short quotes after their paragraph, saying in words what to change (“fast and cheap” → “fast, but costs more at scale”), so they read and can be acted on in any editor. Simplesaurus still shows them as tracked changes; one whose words it can't find once only is marked, never placed on a guess.

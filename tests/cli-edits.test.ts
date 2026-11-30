@@ -62,3 +62,23 @@ describe("diagram --redraw after an edit outside Simplesaurus", () => {
     expect(redrawDiagrams(other).redrawn).toBe(0);
   });
 });
+
+describe("a diagram replaced by rewriting its section", () => {
+  it("takes its hidden source with it, and check says so before", async () => {
+    const { checkDocument, dropOrphanSources, writeSection } = await import("../cli/core");
+    const doc = normalise(`# T\n\n## Parts\n\n${diagramBlock("flow", "A -> B").markdown}\n`);
+    // The section rewritten with a different diagram in it.
+    const rewritten = writeSection(doc, "Parts", diagramBlock("flow", "X -> Y -> Z").markdown, "replace");
+    const before = checkDocument(rewritten).filter((p) => p.kind === "diagram").map((p) => p.detail);
+    expect(before).toEqual([expect.stringContaining("its drawing is gone (replaced or deleted)")]);
+    const { md, dropped } = dropOrphanSources(rewritten);
+    expect(dropped).toBe(1);
+    expect(diagramsIn(md).map((d) => d.source)).toEqual(["X -> Y -> Z"]);
+  });
+
+  it("but a drawing changed by sed is kept for --redraw to take back", async () => {
+    const { dropOrphanSources } = await import("../cli/core");
+    const broken = DOC.split("Offload").join("Broncio");
+    expect(dropOrphanSources(broken).dropped).toBe(0);
+  });
+});

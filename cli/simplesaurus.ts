@@ -39,7 +39,7 @@ import { plainOk } from "../src/diagrams/chart-file";
 import { reviewIn, reviewOut } from "../src/review/file-form";
 import { decide, decisionMarkdown, parseDecisions, parseOptionsText, reopen, upgradeDecisions, type Decision } from "../src/decisions/format";
 import {
-  TREE_SKIP, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
+  TREE_SKIP, dropOrphanSources, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
@@ -460,7 +460,9 @@ function save(doc: Doc, text: string, seen?: string): string {
   // A figure deleted by this write takes its details with it (figures.ts).
   // Decisions in the old comment form are written in the new (decisions/format.ts).
   const before = upgradeDecisions(fs.existsSync(doc.file) ? readDoc(doc.file) : "");
-  let body = normalise(upgradeDecisions(dropDeletedFigures(before, text)));
+  // A diagram whose drawing was replaced (a section rewritten) takes its
+  // hidden source with it, as a deleted figure takes its details.
+  let body = normalise(dropOrphanSources(upgradeDecisions(dropDeletedFigures(before, text))).md);
   // Written by Claude Code: which session, for the AI-use line (ai-use.ts).
   const session = aiSession();
   if (session && !doc.id.startsWith("Templates/") && body !== normalise(before)) {
@@ -1095,8 +1097,10 @@ async function main() {
         const doc = resolveDoc(flag("redraw")!, true);
         const was = readDoc(doc.file);
         const { md, redrawn, skipped } = redrawDiagrams(was, has("force"));
-        if (redrawn) save(doc, md, was);
-        process.stderr.write(`Redrew ${redrawn} diagram${redrawn === 1 ? "" : "s"} in ${doc.id}.${skipped ? ` ${skipped} edited by hand left as they are (add --force to redraw them from their source).` : ""}\n`);
+        // Sources whose drawing is gone go too (save drops them).
+        const { dropped } = dropOrphanSources(md);
+        if (redrawn || dropped) save(doc, md, was);
+        process.stderr.write(`Redrew ${redrawn} diagram${redrawn === 1 ? "" : "s"} in ${doc.id}.${dropped ? ` Removed ${dropped} source${dropped === 1 ? "" : "s"} of diagrams no longer in it.` : ""}${skipped ? ` ${skipped} edited by hand left as they are (add --force to redraw them from their source).` : ""}\n`);
         return;
       }
       const kind = rest[0] as DiagramKind | undefined;

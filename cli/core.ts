@@ -262,6 +262,25 @@ export function diagramsIn(md: string): DiagramInFile[] {
   });
 }
 
+/** The file without the hidden sources of diagrams whose drawing is gone:
+ *  no drawing in the file has its fingerprint, and none looks like what it
+ *  draws (which `redrawDiagrams` would take back). A section rewritten with
+ *  a new diagram in it leaves the old one's source otherwise. */
+export function dropOrphanSources(md: string): { md: string; dropped: number } {
+  const all = diagramsIn(md);
+  const claimed = new Set(all.flatMap((d) => (d.block ? [d.block] : [])));
+  const loose = [...md.matchAll(/^```text\n([\s\S]*?)\n```[ \t]*$/gm)].filter((b) => !claimed.has(b[0])).map((b) => b[1]);
+  let out = md;
+  let dropped = 0;
+  for (const d of all.filter((x) => !x.block)) {
+    const want = render(d.kind, d.source);
+    if (loose.some((art) => likeness(art, want) >= 0.6)) continue;
+    out = out.replace(d.comment, "");
+    dropped++;
+  }
+  return { md: dropped ? out.replace(/\n{3,}/g, "\n\n").replace(/\n+$/, "\n") : md, dropped };
+}
+
 /** Redraw diagrams from their sources: outdated ones always, hand-edited
  *  ones only with `force`. Returns the new text and what changed. */
 export function redrawDiagrams(md: string, force = false): { md: string; redrawn: number; skipped: number } {
@@ -720,9 +739,18 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
       });
     else for (const w of diagramsOk(`${c.kind}\n${c.source}`)) problems.push({ kind: "diagram", detail: w });
   }
+  // Sources no drawing in the file has, or looks like (dropOrphanSources).
+  const kept = dropOrphanSources(md).md;
+  const orphans = new Set(diagramsIn(md).filter((d) => !d.block && !kept.includes(d.comment)).map((d) => d.comment));
   for (const d of diagramsIn(md)) {
     for (const w of diagramsOk(`${d.kind}\n${d.source}`)) problems.push({ kind: "diagram", detail: w });
-    if (d.art === null) problems.push({ kind: "diagram", detail: `A ${d.kind} diagram's drawing is missing (its source is still in the file); redraw it with simplesaurus diagram --redraw.` });
+    if (d.art === null)
+      problems.push({
+        kind: "diagram",
+        detail: orphans.has(d.comment)
+          ? `A ${d.kind} diagram's source is left at the end of the file, but its drawing is gone (replaced or deleted); simplesaurus diagram --redraw <doc> removes it (as does any change through simplesaurus).`
+          : `A ${d.kind} diagram's drawing was changed outside Simplesaurus, so it no longer matches its source; draw it again with simplesaurus diagram --redraw <doc>.`,
+      });
     else if (d.handEdited) problems.push({ kind: "diagram", detail: `A ${d.kind} diagram was edited by hand, so its drawing no longer matches its source. Redraw it from the source (simplesaurus diagram --redraw <doc> --force), or make it plain text in the app.` });
   }
   return problems;

@@ -247,6 +247,18 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     final.push(...pieces);
   }
 
+  // Arrows into a box land on its centre and may share the line there, but
+  // only those from a box with nowhere else to go: a line from a box with
+  // other arrows too would join theirs, and read as reaching those boxes.
+  // Each of those gets an entry column of its own (entries(), below).
+  // (A line through hidden routing points starts at the box before them.)
+  const startOf = (id: number): number => (nodes[id].dummy ? startOf(final.find((e) => e.to === id)?.from ?? id) : id);
+  const forks = (id: number) => final.filter((e) => e.from === startOf(id) && !e.special).length > 1;
+  const entryCount = (n: FNode) => {
+    const into = final.filter((e) => e.to === n.id && !e.special);
+    const own = into.filter((e) => forks(e.from)).length;
+    return own && into.length > 1 ? own + (into.length > own ? 1 : 0) : 1;
+  };
   // A box with special lines is wide enough to hold them a column apart:
   // beside its centre line (the ordinary arrows'), two columns off on
   // alternate sides; without one, side by side two apart. (Two columns in
@@ -257,6 +269,10 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     const out = final.filter((e) => e.from === n.id);
     const into = final.filter((e) => e.to === n.id);
     n.w = Math.max(n.w, need(out.filter((e) => e.special).length, out.some((e) => !e.special)), need(into.filter((e) => e.special).length, into.some((e) => !e.special)));
+    // Room for an entry column each (two apart) when sources with other
+    // boxes to go to point into it too (entries(), below).
+    const ports = entryCount(n);
+    if (ports > 1) n.w = Math.max(n.w, 2 * ports + 3);
   }
   const depth = Math.max(...nodes.map((n) => n.layer)) + 1;
   const layers: FNode[][] = Array.from({ length: depth }, () => []);
@@ -513,9 +529,29 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     // cross as little as possible and never run along one another, and
     // parents whose lines only meet where they enter the same box share one.
     const parents = layers[l].filter((n) => downs(n).length);
-    const rowOf = busRows(parents.map((p) => ({ x: centre(p), to: downs(p).map((c) => ({ id: c.id, x: centre(c) })) })));
+    // Where each arrow enters its box: the centre, or, from a box with other
+    // arrows, a column of its own, two apart either side of it, in the order
+    // of the boxes they come from (so they don't cross on the way).
+    const entry = new Map<string, number>();
+    for (const c of layers[l + 1]) {
+      const from = parents.filter((p) => downs(p).includes(c));
+      const own = from.filter((p) => forks(p.id));
+      if (c.kind !== "box" || from.length < 2 || !own.length) continue;
+      const shared = from.length > own.length;
+      const [lo, hi] = span(c);
+      const cols: number[] = [];
+      for (let d = 0; cols.length < own.length + (shared ? 1 : 0) && d <= hi - lo; d += 2) {
+        for (const x of d ? [centre(c) - d, centre(c) + d] : [centre(c)]) if (x >= lo && x <= hi && cols.length < own.length + (shared ? 1 : 0)) cols.push(x);
+      }
+      // The shared ones (if any) keep the centre; the others, in the order
+      // of the boxes they come from, the columns either side.
+      const sides = cols.filter((x) => !shared || x !== centre(c)).sort((a, b) => a - b);
+      [...own].sort((a, b) => centre(a) - centre(b)).forEach((p, i) => entry.set(`${p.id}:${c.id}`, sides[i] ?? centre(c)));
+    }
+    const into = (p: FNode, c: FNode) => entry.get(`${p.id}:${c.id}`) ?? centre(c);
+    const rowOf = busRows(parents.map((p) => ({ x: centre(p), alone: !forks(p.id), to: downs(p).map((c) => ({ id: c.id, x: into(p, c) })) })));
     const spans = parents.map((p, i) => {
-      const cs = [centre(p), ...downs(p).map(centre)];
+      const cs = [centre(p), ...downs(p).map((c) => into(p, c))];
       return { p, lo: Math.min(...cs), hi: Math.max(...cs), row: rowOf[i] };
     });
     const rowEnds = [...new Set(rowOf)];
@@ -528,7 +564,7 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     // where both boxes have room for it and clear of the other lines (a
     // column apart), straight down; where the boxes don't overlap, one jog,
     // on a row of its own.
-    const avoid = [...parents.map(centre), ...gapEdges.filter((e) => !e.special).map((e) => centre(nodes[e.to]))];
+    const avoid = [...parents.map(centre), ...gapEdges.filter((e) => !e.special).map((e) => into(nodes[e.from], nodes[e.to]))];
     // A column near `near`, a column clear of the other lines; failing that,
     // beside one. With `toward`, first on that side of every line in the
     // range, so a jog that way crosses none of them.
@@ -598,7 +634,7 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       cv.vline(centre(s.p), s.p.kind === "start" ? top + H - 1 : top + s.p.h - 1, bus);
       cv.hline(bus, s.lo, s.hi);
       for (const c of downs(s.p)) {
-        const cc = centre(c);
+        const cc = into(s.p, c);
         if (c.dummy) cv.vline(cc, bus, nextTop);
         else {
           cv.vline(cc, bus, arrowRow);
@@ -607,6 +643,21 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
         const e = gapEdges.find((g) => g.from === s.p.id && g.to === c.id && !g.special);
         if (e && onStem(e)) pendingLabels.push({ e, cc: centre(s.p), row: busTop - labelLines(e.label).length, stem: true, lines: labelLines(e.label), text: e.label });
         else if (e?.label) pendingLabels.push({ e, cc, row: arrowRow - labelLines(e.label).length, lines: labelLines(e.label), text: e.label });
+      }
+    }
+    // Where one box's line crosses another's, the crossing line is drawn
+    // over it ("─│─"), not joined (┼): it doesn't go where the other goes.
+    {
+      const verticals = spans.flatMap((s) => {
+        const bus = busTop + s.row;
+        return [
+          { s, x: centre(s.p), a: s.p.kind === "start" ? top + H - 1 : top + s.p.h - 1, b: bus },
+          ...downs(s.p).map((c) => ({ s, x: into(s.p, c), a: bus, b: c.dummy ? nextTop : arrowRow })),
+        ];
+      });
+      for (const s of spans) {
+        const row = busTop + s.row;
+        for (const v of verticals) if (v.s !== s && v.x > s.lo && v.x < s.hi && row > v.a && row < v.b) cv.put(row, v.x, "│");
       }
     }
     for (const { e, P, C, x1, x2, jog } of routes) {
@@ -780,7 +831,9 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
   return { art, lost };
 }
 
-interface Bus { x: number; to: { id: number; x: number }[] }
+/** `alone`: the box has no other arrow (its line may share another's into
+ *  the same box); by default, when it has one arrow. */
+interface Bus { x: number; alone?: boolean; to: { id: number; x: number }[] }
 
 /** The bus row for each parent in one gap between layers (0 = the top row).
  *  Tries the parents' orders (all of them when there are few) and packs each
@@ -800,24 +853,28 @@ export function busRows(buses: Bus[]): number[] {
     });
     return { vs, hs };
   };
-  const same = (a: number[], b: number[]) => a.length === 1 && b.length === 1 && a[0] === b[0];
+  const alone = (i: number) => buses[i].alone ?? buses[i].to.length === 1;
+  // Two lines into the same box may share, only from boxes with nowhere else to go.
+  const sameOf = (i: number, j: number, a: number[], b: number[]) => alone(i) && alone(j) && a.length === 1 && b.length === 1 && a[0] === b[0];
   // Horizontal lines in one row may only meet when both go into the same box.
-  const fits = (hs: H[], h: H) => hs.every((o) => o.bus === h.bus || o.row !== h.row || h.a > o.b + 1 || o.a > h.b + 1 || o.tag === h.tag);
+  const fits = (hs: H[], h: H) => hs.every((o) => o.bus === h.bus || o.row !== h.row || h.a > o.b + 1 || o.a > h.b + 1 || (o.tag === h.tag && alone(o.bus) && alone(h.bus)));
   const cost = (rows: number[]) => {
     const { vs, hs } = segs(rows);
     let overlaps = 0, crossings = 0;
     for (let i = 0; i < vs.length; i++)
       for (let j = i + 1; j < vs.length; j++) {
         const [v, w] = [vs[i], vs[j]];
-        if (v.bus !== w.bus && v.x === w.x && v.from <= w.to && w.from <= v.to && !same(v.tags, w.tags)) overlaps++;
+        if (v.bus !== w.bus && v.x === w.x && v.from <= w.to && w.from <= v.to && !sameOf(v.bus, w.bus, v.tags, w.tags)) overlaps++;
       }
     for (const v of vs)
       for (const h of hs) {
         if (v.bus === h.bus || v.x < h.a || v.x > h.b || h.row < v.from || h.row > v.to) continue;
         const end = v.x === h.a || v.x === h.b;
         const touching = h.row === v.from || h.row === v.to;
-        if (same(v.tags, [h.tag]) && (end || touching)) continue; // joins the line into the same box
-        if (touching) overlaps++; // a line ending on another runs into it
+        if (sameOf(v.bus, h.bus, v.tags, [h.tag]) && (end || touching)) continue; // joins the line into the same box
+        // A line ending on another's (either way) is drawn as a join: it
+        // would read as going where the other goes.
+        if (touching || end) overlaps++;
         else crossings++;
       }
     return overlaps * 1000 + crossings * 10 + Math.max(-1, ...rows) + 1;

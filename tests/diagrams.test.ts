@@ -204,10 +204,11 @@ describe("flowchart labels", () => {
     expect(diagramWarnings("flow", src)).toEqual([]);
   });
   it("names the arrow whose label couldn't be shown", () => {
-    // Each of A, B and C has another arrow too, so the labels go by Done,
-    // which has room for two.
+    // Each of A, B and C has another arrow too, so each enters Done by a
+    // column of its own (none joins another's line), and their labels go by
+    // Done, which has room for two: either side of the outer ones.
     const src = "Start -> A\nStart -> B\nStart -> C\nA -> Done: one\nA -> X\nB -> Done: two\nB -> Y\nC -> Done: three\nC -> Z";
-    expect(diagramWarnings("flow", src)).toEqual([expect.stringContaining("“three” (C → Done)")]);
+    expect(diagramWarnings("flow", src)).toEqual([expect.stringContaining("“two” (B → Done)")]);
   });
 });
 
@@ -422,5 +423,22 @@ describe("flowchart width", () => {
     expect(widest(flowchart("A -> B -> C\nC -> A: retry"))).toBeLessThanOrEqual(15);
     expect(widest(flowchart("Root -> A\nRoot -> B\nRoot -> C\nRoot -> D\nRoot -> E\nRoot -> F\nRoot -> G\nRoot -> H"))).toBeLessThanOrEqual(47);
     expect(widest(flowchart("Start -> X: one\nStart -> Y: two\nStart -> Z: three\nX -> End\nY -> End\nZ -> End"))).toBeLessThanOrEqual(29);
+  });
+});
+
+describe("flowcharts never join different boxes' lines", () => {
+  // Each line (as drawn, ┼ and the rest) followed from a box: the boxes it
+  // reaches must be the ones its arrows go to.
+  it("a box with other arrows enters a shared box by a column of its own, and crossings hop", () => {
+    const art = render("flow", "Editor -> Native app: Tauri commands\nEditor -> Collaboration: live rooms\nNative app -> Collaboration: sync\nNative app -> Local AI: starts the helper\nThe simplesaurus command -> Local AI: once per command");
+    // Two arrows into each of Collaboration and Local AI, side by side, none shared.
+    const heads = art.split("\n").find((l) => l.includes("▼ ▼"))!;
+    expect(heads.match(/▼/g)).toHaveLength(4);
+    expect(art).not.toContain("┼");
+  });
+
+  it("boxes with nowhere else to go may still share a line into one box", () => {
+    const art = render("flow", "A -> Done\nB -> Done\nC -> Done");
+    expect(art.match(/▼/g)).toHaveLength(1);
   });
 });
