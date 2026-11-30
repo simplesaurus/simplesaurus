@@ -110,7 +110,7 @@ export const MAX_SCALE = 0.15;
 const MAX_WIDTH = 96;
 const MIN_WIDTH = 40;
 /** Room left on each side of the strip. */
-const GAP = 8;
+const GAP = 12;
 /** Room kept clear under it for the citations corner button. */
 const BOTTOM = 56;
 /** The marks' lane at the strip's right edge. */
@@ -157,6 +157,19 @@ export function stripWidth(free: number): number {
   return w >= MIN_WIDTH ? w : 0;
 }
 
+/** The section a point of the document is in: the last heading at or
+ *  above document y `y` (the first heading, above all of them). */
+export function sectionAt(blocks: readonly { kind: Kind; label: string; top: number }[], y: number): string {
+  let found = "";
+  for (const b of blocks) {
+    if (b.kind !== "heading" || !b.label) continue;
+    if (b.top > y && found) break;
+    found = b.label;
+    if (b.top > y) break;
+  }
+  return found;
+}
+
 // --------------------------------------------------------------- drawing
 
 interface Placed extends Shape {
@@ -176,6 +189,8 @@ class Minimap {
   private strip = document.createElement("div");
   private canvas = document.createElement("canvas");
   private box = document.createElement("div");
+  /** The section under the pointer, beside the strip. */
+  private label = document.createElement("div");
   private root: HTMLElement;
   private timer = 0;
   private job = 0;
@@ -192,14 +207,17 @@ class Minimap {
     this.strip.className = "minimap";
     this.strip.setAttribute("aria-hidden", "true");
     this.box.className = "minimap-view";
+    this.label.className = "minimap-label";
+    this.label.hidden = true;
     this.strip.append(this.canvas, this.box);
     this.strip.hidden = true;
-    (this.root.parentElement ?? this.root).append(this.strip);
+    (this.root.parentElement ?? this.root).append(this.strip, this.label);
 
     this.strip.addEventListener("pointerdown", this.press);
     this.strip.addEventListener("pointermove", this.move);
     this.strip.addEventListener("pointerup", this.release);
     this.strip.addEventListener("pointercancel", this.release);
+    this.strip.addEventListener("pointerleave", this.unhover);
     this.strip.addEventListener("wheel", this.wheel, { passive: true });
     this.root.addEventListener("scroll", this.scrolled, { passive: true });
     window.addEventListener("simplesaurus:settings", this.schedule);
@@ -221,6 +239,7 @@ class Minimap {
     this.dark.removeEventListener("change", this.schedule);
     this.phone.removeEventListener("change", this.schedule);
     this.strip.remove();
+    this.label.remove();
   }
 
   /** The editor's state changed: redraw if the picture or its marks did. */
@@ -323,38 +342,22 @@ class Minimap {
       heading: colour("--mm-heading"),
       text: colour("--mm-text"),
       block: colour("--mm-block"),
-      edge: colour("--mm-edge"),
       figure: colour("--mm-figure"),
-      bg: getComputedStyle(this.root).backgroundColor,
     };
-    const x0 = 2;
-    const textW = W - x0 - LANE - 3;
+    const x0 = 3;
+    const textW = W - x0 - LANE - 4;
     const line = lineHeight * scale;
     // Characters on a full line of text, for the length of the last one.
     const perLine = Math.max(10, colWidth / (fontSize * 0.5));
-    const font = css.fontFamily;
-    const fontOf = (b: Placed, size: number) => `${b.level <= 2 ? 600 : 500} ${size}px ${font}`;
-
-    // Headings' words, where there's room for them to read, in place of
-    // their bars. Chosen first, so nothing is drawn under them.
-    const labelled = new Map<Placed, { text: string; mid: number; size: number }>();
-    if (W >= 64) {
-      let free = 0;
-      for (const b of this.placed) {
-        if (b.kind !== "heading" || b.level > 3 || !b.label) continue;
-        const size = b.level === 1 ? 10 : 9;
-        const mid = (b.top + b.height / 2) * scale;
-        if (mid - size / 2 < free) continue;
-        ctx.font = fontOf(b, size);
-        let text = b.label;
-        if (ctx.measureText(text).width > textW) {
-          while (text.length > 1 && ctx.measureText(`${text}…`).width > textW) text = text.slice(0, -1);
-          text = `${text.trimEnd()}…`;
-        }
-        labelled.set(b, { text, mid, size });
-        free = mid + size / 2 + 3;
-      }
-    }
+    // Soft, rounded shapes in a few tints: a quiet picture of the page.
+    // Section names show on hover (the label), not in the picture.
+    const pill = (x: number, y: number, w: number, h: number, r = Math.min(h / 2, 2)) => {
+      if (w <= 0 || h <= 0) return;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
+      else ctx.rect(x, y, w, h);
+      ctx.fill();
+    };
 
     for (const b of this.placed) {
       const y = b.top * scale;
@@ -364,84 +367,56 @@ class Minimap {
       ctx.globalAlpha = 1;
       switch (b.kind) {
         case "heading": {
-          if (labelled.has(b)) break;
+          // A short accent mark, longer and bolder for a higher heading.
           ctx.fillStyle = c.heading;
-          const hh = Math.max(b.level <= 2 ? 2 : 1.5, Math.min(h * 0.6, b.level === 1 ? 6 : 4));
-          const hw = Math.min(w, Math.max(6, (b.chars / perLine) * textW * (b.level === 1 ? 2 : 1.4)));
-          ctx.fillRect(x, y + (h - hh) / 2, hw, hh);
+          ctx.globalAlpha = b.level <= 2 ? 0.9 : 0.55;
+          const hh = b.level === 1 ? 3 : b.level === 2 ? 2.5 : 2;
+          const hw = Math.min(w * (b.level <= 2 ? 0.7 : 0.5), Math.max(8, (b.chars / perLine) * textW * 1.6));
+          pill(x, y + Math.max(0, (h - hh) / 2), hw, hh);
           break;
         }
         case "text":
         case "list":
         case "quote": {
           ctx.fillStyle = c.text;
-          const indent = b.kind === "list" ? Math.min(4, w * 0.06) : b.kind === "quote" ? 4 : 0;
-          if (b.kind === "quote") ctx.fillRect(x, y, 1, h);
-          if (line >= 2) {
-            const n = Math.max(1, Math.round(b.height / lineHeight));
-            const last = (b.chars % perLine) / perLine || 1;
-            for (let k = 0; k < n; k++) {
-              const lw = (w - indent) * (k === n - 1 ? Math.max(0.15, last) : 1);
-              ctx.fillRect(x + indent, y + k * line + line * 0.25, lw, Math.max(1, line * 0.5));
-            }
-          } else {
-            ctx.globalAlpha = 0.55;
-            ctx.fillRect(x + indent, y, (w - indent) * 0.96, h);
+          ctx.globalAlpha = line >= 3 ? 0.32 : 0.24;
+          const indent = b.kind === "list" ? Math.min(5, w * 0.07) : b.kind === "quote" ? 5 : 0;
+          if (b.kind === "quote") pill(x, y, 1.5, h, 1);
+          // A line per line of text where they're far enough apart to see;
+          // else fine lines at a steady spacing, so a long passage reads as
+          // text rather than a slab.
+          const pitch = line >= 3 ? line : 3;
+          const n = Math.max(1, Math.round(h / pitch));
+          const last = line >= 3 ? (b.chars % perLine) / perLine || 1 : 0.6;
+          const lh = Math.max(1, Math.min(2, pitch * 0.4));
+          for (let k = 0; k < n; k++) {
+            const lw = (w - indent) * (k === n - 1 ? Math.max(0.2, last) : 0.97);
+            pill(x + indent, y + k * pitch + (pitch - lh) / 2, lw, lh);
           }
           break;
         }
         case "code":
+        case "table":
           ctx.fillStyle = c.block;
-          ctx.fillRect(x, y, w, h);
-          ctx.strokeStyle = c.edge;
-          ctx.globalAlpha = 0.5;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x + 0.5, y + 0.5, w - 1, Math.max(0, h - 1));
+          ctx.globalAlpha = 0.14;
+          pill(x, y, w, h, 3);
           break;
         case "figure":
           ctx.fillStyle = c.figure;
-          ctx.globalAlpha = 0.22;
-          ctx.fillRect(x, y, w, h);
-          ctx.globalAlpha = 0.8;
-          ctx.strokeStyle = c.figure;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x + 0.5, y + 0.5, w - 1, Math.max(0, h - 1));
+          ctx.globalAlpha = 0.16;
+          pill(x, y, w, h, 3);
           break;
-        case "table": {
-          ctx.strokeStyle = c.edge;
-          ctx.fillStyle = c.edge;
-          ctx.globalAlpha = 0.45;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x + 0.5, y + 0.5, w - 1, Math.max(0, h - 1));
-          // Rows, where they're far enough apart to see.
-          const rowH = h / Math.max(1, b.rows);
-          if (rowH >= 3) for (let k = 1; k < b.rows; k++) ctx.fillRect(x, y + k * rowH, w, 0.6);
-          ctx.globalAlpha = 0.25;
-          ctx.fillRect(x, y, w, Math.min(h, rowH));
-          break;
-        }
         case "maths":
-          ctx.fillStyle = c.heading;
-          ctx.globalAlpha = 0.6;
-          ctx.fillRect(x + w * 0.3, y + h * 0.3, w * 0.4, Math.max(1, h * 0.4));
+          ctx.fillStyle = c.figure;
+          ctx.globalAlpha = 0.4;
+          pill(x + w * 0.3, y + h * 0.3, w * 0.4, Math.max(1.5, h * 0.4));
           break;
         case "rule":
-          ctx.fillStyle = c.edge;
-          ctx.fillRect(x, y + h / 2, w, 1);
+          ctx.fillStyle = c.block;
+          ctx.globalAlpha = 0.25;
+          pill(x + w * 0.2, y + h / 2, w * 0.6, 1, 0.5);
           break;
       }
-    }
-
-    ctx.textBaseline = "middle";
-    for (const [b, l] of labelled) {
-      ctx.font = fontOf(b, l.size);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = c.bg;
-      // The heading's row, cleared across: its word reads as a heading.
-      ctx.fillRect(x0 - 1, l.mid - l.size / 2 - 1, textW + 2, l.size + 2);
-      ctx.fillStyle = c.heading;
-      ctx.globalAlpha = b.level === 3 ? 0.7 : 1;
-      ctx.fillText(l.text, x0, l.mid);
     }
 
     // Marks, in the lane at the right edge.
@@ -453,7 +428,7 @@ class Minimap {
       const a = yAt(this.placed, m.from) * scale;
       const b = yAt(this.placed, m.to) * scale;
       ctx.fillStyle = MARK[m.kind];
-      ctx.fillRect(laneX, Math.min(a, H - 2), LANE, Math.max(2, b - a));
+      pill(laneX, Math.min(a, H - 3), LANE - 1, Math.max(3, b - a), 1.5);
     }
     this.showBox();
   }
@@ -502,6 +477,7 @@ class Minimap {
   };
 
   private move = (e: PointerEvent) => {
+    this.hover(e);
     if (!this.drag) return;
     const y = this.yOf(e);
     if (!this.drag.moved && Math.abs(y - this.drag.from) < 3) return;
@@ -514,6 +490,24 @@ class Minimap {
     this.drag = null;
     this.strip.classList.remove("dragging");
     if (this.strip.hasPointerCapture(e.pointerId)) this.strip.releasePointerCapture(e.pointerId);
+  };
+
+  /** Name the section under the pointer, level with it, left of the strip. */
+  private hover(e: PointerEvent) {
+    if (e.pointerType !== "mouse") return this.unhover();
+    const y = this.yOf(e);
+    const text = sectionAt(this.placed, y / this.geom.scale);
+    if (!text) return this.unhover();
+    if (this.label.textContent !== text) this.label.textContent = text;
+    const host = this.strip.parentElement!.getBoundingClientRect();
+    const sr = this.strip.getBoundingClientRect();
+    this.label.style.right = `${host.right - sr.left + 6}px`;
+    this.label.style.top = `${sr.top - host.top + Math.max(0, Math.min(sr.height - 20, y - 10))}px`;
+    this.label.hidden = false;
+  }
+
+  private unhover = () => {
+    if (!this.label.hidden) this.label.hidden = true;
   };
 
   private wheel = (e: WheelEvent) => {

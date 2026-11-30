@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) })
 import { Editor, rootCtx, defaultValueCtx, editorViewCtx } from "@milkdown/kit/core";
 import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
-import { MAX_SCALE, fit, scrollTopAt, shapesOf, stripWidth, viewBox, yAt } from "../src/minimap";
+import { MAX_SCALE, fit, scrollTopAt, sectionAt, shapesOf, stripWidth, viewBox, yAt } from "../src/minimap";
 import { settings, update } from "../src/settings";
 
 async function docOf(markdown: string) {
@@ -74,6 +74,22 @@ describe("the minimap's picture of a document", () => {
   });
 });
 
+describe("the section named on hover", () => {
+  const blocks = [
+    { kind: "heading" as const, label: "Overview", top: 100 },
+    { kind: "text" as const, label: "", top: 150 },
+    { kind: "heading" as const, label: "Saving", top: 400 },
+  ];
+  it("is the last heading above the pointer, or the first above them all", () => {
+    expect(sectionAt(blocks, 0)).toBe("Overview");
+    expect(sectionAt(blocks, 120)).toBe("Overview");
+    expect(sectionAt(blocks, 399)).toBe("Overview");
+    expect(sectionAt(blocks, 400)).toBe("Saving");
+    expect(sectionAt(blocks, 9000)).toBe("Saving");
+    expect(sectionAt([], 10)).toBe("");
+  });
+});
+
 describe("the minimap's scale and the box on it", () => {
   it("fits a long document into the strip, and draws a short one no larger than its cap", () => {
     expect(fit(40000, 800)).toBeCloseTo(0.02);
@@ -111,7 +127,7 @@ describe("the minimap's scale and the box on it", () => {
 
   it("narrows in a narrow window, and hides when there's no room beside the page", () => {
     expect(stripWidth(400)).toBe(96);
-    expect(stripWidth(70)).toBe(54);
+    expect(stripWidth(70)).toBe(46);
     expect(stripWidth(40)).toBe(0);
   });
 });

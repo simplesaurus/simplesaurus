@@ -2213,13 +2213,17 @@ body.has-overlay .trash-bin { display: none; }
    room; never on a phone. Its picture is a canvas; the box over the part on
    screen is an element, so scrolling only moves it. */
 .minimap { position: absolute; z-index: 4; overflow: hidden; cursor: default; touch-action: none; user-select: none; font-family: var(--font-ui);
-  --mm-heading: var(--text); --mm-text: var(--faint); --mm-block: var(--surface-2); --mm-edge: var(--muted); --mm-figure: var(--accent);
+  --mm-heading: var(--accent); --mm-text: var(--text); --mm-block: var(--muted); --mm-figure: var(--accent);
   --mm-claim: var(--danger); --mm-note: var(--warning); --mm-suggest: var(--suggest); --mm-find: var(--accent); }
 .minimap canvas { display: block; width: 100%; height: 100%; }
-.minimap-view { position: absolute; top: 0; left: 0; right: 0; border-radius: 3px; background: color-mix(in srgb, var(--scrollbar) 55%, transparent); box-shadow: inset 0 0 0 1px var(--scrollbar-hover); }
-.minimap:hover .minimap-view, .minimap.dragging .minimap-view { background: color-mix(in srgb, var(--scrollbar) 85%, transparent); }
-@media (max-width: 600px) { .minimap { display: none; } }
-@media print { .minimap { display: none; } }
+/* The part on screen: a soft band, a little stronger while it's used. */
+.minimap-view { position: absolute; top: 0; left: 0; right: 0; border-radius: 6px; background: color-mix(in srgb, var(--accent) 9%, transparent); transition: background-color 0.15s; }
+.minimap:hover .minimap-view, .minimap.dragging .minimap-view { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+/* The section under the pointer, named beside the strip. */
+.minimap-label { position: absolute; z-index: 5; max-width: 260px; padding: 2px 8px; border-radius: 6px; background: var(--surface); box-shadow: var(--shadow-pop); color: var(--text); font: 12px/1.5 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.minimap-label[hidden] { display: none; }
+@media (max-width: 600px) { .minimap, .minimap-label { display: none; } }
+@media print { .minimap, .minimap-label { display: none; } }
 
 /* The citations list (citations-panel.ts) */
 .citations-panel .citations-new { padding: 5px 14px; font-size: 13px; }
