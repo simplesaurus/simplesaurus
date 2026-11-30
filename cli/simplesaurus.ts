@@ -288,7 +288,11 @@ const positional: string[] = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a.startsWith("--")) {
-    const [k, v] = a.slice(2).split("=", 2);
+    // --key=value: the value is everything after the first "=" (code
+    // quoted with --quote= is full of them).
+    const eq = a.indexOf("=");
+    const k = eq < 0 ? a.slice(2) : a.slice(2, eq);
+    const v = eq < 0 ? undefined : a.slice(eq + 1);
     const next = argv[i + 1];
     if (v !== undefined) flags.set(k, v);
     else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all"].includes(k)) {
