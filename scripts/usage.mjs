@@ -2,7 +2,13 @@
 // download domain, without any telemetry in the app:
 //
 //   - update checks: every copy asks for latest.json once a day
-//     (src-tauri/src/updates.rs), so requests a day ≈ copies in use that day;
+//     (src-tauri/src/updates.rs), so requests a day ≈ copies in use that day.
+//     Only the updater's requests count (its User-Agent is
+//     tauri-plugin-updater/x.y.z): the website fetches latest.json in every
+//     visitor's browser for its download buttons, and publish-release, the
+//     install script and curl read it too;
+//   - website visits: browsers' requests for latest.json (the home page's),
+//     leaving out crawlers;
 //   - downloads: requests for the installers (tried it, not kept it).
 //
 //   CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ZONE_ID=… node scripts/usage.mjs [--days 30] [--save] [--json]
@@ -23,31 +29,39 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const API = "https://api.cloudflare.com/client/v4/graphql";
+const UPDATER = /^tauri-plugin-updater\//;
+const BROWSER = /^Mozilla\//;
+// Crawlers that call themselves Mozilla too (Googlebot, GPTBot…) aren't visits.
+const CRAWLER = /bot\b|crawler|spider/i;
 const INSTALLER = /\.(?:deb|rpm|AppImage|msi|exe|dmg|pkg)$/i;
 const CSV = path.join(os.homedir(), ".local", "share", "simplesaurus", "usage.csv");
 
-/** One day's requests (path and count, successful ones) as what they mean. */
+/** One day's requests (path, user agent, status and count; successful ones) as what they mean. */
 export function summarise(rows) {
   let checks = 0;
+  let visits = 0;
   let downloads = 0;
   for (const r of rows) {
     if (r.status >= 400) continue;
-    if (/\/latest\.json$/.test(r.path)) checks += r.count;
-    else if (INSTALLER.test(r.path)) downloads += r.count;
+    if (/\/latest\.json$/.test(r.path)) {
+      if (UPDATER.test(r.ua ?? "")) checks += r.count;
+      else if (BROWSER.test(r.ua ?? "") && !CRAWLER.test(r.ua)) visits += r.count;
+    } else if (INSTALLER.test(r.path)) downloads += r.count;
   }
-  return { checks, downloads };
+  return { checks, visits, downloads };
 }
 
 /** The table people read: a row a day, then the weekly averages. */
 export function report(days) {
-  const lines = ["date        in use  downloads"];
-  for (const d of days) lines.push(`${d.date}  ${String(d.checks).padStart(6)}  ${String(d.downloads).padStart(9)}`);
+  const lines = ["date        in use  site visits  downloads"];
+  for (const d of days) lines.push(`${d.date}  ${String(d.checks).padStart(6)}  ${String(d.visits ?? 0).padStart(11)}  ${String(d.downloads).padStart(9)}`);
   const last = (n) => days.slice(-n);
   const avg = (xs, k) => (xs.length ? Math.round(xs.reduce((s, d) => s + d[k], 0) / xs.length) : 0);
   const week = last(7);
   const before = days.slice(-14, -7);
-  lines.push("", `Last 7 days: about ${avg(week, "checks")} copies in use a day; ${week.reduce((s, d) => s + d.downloads, 0)} downloads.`);
-  if (before.length) lines.push(`The 7 days before: about ${avg(before, "checks")} a day; ${before.reduce((s, d) => s + d.downloads, 0)} downloads.`);
+  const sum = (xs, k) => xs.reduce((s, d) => s + (d[k] ?? 0), 0);
+  lines.push("", `Last 7 days: about ${avg(week, "checks")} copies in use a day; ${sum(week, "visits")} site visits; ${sum(week, "downloads")} downloads.`);
+  if (before.length) lines.push(`The 7 days before: about ${avg(before, "checks")} a day; ${sum(before, "visits")} site visits; ${sum(before, "downloads")} downloads.`);
   return lines.join("\n");
 }
 
@@ -55,12 +69,15 @@ export function report(days) {
 export function mergeCsv(text, days) {
   const byDate = new Map();
   for (const line of text.split("\n").slice(1)) {
-    const [date, checks, downloads] = line.split(",");
-    if (/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) byDate.set(date, { date, checks: Number(checks), downloads: Number(downloads) });
+    const cells = line.split(",");
+    const [date, checks] = cells;
+    // Rows saved before site visits were counted have three columns.
+    const [visits, downloads] = cells.length >= 4 ? [cells[2], cells[3]] : [0, cells[2]];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) byDate.set(date, { date, checks: Number(checks), visits: Number(visits), downloads: Number(downloads) });
   }
   for (const d of days) byDate.set(d.date, d);
   const all = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-  return ["date,in_use,downloads", ...all.map((d) => `${d.date},${d.checks},${d.downloads}`)].join("\n") + "\n";
+  return ["date,in_use,site_visits,downloads", ...all.map((d) => `${d.date},${d.checks},${d.visits ?? 0},${d.downloads}`)].join("\n") + "\n";
 }
 
 async function day(token, zone, host, date) {
@@ -70,7 +87,7 @@ async function day(token, zone, host, date) {
     viewer { zones(filter: { zoneTag: $zone }) {
       httpRequestsAdaptiveGroups(limit: 10000, filter: { datetime_geq: $start, datetime_lt: $end, clientRequestHTTPHost: $host }) {
         count
-        dimensions { clientRequestPath edgeResponseStatus }
+        dimensions { clientRequestPath edgeResponseStatus userAgent }
       }
     } }
   }`;
@@ -82,7 +99,7 @@ async function day(token, zone, host, date) {
   const body = await res.json().catch(() => null);
   if (!res.ok || !body || body.errors?.length) throw new Error(`Cloudflare said: ${body?.errors?.map((e) => e.message).join("; ") || `${res.status} ${res.statusText}`}`);
   const groups = body.data?.viewer?.zones?.[0]?.httpRequestsAdaptiveGroups ?? [];
-  return { date, ...summarise(groups.map((g) => ({ path: g.dimensions.clientRequestPath, status: g.dimensions.edgeResponseStatus, count: g.count }))) };
+  return { date, ...summarise(groups.map((g) => ({ path: g.dimensions.clientRequestPath, status: g.dimensions.edgeResponseStatus, ua: g.dimensions.userAgent, count: g.count }))) };
 }
 
 async function main() {
