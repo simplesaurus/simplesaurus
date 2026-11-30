@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// The editor's behaviour, compared in the inline form (review/file-form.ts writes the file form).
+import { reviewIn, smallestChanges } from "../src/review/file-form";
 // The conflict editor's resolving (src/conflicts.ts), on text a merge wrote
 // (src-tauri/src/merge.rs), as the editor gives the document back.
 import { describe, expect, it, vi } from "vitest";
@@ -60,8 +62,9 @@ describe("resolving a clash", () => {
       .create();
     await new Promise((r) => setTimeout(r));
     const view = e.action((ctx) => ctx.get(editorViewCtx));
-    const saved = metaToEnd(fileMarkdown(ctxRef, view.state.doc));
-    expect(saved).toContain(clash.merged);
+    const saved = reviewIn(metaToEnd(fileMarkdown(ctxRef, view.state.doc)));
+    // Read back from the file form, each replacement is its smallest change.
+    expect(saved).toContain(smallestChanges(clash.merged));
     expect(waiting({ path: "n.md", from: "A", at: 0, clashes: [clash] }, saved)).toHaveLength(1);
   });
   // The shapes merge.rs writes with a marker at the start of a line (its
@@ -84,7 +87,7 @@ describe("resolving a clash", () => {
       .create();
     await new Promise((r) => setTimeout(r));
     const view = e.action((ctx) => ctx.get(editorViewCtx));
-    const saved = metaToEnd(fileMarkdown(ctxRef, view.state.doc));
+    const saved = reviewIn(metaToEnd(fileMarkdown(ctxRef, view.state.doc)));
     expect(waiting({ path: "n.md", from: "A", at: 0, clashes: [clash as Clash] }, saved)).toHaveLength(1);
     // And choosing a side leaves no marker (or its invisible space) behind.
     const mine = resolveText(saved, clash as Clash, (clash as Clash).theirs);

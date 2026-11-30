@@ -36,6 +36,7 @@ import { sessionUrl } from "../src/format/ai-use";
 import { writingModel } from "./ai-session";
 import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./review";
 import { isChartKind } from "../src/diagrams/chart-file";
+import { reviewIn, reviewOut } from "../src/review/file-form";
 import { decide, decisionMarkdown, parseDecisions, parseOptionsText, reopen, upgradeDecisions, type Decision } from "../src/decisions/format";
 import {
   TREE_SKIP, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
@@ -449,10 +450,16 @@ function aiSession(): string | null {
  *  changed since (Simplesaurus has it open and saved what was typed),
  *  nothing is written and the command says to run it again, where writing
  *  would put the older text back over the newer. */
+/** A document's text as the command works on it: suggestions and notes
+ *  in the inline form (review/file-form.ts). */
+function readDoc(file: string): string {
+  return reviewIn(fs.readFileSync(file, "utf8"));
+}
+
 function save(doc: Doc, text: string, seen?: string): string {
   // A figure deleted by this write takes its details with it (figures.ts).
   // Decisions in the old comment form are written in the new (decisions/format.ts).
-  const before = upgradeDecisions(fs.existsSync(doc.file) ? fs.readFileSync(doc.file, "utf8") : "");
+  const before = upgradeDecisions(fs.existsSync(doc.file) ? readDoc(doc.file) : "");
   let body = normalise(upgradeDecisions(dropDeletedFigures(before, text)));
   // Written by Claude Code: which session, for the AI-use line (ai-use.ts).
   const session = aiSession();
@@ -468,6 +475,11 @@ function save(doc: Doc, text: string, seen?: string): string {
   // agent wrote it (to show the agent editing).
   noteAgentWrite(doc.id);
   if (id !== doc.id) noteAgentWrite(id);
+  // Suggestions and notes as quotes, in words (review/file-form.ts). `seen`
+  // is what the command read, in the inline form: the file it came from.
+  body = reviewOut(body);
+  const onDisk = fs.existsSync(doc.file) ? fs.readFileSync(doc.file, "utf8") : "";
+  if (seen !== undefined && reviewIn(onDisk) === seen) seen = onDisk;
   try {
     writeWhole(doc.file, body, seen);
   } catch (e) {
@@ -950,7 +962,7 @@ async function main() {
       const session = aiSession();
       if (written.trim() && session && !has("as-template")) {
         const doc = resolveDoc(id, true);
-        const md = fs.readFileSync(doc.file, "utf8");
+        const md = readDoc(doc.file);
         writeWhole(doc.file, normalise(recordAiUse(titled(template), md, { id: session, date: isoToday(), url: sessionUrl(process.env), model: writingModel(path.join(HOME, ".claude", "projects"), session) })), md);
       }
       return console.log(id);
@@ -977,7 +989,7 @@ async function main() {
       if (path.resolve(dir) === path.resolve(path.dirname(doc.file))) return console.log(doc.id);
       const name = freeName(new Set<string>(fs.readdirSync(dir)), path.basename(doc.file, ".md"));
       // Its images from this computer go with it.
-      let text = fs.readFileSync(doc.file, "utf8");
+      let text = readDoc(doc.file);
       let moved = carryImages(library(), path.dirname(doc.file), dir, text);
       fs.renameSync(doc.file, path.join(dir, name));
       // Its image links, rewritten for the new folder: over the text they
@@ -1005,7 +1017,7 @@ async function main() {
       const doc = resolveDoc(rest[0], true);
       const text = input();
       if (!text.trim()) fail("nothing to write (give the Markdown on stdin or with --file)");
-      const id = save(doc, keepFrontMatter(fs.readFileSync(doc.file, "utf8"), text));
+      const id = save(doc, keepFrontMatter(readDoc(doc.file), text));
       const words = wordsIn(withoutFrontMatter(text).replace(/<!--[\s\S]*?-->/g, ""));
       process.stderr.write(`Wrote ${words} words to ${id}\n`);
       return console.log(id);
@@ -1015,7 +1027,7 @@ async function main() {
       const doc = resolveDoc(rest[0], true);
       const text = input();
       if (!text.trim()) fail("nothing to append");
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       return console.log(save(doc, appendBlock(md, text), md));
     }
 
@@ -1046,7 +1058,7 @@ async function main() {
       if (has("pandoc")) compat.pandoc = true;
       if (has("ascii")) compat.plainDiagrams = true;
       const doc = resolveDoc(rest[0]);
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       const format = flag("format") ?? "markdown";
       if (format === "markdown") return void process.stdout.write(exportMarkdown(md, citationStyle(), compat));
       if (format !== "docx") throw new Error("--format takes markdown or docx");
@@ -1081,7 +1093,7 @@ async function main() {
         // Redraw from the stored sources: drawings from an older renderer
         // always; hand-edited ones only with --force.
         const doc = resolveDoc(flag("redraw")!, true);
-        const was = fs.readFileSync(doc.file, "utf8");
+        const was = readDoc(doc.file);
         const { md, redrawn, skipped } = redrawDiagrams(was, has("force"));
         if (redrawn) save(doc, md, was);
         process.stderr.write(`Redrew ${redrawn} diagram${redrawn === 1 ? "" : "s"} in ${doc.id}.${skipped ? ` ${skipped} edited by hand left as they are (add --force to redraw them from their source).` : ""}\n`);
@@ -1116,7 +1128,7 @@ async function main() {
       }
       if (flag("into")) {
         const doc = resolveDoc(flag("into"), true);
-        const md = fs.readFileSync(doc.file, "utf8");
+        const md = readDoc(doc.file);
         const section = flag("section");
         let next: string;
         const after = flag("after");
@@ -1237,7 +1249,7 @@ async function main() {
         s.docs = [...(s.docs ?? []), doc.id];
         saveSource(s);
       }
-      const was = fs.readFileSync(doc.file, "utf8");
+      const was = readDoc(doc.file);
       let md = was;
       const { key, isNew, entry } = ensureEntry(md, s, doc.id);
       md = citeAfter(setEntry(md, key, entry), after, key, has("narrative"));
@@ -1253,7 +1265,7 @@ async function main() {
       const sub = rest[0];
       if (sub === "list") {
         const doc = resolveDoc(rest[1] ?? fail("figure list <doc>"), true);
-        const { figures, orphans } = readFigures(fs.readFileSync(doc.file, "utf8"));
+        const { figures, orphans } = readFigures(readDoc(doc.file));
         if (!figures.length && !orphans.length) return console.log(`${doc.id} has no figures.`);
         const what = (f: { diagram?: boolean; source: string; adapted: boolean; original: string }) => (f.diagram ? "diagram or chart" : `[^${f.source}]${f.adapted ? "\tadapted" : ""}\t${f.original}`);
         figures.forEach((f) => console.log(`Figure ${f.number}\t${f.id}\t${what(f)}`));
@@ -1265,7 +1277,7 @@ async function main() {
         const doc = resolveDoc(rest[1] ?? fail('figure tie <doc> <figure-id> --caption "words from its caption"'), true);
         const id = rest[2] ?? fail('figure tie <doc> <figure-id> --caption "words from its caption"');
         const words = flag("caption") ?? fail('figure tie needs --caption "words from the caption" (a caption starting *Figure N.* that has no figure)');
-        const md = fs.readFileSync(doc.file, "utf8");
+        const md = readDoc(doc.file);
         if (!readFigures(md).orphans.some((o) => o.id === id))
           fail(figuresIn(md).some((f) => f.id === id) ? `figure “${id}” already has its caption` : `${doc.id} has no figure “${id}” (simplesaurus figure list ${doc.id})`);
         const tied = tieFigure(md, id, words) ?? fail(`no caption without a figure contains “${words}” (a caption is a paragraph starting *Figure N.*)`);
@@ -1293,7 +1305,7 @@ async function main() {
       const doc = resolveDoc(flag("into") ?? fail("figure add needs --into <doc>"), true);
       process.stderr.write("Finding or making the Internet Archive's copy of the image…\n");
       const archived = await archivedImage(image.url);
-      const was = fs.readFileSync(doc.file, "utf8");
+      const was = readDoc(doc.file);
       let md = was;
       const { key, isNew, entry } = ensureEntry(md, s, doc.id);
       md = setEntry(md, key, entry);
@@ -1323,7 +1335,7 @@ async function main() {
           fail(`--from-file: not JSON (${(e as Error).message})`);
         }
         if (!Array.isArray(edits)) fail('--from-file: a JSON list of {"old": "…", "new": "…"}');
-        const md = fs.readFileSync(doc.file, "utf8");
+        const md = readDoc(doc.file);
         let r: { md: string; count: number };
         try {
           r = replaceMany(md, edits as { old: string; new: string; all?: boolean }[]);
@@ -1336,7 +1348,7 @@ async function main() {
       }
       const old = flag("old") ?? fail('replace needs --old "exact text" --new "new text"');
       const next = flag("new") ?? fail('replace needs --new "new text" (use --new "" to delete)');
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       let r: { md: string; count: number };
       try {
         r = has("all") ? replaceAll(md, old, next) : { md: replaceText(md, old, next), count: 1 };
@@ -1350,7 +1362,7 @@ async function main() {
 
     case "layout": {
       const doc = resolveDoc(rest[0], true);
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       const want = rest[1];
       if (!want) return console.log(parseLayout(readMeta(md, "layout").at(-1)));
       if (!isLayout(want)) fail(`layouts: ${LAYOUTS.map((l) => l.id).join(", ")}`);
@@ -1371,7 +1383,7 @@ async function main() {
           return null;
         }
       };
-      const md = () => fs.readFileSync(doc.file, "utf8");
+      const md = () => readDoc(doc.file);
       const layoutTag = parseLayout(readMeta(md(), "layout").at(-1));
       if (layoutTag === "page" || layoutTag === "full")
         return console.log(`${doc.id} has the “${layoutTag}” layout, which has no pages. Choose a page layout first: simplesaurus layout ${doc.id} a4 (or a4-landscape, a4-book).`);
@@ -1421,7 +1433,7 @@ async function main() {
     }
 
     case "outline":
-      return console.log(outline(fs.readFileSync(resolveDoc(rest[0], true).file, "utf8")) || "(no headings)");
+      return console.log(outline(readDoc(resolveDoc(rest[0], true).file)) || "(no headings)");
 
     case "section": {
       const doc = resolveDoc(rest[0], true);
@@ -1430,7 +1442,7 @@ async function main() {
       // and Simplesaurus may save the document meanwhile. Then the file.
       const writing = has("create") || has("write") || has("append");
       const text = writing ? input() : "";
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       if (has("create")) {
         const id = save(doc, createSection(md, name, text, flag("after"), flag("level") ? Number(flag("level")) : undefined), md);
         process.stderr.write(`Added the section “${name}”${flag("after") ? ` after “${findHeading(md, flag("after")!).text}”` : " at the end"} in ${id}\n`);
@@ -1445,7 +1457,7 @@ async function main() {
 
     case "check": {
       const doc = resolveDoc(rest[0], true);
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       const templates = listDocs(true).map((t) => fs.readFileSync(t.file, "utf8"));
       const problems = checkDocument(md, doc.id.startsWith("Templates/") ? [] : templates, (both) => {
         const [kind, ...src] = both.split("\n");
@@ -1459,7 +1471,7 @@ async function main() {
 
     case "claims": {
       const doc = resolveDoc(rest[0], true);
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       const asked = sentencesForModel(md);
       if (asked.length) process.stderr.write(`Asking the local model about ${asked.length} sentence${asked.length === 1 ? "" : "s"} the rules didn't flag…\n`);
       const chances = claimChances(asked);
@@ -1471,7 +1483,7 @@ async function main() {
 
     case "attachments": {
       const doc = resolveDoc(rest[0], true);
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       const list = parseAttachments(readMeta(md, "attachments").at(-1)).sort((a, b) => Number(b.brief) - Number(a.brief));
       if (!list.length) return console.log(`${doc.id} has no attachments.`);
       const lib = library();
@@ -1495,7 +1507,7 @@ async function main() {
       const doc = resolveDoc(rest[0], true);
       const text = rest[1] ?? fail('not-claim needs the text of a flagged sentence: simplesaurus not-claim <doc> "text"');
       let r;
-      const was = fs.readFileSync(doc.file, "utf8");
+      const was = readDoc(doc.file);
       try {
         r = markNotClaim(was, text);
       } catch (e) {
@@ -1520,7 +1532,7 @@ async function main() {
       if (check.verdict === "confirm" && !has("confirm-public"))
         fail(`not archived: ${check.reason} Ask the user; only if they say it may be made public, run again with --confirm-public.`);
       const res = await archiveCopy(url);
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       save(doc, setArchive(md, url, res.url), md);
       console.log(res.url);
       process.stderr.write(res.fresh ? "Archived just now\n" : "The archive returned its latest existing copy\n");
@@ -1531,13 +1543,13 @@ async function main() {
       const doc = resolveDoc(rest[0], true);
       const on = flag("on") ?? fail('note needs --on "exact text in the document"');
       const text = flag("text") ?? fail('note needs --text "the note"');
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       return console.log(save(doc, addNote(md, on, text), md));
     }
 
     case "suggest": {
       const doc = resolveDoc(rest[0], true);
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       let next: string;
       if (flag("replace") !== undefined) next = suggestEdit(md, flag("replace")!, flag("with") ?? fail("--replace needs --with"));
       else if (flag("delete")) next = suggestEdit(md, flag("delete")!, "");
@@ -1557,7 +1569,7 @@ async function main() {
         const { briefing, options } = parseOptionsText(text);
         if (options.length < 2) fail('a decision needs two to four options, each under a heading line "### Option: <title>"');
         if (options.length > 4) fail("give four options at most: the reader has to weigh each one");
-        const raw = fs.readFileSync(doc.file, "utf8");
+        const raw = readDoc(doc.file);
         const md = upgradeDecisions(raw);
         // One level below the section it goes in.
         const level = flag("section") ? findHeading(md, flag("section")!).level + 1 : 2;
@@ -1575,7 +1587,7 @@ async function main() {
         return console.log(did);
       }
       if (what === "reopen" && id) {
-        const md = fs.readFileSync(doc.file, "utf8");
+        const md = readDoc(doc.file);
         try {
           return console.log(save(doc, reopen(md, id), md));
         } catch (e) {
@@ -1587,7 +1599,7 @@ async function main() {
 
     case "decisions": {
       const doc = resolveDoc(rest[0], true);
-      const read = () => parseDecisions(upgradeDecisions(fs.readFileSync(doc.file, "utf8")));
+      const read = () => parseDecisions(upgradeDecisions(readDoc(doc.file)));
       if (!has("wait")) {
         const ds = read();
         if (has("json")) return console.log(JSON.stringify(ds.map(({ start, end, intro, ...d }) => d), null, 2));
@@ -1626,7 +1638,7 @@ async function main() {
       const [ref, id, key] = rest;
       const doc = resolveDoc(ref, true);
       if (!id || !key) fail("decide <doc> <id> <option>, e.g. decide plan d1 b");
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       try {
         return console.log(save(doc, decide(md, id, key, flag("why") ?? ""), md));
       } catch (e) {
@@ -1642,7 +1654,7 @@ async function main() {
         const items = reviewItems(md);
         console.log(items.length ? items.map(describeItem).join("\n") : `No notes or suggestions left in ${doc.id}.`);
       };
-      const md = fs.readFileSync(doc.file, "utf8");
+      const md = readDoc(doc.file);
       if (!action) return list(md);
       const n = Number(num);
       if (!["accept", "reject", "resolve"].includes(action) || !Number.isInteger(n) || n < 1) fail("review <doc> [accept|reject|resolve <n>]");
@@ -1654,7 +1666,7 @@ async function main() {
       }
       const id = save(doc, next, md);
       process.stderr.write(`${action === "resolve" ? "Resolved" : action === "accept" ? "Accepted" : "Rejected"} item ${n} in ${id}. Left:\n`);
-      return list(fs.readFileSync(resolveDoc(id, true).file, "utf8"));
+      return list(readDoc(resolveDoc(id, true).file));
     }
 
     case "archived":

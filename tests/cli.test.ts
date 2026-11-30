@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { reviewIn, reviewOut } from "../src/review/file-form";
 // What the `simplesaurus` command writes must be exactly what the app writes:
 // load it in the app's editor and check every feature is recognised and the
 // file comes back unchanged.
@@ -67,7 +68,9 @@ describe("documents written by the command open in the app with every feature", 
   it("and the app saves it back unchanged", async () => {
     const md = agentDocument();
     const { file } = await openInApp(md);
-    expect(file().trim()).toBe(md.trim());
+    // In the file form (suggestions and notes as quotes, review/file-form.ts), which reads back as it was.
+    expect(file().trim()).toBe(reviewOut(md).trim());
+    expect(reviewIn(file()).trim()).toBe(md.trim());
   });
 
   it("export gives clean Markdown with in-text citations and no metadata", () => {

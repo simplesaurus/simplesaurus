@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// The editor's behaviour, compared in the inline form (review/file-form.ts writes the file form).
+import { reviewIn } from "../src/review/file-form";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -27,7 +29,7 @@ async function editor(markdown: string) {
     .create();
   await new Promise((r) => setTimeout(r)); // let the file markers convert
   const view = e.action((ctx) => ctx.get(editorViewCtx));
-  return { view, file: () => fileMarkdown(ctxRef, view.state.doc).trim(), undo: () => e.action(callCommand(undoCommand.key)) };
+  return { view, file: () => reviewIn(fileMarkdown(ctxRef, view.state.doc)).trim(), undo: () => e.action(callCommand(undoCommand.key)) };
 }
 
 function type(view: EditorView, text: string) {

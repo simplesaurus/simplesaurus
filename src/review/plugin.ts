@@ -1,5 +1,6 @@
 // Suggesting mode, loading review markup, and accept / reject / resolve.
 
+import { reviewOut } from "./file-form";
 import { withEscapedDollars } from "../maths";
 import { INTERNAL } from "../meta-blocks";
 import { forEditor } from "../format/meta";
@@ -65,7 +66,8 @@ export function fileMarkdown(ctx: Ctx, doc: PMNode): string {
   const inlineMd = (nodes: PMNode[]) =>
     serialize(schema.topNodeType.create(null, schema.nodes.paragraph.create(null, nodes))).trim();
   // Dollar signs that would read as maths in the file are written \$ (maths.ts).
-  return serialize(withEscapedDollars(toFileDoc(doc, schema, inlineMd)));
+  // Suggestions and notes go into the file as quotes, in words (file-form.ts).
+  return reviewOut(serialize(withEscapedDollars(toFileDoc(doc, schema, inlineMd))));
 }
 
 // ------------------------------------------------------ suggesting mode

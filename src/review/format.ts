@@ -1,6 +1,8 @@
 // The file format of suggestions and notes, with no editor code: shared by
 // the app and the `simplesaurus` command. (See model.ts for the format.)
 
+import { stripReviewQuotes } from "./file-form";
+
 export const ZWSP = "\u200b";
 export const NARRATIVE_MARKER = "<!--cite: narrative-->";
 
@@ -25,7 +27,8 @@ export const RE_ANY = /<!--(add:|del-->|\/del-->|note:|\/note-->|cite: narrative
 /** Remove all review markup, leaving the document as it was before any
  *  suggestion: for "Copy as Markdown" and other exports. */
 export function stripReview(md: string): string {
-  return md
+  // The file form's quotes (file-form.ts) too: the text above them is as it was.
+  return stripReviewQuotes(md)
     .replace(new RegExp(`${ZWSP}(?=<!--(?:add:|del-->|/del-->|note:|/note-->))`, "g"), "")
     .replace(/<!--add:[\s\S]*?-->/g, "")
     .replace(/<!--\/?del-->/g, "")

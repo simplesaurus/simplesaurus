@@ -383,16 +383,22 @@ Diagrams are drawn with Unicode box-drawing characters in a fenced `text` code b
 
 The mode switch in the top bar selects **Editing** or **Suggesting**. In Editing, changes apply directly. In Suggesting, each insertion and deletion is recorded as a suggestion. In either mode, select text and use the note button in the top bar, or right-click for **Add note** (**Ctrl+Alt+M**), **Suggest an edit…** and **Suggest deleting**.
 
+In the file, the text stays as it was, and each suggestion or note is a short quote after the paragraph (or list, or table) it is about, saying in words what to change, so anyone can read and act on it in any editor:
+
 | In the editor | In the file |
 | --- | --- |
-| Inserted text, green | `<!--add: inserted text-->` |
-| Deleted text, red and struck through | `<!--del-->deleted text<!--/del-->` |
-| A note on some text, highlighted | `<!--note: the note-->text<!--/note-->` |
+| Replaced text, struck through and green | `> **Suggested edit:** “fast and cheap” → “fast, but costs more at scale”` |
+| Deleted text, red and struck through | `> **Suggested edit:** delete “and cheap”` |
+| Inserted text, green | `> **Suggested edit:** after “Redis is fast” add “ in memory”` (or `before “…”` at the start of a paragraph) |
+| A note on some text, highlighted | `> **Note on “40k req/s”:** Source?` |
+
+- **Finding the words:** Simplesaurus finds the quoted words in the paragraph above and shows the change there. Quoted words are whole words, long enough to appear only once in it. If they aren't there any more, or appear more than once (the paragraph changed in another editor), the suggestion is never placed on a guess: it stays a quote, marked in red, with **Remove**, and `simplesaurus check` lists it.
+- **By hand in another editor:** make the change and delete the quote to accept it; delete the quote to reject it.
 
 - **Cards** for notes and suggestions appear beside the page, level with their text. **✓** accepts a suggestion and **✕** rejects it. A note's card has **✓** to resolve it, and buttons to edit or delete it. **⋮ → Accept all / Reject all** acts on all suggestions.
 - **Narrow windows and book layout:** when there's no room beside the page, the cards move into a panel that slides out from a tab on the right edge.
-- **In other viewers** the document shows as it was before the suggestions. Comments are hidden, deleted text still shows, and insertions don't.
-- **Encoding:** `--` inside a note or insertion is written as `-&#45;` so it can't end the comment early. A marker at the start of a line is preceded by a zero-width space (U+200B), so other Markdown tools don't treat the line as an HTML block.
+- **In other viewers** the text shows as it was before the suggestions, each followed by its quotes.
+- **Older documents** have suggestions inside the text as HTML comments (`<!--add: …-->`, `<!--del-->…<!--/del-->`, `<!--note: …-->…<!--/note-->`). They open as before and are written as quotes on the next save. A suggestion whose words hold curly quotes “like these” stays in that form.
 
 ## 11. Spelling and grammar
 
@@ -690,9 +696,8 @@ Speed on a laptop without a graphics card: a phrase in a second or two at most, 
 | `[Figure 2](#ID)` | A reference to a figure (older documents: `Figure 2<!--fig: ID-->`) | Inline |
 | `<!-- simplesaurus:figure ID HASH source=KEY [adapted] original=URL -->` | A figure's details: its source's reference key and the image's original address. `HASH` is worked out from its caption's words and ties the two. A diagram figure's reads `ID HASH diagram`. Older files have it without `HASH`, on the line after the caption | End of document, in the figures' order |
 | `<mark>…</mark>` | Highlight from other editors, kept unchanged | Inline |
-| `<!--note: …-->…<!--/note-->` | Note on the enclosed text | Inline |
-| `<!--add: …-->` | Suggested insertion | Inline |
-| `<!--del-->…<!--/del-->` | Suggested deletion | Inline |
+| `> **Suggested edit:** …` / `> **Note on “…”:** …` | A suggestion or note on the paragraph above (section 10) | Own block, after its paragraph |
+| `<!--note: …-->…<!--/note-->`, `<!--add: …-->`, `<!--del-->…<!--/del-->` | The same in older documents | Inline |
 | `<!-- simplesaurus:diagram KIND HASH rN` … `-->` | Diagram source. `HASH` links it to its drawing. `rN` is the version of the drawing code that made it; none means 1. | Own line, end of file |
 | `<!-- simplesaurus:archive` … `-->` | Archived copies, one `address archived-address` pair per line | Own line, end of file |
 | `<!-- simplesaurus:layout NAME -->` | Page layout | Own line, end of file |

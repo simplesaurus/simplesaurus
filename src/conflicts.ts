@@ -8,6 +8,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { confirm, el, onPress, openOverlay } from "./ui";
+import { reviewIn, smallestChanges } from "./review/file-form";
 
 export interface Clash {
   base: string;
@@ -27,8 +28,11 @@ export interface ConflictRecord {
 /** `text` with the clash's merged lines replaced by `choice`; null when the
  *  document no longer holds them (dealt with by hand since). */
 export function resolveText(text: string, clash: Clash, choice: string): string | null {
+  // The file has suggestions as quotes (review/file-form.ts): read in the
+  // inline form the merge wrote, each replacement as its smallest change.
+  text = smallestChanges(reviewIn(text));
   const crlf = text.includes("\r\n");
-  const merged = crlf ? clash.merged.replace(/\n/g, "\r\n") : clash.merged;
+  const merged = smallestChanges(crlf ? clash.merged.replace(/\n/g, "\r\n") : clash.merged);
   // The editor writes an invisible U+200B before a marker that begins a
   // block (review/model.ts `marker`), which the merge's text doesn't have:
   // a suggestion at the start of a line (a paragraph deleted here and

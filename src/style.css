@@ -1537,6 +1537,12 @@ body::before {
 /* The Claude button while an agent works on the document (ai-actions.ts): switched on. */
 .tool-button.claude-button.working { background: var(--accent-soft); color: var(--accent); }
 
+/* A suggestion written as a quote that couldn't be placed (review/stale.ts). */
+.milkdown .stale-review { display: flex; align-items: center; gap: 10px; margin: 16px 0 -8px; padding: 6px 12px; border-radius: 8px; background: color-mix(in srgb, var(--danger) 10%, var(--page)); font: 12.5px/1.45 var(--font-ui); color: var(--text); user-select: none; }
+.milkdown .stale-review span { flex: 1; }
+.milkdown .stale-review .text-button { padding: 3px 8px; font-size: 12.5px; }
+.milkdown .ProseMirror .stale-review-quote { opacity: 0.75; }
+
 /* Decisions (decisions/plugin.ts): the blocks between a decision's hidden
    comments are drawn as one box: an accent line down its left side, the
    text on the page as usual (so diagrams and code keep their own look), and

@@ -34,6 +34,7 @@ import { stripReview } from "../review/format";
 import { figuresToEnd, stripFigures } from "../figures";
 import { stripDecisions, upgradeDecisions } from "../decisions/format";
 import { redrawCharts, upgradeCharts } from "../diagrams/chart-file";
+import { reviewIn } from "../review/file-form";
 
 export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "ai"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
@@ -147,7 +148,8 @@ export const withoutFrontMatter = (md: string): string => {
  *  at the end (its head is the number of blank lines after it). Decisions in
  *  the old comment form are written in the new (decisions/format.ts). */
 export function forEditor(md: string): string {
-  md = upgradeDecisions(figuresToEnd(md));
+  // Suggestions and notes, written for people in the file, as the editor's inline form (review/file-form.ts).
+  md = reviewIn(upgradeDecisions(figuresToEnd(md)));
   // Charts in the old form in the new, drawn from their data (chart-file.ts).
   if (/^```(?:bar|line)\b|simplesaurus:diagram (?:bar|line)\b/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
   const { front, body } = splitFrontMatter(md);

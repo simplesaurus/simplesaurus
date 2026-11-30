@@ -16,6 +16,7 @@ import { wordsIn } from "../src/format/words";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
+import { staleReviews } from "../src/review/file-form";
 import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
 
 // ------------------------------------------------------------- naming
@@ -679,6 +680,10 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
     }
   }
 
+  // Suggestions and notes written as quotes (review/file-form.ts) whose
+  // words aren't in the paragraph above once only: never put on a guess.
+  for (const s of staleReviews(md))
+    problems.push({ kind: "stale suggestion", detail: `“${s.replace(/\*\*/g, "")}”: its words aren't in the paragraph above it, or are there more than once. Quote enough words to be found once, or remove it if it's done.` });
   // Diagrams: every source must still draw its art, and draw it fully.
   for (const f of figureProblems(md)) problems.push({ kind: "figure", detail: f });
   // The command writes what Claude did; how the author used it and that
