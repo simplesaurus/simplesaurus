@@ -28,15 +28,25 @@
 // Files from before 1 December 2026 have charts like other diagrams, a
 // ```text block and a hidden source; `upgradeCharts` writes them this way.
 
-import { render } from "./render";
+import { render, type DiagramKind } from "./render";
+import { READABLE, sourceOfArt } from "./read-art";
 import { strWidth } from "./canvas";
-import { hash, parseComment } from "./format";
+import { RENDERER, hash, parseComment } from "./format";
 import { metaBlocks } from "../format/meta";
 import { figuresIn, figureRef } from "../figures";
 
 export type ChartKind = "bar" | "line";
 export const CHART_KINDS: ChartKind[] = ["bar", "line"];
 export const isChartKind = (k: string): k is ChartKind => (CHART_KINDS as string[]).includes(k);
+
+/** Kinds kept in the file as their drawing alone, no hidden source: the
+ *  charts, and the diagrams whose drawing can be read back (read-art.ts). */
+export const PLAIN_KINDS: DiagramKind[] = [...CHART_KINDS, ...READABLE];
+export const isPlainKind = (k: string): k is DiagramKind => (PLAIN_KINDS as string[]).includes(k);
+
+/** Can this drawing be kept without a hidden source? A chart always; a
+ *  diagram when its drawing reads back exactly. */
+export const plainOk = (kind: DiagramKind, art: string) => isChartKind(kind) || (isPlainKind(kind) && sourceOfArt(kind, art) !== null);
 
 export const APPENDIX = "Appendix: Data for figures";
 
@@ -128,7 +138,7 @@ export function tableSource(cells: string[][]): string {
 // --------------------------------------------------------------- finding
 
 export interface ChartInFile {
-  kind: ChartKind;
+  kind: DiagramKind;
   art: string;
   /** What it is drawn from ("" if its data is missing). */
   source: string;
@@ -141,7 +151,7 @@ export interface ChartInFile {
   table: { start: number; end: number; md: string; caption: { start: number; end: number } | null } | null;
 }
 
-const FENCE = /^```(bar|line)[ \t]*\n([\s\S]*?)\n?```[ \t]*$/gm;
+const FENCE = new RegExp(`^\`\`\`(${PLAIN_KINDS.join("|")})[ \\t]*\\n([\\s\\S]*?)\\n?\`\`\`[ \\t]*$`, "gm");
 const TABLE_AT = /^(?:\|[^\n]*\|?[ \t]*(?:\n|$))+/;
 const dataCaption = (id: string) => new RegExp(`^[*_]Data for \\[Figure (?:\\d+|\\?)\\]\\(#${id.replace(/[-]/g, "\\-")}\\)\\.?[*_][ \\t]*$`, "m");
 
@@ -160,7 +170,7 @@ export function chartsIn(md: string): ChartInFile[] {
   const figures = figuresIn(md);
   const out: ChartInFile[] = [];
   for (const m of md.matchAll(FENCE)) {
-    const kind = m[1] as ChartKind;
+    const kind = m[1] as DiagramKind;
     const art = m[2];
     const start = m.index!;
     const end = start + m[0].length;
@@ -177,7 +187,7 @@ export function chartsIn(md: string): ChartInFile[] {
         if (t) table = { ...t, caption: null };
       }
     }
-    const source = kind === "bar" ? (parseBarArt(art) ?? "") : table ? tableSource(tableCells(table.md)) : "";
+    const source = kind === "bar" ? (parseBarArt(art) ?? "") : kind === "line" ? (table ? tableSource(tableCells(table.md)) : "") : (sourceOfArt(kind, art) ?? "");
     out.push({ kind, art, source, start, end, figure: fig?.id ?? null, table });
   }
   return out;
@@ -188,7 +198,8 @@ export function chartsIn(md: string): ChartInFile[] {
 export function redrawCharts(md: string): string {
   let out = md;
   for (const c of chartsIn(md).reverse()) {
-    if (!c.source) continue;
+    // (A diagram read from its drawing draws it as it is.)
+    if (!c.source || !isChartKind(c.kind)) continue;
     const art = render(c.kind, c.source);
     if (!art || art === c.art) continue;
     out = out.slice(0, c.start) + "```" + c.kind + "\n" + art + "\n```" + out.slice(c.end);
@@ -199,7 +210,7 @@ export function redrawCharts(md: string): string {
 // --------------------------------------------------------------- writing
 
 /** A chart's drawing as a block. */
-export const chartBlock = (kind: ChartKind, source: string) => "```" + kind + "\n" + render(kind, source) + "\n```";
+export const chartBlock = (kind: DiagramKind, source: string) => "```" + kind + "\n" + render(kind, source) + "\n```";
 
 /** Where the body ends: before the AI use line, the bibliography's
  *  entries and the hidden blocks, whichever comes first. */
@@ -239,6 +250,17 @@ export function removeChartData(md: string, c: ChartInFile): string {
 
 // ------------------------------------------------- charts in the old form
 
+/** A diagram in the old form that can lose its hidden source: its drawing
+ *  is today's from its source, or an older renderer's not edited by hand
+ *  (drawn again first), and that drawing reads back. */
+function upgradable(md: string, src: NonNullable<ReturnType<typeof parseComment>>): boolean {
+  const block = [...md.matchAll(/^```text\n([\s\S]*?)\n```[ \t]*$/gm)].find((b) => hash(b[1]) === src.hash);
+  if (!block) return false;
+  const art = render(src.kind, src.source);
+  const untouched = block[1] === art || src.renderer < RENDERER;
+  return untouched && sourceOfArt(src.kind, art) !== null;
+}
+
 /** The file with charts in the old form (```text and a hidden source) in
  *  this one: `bar`/`line` blocks, a line chart's data in a table. Run when
  *  a file is read. */
@@ -255,7 +277,7 @@ export function upgradeCharts(md: string): string {
   for (;;) {
     const old = metaBlocks(out)
       .map((comment) => ({ comment, src: parseComment(comment) }))
-      .find((x) => x.src && isChartKind(x.src.kind));
+      .find((x) => x.src && isPlainKind(x.src.kind) && (isChartKind(x.src.kind) || upgradable(out, x.src)));
     if (!old) return out;
     const { comment, src } = old as { comment: string; src: NonNullable<ReturnType<typeof parseComment>> };
     const block = [...out.matchAll(/^```text\n([\s\S]*?)\n```[ \t]*$/gm)].find((b) => hash(b[1]) === src.hash);
@@ -264,7 +286,7 @@ export function upgradeCharts(md: string): string {
     out = (out.slice(0, at).trimEnd() + "\n\n" + out.slice(at + comment.length).replace(/^\n+/, "")).replace(/\n+$/, "\n");
     if (!block) continue;
     const start = out.indexOf(block[0]);
-    out = out.slice(0, start) + chartBlock(src.kind as ChartKind, src.source) + out.slice(start + block[0].length);
+    out = out.slice(0, start) + chartBlock(src.kind, src.source) + out.slice(start + block[0].length);
     if (src.kind !== "line") continue;
     const c = chartsIn(out).find((x) => x.start === start)!;
     const table = lineTable(src.source);

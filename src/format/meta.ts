@@ -151,7 +151,7 @@ export function forEditor(md: string): string {
   // Suggestions and notes, written for people in the file, as the editor's inline form (review/file-form.ts).
   md = reviewIn(upgradeDecisions(figuresToEnd(md)));
   // Charts in the old form in the new, drawn from their data (chart-file.ts).
-  if (/^```(?:bar|line)\b|simplesaurus:diagram (?:bar|line)\b/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
+  if (/^```(?:bar|line)\b|simplesaurus:diagram (?:bar|line|tree|layers|timeline|sequence)\b/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
   const { front, body } = splitFrontMatter(md);
   if (!front) return md;
   const blank = Math.max(0, (/^(?:\r?\n)*/.exec(body)![0].match(/\n/g)?.length ?? 0) - 1);

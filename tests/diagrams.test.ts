@@ -131,7 +131,7 @@ describe("diagrams in the editor", () => {
 
   it("hand edits keep the link and are flagged", async () => {
     const a = await editor("");
-    insertDiagram(a.view, "tree", "root\n  kid");
+    insertDiagram(a.view, "flow", "A -> B");
     const link = findLinks(a.view.state.doc)[0];
     a.view.dispatch(a.view.state.tr.insertText("!", link.block + 2));
     const after = findLinks(a.view.state.doc);
@@ -143,11 +143,24 @@ describe("diagrams in the editor", () => {
 
   it("update redraws from the source", async () => {
     const a = await editor("");
+    insertDiagram(a.view, "flow", "A -> B");
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "state", "A -> B: go");
+    expect(a.md()).toContain("simplesaurus:diagram state");
+    expect(a.md()).not.toContain("simplesaurus:diagram flow");
+  });
+
+  it("a diagram whose drawing reads back is kept as itself, no hidden source", async () => {
+    const a = await editor("");
     insertDiagram(a.view, "tree", "root\n  kid");
-    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "timeline", "now: go");
-    expect(a.md()).toContain("now  ◆  go");
-    expect(a.md()).toContain("simplesaurus:diagram timeline");
-    expect(a.md()).not.toContain("simplesaurus:diagram tree");
+    expect(a.md()).toBe("```tree\nroot\n└── kid\n```\n");
+    // Renamed in the drawing, in any editor: still a tree, now with that name.
+    const link = findLinks(a.view.state.doc)[0];
+    a.view.dispatch(a.view.state.tr.insertText("!", link.block + 2));
+    expect(findLinks(a.view.state.doc)[0]).toMatchObject({ kind: "tree", source: "r!oot\n  kid", handEdited: false });
+    // Changed to a kind that keeps a hidden source, it gets one.
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "flow", "A -> B");
+    expect(a.md()).toContain("simplesaurus:diagram flow");
+    expect(a.md()).toContain("```text\n");
   });
 
   it("deleting the art deletes its source", async () => {

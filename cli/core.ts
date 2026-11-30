@@ -9,7 +9,7 @@ import { render, type DiagramKind } from "../src/diagrams/render";
 import { figureProblems, figuresToEnd, pandocFigures, renumberFigures } from "../src/figures";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
-import { chartBlock, chartsIn, isChartKind, lineTable, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
+import { chartBlock, chartsIn, lineTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { forTarget, type Compat } from "../src/format/targets";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
@@ -319,7 +319,8 @@ export function diagramBlock(kind: DiagramKind, source: string): { art: string; 
   if (!art) throw new Error("That source draws nothing: see `simplesaurus diagram --help` for the syntax");
   // A chart is plain Markdown: a bar chart its drawing, a line chart its
   // drawing and a table of its data (chart-file.ts).
-  if (isChartKind(kind)) return { art, markdown: chartBlock(kind, source) + (kind === "line" ? `\n\n${lineTable(source)}` : "") };
+  // So is a diagram whose drawing reads back exactly (read-art.ts).
+  if (plainOk(kind, art)) return { art, markdown: chartBlock(kind, source) + (kind === "line" ? `\n\n${lineTable(source)}` : "") };
   return { art, markdown: "```text\n" + art + "\n```\n\n" + makeComment(kind, art, source) };
 }
 
@@ -413,8 +414,11 @@ export function replaceAll(md: string, old: string, next: string): { md: string;
   // A bar chart's labels are in its drawing (a line chart's are in its
   // table, prose replaced above): renamed there, and drawn again on save.
   for (const c of chartsIn(out).reverse()) {
-    if (c.kind !== "bar" || !c.art.includes(old)) continue;
-    out = out.slice(0, c.start) + "```bar\n" + c.art.split(old).join(next) + "\n```" + out.slice(c.end);
+    if (c.kind === "line" || !c.art.includes(old)) continue;
+    // A diagram read from its drawing: renamed in its source and drawn again.
+    const art = c.kind === "bar" ? c.art.split(old).join(next) : c.source ? render(c.kind, c.source.split(old).join(next)) : null;
+    if (!art) continue;
+    out = out.slice(0, c.start) + "```" + c.kind + "\n" + art + "\n```" + out.slice(c.end);
     count++;
   }
   for (const d of diagramsIn(out)) {
@@ -701,7 +705,16 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
   // `simplesaurus not-claim` records a sentence that isn't one.
   for (const c of claimsInMarkdown(md)) problems.push({ kind: "unsourced claim", detail: `“${c.text}” ${c.reasons.map((r) => r.why).join(" ")} ${notClaimHint(c.text)}` });
   for (const c of chartsIn(md)) {
-    if (!c.source) problems.push({ kind: "diagram", detail: c.kind === "line" ? "A line chart has no table of its data (under it, or for a figure in the appendix as “Data for Figure N”), so it can't be drawn again." : "A bar chart's drawing has a line that isn't a bar (“Label │███ value”)." });
+    if (!c.source)
+      problems.push({
+        kind: "diagram",
+        detail:
+          c.kind === "line"
+            ? "A line chart has no table of its data (under it, or for a figure in the appendix as “Data for Figure N”), so it can't be drawn again."
+            : c.kind === "bar"
+              ? "A bar chart's drawing has a line that isn't a bar (“Label │███ value”)."
+              : `A ${c.kind} diagram's drawing was changed by hand so that it can't be read back as one: it is kept as it is, but can't be edited as a diagram. Draw it again with simplesaurus diagram ${c.kind}, or mark the block \`\`\`text to keep it as plain text.`,
+      });
     else for (const w of diagramsOk(`${c.kind}\n${c.source}`)) problems.push({ kind: "diagram", detail: w });
   }
   for (const d of diagramsIn(md)) {

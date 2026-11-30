@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import { splitForOpening, SPLIT_FROM } from "../src/format/opening";
+import { forEditor } from "../src/format/meta";
 
 const guide = fs.readFileSync(`${__dirname}/../src/docs/guide.md`, "utf8");
 const words = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -77,7 +78,8 @@ describe("opening in pieces, in the editor", () => {
     // The guide, with a suggestion, a note and a footnote to carry along.
     const md = guide.replace("Technical reference", "Technical <!--del-->old <!--/del-->reference<!--add: guide-->")
       + "\n\nA cited claim.[^src] <!--note: check this-->Noted text.<!--/note-->\n\n[^src]: A source, 2024.\n\n<!-- simplesaurus:layout a4 -->\n";
-    const o = splitForOpening(md);
+    // As the app opens it (app.ts): the file as the editor takes it, then split.
+    const o = splitForOpening(forEditor(md));
     expect(o.rest.length).toBeGreaterThan(3);
     const { view, ctx } = await editor(o.head);
     const tailNodes = docFromFile(ctx, o.tail).childCount;

@@ -23,7 +23,8 @@ import { KINDS, render, type DiagramKind } from "./render";
 import { captionKey, figureComment, figureId } from "../figures";
 import { figureIdsOf, figuresOf, plainOf } from "../figure-plugin";
 import { RENDERER, hash, makeComment, parseComment, type Source } from "./format";
-import { isChartKind, lineTable, parseBarArt, tableCells, tableSource } from "./chart-file";
+import { isPlainKind, lineTable, parseBarArt, plainOk, tableCells, tableSource } from "./chart-file";
+import { sourceOfArt } from "./read-art";
 import { isRemote } from "../collab";
 export { hash, makeComment };
 
@@ -96,11 +97,12 @@ function chartLinks(doc: PMNode): Link[] {
   const out: Link[] = [];
   tops.forEach(({ node, pos }, i) => {
     const kind = node.type.name === "code_block" ? String(node.attrs.language ?? "") : "";
-    if (!isChartKind(kind)) return;
+    if (!isPlainKind(kind)) return;
     const art = node.textContent;
     let source = "";
     let table: number | undefined;
     if (kind === "bar") source = parseBarArt(art) ?? "";
+    else if (kind !== "line") source = sourceOfArt(kind, art) ?? "";
     else {
       const fig = figs.find((f) => f.imagePos === pos);
       // For a figure: the table after the paragraph "Data for Figure N" linking to it.
@@ -111,7 +113,8 @@ function chartLinks(doc: PMNode): Link[] {
         source = tableSource(cellsOf(tops[after].node));
       }
     }
-    out.push({ block: pos, comment: -1, table, kind, source, handEdited: !!source && render(kind, source) !== art });
+    // A diagram whose drawing no longer reads back was changed by hand.
+    out.push({ block: pos, comment: -1, table, kind, source, handEdited: source ? render(kind, source) !== art : kind !== "line" });
   });
   return out;
 }
@@ -138,7 +141,7 @@ export function insertDiagram(view: EditorView, kind: DiagramKind, source: strin
   const { state } = view;
   const { schema } = state;
   const art = render(kind, source);
-  const chart = isChartKind(kind);
+  const chart = plainOk(kind, art);
   const block = schema.nodes.code_block.create({ language: chart ? kind : "text" }, art ? schema.text(art) : null);
   const comment = schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: makeComment(kind, art, source) }));
 
@@ -202,7 +205,7 @@ export function updateDiagram(view: EditorView, link: Link, kind: DiagramKind, s
   const { schema } = view.state;
   const art = render(kind, source);
   const block = view.state.doc.nodeAt(link.block)!;
-  const chart = isChartKind(kind);
+  const chart = plainOk(kind, art);
   let tr = view.state.tr.replaceWith(link.block + 1, link.block + block.nodeSize - 1, art ? schema.text(art) : []);
   // Only when it changes: a node's markup replaced counts as deleted where it starts (sync).
   const language = chart ? kind : "text";
@@ -347,7 +350,9 @@ export function diagrams(openEditor: OpenEditor) {
                       const l = current();
                       if (l) detachDiagram(view, l);
                     });
-                    bar.append(label, edit, detach);
+                    // A drawing kept as itself that can't be read back has no source to edit.
+                    if (link.comment < 0 && !link.source) label.textContent = `◇ ${name}${/chart/i.test(name) ? "" : " diagram"} · changed by hand, can't be edited as one`;
+                    bar.append(...(link.comment < 0 && !link.source ? [label, detach] : [label, edit, detach]));
                     return bar;
                   },
                   { side: -1, key: `diagram-${link.kind}-${hash(link.source)}-${link.handEdited}`, ignoreSelection: true },

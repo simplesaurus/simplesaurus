@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Trees, layers, timelines and sequence diagrams are saved as their drawing alone, which Simplesaurus reads back, so they can be changed in other editors too. Flowcharts and state diagrams keep their hidden source for now.
 - Suggested edits and notes are saved as short quotes after their paragraph, saying in words what to change (“fast and cheap” → “fast, but costs more at scale”), so they read and can be acted on in any editor. Simplesaurus still shows them as tracked changes; one whose words it can't find once only is marked, never placed on a guess.
 - Charts have nothing hidden, so other Markdown editors can change them: a bar chart is its drawing, with each value written beside its bar, and a line chart's numbers are a table, in an Appendix: Data for figures when it is a numbered figure. Change a value anywhere and the chart is redrawn.
 - References to figures are saved as ordinary links, so “Figure 2” reads and links the same in other Markdown editors.

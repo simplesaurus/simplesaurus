@@ -102,3 +102,31 @@ describe("charts in the old form", () => {
     expect(upgradeCharts(old)).toBe(old);
   });
 });
+
+describe("diagrams in the old form whose drawing reads back", () => {
+  const TREE = "root\n  kid\n    grandchild";
+  const old = (art: string, renderer?: number) => {
+    const c = makeComment("tree", art, TREE);
+    return `# R\n\n\`\`\`text\n${art}\n\`\`\`\n\n${renderer ? c.replace(/ r\d+/, ` r${renderer}`) : c}\n`;
+  };
+
+  it("lose their hidden source", () => {
+    expect(upgradeCharts(old(render("tree", TREE)))).toBe(`# R\n\n${chartBlock("tree", TREE)}\n`);
+  });
+
+  it("one drawn by an older renderer is drawn again first", () => {
+    const stale = render("tree", TREE).replace("└── kid", "`-- kid");
+    expect(upgradeCharts(old(stale, 3))).toBe(`# R\n\n${chartBlock("tree", TREE)}\n`);
+  });
+
+  it("one changed by hand keeps its hidden source", () => {
+    const edited = render("tree", TREE).replace("grandchild", "grandchild (edited)");
+    expect(upgradeCharts(old(edited))).toBe(old(edited));
+  });
+
+  it("flowcharts keep theirs (their drawings aren't read yet)", () => {
+    const flow = "A -> B";
+    const md = `# R\n\n\`\`\`text\n${render("flow", flow)}\n\`\`\`\n\n${makeComment("flow", render("flow", flow), flow)}\n`;
+    expect(upgradeCharts(md)).toBe(md);
+  });
+});
