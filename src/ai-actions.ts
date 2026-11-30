@@ -12,7 +12,6 @@ import { errorText, showMenu, toast, toolButton } from "./ui";
 import { stripReview } from "./review/format";
 import { settings } from "./settings";
 
-const SPARK = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>`;
 
 type Task = "review" | "address";
 interface Running {
@@ -50,7 +49,7 @@ export interface AiButtonContext {
 
 /** The button, hidden until Claude is found to be set up. */
 export function claudeButton(c: AiButtonContext): HTMLButtonElement {
-  const b = toolButton(SPARK, "Claude", "Ask Claude to review this document or to deal with its notes and suggestions", () => open()) as HTMLButtonElement;
+  const b = toolButton("", "Claude", "Ask Claude to review this document or to deal with its notes and suggestions", () => open()) as HTMLButtonElement;
   b.classList.add("claude-button");
   b.hidden = true;
   // Shown when Claude is set up and the button is on (Settings → Claude).
