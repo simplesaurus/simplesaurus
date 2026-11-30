@@ -1,8 +1,8 @@
-// Decisions in the editor (format: decisions/format.ts). The comments that
-// mark a decision are hidden; the blocks between them are drawn as one box,
-// with a heading for the decision and one for each option, and a button to
-// choose each. Once one is chosen, the others fold away under "Options not
-// chosen", and the choice can be changed.
+// Decisions in the editor (format: decisions/format.ts). The decision's
+// heading, its options' headings and the blocks between are drawn as one
+// box, with a Choose button on each option; the list of boxes to tick at
+// the end, which other editors use, is hidden (the buttons tick it). Once
+// one is chosen, the others fold away and the choice can be changed.
 //
 // The text inside stays ordinary, editable document text: the box is only
 // decorations, so diagrams, citations and suggestions inside work as they
@@ -12,16 +12,23 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { RE_END, parseOption, parseStart, plainLine, startLine } from "./format";
+import { RE_CHOOSE, RE_DECISION_HEAD, RE_WHY, parseOptionHead } from "./format";
 import { markInternal } from "../meta-blocks";
 import { el, openOverlay, toast } from "../ui";
+
+interface Block {
+  pos: number;
+  size: number;
+}
 
 interface OptionInDoc {
   key: string;
   recommended: boolean;
   title: string;
-  /** Its comment, then its blocks up to the next comment. */
-  marker: number;
+  /** Its heading, then its blocks up to the next option (or the list). */
+  head: Block;
+  /** Where "(recommended)" is in the heading's text, if it is. */
+  rec: [number, number] | null;
   from: number;
   to: number;
 }
@@ -30,91 +37,124 @@ export interface DecisionInDoc {
   id: string;
   question: string;
   chose: string | null;
+  ticked: string[];
   why: string;
-  /** The first comment (its node), and the end of the last. */
-  start: number;
-  startSize: number;
-  end: number;
-  endMarker: number;
+  head: Block;
   introFrom: number;
   options: OptionInDoc[];
+  /** "Choose one:" (if there) and the list: the app's buttons stand in for them. */
+  choose: Block | null;
+  list: Block;
+  whyBlock: Block | null;
+  end: number;
 }
 
-/** A comment on a line of its own: a paragraph holding one html node. */
-function commentText(node: PMNode): string | null {
-  if (node.type.name !== "paragraph" || node.childCount !== 1 || node.firstChild!.type.name !== "html") return null;
-  return String(node.firstChild!.attrs.value).trim();
+const cache = new WeakMap<PMNode, { decisions: DecisionInDoc[] }>();
+
+const levelOf = (n: PMNode) => (n.type.name === "heading" ? Number(n.attrs.level) : 0);
+
+/** A list whose items are all ticked or not ("- [ ] A. …"): its items' letters and ticks. */
+function tickList(n: PMNode): { key: string; checked: boolean }[] | null {
+  if (n.type.name !== "bullet_list") return null;
+  const out: { key: string; checked: boolean }[] = [];
+  let ok = true;
+  n.forEach((item) => {
+    const m = /^\s*([A-Za-z])\b/.exec(item.textContent);
+    if (item.attrs.checked == null || !m) ok = false;
+    else out.push({ key: m[1].toLowerCase(), checked: !!item.attrs.checked });
+  });
+  return ok && out.length ? out : null;
 }
 
-const cache = new WeakMap<PMNode, { decisions: DecisionInDoc[]; markers: { pos: number; size: number }[] }>();
-
-/** The whole decisions in a document, and every marker (whole or not). */
+/** The decisions in a document (decisions/format.ts has the form). */
 export function scanDecisions(doc: PMNode) {
   const hit = cache.get(doc);
   if (hit) return hit;
-  const tops: { node: PMNode; pos: number; text: string | null }[] = [];
-  doc.forEach((node, pos) => tops.push({ node, pos, text: commentText(node) }));
-  const markers: { pos: number; size: number }[] = [];
+  const tops: { node: PMNode; pos: number }[] = [];
+  doc.forEach((node, pos) => tops.push({ node, pos }));
   const decisions: DecisionInDoc[] = [];
-  for (const t of tops) if (t.text && (parseStart(t.text) || parseOption(t.text) || RE_END.test(t.text))) markers.push({ pos: t.pos, size: t.node.nodeSize });
   for (let i = 0; i < tops.length; i++) {
-    const head = tops[i].text ? parseStart(tops[i].text!) : null;
-    if (!head) continue;
-    const opts: { key: string; recommended: boolean; at: number }[] = [];
-    let j = i + 1;
-    let end = -1;
-    for (; j < tops.length; j++) {
-      const t = tops[j].text;
-      if (!t) continue;
-      const o = parseOption(t);
-      if (o) opts.push({ ...o, at: j });
-      else if (RE_END.test(t)) {
-        end = j;
-        break;
-      } else if (parseStart(t)) break;
+    const level = levelOf(tops[i].node);
+    const h = level && level <= 5 ? RE_DECISION_HEAD.exec(`${"#".repeat(level)} ${tops[i].node.textContent}`) : null;
+    if (!h) continue;
+    let stop = i + 1;
+    while (stop < tops.length && !(levelOf(tops[stop].node) && levelOf(tops[stop].node) <= level)) stop++;
+    const opts: { at: number; key: string; title: string; recommended: boolean }[] = [];
+    for (let j = i + 1; j < stop; j++) {
+      if (levelOf(tops[j].node) !== level + 1) continue;
+      const o = parseOptionHead(tops[j].node.textContent);
+      if (o) opts.push({ at: j, ...o });
     }
-    if (end < 0 || !opts.length) continue;
-    const posOf = (k: number) => tops[k].pos;
+    if (opts.length < 2) continue;
+    let list = -1;
+    for (let j = stop - 1; j > opts.at(-1)!.at; j--)
+      if (tickList(tops[j].node)) {
+        list = j;
+        break;
+      }
+    if (list < 0) continue;
+    const ticks = tickList(tops[list].node)!;
+    const chooseAt = list - 1 > opts.at(-1)!.at && RE_CHOOSE.test(tops[list - 1].node.textContent) ? list - 1 : -1;
+    const bodyEnd = chooseAt >= 0 ? chooseAt : list;
+    const next = tops[list + 1];
+    const whyAt = list + 1 < stop && next.node.type.name === "paragraph" && RE_WHY.test(next.node.textContent) ? list + 1 : -1;
+    const last = whyAt >= 0 ? whyAt : list;
+    const block = (k: number): Block => ({ pos: tops[k].pos, size: tops[k].node.nodeSize });
     const options = opts.map((o, k) => {
-      const next = k + 1 < opts.length ? opts[k + 1].at : end;
-      const first = tops[o.at + 1];
+      const text = tops[o.at].node.textContent;
+      const m = /[ \t]*\((?:Claude[ \t]+)?recommend(?:s|ed)\)[ \t]*$/i.exec(text);
       return {
         key: o.key,
+        title: o.title,
         recommended: o.recommended,
-        title: (o.at + 1 < next && plainLine(first.node.textContent)) || `Option ${o.key.toUpperCase()}`,
-        marker: posOf(o.at),
-        from: posOf(o.at) + tops[o.at].node.nodeSize,
-        to: posOf(next),
+        head: block(o.at),
+        rec: m ? ([m.index, text.length] as [number, number]) : null,
+        from: tops[o.at].pos + tops[o.at].node.nodeSize,
+        to: tops[k + 1 < opts.length ? opts[k + 1].at : bodyEnd].pos,
       };
     });
-    const introFirst = i + 1 < opts[0].at ? tops[i + 1].node.textContent : "";
+    const ticked = ticks.filter((t) => t.checked).map((t) => t.key);
     decisions.push({
-      id: head.id,
-      question: plainLine(introFirst).replace(/^Decision:\s*/i, "") || "Decision",
-      chose: head.chose && options.some((o) => o.key === head.chose) ? head.chose : null,
-      why: head.why,
-      start: posOf(i),
-      startSize: tops[i].node.nodeSize,
-      introFrom: posOf(i) + tops[i].node.nodeSize,
-      endMarker: posOf(end),
-      end: posOf(end) + tops[end].node.nodeSize,
+      id: `d${decisions.length + 1}`,
+      question: h[2].trim() || "Decision",
+      chose: ticked.length === 1 && options.some((o) => o.key === ticked[0]) ? ticked[0] : null,
+      ticked,
+      why: whyAt >= 0 ? tops[whyAt].node.textContent.replace(RE_WHY, "").trim() : "",
+      head: block(i),
+      introFrom: tops[i].pos + tops[i].node.nodeSize,
       options,
+      choose: chooseAt >= 0 ? block(chooseAt) : null,
+      list: block(list),
+      whyBlock: whyAt >= 0 ? block(whyAt) : null,
+      end: tops[last].pos + tops[last].node.nodeSize,
     });
-    i = end;
+    i = last;
   }
-  const found = { decisions, markers };
+  const found = { decisions };
   cache.set(doc, found);
   return found;
 }
 
-/** Choose option `key` (null: open the decision again), as the app's own
- *  change: Suggesting mode leaves it alone. */
+/** Choose option `key` (null: open the decision again) by ticking its box
+ *  and writing why after the list, as the app's own change: Suggesting
+ *  mode leaves it alone. */
 export function setChoice(view: EditorView, id: string, key: string | null, why = "") {
   const d = scanDecisions(view.state.doc).decisions.find((x) => x.id === id);
   if (!d) return;
-  const node = view.state.doc.nodeAt(d.start)!;
-  const html = node.firstChild!;
-  const tr = view.state.tr.setNodeMarkup(d.start + 1, null, { ...html.attrs, value: startLine(id, key, why) });
+  const { schema } = view.state;
+  const tr = view.state.tr;
+  // The Why paragraph first: it comes after the list, so the list's positions stay.
+  const reason = key && why.trim() ? schema.nodes.paragraph.create(null, schema.text(`Why: ${why.replace(/\s+/g, " ").trim()}`)) : null;
+  if (d.whyBlock) {
+    if (reason) tr.replaceWith(d.whyBlock.pos, d.whyBlock.pos + d.whyBlock.size, reason);
+    else tr.delete(d.whyBlock.pos, d.whyBlock.pos + d.whyBlock.size);
+  } else if (reason) tr.insert(d.list.pos + d.list.size, reason);
+  const list = view.state.doc.nodeAt(d.list.pos)!;
+  list.forEach((item, offset) => {
+    const m = /^\s*([A-Za-z])\b/.exec(item.textContent);
+    const on = !!m && m[1].toLowerCase() === key;
+    if (!!item.attrs.checked !== on) tr.setNodeMarkup(d.list.pos + 1 + offset, null, { ...item.attrs, checked: on });
+  });
   view.dispatch(markInternal(tr));
 }
 
@@ -171,28 +211,26 @@ function headWidget(d: DecisionInDoc) {
     const head = el("div", "decision-head");
     head.contentEditable = "false";
     head.append(el("span", "decision-label", "Decision"));
-    const chosen = d.options.find((o) => o.key === d.chose);
-    if (chosen) {
+    if (d.chose) {
       head.append(chip("Decided", "done"));
       head.classList.add("decided");
     } else {
       head.append(chip(`${d.options.length} options to choose from`));
-      head.append(el("span", "decision-how", "Read them, then press Choose on the one you want."));
+      head.append(el("span", "decision-how", d.ticked.length > 1 ? "More than one box is ticked: press Choose on the one you want." : "Read them, then press Choose on the one you want."));
     }
     return head;
   };
 }
 
-function optionWidget(d: DecisionInDoc, o: OptionInDoc, i: number) {
+function optionWidget(d: DecisionInDoc, o: OptionInDoc) {
   return (view: EditorView) => {
-    const head = el("div", "decision-option-head");
+    // In the option's heading, at its end: the heading says "Option A: …".
+    const head = el("span", "decision-option-head");
     head.contentEditable = "false";
-    const letter = String.fromCharCode(65 + i);
-    head.append(el("span", "decision-option-letter", letter), el("span", "decision-option-word", `Option ${letter}`));
+    const letter = o.key.toUpperCase();
     if (o.recommended) head.append(chip("Claude recommends", "recommended"));
     if (d.chose === o.key) head.append(chip("Chosen", "done"));
     else if (d.chose) head.append(chip("Not chosen"));
-    head.append(el("span", "decision-spacer"));
     // Drawn whether or not the document can be edited yet (it loads read-only
     // and the widget is kept): CSS hides it in a read-only view, and a click
     // checks again.
@@ -206,11 +244,11 @@ function footWidget(d: DecisionInDoc, open: boolean) {
     const foot = el("div", "decision-foot");
     foot.contentEditable = "false";
     if (!d.chose) {
-      foot.append(el("span", "decision-hint", "Read each option, then choose one. Claude carries on from your choice."));
+      foot.append(el("span", "decision-hint", "Choose one above, or tick its box in another editor. Claude carries on from your choice."));
       return foot;
     }
-    const why = el("span", "decision-why", d.why ? `Why: ${d.why}` : "No reason given.");
-    foot.append(why, el("span", "decision-spacer"));
+    if (!d.why) foot.append(el("span", "decision-why", "No reason given."));
+    foot.append(el("span", "decision-spacer"));
     const others = d.options.length - 1;
     foot.append(
       button(open ? "Hide the options not chosen" : `Show the options not chosen (${others})`, "text-button", "The options that were considered for this decision", () => {
@@ -232,34 +270,35 @@ const decoCache = new WeakMap<PMNode, { shown: Set<string>; set: DecorationSet }
 function decorations(state: EditorState): DecorationSet {
   const hit = decoCache.get(state.doc);
   if (hit && hit.shown === unfolded(state)) return hit.set;
-  const { decisions, markers } = scanDecisions(state.doc);
-  if (!markers.length) return DecorationSet.empty;
-  const decos: Decoration[] = markers.map((m) => Decoration.node(m.pos, m.pos + m.size, { class: "decision-marker" }));
+  const { decisions } = scanDecisions(state.doc);
+  if (!decisions.length) return DecorationSet.empty;
+  const decos: Decoration[] = [];
   const shown = unfolded(state);
-  // `first`: a class for the first block too (the question, an option's title).
-  const blocks = (from: number, to: number, cls: string, first = "") => {
-    let n0 = true;
+  const blocks = (from: number, to: number, cls: string) =>
     state.doc.nodesBetween(from, to, (n, pos) => {
-      if (pos >= from && pos < to) {
-        decos.push(Decoration.node(pos, pos + n.nodeSize, { class: n0 && first ? `${cls} ${first}` : cls }));
-        n0 = false;
-      }
+      if (pos >= from && pos < to) decos.push(Decoration.node(pos, pos + n.nodeSize, { class: cls }));
       return false;
     });
-  };
   for (const d of decisions) {
     const open = shown.has(d.id);
     // Each widget's key says everything it shows, so it's made again only when that changes.
-    const sig = `${d.id}:${d.chose}:${d.why}`;
-    decos.push(Decoration.widget(d.introFrom, headWidget(d), { side: -1, key: `dh:${sig}:${d.question}`, ignoreSelection: true }));
-    blocks(d.introFrom, d.options[0].marker, "decision-part decision-intro", "decision-question");
-    d.options.forEach((o, i) => {
+    const sig = `${d.id}:${d.chose}:${d.why}:${d.ticked.join("")}`;
+    decos.push(Decoration.widget(d.head.pos, headWidget(d), { side: -1, key: `dh:${sig}:${d.options.length}`, ignoreSelection: true }));
+    decos.push(Decoration.node(d.head.pos, d.head.pos + d.head.size, { class: "decision-part decision-question" }));
+    blocks(d.introFrom, d.options[0].head.pos, "decision-part decision-intro");
+    d.options.forEach((o) => {
       const folded = !!d.chose && d.chose !== o.key && !open;
       const cls = `decision-part decision-option${d.chose === o.key ? " chosen" : ""}${d.chose && d.chose !== o.key ? " not-chosen" : ""}${folded ? " folded" : ""}`;
-      if (!folded) decos.push(Decoration.widget(o.from, optionWidget(d, o, i), { side: -1, key: `do:${sig}:${o.key}:${o.recommended}:${o.title}`, ignoreSelection: true }));
-      blocks(o.from, o.to, cls, "decision-option-title");
+      if (!folded) decos.push(Decoration.widget(o.head.pos + o.head.size - 1, optionWidget(d, o), { side: 1, key: `do:${sig}:${o.key}:${o.recommended}:${o.title}`, ignoreSelection: true }));
+      decos.push(Decoration.node(o.head.pos, o.head.pos + o.head.size, { class: `${cls.replace("decision-part ", "")} decision-option-title` }));
+      if (o.rec) decos.push(Decoration.inline(o.head.pos + 1 + o.rec[0], o.head.pos + 1 + o.rec[1], { class: "decision-rec" }));
+      blocks(o.from, o.to, cls);
     });
-    decos.push(Decoration.widget(d.endMarker, footWidget(d, open), { side: -1, key: `df:${sig}:${open}`, ignoreSelection: true }));
+    // The list (and "Choose one:"): the buttons stand in for it.
+    if (d.choose) decos.push(Decoration.node(d.choose.pos, d.choose.pos + d.choose.size, { class: "decision-list" }));
+    decos.push(Decoration.node(d.list.pos, d.list.pos + d.list.size, { class: "decision-list" }));
+    if (d.whyBlock) decos.push(Decoration.node(d.whyBlock.pos, d.whyBlock.pos + d.whyBlock.size, { class: "decision-part decision-why-para" }));
+    decos.push(Decoration.widget(d.end, footWidget(d, open), { side: -1, key: `df:${sig}:${open}`, ignoreSelection: true }));
   }
   const set = DecorationSet.create(state.doc, decos);
   decoCache.set(state.doc, { shown: unfolded(state), set });

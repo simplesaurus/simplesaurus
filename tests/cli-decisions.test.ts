@@ -52,8 +52,11 @@ describe("decisions from the command line", () => {
     expect(r).toMatchObject({ out: "d1\n", code: 0 });
     expect(r.err).toContain("Added decision d1 with 2 options to plan.md in “Decisions”");
     const md = read("plan.md");
-    expect(md.indexOf("<!--decision: d1-->")).toBeGreaterThan(md.indexOf("One question for you."));
-    expect(md.indexOf("<!--/decision-->")).toBeLessThan(md.indexOf("## Risks"));
+    // One level below its section, plain Markdown, ending in the boxes to tick.
+    expect(md).not.toContain("<!--");
+    expect(md.indexOf("### Decision: ")).toBeGreaterThan(md.indexOf("One question for you."));
+    expect(md).toContain("#### Option A: ");
+    expect(md.indexOf("- [ ] B. ")).toBeLessThan(md.indexOf("## Risks"));
     expect(run("decisions", "plan").out).toBe(
       "d1  How should the services talk?\n  open\n    a  REST calls (recommended)\n    b  A message queue\n",
     );

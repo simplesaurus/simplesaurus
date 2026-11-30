@@ -1542,7 +1542,8 @@ body::before {
    text on the page as usual (so diagrams and code keep their own look), and
    tinted bands for the decision's head, each option's head and the foot.
    The line is each block's ::before, reaching into the gaps between them. */
-.milkdown .ProseMirror .decision-marker { display: none; }
+.milkdown .ProseMirror .decision-list { display: none; }
+.milkdown .ProseMirror .decision-rec { display: none; }
 .milkdown .ProseMirror .decision-part { position: relative; margin-left: 20px; }
 .milkdown .ProseMirror .decision-part::before {
   content: "";
@@ -1564,10 +1565,17 @@ body::before {
 .milkdown .ProseMirror .diagram-bar:has(+ .decision-part.folded) { display: none; }
 .milkdown .ProseMirror .diagram-bar:has(+ .decision-part)::before { content: ""; position: absolute; left: -20px; top: -18px; bottom: -10px; width: 3px; background: var(--accent); pointer-events: none; }
 .milkdown .ProseMirror .decision-part.not-chosen { opacity: 0.55; }
-.milkdown .ProseMirror .decision-question { font-size: 1.18em; }
-.milkdown .ProseMirror .decision-option-title { font-size: 1.1em; }
+.milkdown .ProseMirror .decision-question { margin-top: 10px; }
+.milkdown .ProseMirror .decision-option-title {
+  margin: 18px 0 6px;
+  padding: 8px 14px 8px 20px;
+  background: var(--surface-2);
+  border-radius: 0 8px 8px 0;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.milkdown .ProseMirror .decision-option-title.folded { display: none; }
+.milkdown .ProseMirror .decision-option-title.not-chosen { opacity: 0.55; }
 .milkdown .decision-head,
-.milkdown .decision-option-head,
 .milkdown .decision-foot {
   position: relative;
   display: flex;
@@ -1582,19 +1590,16 @@ body::before {
 }
 .milkdown .decision-head { margin-top: 24px; background: var(--accent-soft); border-radius: 0 10px 10px 0; }
 .milkdown .decision-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; color: var(--accent); }
-.milkdown .decision-option-head { margin-top: 18px; background: var(--surface-2); border-radius: 0 8px 8px 0; }
-.milkdown .decision-option-letter {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--page);
-  font-size: 12px;
-  font-weight: 600;
+.milkdown .decision-option-head {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 12px;
+  font: 13px/1.5 var(--font-ui);
+  color: var(--muted);
+  user-select: none;
 }
-.milkdown .decision-option-word { font-weight: 500; color: var(--text); }
 .milkdown .decision-spacer { flex: 1; }
 .milkdown .decision-chip { padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: var(--page); color: var(--muted); }
 .milkdown .decision-chip.recommended { background: var(--page); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

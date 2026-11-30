@@ -35,7 +35,7 @@ import { wordsIn } from "../src/format/words";
 import { sessionUrl } from "../src/format/ai-use";
 import { writingModel } from "./ai-session";
 import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./review";
-import { decide, decisionMarkdown, freeDecisionId, parseDecisions, parseOptionsText, reopen, type Decision } from "../src/decisions/format";
+import { decide, decisionMarkdown, parseDecisions, parseOptionsText, reopen, upgradeDecisions, type Decision } from "../src/decisions/format";
 import {
   TREE_SKIP, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
@@ -450,8 +450,9 @@ function aiSession(): string | null {
  *  would put the older text back over the newer. */
 function save(doc: Doc, text: string, seen?: string): string {
   // A figure deleted by this write takes its details with it (figures.ts).
-  const before = fs.existsSync(doc.file) ? fs.readFileSync(doc.file, "utf8") : "";
-  let body = normalise(dropDeletedFigures(before, text));
+  // Decisions in the old comment form are written in the new (decisions/format.ts).
+  const before = upgradeDecisions(fs.existsSync(doc.file) ? fs.readFileSync(doc.file, "utf8") : "");
+  let body = normalise(upgradeDecisions(dropDeletedFigures(before, text)));
   // Written by Claude Code: which session, for the AI-use line (ai-use.ts).
   const session = aiSession();
   if (session && !doc.id.startsWith("Templates/") && body !== normalise(before)) {
@@ -893,7 +894,7 @@ function folderTree(root: string, maxDepth: number, hidden: boolean): string {
 /** A decision for an agent to read: open, or what was chosen and why. */
 function describeDecision(d: Decision): string {
   const opts = d.options.map((o) => `    ${o.key}  ${o.title}${o.recommended ? " (recommended)" : ""}${o.key === d.chose ? "  ← chosen" : ""}`).join("\n");
-  const status = d.chose ? `chosen: ${d.chose}${d.why ? `, because: ${d.why}` : " (no reason given)"}` : "open";
+  const status = d.chose ? `chosen: ${d.chose}${d.why ? `, because: ${d.why}` : " (no reason given)"}` : d.ticked.length > 1 ? `open: more than one box is ticked (${d.ticked.join(", ")})` : "open";
   return `${d.id}  ${d.question}\n  ${status}\n${opts}`;
 }
 
@@ -1555,16 +1556,20 @@ async function main() {
         const { briefing, options } = parseOptionsText(text);
         if (options.length < 2) fail('a decision needs two to four options, each under a heading line "### Option: <title>"');
         if (options.length > 4) fail("give four options at most: the reader has to weigh each one");
-        const md = fs.readFileSync(doc.file, "utf8");
-        const did = freeDecisionId(md);
+        const raw = fs.readFileSync(doc.file, "utf8");
+        const md = upgradeDecisions(raw);
+        // One level below the section it goes in.
+        const level = flag("section") ? findHeading(md, flag("section")!).level + 1 : 2;
         let block: string;
         try {
-          block = decisionMarkdown(did, question, briefing, options);
+          block = decisionMarkdown(question, briefing, options, level);
         } catch (e) {
           fail((e as Error).message);
         }
         const next = flag("section") ? writeSection(md, flag("section")!, block!, "append") : appendBlock(md, block!);
-        const saved = save(doc, next, md);
+        const at = next.indexOf(block!);
+        const did = parseDecisions(next).find((d) => d.start >= at)?.id ?? "d?";
+        const saved = save(doc, next, raw);
         process.stderr.write(`Added decision ${did} with ${options.length} options to ${saved}${flag("section") ? ` in “${findHeading(md, flag("section")!).text}”` : ""}\n`);
         return console.log(did);
       }
@@ -1581,7 +1586,7 @@ async function main() {
 
     case "decisions": {
       const doc = resolveDoc(rest[0], true);
-      const read = () => parseDecisions(fs.readFileSync(doc.file, "utf8"));
+      const read = () => parseDecisions(upgradeDecisions(fs.readFileSync(doc.file, "utf8")));
       if (!has("wait")) {
         const ds = read();
         if (has("json")) return console.log(JSON.stringify(ds.map(({ start, end, intro, ...d }) => d), null, 2));

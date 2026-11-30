@@ -877,6 +877,8 @@ The target text is matched like `cite --after`: the first match in the prose is 
 | `simplesaurus decide <doc> <id> <option> [--why "…"]` | Choose an option. |
 | `simplesaurus decision reopen <doc> <id>` | Make a decision open again. |
 
+A decision is plain Markdown, so any editor can show and answer it: a heading `### Decision: …`, a heading `#### Option A: …` for each option (one level below), and at the end a list of boxes to tick, `- [ ] A. …`. Ticking one box chooses that option; a paragraph `Why: …` after the list says why. Simplesaurus draws it as a box with a **Choose** button on each option and hides the list. Decisions are numbered in the order they appear: `d1`, `d2`, …. Documents with decisions in the older form, inside `<!--` comments, are written in this form the next time they are saved.
+
 ### 22.8 The Claude skill
 
 `~/.claude/skills/simplesaurus/SKILL.md` teaches Claude to write documents with this command: plan, read sources in full, draft section by section, add diagrams, cite with quotes, run `check`, and open the result. Claude uses it for reports, summaries, notes and diagrams meant for you.

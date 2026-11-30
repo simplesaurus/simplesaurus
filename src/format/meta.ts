@@ -32,7 +32,7 @@
 
 import { stripReview } from "../review/format";
 import { figuresToEnd, stripFigures } from "../figures";
-import { stripDecisions } from "../decisions/format";
+import { stripDecisions, upgradeDecisions } from "../decisions/format";
 
 export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "ai"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
@@ -143,9 +143,10 @@ export const withoutFrontMatter = (md: string): string => {
 
 /** File text as the editor takes it: figures' details at the end, in the
  *  keyed form (figures.ts), and front matter as a hidden properties block
- *  at the end (its head is the number of blank lines after it). */
+ *  at the end (its head is the number of blank lines after it). Decisions in
+ *  the old comment form are written in the new (decisions/format.ts). */
 export function forEditor(md: string): string {
-  md = figuresToEnd(md);
+  md = upgradeDecisions(figuresToEnd(md));
   const { front, body } = splitFrontMatter(md);
   if (!front) return md;
   const blank = Math.max(0, (/^(?:\r?\n)*/.exec(body)![0].match(/\n/g)?.length ?? 0) - 1);
