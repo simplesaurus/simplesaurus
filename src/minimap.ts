@@ -343,6 +343,7 @@ class Minimap {
       text: colour("--mm-text"),
       block: colour("--mm-block"),
       figure: colour("--mm-figure"),
+      title: colour("--mm-title"),
     };
     const x0 = 3;
     const textW = W - x0 - LANE - 4;
@@ -351,13 +352,45 @@ class Minimap {
     const perLine = Math.max(10, colWidth / (fontSize * 0.5));
     // Soft, rounded shapes in a few tints: a quiet picture of the page.
     // Section names show on hover (the label), not in the picture.
+    /** Rows kept clear for titles: shapes are drawn around them. */
+    let bands: (readonly [number, number])[] = [];
     const pill = (x: number, y: number, w: number, h: number, r = Math.min(h / 2, 2)) => {
       if (w <= 0 || h <= 0) return;
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
-      else ctx.rect(x, y, w, h);
-      ctx.fill();
+      // The parts of [y, y + h] outside every band.
+      let parts: [number, number][] = [[y, y + h]];
+      for (const [a, z] of bands) parts = parts.flatMap(([p, q]): [number, number][] => (q <= a || p >= z ? [[p, q]] : [...(p < a ? [[p, a]] : []), ...(q > z ? [[z, q]] : [])] as [number, number][]));
+      for (const [p, q] of parts) {
+        if (q - p < 0.8) continue;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, p, w, q - p, Math.max(0, Math.min(r, w / 2, (q - p) / 2)));
+        else ctx.rect(x, p, w, q - p);
+        ctx.fill();
+      }
     };
+
+    // Main sections' titles (Settings → General), where there's room for
+    // them to read. Chosen first: the lines they'd sit on are left out.
+    const titles = new Map<Placed, { text: string; mid: number; size: number }>();
+    const font = (b: Placed, size: number) => `${b.level === 1 ? 600 : 500} ${size}px ${css.fontFamily}`;
+    if (settings.minimapTitles && W >= 64) {
+      let free = 0;
+      for (const b of this.placed) {
+        if (b.kind !== "heading" || b.level > 2 || !b.label) continue;
+        const size = b.level === 1 ? 10 : 9.5;
+        // Kept inside the strip: a title at the very top would start above it.
+        const mid = Math.max(size / 2 + 1, (b.top + b.height / 2) * scale);
+        if (mid - size / 2 < free) continue;
+        ctx.font = font(b, size);
+        let text = b.label;
+        if (ctx.measureText(text).width > textW) {
+          while (text.length > 1 && ctx.measureText(`${text}…`).width > textW) text = text.slice(0, -1);
+          text = `${text.trimEnd()}…`;
+        }
+        titles.set(b, { text, mid, size });
+        free = mid + size / 2 + 4;
+      }
+    }
+    bands = [...titles.values()].map((t) => [t.mid - t.size / 2 - 2, t.mid + t.size / 2 + 2] as const);
 
     for (const b of this.placed) {
       const y = b.top * scale;
@@ -367,6 +400,7 @@ class Minimap {
       ctx.globalAlpha = 1;
       switch (b.kind) {
         case "heading": {
+          if (titles.has(b)) break;
           // A short accent mark, longer and bolder for a higher heading.
           ctx.fillStyle = c.heading;
           ctx.globalAlpha = b.level <= 2 ? 0.9 : 0.55;
@@ -419,11 +453,20 @@ class Minimap {
       }
     }
 
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = c.title;
+    for (const [b, t] of titles) {
+      ctx.font = font(b, t.size);
+      ctx.globalAlpha = b.level === 1 ? 0.9 : 0.72;
+      ctx.fillText(t.text, x0, t.mid);
+    }
+
     // Marks, in the lane at the right edge.
     const marks = this.marks(state);
     const laneX = W - LANE;
     const MARK = { claim: colour("--mm-claim"), note: colour("--mm-note"), suggest: colour("--mm-suggest"), find: colour("--mm-find") };
     ctx.globalAlpha = 1;
+    bands = [];
     for (const m of marks) {
       const a = yAt(this.placed, m.from) * scale;
       const b = yAt(this.placed, m.to) * scale;
@@ -530,6 +573,9 @@ export function syncMinimap() {
     const map = new Minimap(c.view);
     c.map = map;
     c.hook.update = (view, prev) => map.changed(view.state, prev);
+  } else if (settings.minimap && c.map) {
+    // Shown already: a setting of its own changed (titles).
+    c.map.schedule();
   } else if (!settings.minimap && c.map) {
     c.map.destroy();
     c.map = null;

@@ -8,7 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
-- The minimap is quieter: soft lines for text, a short coloured mark for each heading and light tints for figures, tables and code, with the section under the pointer named beside it.
+- The minimap is quieter: soft lines for text, a short coloured mark for each heading and light tints for figures, tables and code, with the section under the pointer named beside it. Main section titles show in it too; turn them off in Settings → General.
 - Connect to Claude finds the simplesaurus command, and the Claude button finds Claude Code, when your shell adds their folder to the PATH in ~/.zshrc (it said the command wasn't found).
 - Settings → Claude can turn off each Claude feature: the Claude button, decisions and the AI use line. Settings → General can turn off figure previews.
 - The Claude button in a document's bar (when Claude Code is connected): Request review has Claude leave notes and suggested edits; Address suggestions has Claude deal with them, sent back to the Claude session that wrote the document when there is one. A document Claude worked on ends with an AI use line citing each session, linked to it.
