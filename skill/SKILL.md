@@ -1,6 +1,6 @@
 ---
 name: simplesaurus
-description: Simplesaurus is the user's Markdown document app; this skill makes documents, reports, notes and diagrams in it, which the user sees in the app's window as they are written. Use it whenever written work is meant for the user to read rather than for the codebase (a report, spike write-up, plan, summary, notes), when the user says Simplesaurus, when they want software planned or an architecture designed (it puts the big choices to them as decisions with options), when they want a box-drawing diagram (flowchart, state machine, sequence, tree, layers, timeline) in a document, when sources need citing in a document, and when they ask for feedback, notes or suggested edits on one of their Simplesaurus documents.
+description: Simplesaurus is the user's Markdown document app; this skill makes documents, reports, notes and diagrams in it, which the user sees in the app's window as they are written. Use it whenever written work is meant for the user to read rather than for the codebase (a report, spike write-up, plan, summary, notes), when the user says Simplesaurus, when they want software planned or an architecture designed (it puts the big choices to them as decisions with options), when they want a report, guide or explanation of a codebase or its architecture (a codebase guide that teaches it to someone new and maps where everything is), when they want a box-drawing diagram (flowchart, state machine, sequence, tree, layers, timeline) in a document, when sources need citing in a document, and when they ask for feedback, notes or suggested edits on one of their Simplesaurus documents.
 ---
 
 # Simplesaurus
@@ -29,6 +29,10 @@ Work in this order; each step has a test for done.
 6. **Check and show.** `simplesaurus check <id>` lists what keeps the document from being finished, including sentences that look like claims with no citation (numbers, “studies show”, superlatives, history). Those are rules, so some are wrong: cite each real claim (step 5), and record one that isn't a claim with `simplesaurus not-claim <id> "text from it"`. The rules miss claims that read like ordinary sentences, so once `check` is clean, get a second opinion with `simplesaurus claims <id>`: a model on this computer reads each uncited sentence the rules didn't flag and lists those it thinks need a source. Treat its list like the rules': cite the real claims, `not-claim` the rest. If it exits 2, the model isn't downloaded: skip it. Step 5's judgement still decides what needs a source. *Done when* `check` and `claims` print `OK`, `simplesaurus read <id>` reads well from top to bottom, and `simplesaurus open <id>` says it's on screen (if it says the app isn't running, tell the user where the document is).
 
 For a short note with no sources, steps 1, 3 and 6 are enough: `simplesaurus write <id>` can replace the whole body in one go.
+
+## Codebase guides
+
+When asked for a report, guide or explanation of a whole codebase or its architecture, write a codebase guide: it teaches someone who has never seen the code how it is built, and maps where every piece is written. Read `codebase-guide.md` in this skill's folder in full first, then follow it; start from `simplesaurus new --title "Codebase guide: …" --template codebase-guide`. For how one mechanism works, use the Explainer template instead.
 
 ## Planning software architecture
 

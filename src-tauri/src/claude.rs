@@ -16,6 +16,11 @@ use std::time::{Duration, Instant};
 
 /// The skill, as shipped with this version of Simplesaurus.
 pub const SKILL: &str = include_str!("../../skill/SKILL.md");
+/// The skill's instructions for codebase guides, a file beside SKILL.md that
+/// the skill tells Claude to read when it writes one (so the skill itself
+/// stays short).
+pub const GUIDE_SKILL: &str = include_str!("../../skill/codebase-guide.md");
+const GUIDE_FILE: &str = "codebase-guide.md";
 /// The second skill, on or off in Settings → Claude: diagrams in chat replies,
 /// drawn with `simplesaurus diagram --art`.
 pub const DIAGRAM_SKILL: &str = include_str!("../../skill/diagrams/SKILL.md");
@@ -219,6 +224,16 @@ fn install_skill(dir: &Path, text: &str) -> Result<String, String> {
     Ok(state.into())
 }
 
+/// Write the files that go beside the Simplesaurus skill's SKILL.md.
+fn install_skill_files(dir: &Path) -> Result<(), String> {
+    let file = dir.join(GUIDE_FILE);
+    if fs::read_to_string(&file).is_ok_and(|t| t == GUIDE_SKILL) {
+        return Ok(());
+    }
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    fs::write(&file, GUIDE_SKILL).map_err(|e| e.to_string())
+}
+
 /// Turn the diagram skill off: its SKILL.md and the older copy kept beside
 /// it go, and the folder keeps a note that it was turned off, so connecting
 /// and launching leave it out.
@@ -256,12 +271,18 @@ pub fn diagram_skill_on() -> Result<bool, String> {
 }
 
 /// At launch: where Claude is connected (the Simplesaurus skill is
-/// installed) and Diagrams in chat isn't turned off, install the diagram
-/// skill or bring it up to date with this version.
+/// installed), bring the files beside it up to date with this version, and
+/// unless Diagrams in chat is turned off, install the diagram skill or bring
+/// it up to date too.
 #[tauri::command(async)]
 pub fn keep_diagram_skill() -> Result<(), String> {
+    let main = home()?.join(".claude/skills/simplesaurus");
+    if !main.join("SKILL.md").is_file() {
+        return Ok(());
+    }
+    install_skill_files(&main)?;
     let dir = diagram_skill_dir()?;
-    if skill_on(&dir) && home()?.join(".claude/skills/simplesaurus/SKILL.md").is_file() {
+    if skill_on(&dir) {
         install_skill(&dir, DIAGRAM_SKILL)?;
     }
     Ok(())
@@ -300,6 +321,7 @@ pub fn connect_claude(library: String) -> Result<Connection, String> {
     // 2. The skill, for Claude Code.
     let dir = home()?.join(".claude/skills/simplesaurus");
     let skill = install_skill(&dir, SKILL)?;
+    install_skill_files(&dir)?;
     // The diagram skill goes with it, unless it's turned off.
     let diagrams = diagram_skill_dir()?;
     if skill_on(&diagrams) {
@@ -342,6 +364,20 @@ mod tests {
         assert_eq!(install_skill(&dir, SKILL).unwrap(), "updated");
         assert_eq!(fs::read_to_string(dir.join("SKILL.md.bak")).unwrap(), "old");
         assert_eq!(fs::read_to_string(dir.join("SKILL.md")).unwrap(), SKILL);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_codebase_guide_instructions_go_beside_the_skill() {
+        let dir = std::env::temp_dir().join(format!("simplesaurus-guide-skill-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        install_skill_files(&dir).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(GUIDE_FILE)).unwrap(), GUIDE_SKILL);
+        fs::write(dir.join(GUIDE_FILE), "old").unwrap();
+        install_skill_files(&dir).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(GUIDE_FILE)).unwrap(), GUIDE_SKILL);
+        // The skill names the file it points to.
+        assert!(SKILL.contains(GUIDE_FILE));
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Codebase guides: ask Claude for a report or guide to a codebase and it writes one that teaches the code's architecture to someone who has never seen it, and maps where every piece is written, with each claim linked to the exact lines. A new Codebase guide template starts one, and Check lists what a guide still lacks: codemap rows with no code, names a diagram uses before they are explained, and questions with no answer.
 - The simplesaurus command keeps the whole value of a flag written `--quote=…` when the value itself contains “=”, as code usually does (it was cut off at the first one).
 - Flowcharts no longer show connections that don't exist: a box with several arrows enters a box it shares with others by an arrow of its own, so its line never joins theirs, and where lines cross, one is drawn over the other rather than joined. Rewriting a section that held a diagram no longer leaves the old diagram's source behind.
 - Archiving a link now points the link (and its reference entry) at the archived copy, so it works in other editors and in exports. Simplesaurus still offers the current page beside it.
