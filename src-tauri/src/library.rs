@@ -36,6 +36,7 @@ const TEMPLATES: &str = "Templates";
 const STARTER_TEMPLATES: &[(&str, &str)] = &[
     ("architecture-plan.md", include_str!("../templates/architecture-plan.md")),
     ("case-study.md", include_str!("../templates/case-study.md")),
+    ("codebase-guide.md", include_str!("../templates/codebase-guide.md")),
     ("decision-record.md", include_str!("../templates/decision-record.md")),
     ("essay.md", include_str!("../templates/essay.md")),
     ("explainer.md", include_str!("../templates/explainer.md")),

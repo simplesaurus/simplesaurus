@@ -12,6 +12,7 @@ import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/dia
 import { applyArchiveBlock, archiveLinks, archivedLinks } from "../src/format/archive";
 import { chartBlock, chartsIn, lineTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { forTarget, type Compat } from "../src/format/targets";
+import { guideProblems } from "./guide-check";
 import { cleanMarkdown, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
@@ -753,6 +754,8 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
       });
     else if (d.handEdited) problems.push({ kind: "diagram", detail: `A ${d.kind} diagram was edited by hand, so its drawing no longer matches its source. Redraw it from the source (simplesaurus diagram --redraw <doc> --force), or make it plain text in the app.` });
   }
+  // A codebase guide's own rules (guide-check.ts).
+  problems.push(...guideProblems(md));
   return problems;
 }
 
