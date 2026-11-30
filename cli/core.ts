@@ -9,6 +9,7 @@ import { render, type DiagramKind } from "../src/diagrams/render";
 import { figureProblems, figuresToEnd, pandocFigures, renumberFigures } from "../src/figures";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
+import { chartBlock, chartsIn, isChartKind, lineTable, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { forTarget, type Compat } from "../src/format/targets";
 import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
@@ -54,7 +55,10 @@ export function freeName(taken: Set<string>, slug: string, current?: string): st
  *  links) at the very end, one trailing newline. */
 export function normalise(md: string): string {
   // Figures' details first: old-form ones are tied to the caption above them.
-  return renumberFigures(metaToEnd(orderReferences(figuresToEnd(md.replace(/\r\n/g, "\n"))))).trimEnd() + "\n";
+  // Charts in the old form are written in the new, a figure's data moves to
+  // the appendix, and every chart is drawn from its data (chart-file.ts).
+  const body = metaToEnd(orderReferences(figuresToEnd(md.replace(/\r\n/g, "\n"))));
+  return redrawCharts(renumberFigures(metaToEnd(upgradeCharts(body)))).trimEnd() + "\n";
 }
 
 const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|\n(?=\[\^)|$))+)$/;
@@ -312,6 +316,9 @@ function likeness(a: string, b: string): number {
 export function diagramBlock(kind: DiagramKind, source: string): { art: string; markdown: string } {
   const art = render(kind, source);
   if (!art) throw new Error("That source draws nothing: see `simplesaurus diagram --help` for the syntax");
+  // A chart is plain Markdown: a bar chart its drawing, a line chart its
+  // drawing and a table of its data (chart-file.ts).
+  if (isChartKind(kind)) return { art, markdown: chartBlock(kind, source) + (kind === "line" ? `\n\n${lineTable(source)}` : "") };
   return { art, markdown: "```text\n" + art + "\n```\n\n" + makeComment(kind, art, source) };
 }
 
@@ -400,6 +407,13 @@ export function replaceAll(md: string, old: string, next: string): { md: string;
     const at = from + rel;
     out = out.slice(0, at) + next + out.slice(at + old.length);
     from = at + next.length;
+    count++;
+  }
+  // A bar chart's labels are in its drawing (a line chart's are in its
+  // table, prose replaced above): renamed there, and drawn again on save.
+  for (const c of chartsIn(out).reverse()) {
+    if (c.kind !== "bar" || !c.art.includes(old)) continue;
+    out = out.slice(0, c.start) + "```bar\n" + c.art.split(old).join(next) + "\n```" + out.slice(c.end);
     count++;
   }
   for (const d of diagramsIn(out)) {
@@ -681,6 +695,10 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
   // Claims that may need a source (claims.ts): rules, so some are wrong;
   // `simplesaurus not-claim` records a sentence that isn't one.
   for (const c of claimsInMarkdown(md)) problems.push({ kind: "unsourced claim", detail: `“${c.text}” ${c.reasons.map((r) => r.why).join(" ")} ${notClaimHint(c.text)}` });
+  for (const c of chartsIn(md)) {
+    if (!c.source) problems.push({ kind: "diagram", detail: c.kind === "line" ? "A line chart has no table of its data (under it, or for a figure in the appendix as “Data for Figure N”), so it can't be drawn again." : "A bar chart's drawing has a line that isn't a bar (“Label │███ value”)." });
+    else for (const w of diagramsOk(`${c.kind}\n${c.source}`)) problems.push({ kind: "diagram", detail: w });
+  }
   for (const d of diagramsIn(md)) {
     for (const w of diagramsOk(`${d.kind}\n${d.source}`)) problems.push({ kind: "diagram", detail: w });
     if (d.art === null) problems.push({ kind: "diagram", detail: `A ${d.kind} diagram's drawing is missing (its source is still in the file); redraw it with simplesaurus diagram --redraw.` });

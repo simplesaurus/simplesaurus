@@ -377,6 +377,7 @@ Diagrams are drawn with Unicode box-drawing characters in a fenced `text` code b
 - **After an update** that changes how diagrams are drawn, existing drawings stay as they are until their source is edited or `simplesaurus diagram --redraw` is run. They are not labelled as edited by hand.
 - **Warnings** appear in the editor when a source can't be drawn completely, such as an arrow to an empty name.
 - **Captions:** a diagram or chart with a caption, set in its dialog or with `--caption`, becomes a numbered figure. It shares numbering with image figures. Refer to it with **[^**. It has no credit line.
+- **Charts in the file** need nothing hidden, so other editors can change them. A bar chart is its drawing, in a ```` ```bar ```` block: each bar's label and value are written beside it, so changing a value there (in any editor) redraws the bar. A line chart's drawing, in a ```` ```line ```` block, can't give its values back exactly, so its data is a table: under the chart, or for a numbered figure in an **Appendix: Data for figures** section at the end, captioned *Data for Figure N*, as reports do. The table is the source: change a number in it and the chart is redrawn when the document is next opened or saved (straight away in Simplesaurus). Deleting the chart deletes its table. Documents with charts in the older form, a ```` ```text ```` block and a hidden source, are written this way the next time they are saved.
 
 ## 10. Notes and suggested edits
 

@@ -35,6 +35,7 @@ import { wordsIn } from "../src/format/words";
 import { sessionUrl } from "../src/format/ai-use";
 import { writingModel } from "./ai-session";
 import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./review";
+import { isChartKind } from "../src/diagrams/chart-file";
 import { decide, decisionMarkdown, parseDecisions, parseOptionsText, reopen, upgradeDecisions, type Decision } from "../src/decisions/format";
 import {
   TREE_SKIP, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
@@ -1101,7 +1102,7 @@ async function main() {
       if (flag("caption")) {
         const taken = flag("into") ? figureIds(fs.readFileSync(resolveDoc(flag("into")!, true).file, "utf8")) : [];
         figId = flag("id") ?? figureId(flag("caption")!, taken);
-        const fence = "```text\n" + art + "\n```";
+        const fence = "```" + (isChartKind(kind) ? kind : "text") + "\n" + art + "\n```";
         markdown = markdown.replace(fence, `${fence}\n\n${diagramCaption(figId, flag("caption")!)}`);
       }
       for (const w of diagramWarnings(kind, source)) process.stderr.write(`warning: ${w}\n`);

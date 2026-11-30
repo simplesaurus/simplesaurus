@@ -33,6 +33,7 @@
 import { stripReview } from "../review/format";
 import { figuresToEnd, stripFigures } from "../figures";
 import { stripDecisions, upgradeDecisions } from "../decisions/format";
+import { redrawCharts, upgradeCharts } from "../diagrams/chart-file";
 
 export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "ai"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
@@ -147,6 +148,8 @@ export const withoutFrontMatter = (md: string): string => {
  *  the old comment form are written in the new (decisions/format.ts). */
 export function forEditor(md: string): string {
   md = upgradeDecisions(figuresToEnd(md));
+  // Charts in the old form in the new, drawn from their data (chart-file.ts).
+  if (/^```(?:bar|line)\b|simplesaurus:diagram (?:bar|line)\b/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
   const { front, body } = splitFrontMatter(md);
   if (!front) return md;
   const blank = Math.max(0, (/^(?:\r?\n)*/.exec(body)![0].match(/\n/g)?.length ?? 0) - 1);

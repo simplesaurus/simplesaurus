@@ -1,0 +1,104 @@
+// Charts as plain Markdown (src/diagrams/chart-file.ts): a bar chart is its
+// drawing; a line chart's data is a table, in the appendix for a figure.
+import { describe, expect, it } from "vitest";
+import { addChartData, chartBlock, chartsIn, lineTable, parseBarArt, redrawCharts, removeChartData, tableCells, tableSource, upgradeCharts } from "../src/diagrams/chart-file";
+import { render } from "../src/diagrams/render";
+import { makeComment } from "../src/diagrams/format";
+import { diagramCaption, renumberFigures } from "../src/figures";
+import { metaToEnd } from "../src/format/meta";
+
+const BAR = "Postgres: 120 ms\nMySQL: 95 ms\nSQL Server: 1,400.5 ms\nOracle: 0.001";
+const LINE = "x: 1, 2, 4, 8, 16\nMeasured: 1, 1.9, 3.4, 5.8, 8.1\nIdeal: 1, 2, 4, 8, 16";
+
+describe("a bar chart", () => {
+  it("is read back from its drawing exactly, units and number formats too", () => {
+    expect(parseBarArt(render("bar", BAR))).toBe(BAR);
+    expect(render("bar", parseBarArt(render("bar", BAR))!)).toBe(render("bar", BAR));
+  });
+
+  it("is drawn again when a value is retyped in its drawing", () => {
+    const md = `# R\n\n${chartBlock("bar", BAR)}\n`;
+    const edited = md.replace("120 ms", "240 ms");
+    const [c] = chartsIn(edited);
+    expect(c.source).toContain("Postgres: 240 ms");
+    expect(redrawCharts(edited)).toBe(`# R\n\n${chartBlock("bar", BAR.replace("120", "240"))}\n`);
+  });
+
+  it("isn't one when a line isn't a bar", () => {
+    expect(parseBarArt("just some text")).toBeNull();
+  });
+});
+
+describe("a line chart's table", () => {
+  it("holds the values as written, and gives the source back", () => {
+    const t = lineTable(LINE);
+    expect(t).toBe("| x  | Measured | Ideal |\n| :- | :------- | :---- |\n| 1  | 1        | 1     |\n| 2  | 1.9      | 2     |\n| 4  | 3.4      | 4     |\n| 8  | 5.8      | 8     |\n| 16 | 8.1      | 16    |");
+    expect(tableSource(tableCells(t))).toBe(LINE);
+  });
+
+  it("keeps a gap as an empty cell", () => {
+    const src = "x: a, b, c\nS: 1, , 3";
+    expect(tableSource(tableCells(lineTable(src)))).toBe(src);
+  });
+
+  it("sits under a chart without a caption", () => {
+    const md = `# R\n\n${chartBlock("line", LINE)}\n\n${lineTable(LINE)}\n\nAfter.\n`;
+    const [c] = chartsIn(md);
+    expect(c).toMatchObject({ kind: "line", source: LINE, figure: null });
+    expect(c.table!.caption).toBeNull();
+  });
+});
+
+describe("a line chart that is a figure", () => {
+  const withFigure = () => {
+    const body = `# R\n\nAs [Figure 1](#fig-build-time) shows.\n\n${chartBlock("line", LINE)}\n\n${diagramCaption("fig-build-time", "Build time by cache size")}\n\n## Findings\n\nText.\n\n[^a]: A source.\n`;
+    return renumberFigures(metaToEnd(addChartData(metaToEnd(body), "fig-build-time", lineTable(LINE))));
+  };
+
+  it("has its data in the appendix, captioned with a link to it", () => {
+    const md = withFigure();
+    expect(md).toContain("## Findings\n\nText.\n\n## Appendix: Data for figures\n\n*Data for [Figure 1](#fig-build-time).*\n\n| x  | Measured | Ideal |");
+    expect(md.indexOf("## Appendix")).toBeLessThan(md.indexOf("[^a]: A source."));
+    const [c] = chartsIn(md);
+    expect(c).toMatchObject({ figure: "fig-build-time", source: LINE });
+    expect(c.table!.caption).not.toBeNull();
+  });
+
+  it("is drawn again from its table when a number changes", () => {
+    const md = withFigure().replace("| 16 | 8.1      | 16    |", "| 16 | 12       | 16    |");
+    const redrawn = redrawCharts(md);
+    expect(chartsIn(redrawn)[0].art).toBe(render("line", LINE.replace("5.8, 8.1", "5.8, 12")));
+  });
+
+  it("takes its table and the empty appendix with it when removed", () => {
+    const md = withFigure();
+    const out = removeChartData(md, chartsIn(md)[0]);
+    expect(out).not.toContain("Appendix");
+    expect(out).not.toContain("| x ");
+    expect(out).toContain("## Findings\n\nText.\n\n[^a]: A source.");
+  });
+});
+
+describe("charts in the old form", () => {
+  const art = (k: "bar" | "line", s: string) => "```text\n" + render(k, s) + "\n```";
+  it("are written as chart blocks, a line chart's data as a table", () => {
+    const old = `# R\n\n${art("bar", BAR)}\n\nText.\n\n${art("line", LINE)}\n\n${makeComment("bar", render("bar", BAR), BAR)}\n\n${makeComment("line", render("line", LINE), LINE)}\n`;
+    const md = upgradeCharts(old);
+    expect(md).not.toContain("simplesaurus:diagram");
+    expect(md).toBe(`# R\n\n${chartBlock("bar", BAR)}\n\nText.\n\n${chartBlock("line", LINE)}\n\n${lineTable(LINE)}\n`);
+  });
+
+  it("put a figure's data in the appendix", () => {
+    const old = metaToEnd(`# R\n\n${art("line", LINE)}\n\n${diagramCaption("fig-speed", "Speed")}\n\n${makeComment("line", render("line", LINE), LINE)}\n`);
+    const md = renumberFigures(upgradeCharts(old));
+    expect(md).toContain("```line\n");
+    expect(md).toContain("## Appendix: Data for figures\n\n*Data for [Figure 1](#fig-speed).*\n\n| x  | Measured | Ideal |");
+    expect(chartsIn(md)[0].source).toBe(LINE);
+  });
+
+  it("leave other diagrams alone", () => {
+    const flow = "A -> B";
+    const old = `# R\n\n${"```text\n" + render("flow", flow) + "\n```"}\n\n${makeComment("flow", render("flow", flow), flow)}\n`;
+    expect(upgradeCharts(old)).toBe(old);
+  });
+});

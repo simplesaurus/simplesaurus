@@ -1,0 +1,274 @@
+// Charts in the file, readable and editable in any Markdown editor: no
+// hidden source, as diagrams have (format.ts).
+//
+// A bar chart is its drawing, in a code block marked `bar`. Every bar's
+// label and value are written beside it, so the drawing is the source:
+//
+//   ```bar
+//   Postgres │████████████████████████████████████████ 120 ms
+//   MySQL    │███████████████████████████████▋         95 ms
+//   ```
+//
+// A line chart's drawing (a code block marked `line`) can't give back its
+// values exactly, so its data is a table. For a numbered figure, as
+// reports do, in an appendix, captioned with a link to the figure:
+//
+//   ## Appendix: Data for figures
+//
+//   *Data for [Figure 3](#fig-build-time).*
+//
+//   | x | Measured | Ideal |
+//   | --- | --- | --- |
+//   | 1 | 1 | 1 |
+//
+// and for a chart without a caption, straight after the drawing. The table
+// is the source: change a number in it, anywhere, and the chart is drawn
+// again from it (`redrawCharts`, when a file is opened or saved).
+//
+// Files from before 1 December 2026 have charts like other diagrams, a
+// ```text block and a hidden source; `upgradeCharts` writes them this way.
+
+import { render } from "./render";
+import { strWidth } from "./canvas";
+import { hash, parseComment } from "./format";
+import { metaBlocks } from "../format/meta";
+import { figuresIn, figureRef } from "../figures";
+
+export type ChartKind = "bar" | "line";
+export const CHART_KINDS: ChartKind[] = ["bar", "line"];
+export const isChartKind = (k: string): k is ChartKind => (CHART_KINDS as string[]).includes(k);
+
+export const APPENDIX = "Appendix: Data for figures";
+
+// ------------------------------------------------------------------ bar
+
+const BAR_LINE = /^(.*?)[ \t]*│[█▉▊▋▌▍▎▏]*[ \t]*(.*)$/;
+
+/** A bar chart's source from its drawing ("Label: 120 ms" a bar), or null
+ *  when a line isn't a bar. */
+export function parseBarArt(art: string): string | null {
+  const rows = art.split("\n").filter((l) => l.trim());
+  if (!rows.length) return null;
+  const out: string[] = [];
+  for (const l of rows) {
+    const m = BAR_LINE.exec(l);
+    if (!m || !m[1].trim()) return null;
+    out.push(`${m[1].trim()}: ${(m[2] ?? "").trim()}`.trimEnd());
+  }
+  return out.join("\n");
+}
+
+// ----------------------------------------------------------------- line
+
+interface Cells {
+  x: string;
+  xs: string[];
+  series: { name: string; vals: string[] }[];
+}
+
+/** A line chart's source as cells, values as written ("x: 1, 2" then
+ *  "Name: y1, y2"). */
+function sourceCells(source: string): Cells {
+  const out: Cells = { x: "x", xs: [], series: [] };
+  for (const raw of source.split("\n")) {
+    const l = raw.trim();
+    if (!l || l.startsWith("#")) continue;
+    const i = l.indexOf(":");
+    if (i < 0) continue;
+    const name = l.slice(0, i).trim();
+    const vals = l.slice(i + 1).split(/[,;]|\s{2,}|\t/).map((v) => v.trim());
+    while (vals.length && vals.at(-1) === "") vals.pop();
+    if (/^x$/i.test(name)) out.xs = vals;
+    else out.series.push({ name, vals });
+  }
+  return out;
+}
+
+const cell = (s: string) => s.replace(/\|/g, "\\|").trim();
+
+/** The table for a line chart's source. `x`: the first column's heading. */
+export function lineTable(source: string, x = "x"): string {
+  const c = sourceCells(source);
+  const head = [x, ...c.series.map((s) => s.name)];
+  const rows = c.xs.map((xv, i) => [xv, ...c.series.map((s) => s.vals[i] ?? "")]);
+  // Laid out as the app writes tables (each column as wide as its widest
+  // cell, left-aligned), so the app saving it changes nothing.
+  const all = [head, ...rows].map((r) => r.map(cell));
+  const widths = head.map((_, i) => Math.max(2, ...all.map((r) => strWidth(r[i] ?? ""))));
+  const line = (cells: string[]) => `| ${cells.map((c, i) => c + " ".repeat(widths[i] - strWidth(c))).join(" | ")} |`;
+  return [line(all[0]), line(widths.map((w) => ":" + "-".repeat(w - 1))), ...all.slice(1).map(line)].join("\n");
+}
+
+/** A Markdown table's cells, row by row (the line under the heading left out). */
+export function tableCells(md: string): string[][] {
+  const rows = md
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith("|"));
+  const split = (l: string) =>
+    l
+      .replace(/^\|/, "")
+      .replace(/\|\s*$/, "")
+      .split(/(?<!\\)\|/)
+      .map((c) => c.replace(/\\\|/g, "|").trim());
+  return rows.filter((_, i) => i !== 1 || !/^\|[\s:|-]+\|?$/.test(rows[1])).map(split);
+}
+
+/** A line chart's source from its table's cells: the first column the x
+ *  values, each other column a series. */
+export function tableSource(cells: string[][]): string {
+  if (cells.length < 2) return "";
+  const [head, ...rows] = cells;
+  const col = (i: number) => rows.map((r) => r[i] ?? "");
+  const lines = [`x: ${col(0).join(", ")}`];
+  for (let i = 1; i < head.length; i++) lines.push(`${head[i] || `Series ${i}`}: ${col(i).join(", ")}`.replace(/(, )+$/, ""));
+  return lines.join("\n");
+}
+
+// --------------------------------------------------------------- finding
+
+export interface ChartInFile {
+  kind: ChartKind;
+  art: string;
+  /** What it is drawn from ("" if its data is missing). */
+  source: string;
+  /** The code block, fences included. */
+  start: number;
+  end: number;
+  /** The figure it is, if it has a caption. */
+  figure: string | null;
+  /** A line chart's table, and the "Data for Figure N" line above it if any. */
+  table: { start: number; end: number; md: string; caption: { start: number; end: number } | null } | null;
+}
+
+const FENCE = /^```(bar|line)[ \t]*\n([\s\S]*?)\n?```[ \t]*$/gm;
+const TABLE_AT = /^(?:\|[^\n]*\|?[ \t]*(?:\n|$))+/;
+const dataCaption = (id: string) => new RegExp(`^[*_]Data for \\[Figure (?:\\d+|\\?)\\]\\(#${id.replace(/[-]/g, "\\-")}\\)\\.?[*_][ \\t]*$`, "m");
+
+/** The table starting at `at` (after blank lines), if one does. */
+function tableAfter(md: string, at: number): { start: number; end: number; md: string } | null {
+  const lead = /^\s*/.exec(md.slice(at))![0];
+  const start = at + lead.length;
+  const m = TABLE_AT.exec(md.slice(start));
+  if (!m || !/^[^\n]*\n\|?[ \t]*:?-+:?[ \t]*(?:\||$)/.test(m[0])) return null;
+  const text = m[0].replace(/\n$/, "");
+  return { start, end: start + text.length, md: text };
+}
+
+/** The charts in a file, in order. */
+export function chartsIn(md: string): ChartInFile[] {
+  const figures = figuresIn(md);
+  const out: ChartInFile[] = [];
+  for (const m of md.matchAll(FENCE)) {
+    const kind = m[1] as ChartKind;
+    const art = m[2];
+    const start = m.index!;
+    const end = start + m[0].length;
+    const fig = figures.find((f) => f.caption.aboveAt === start) ?? null;
+    let table: ChartInFile["table"] = null;
+    if (kind === "line") {
+      const cap = fig ? dataCaption(fig.id).exec(md) : null;
+      if (cap) {
+        const t = tableAfter(md, cap.index! + cap[0].length);
+        if (t) table = { ...t, caption: { start: cap.index!, end: cap.index! + cap[0].length } };
+      }
+      if (!table) {
+        const t = tableAfter(md, fig ? fig.caption.end : end);
+        if (t) table = { ...t, caption: null };
+      }
+    }
+    const source = kind === "bar" ? (parseBarArt(art) ?? "") : table ? tableSource(tableCells(table.md)) : "";
+    out.push({ kind, art, source, start, end, figure: fig?.id ?? null, table });
+  }
+  return out;
+}
+
+/** The file with every chart drawn again from its source (a table changed
+ *  in another editor, a value retyped in a bar chart's drawing). */
+export function redrawCharts(md: string): string {
+  let out = md;
+  for (const c of chartsIn(md).reverse()) {
+    if (!c.source) continue;
+    const art = render(c.kind, c.source);
+    if (!art || art === c.art) continue;
+    out = out.slice(0, c.start) + "```" + c.kind + "\n" + art + "\n```" + out.slice(c.end);
+  }
+  return out;
+}
+
+// --------------------------------------------------------------- writing
+
+/** A chart's drawing as a block. */
+export const chartBlock = (kind: ChartKind, source: string) => "```" + kind + "\n" + render(kind, source) + "\n```";
+
+/** Where the body ends: before the AI use line, the bibliography's
+ *  entries and the hidden blocks, whichever comes first. */
+function bodyEnd(md: string): number {
+  const at = [/^\*AI use:\*/m, /^\[\^[^\]\s]+\]:/m, /^<!--\s*simplesaurus:/m].map((re) => re.exec(md)?.index ?? md.length);
+  return Math.min(...at);
+}
+
+/** The file with a line chart's data (`table`) for figure `id` added to the
+ *  appendix, which is made at the end of the body if there is none. */
+export function addChartData(md: string, id: string, table: string): string {
+  const data = `*Data for ${figureRef(0, id)}.*\n\n${table}`;
+  const head = new RegExp(`^##[ \\t]+${APPENDIX}[ \\t]*$`, "m").exec(md);
+  if (head) {
+    // At the end of the appendix: up to the next heading at its level or above.
+    const rest = md.slice(head.index + head[0].length);
+    const next = /^#{1,2}[ \t]/m.exec(rest);
+    const at = Math.min(head.index + head[0].length + (next ? next.index : rest.length), bodyEnd(md));
+    const before = md.slice(0, at).trimEnd();
+    return `${before}\n\n${data}\n\n${md.slice(at).replace(/^\n+/, "")}`.replace(/\n+$/, "\n");
+  }
+  const at = bodyEnd(md);
+  const before = md.slice(0, at).trimEnd();
+  const after = md.slice(at).replace(/^\n+/, "");
+  return `${before}\n\n## ${APPENDIX}\n\n${data}\n${after ? `\n${after}` : ""}`;
+}
+
+/** The file without a line chart's table (and its caption, and the
+ *  appendix if that leaves it empty). */
+export function removeChartData(md: string, c: ChartInFile): string {
+  if (!c.table) return md;
+  const from = c.table.caption ? c.table.caption.start : c.table.start;
+  let out = (md.slice(0, from).trimEnd() + "\n\n" + md.slice(c.table.end).replace(/^\n+/, "")).replace(/\n{3,}/g, "\n\n");
+  out = out.replace(new RegExp(`^##[ \\t]+${APPENDIX}[ \\t]*\\n+(?=#{1,2}[ \\t]|\\*AI use:\\*|\\[\\^[^\\]\\s]+\\]:|<!--\\s*simplesaurus:|$(?![\\s\\S]))`, "m"), "");
+  return out;
+}
+
+// ------------------------------------------------- charts in the old form
+
+/** The file with charts in the old form (```text and a hidden source) in
+ *  this one: `bar`/`line` blocks, a line chart's data in a table. Run when
+ *  a file is read. */
+export function upgradeCharts(md: string): string {
+  let out = md;
+  // A figure's data under its chart (as the command writes a new one, or
+  // after a caption was added) goes to the appendix.
+  for (;;) {
+    const c = chartsIn(out).find((x) => x.figure && x.table && !x.table.caption);
+    if (!c) break;
+    const table = c.table!.md;
+    out = addChartData(removeChartData(out, c), c.figure!, table);
+  }
+  for (;;) {
+    const old = metaBlocks(out)
+      .map((comment) => ({ comment, src: parseComment(comment) }))
+      .find((x) => x.src && isChartKind(x.src.kind));
+    if (!old) return out;
+    const { comment, src } = old as { comment: string; src: NonNullable<ReturnType<typeof parseComment>> };
+    const block = [...out.matchAll(/^```text\n([\s\S]*?)\n```[ \t]*$/gm)].find((b) => hash(b[1]) === src.hash);
+    // The hidden source goes either way; with no drawing, so does the chart.
+    const at = out.indexOf(comment);
+    out = (out.slice(0, at).trimEnd() + "\n\n" + out.slice(at + comment.length).replace(/^\n+/, "")).replace(/\n+$/, "\n");
+    if (!block) continue;
+    const start = out.indexOf(block[0]);
+    out = out.slice(0, start) + chartBlock(src.kind as ChartKind, src.source) + out.slice(start + block[0].length);
+    if (src.kind !== "line") continue;
+    const c = chartsIn(out).find((x) => x.start === start)!;
+    const table = lineTable(src.source);
+    if (c.figure) out = addChartData(out, c.figure, table);
+    else out = out.slice(0, c.end) + "\n\n" + table + out.slice(c.end);
+  }
+}

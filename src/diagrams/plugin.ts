@@ -23,6 +23,7 @@ import { KINDS, render, type DiagramKind } from "./render";
 import { captionKey, figureComment, figureId } from "../figures";
 import { figureIdsOf, figuresOf, plainOf } from "../figure-plugin";
 import { RENDERER, hash, makeComment, parseComment, type Source } from "./format";
+import { isChartKind, lineTable, parseBarArt, tableCells, tableSource } from "./chart-file";
 import { isRemote } from "../collab";
 export { hash, makeComment };
 
@@ -34,7 +35,10 @@ function commentOf(node: PMNode | null | undefined): Source | null {
 
 export interface Link {
   block: number;
+  /** Its hidden source; -1 for a chart, which has none (chart-file.ts). */
   comment: number;
+  /** A line chart's table of data, if it has one. */
+  table?: number;
   kind: DiagramKind;
   source: string;
   handEdited: boolean;
@@ -65,8 +69,66 @@ export function findLinks(doc: PMNode): Link[] {
       handEdited: src.renderer >= RENDERER && render(src.kind, src.source) !== b.text,
     });
   }
+  links.push(...chartLinks(doc));
+  links.sort((a, b) => a.block - b.block);
   linkCache.set(doc, links);
   return links;
+}
+
+/** A table node's cells, row by row. */
+function cellsOf(table: PMNode): string[][] {
+  const rows: string[][] = [];
+  table.forEach((row) => {
+    const cells: string[] = [];
+    row.forEach((c) => cells.push(c.textContent));
+    rows.push(cells);
+  });
+  return rows;
+}
+
+/** Charts (chart-file.ts): a ```bar block is its own source; a ```line
+ *  block's is its table, under it or (for a figure) in the appendix under
+ *  "Data for Figure N". */
+function chartLinks(doc: PMNode): Link[] {
+  const tops: { node: PMNode; pos: number }[] = [];
+  doc.forEach((node, pos) => tops.push({ node, pos }));
+  const figs = figuresOf(doc);
+  const out: Link[] = [];
+  tops.forEach(({ node, pos }, i) => {
+    const kind = node.type.name === "code_block" ? String(node.attrs.language ?? "") : "";
+    if (!isChartKind(kind)) return;
+    const art = node.textContent;
+    let source = "";
+    let table: number | undefined;
+    if (kind === "bar") source = parseBarArt(art) ?? "";
+    else {
+      const fig = figs.find((f) => f.imagePos === pos);
+      // For a figure: the table after the paragraph "Data for Figure N" linking to it.
+      const data = fig ? tops.findIndex((t) => t.node.type.name === "paragraph" && /^Data for Figure\s/.test(t.node.textContent) && refersTo(t.node, fig.id)) : -1;
+      const after = data >= 0 ? data + 1 : i + (fig && tops[i + 1]?.pos === fig.captionPos ? 2 : 1);
+      if (tops[after]?.node.type.name === "table") {
+        table = tops[after].pos;
+        source = tableSource(cellsOf(tops[after].node));
+      }
+    }
+    out.push({ block: pos, comment: -1, table, kind, source, handEdited: !!source && render(kind, source) !== art });
+  });
+  return out;
+}
+
+/** Does a paragraph hold a reference to figure `id`? */
+function refersTo(para: PMNode, id: string): boolean {
+  let yes = false;
+  para.forEach((c) => (yes ||= c.marks.some((m) => m.type.name === "figure_ref" && m.attrs.id === id)));
+  return yes;
+}
+
+/** A table node for a line chart's source. */
+function tableNode(schema: EditorState["schema"], source: string): PMNode {
+  const [head, ...rows] = tableCells(lineTable(source));
+  const n = schema.nodes;
+  const cell = (type: typeof n.table_cell, text: string) => type.create(null, n.paragraph.create(null, text ? schema.text(text) : null));
+  return n.table.create(null, [n.table_header_row.create(null, head.map((h) => cell(n.table_header, h))), ...rows.map((r) => n.table_row.create(null, r.map((c) => cell(n.table_cell, c))))]);
 }
 
 // --------------------------------------------------------------- commands
@@ -76,7 +138,8 @@ export function insertDiagram(view: EditorView, kind: DiagramKind, source: strin
   const { state } = view;
   const { schema } = state;
   const art = render(kind, source);
-  const block = schema.nodes.code_block.create({ language: "text" }, art ? schema.text(art) : null);
+  const chart = isChartKind(kind);
+  const block = schema.nodes.code_block.create({ language: chart ? kind : "text" }, art ? schema.text(art) : null);
   const comment = schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: makeComment(kind, art, source) }));
 
   const $from = state.selection.$from;
@@ -91,7 +154,9 @@ export function insertDiagram(view: EditorView, kind: DiagramKind, source: strin
     at = topNode ? top + topNode.nodeSize : $from.pos;
     tr = tr.insert(at, block);
   }
-  tr = tr.insert(tr.doc.content.size, comment);
+  // A chart keeps no hidden source: a line chart's data is a table under it.
+  if (kind === "line") tr = tr.insert(at + block.nodeSize, tableNode(schema, source));
+  else if (!chart) tr = tr.insert(tr.doc.content.size, comment);
   view.dispatch(tr.scrollIntoView());
   return at;
 }
@@ -137,14 +202,39 @@ export function updateDiagram(view: EditorView, link: Link, kind: DiagramKind, s
   const { schema } = view.state;
   const art = render(kind, source);
   const block = view.state.doc.nodeAt(link.block)!;
+  const chart = isChartKind(kind);
   let tr = view.state.tr.replaceWith(link.block + 1, link.block + block.nodeSize - 1, art ? schema.text(art) : []);
-  const cpos = tr.mapping.map(link.comment);
-  tr = tr.setNodeMarkup(cpos + 1, null, { value: makeComment(kind, art, source) });
+  // Only when it changes: a node's markup replaced counts as deleted where it starts (sync).
+  const language = chart ? kind : "text";
+  if (block.attrs.language !== language) tr = tr.setNodeMarkup(link.block, null, { ...block.attrs, language });
+  // Where the source is kept: a hidden block, a table, or the drawing itself.
+  if (link.table !== undefined) {
+    const tpos = tr.mapping.map(link.table);
+    const tnode = tr.doc.nodeAt(tpos)!;
+    if (kind === "line") tr = tr.replaceWith(tpos, tpos + tnode.nodeSize, tableNode(schema, source));
+    else tr = tr.delete(tpos, tpos + tnode.nodeSize);
+  } else if (kind === "line") {
+    const after = tr.mapping.map(link.block) + tr.doc.nodeAt(tr.mapping.map(link.block))!.nodeSize;
+    const cap = diagramFigure(tr.doc, tr.mapping.map(link.block));
+    const at = cap ? cap.captionPos + tr.doc.nodeAt(cap.captionPos)!.nodeSize : after;
+    tr = tr.insert(at, tableNode(schema, source));
+  }
+  if (link.comment >= 0) {
+    const cpos = tr.mapping.map(link.comment);
+    if (chart) tr = tr.delete(cpos, cpos + tr.doc.nodeAt(cpos)!.nodeSize);
+    else tr = tr.setNodeMarkup(cpos + 1, null, { value: makeComment(kind, art, source) });
+  } else if (!chart) tr = tr.insert(tr.doc.content.size, schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: makeComment(kind, art, source) })));
   view.dispatch(tr);
 }
 
 /** Turn a diagram into a plain code block by dropping its source. */
 export function detachDiagram(view: EditorView, link: Link) {
+  // A chart: a plain code block (a line chart's table stays, as a table).
+  if (link.comment < 0) {
+    const b = view.state.doc.nodeAt(link.block)!;
+    view.dispatch(view.state.tr.setNodeMarkup(link.block, null, { ...b.attrs, language: "text" }));
+    return;
+  }
   const c = view.state.doc.nodeAt(link.comment)!;
   view.dispatch(view.state.tr.delete(link.comment, link.comment + c.nodeSize));
 }
@@ -162,7 +252,32 @@ function sync(trs: readonly Transaction[], oldState: EditorState, newState: Edit
   trs.forEach((t) => mapping.appendMapping(t.mapping));
   const tr = newState.tr;
   const deletions: [number, number][] = [];
+  // Charts: deleting a line chart deletes its table; editing the table
+  // draws the chart again from it.
+  const before = findLinks(oldState.doc).filter((l) => l.comment < 0);
+  for (const link of findLinks(newState.doc).filter((l) => l.comment < 0 && l.kind === "line" && l.source)) {
+    const was = before.find((o) => o.table !== undefined && mapping.map(o.block) === link.block);
+    if (!was || was.source === link.source) continue;
+    const art = render(link.kind, link.source);
+    const node = newState.doc.nodeAt(link.block)!;
+    if (art && art !== node.textContent) tr.replaceWith(tr.mapping.map(link.block) + 1, tr.mapping.map(link.block) + node.nodeSize - 1, newState.schema.text(art));
+  }
+  for (const link of before) {
+    if (link.table === undefined) continue;
+    // Still there (its markup changed, "Make plain text", counts as deleted
+    // where it starts: look for the block itself).
+    const b = mapping.mapResult(link.block, -1);
+    const t = mapping.mapResult(link.table, 1);
+    const bnode = b.deletedAcross ? null : newState.doc.nodeAt(b.pos);
+    const tnode = t.deleted ? null : newState.doc.nodeAt(t.pos);
+    if (bnode?.type.name === "code_block" || tnode?.type.name !== "table") continue;
+    deletions.push([t.pos, t.pos + tnode.nodeSize]);
+    // Its "Data for Figure N" line, and the appendix heading if that empties it.
+    const prev = newState.doc.resolve(t.pos).nodeBefore;
+    if (prev?.type.name === "paragraph" && /^Data for Figure\s/.test(prev.textContent)) deletions.push([t.pos - prev.nodeSize, t.pos]);
+  }
   for (const link of findLinks(oldState.doc)) {
+    if (link.comment < 0) continue;
     const b = mapping.mapResult(link.block, 1);
     const c = mapping.mapResult(link.comment, 1);
     const cnode = newState.doc.nodeAt(c.pos);
