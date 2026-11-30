@@ -1,53 +1,76 @@
-// Archived copies of links, kept out of the way.
-//
-// In the file: one hidden block at the very end (moved there on save, like
-// diagram sources), invisible in other viewers:
-//
-//   <!-- simplesaurus:archive
-//   https://valkey.io/docs https://web.archive.org/web/20261116…/https://valkey.io/docs
-//   -->
-//
-// In the editor: a small archive icon after each archived link, which opens
-// the archived copy. Exports leave the block out.
+// Archived copies of links (format/archive.ts): archiving a link replaces
+// its address with the Internet Archive's copy, which names the original
+// inside it. Here, in the editor: a small archive icon after each archived
+// link, an "Archived links" list at the end with the current page and the
+// copy, and the copy put back to the current page ("forget").
 
 import { monthName } from "./citestyle";
-import { archiveBlock, parseArchive } from "./format/meta";
-import { findMeta, replaceMeta } from "./meta-blocks";
+import { isArchived, originalOf } from "./format/archive";
+import { markInternal } from "./meta-blocks";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
-import type { Node as PMNode } from "@milkdown/kit/prose/model";
+import type { Mark, Node as PMNode } from "@milkdown/kit/prose/model";
 
 const WAYBACK = /https?:\/\/web\.archive\.org\/web\/\S+/;
 
 const cache = new WeakMap<PMNode, { map: Map<string, string>; pos: number | null }>();
 
-/** original URL -> archived copy, and where the block is (if any). */
+/** The links in a document going to an archived copy: original -> copy
+ *  (a figure's image is its own copy, not a link, and isn't one). `pos`:
+ *  where the "Archived links" list goes (the end), if there are any. */
 export function readArchive(doc: PMNode): { map: Map<string, string>; pos: number | null } {
   let hit = cache.get(doc);
   if (!hit) {
-    const found = findMeta(doc, "archive");
-    hit = { map: new Map(found.flatMap((f) => [...parseArchive(f.meta)])), pos: found.at(-1)?.pos ?? null };
+    const map = new Map<string, string>();
+    doc.descendants((n) => {
+      const href = n.marks.find((m) => m.type.name === "link")?.attrs.href as string | undefined;
+      if (href && isArchived(href)) map.set(originalOf(href), href);
+      return true;
+    });
+    hit = { map, pos: map.size ? doc.content.size : null };
     cache.set(doc, hit);
   }
   return hit;
 }
 
-/** Record (or replace) the archived copy of `url`, in `tr`. */
-export function putArchive(tr: Transaction, url: string, copy: string): Transaction {
-  return replaceMeta(tr, "archive", archiveBlock(new Map(readArchive(tr.doc).map).set(url, copy)));
+/** `url`'s archived copy in this document: itself when it is one. */
+export function archivedCopy(doc: PMNode, url: string): string | null {
+  if (isArchived(url)) return url;
+  return readArchive(doc).map.get(url) ?? null;
 }
 
+/** In `tr`, every link to `from` made a link to `to`; where the link's
+ *  text is the address itself (an entry's <url>), the text too. */
+export function relink(tr: Transaction, from: string, to: string): Transaction {
+  const hits: { pos: number; size: number; text: string | null; mark: Mark }[] = [];
+  tr.doc.descendants((n, pos) => {
+    if (!n.isText) return true;
+    const mark = n.marks.find((m) => m.type.name === "link" && m.attrs.href === from);
+    if (mark) hits.push({ pos, size: n.nodeSize, text: n.text === from ? to : null, mark });
+    return true;
+  });
+  const type = tr.doc.type.schema.marks.link;
+  for (const h of hits.reverse()) {
+    const next = type.create({ ...h.mark.attrs, href: to });
+    if (h.text !== null) {
+      const node = tr.doc.nodeAt(h.pos)!;
+      tr.replaceWith(h.pos, h.pos + h.size, tr.doc.type.schema.text(h.text, next.addToSet(h.mark.removeFromSet(node.marks))));
+    } else tr.removeMark(h.pos, h.pos + h.size, h.mark).addMark(h.pos, h.pos + h.size, next);
+  }
+  return tr;
+}
+
+/** Links to `url` go to its archived copy `copy` from now on. */
 export function setArchive(view: EditorView, url: string, copy: string) {
-  view.dispatch(putArchive(view.state.tr, url, copy));
+  // The app's own change: Suggesting mode leaves it alone.
+  view.dispatch(markInternal(relink(view.state.tr, url, copy)));
 }
 
+/** Links to `url`'s archived copy go to the current page again. */
 export function removeArchive(view: EditorView, url: string) {
-  const { map } = readArchive(view.state.doc);
-  if (!map.has(url)) return;
-  const next = new Map(map);
-  next.delete(url);
-  view.dispatch(replaceMeta(view.state.tr, "archive", archiveBlock(next)));
+  const copy = readArchive(view.state.doc).map.get(url);
+  if (copy) view.dispatch(markInternal(relink(view.state.tr, copy, url)));
 }
 
 /** "web.archive.org/web/20261116044838/…" -> "16 Nov 2026" */
@@ -87,8 +110,8 @@ function archiveSection(view: EditorView, map: Map<string, string>, open: (url: 
     c.title = copy;
     const rm = document.createElement("button");
     rm.className = "archive-remove";
-    rm.title = "Forget this archived copy";
-    rm.setAttribute("aria-label", "Forget this archived copy");
+    rm.title = "Link to the current page again, not the archived copy";
+    rm.setAttribute("aria-label", "Link to the current page again");
     rm.textContent = "✕";
     rm.addEventListener("mousedown", (e) => e.preventDefault());
     rm.addEventListener("click", () => removeArchive(view, orig));
@@ -105,7 +128,6 @@ function archiveSection(view: EditorView, map: Map<string, string>, open: (url: 
   return box;
 }
 
-export const archivedCopy = (doc: PMNode, url: string) => readArchive(doc).map.get(url) ?? null;
 
 // --------------------------------------------- tidy up the earlier format
 
@@ -159,7 +181,7 @@ export function migrateVisibleArchives(state: EditorState): Transaction | null {
   if (found.length === 0) return null;
   let tr = state.tr;
   for (const [from, to] of removals.sort((a, b) => b[0] - a[0])) tr.delete(from, to);
-  for (const f of found) tr = putArchive(tr, f.url, f.copy);
+  for (const f of found) tr = relink(tr, f.url, f.copy);
   return tr.setMeta("addToHistory", false);
 }
 
@@ -187,7 +209,7 @@ export function archivePlugin(open: (url: string) => void) {
                 let end = -1;
                 let href: string | null = null;
                 const close = () => {
-                  const copy = href ? map.get(href) : undefined;
+                  const copy = href && isArchived(href) ? href : undefined;
                   if (copy && end >= 0) {
                     decos.push(
                       Decoration.widget(end, () => {

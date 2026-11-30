@@ -1,6 +1,8 @@
 // Citation styles: how a citation reads in the text (in the editor and in
 // exports). Files only ever contain the footnote marker, e.g. [^smith].
 
+import { originalOf } from "./format/archived-url";
+
 export type CitationStyle = "numbers" | "apa" | "harvard" | "chicago" | "mla" | "ieee";
 
 export const STYLES: { id: CitationStyle; name: string; example: string }[] = [
@@ -204,7 +206,8 @@ export function inText(style: CitationStyle, info: SourceInfo, narrative: boolea
  *  slash, tracking parameters, case and doi.org don't matter; a fragment
  *  only does when it picks lines of code ("#L12-18"). */
 export function sourceIdentity(address: string): string {
-  let a = address.trim().replace(/^<|>$/g, "").replace(/[).,;]+$/, "");
+  // An archived copy is the page it is a copy of (format/archive.ts).
+  let a = originalOf(address.trim().replace(/^<|>$/g, "")).replace(/[).,;]+$/, "");
   const doi = /^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,}\/\S+)$/i.exec(a);
   if (doi) return `doi:${doi[1].toLowerCase()}`;
   try {
@@ -294,7 +297,7 @@ export const entryMarkdown = (c: Citation) =>
 
 /** Does an entry that links `urls` cite `address`? Archived copies don't count. */
 export const citesAddress = (urls: string[], address: string) =>
-  !!address.trim() && urls.some((u) => !u.includes("web.archive.org") && sourceIdentity(u) === sourceIdentity(address));
+  !!address.trim() && urls.some((u) => sourceIdentity(u) === sourceIdentity(address));
 
 // --------------------------------------------------------------------- keys
 

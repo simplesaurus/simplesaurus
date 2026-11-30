@@ -134,7 +134,7 @@ Simplesaurus has 25 built-in templates in three groups:
 ```
 
 - **Saving is automatic.** The document is saved as Markdown less than a second after you stop typing. **Ctrl+S** saves at once. Leaving or switching documents, or closing the window, saves any pending change first.
-- **Before writing**, Simplesaurus moves its hidden blocks (diagram sources, archived links, page layout) to the end of the file, so the body stays readable in other tools.
+- **Before writing**, Simplesaurus moves its hidden blocks (diagram sources, figure details, page layout) to the end of the file, so the body stays readable in other tools.
 - **Outside changes.** If the open document's file changes on disk and you have no unsaved edits, the editor reloads it at the same scroll position. It shows "Updated with changes made outside Simplesaurus". If you have unsaved edits, the outside change is merged with them: "Changes made outside Simplesaurus were merged with yours". Where both changed the same words, your text stays and the outside change shows as a suggestion, and the clashes open to resolve (section 17). Simplesaurus doesn't reload for its own saves. A save never writes over a change it hasn't seen: if the file changed after Simplesaurus last read or saved it, the change is merged in first, as above. If the file is renamed, moved or deleted outside Simplesaurus while the document is open (by an agent's new title, say), a bar says so and nothing is saved, so the document isn't made again under its old name. Find it on the home page, or press **Save it here again**.
 - **Deleting** (**⋮ → Move to trash**) moves the file to `.trash/`. **Restore** in the trash puts it back (section 2.4).
 
@@ -177,7 +177,7 @@ Right-click a cell to insert rows and columns, delete them, align a column, or d
   - **Use page title**: fetches the page's title as the link text.
   - **Make all N links**: links every plain-text address in the document. Shown when there is more than one.
 - **Resting on a link** for 450 ms opens its menu: open, copy, **Edit** (text and address separately), remove, **Archive**. Links open in your default browser.
-- **Archived links** get an archive icon and are listed in an *Archived links* section at the end of the document (section 12).
+- **Archiving a link** replaces its address with the Internet Archive's copy, in the text and in reference entries, so it goes to the page as it was, in any editor and any export. The copy's address names the original inside it (`https://web.archive.org/web/20261116093000/https://valkey.io/docs`), so nothing else is stored. Archived links get an archive icon and are listed in an *Archived links* section at the end of the document, beside the current page; **✕** links to the current page again (section 12). Older documents kept the copies in a hidden block; they go into the links on the next save.
 - **Links between documents**, written as in Obsidian (`[[Name]]`, `[[folder/Name|shown text]]`, `[[Name#Heading]]`, `![[Name]]`, or `[text](folder/Name.md)` relative to the document), keep working when a document's path changes: moving it to another folder, renaming its folder, or a new title renaming its file. Simplesaurus rewrites the links in the other documents (and the moved document's own relative links), keeping the heading, shown text and style of each. A bare `[[Name]]` stays as it is while the name is still unique, and gets the folder path when it isn't. Links in code, in hidden comments and in the trash are left alone, as are links in the organisation's shared folder unless the moved document is in it. Simplesaurus doesn't follow these links when clicked yet.
 
 ### 4.4 Read-only documents
@@ -565,7 +565,7 @@ Other settings (not for Simplesaurus Markdown, which has none):
 
 Maths (section 4.7) is drawn in HTML and PDF, with the fonts it needs written into the file, so the page shows it anywhere, offline too. Markdown exports keep it as `$…$` and `$$` blocks, which Pandoc and Quarto read.
 
-The clean formats leave out notes, figure and diagram metadata, archived-link and layout tags. Front matter (section 20.1) stays at the top of Markdown and is left out of HTML and PDF. Figures keep their image, caption and credit line. References to figures read "Figure N". Highlights (`<mark>`) and footnotes are kept.
+The clean formats leave out notes, figure and diagram metadata and layout tags; archived links stay, going to their copies. Front matter (section 20.1) stays at the top of Markdown and is left out of HTML and PDF. Figures keep their image, caption and credit line. References to figures read "Figure N". Highlights (`<mark>`) and footnotes are kept.
 
 **⋮ → Copy as Markdown** copies clean Markdown with the current settings, without opening the window.
 
@@ -700,7 +700,7 @@ Speed on a laptop without a graphics card: a phrase in a second or two at most, 
 | `> **Suggested edit:** …` / `> **Note on “…”:** …` | A suggestion or note on the paragraph above (section 10) | Own block, after its paragraph |
 | `<!--note: …-->…<!--/note-->`, `<!--add: …-->`, `<!--del-->…<!--/del-->` | The same in older documents | Inline |
 | `<!-- simplesaurus:diagram KIND HASH rN` … `-->` | Diagram source. `HASH` links it to its drawing. `rN` is the version of the drawing code that made it; none means 1. | Own line, end of file |
-| `<!-- simplesaurus:archive` … `-->` | Archived copies, one `address archived-address` pair per line | Own line, end of file |
+| `<!-- simplesaurus:archive` … `-->` | Older documents' archived copies, one `address archived-address` pair per line; put into the links on the next save | Own line, end of file |
 | `<!-- simplesaurus:layout NAME -->` | Page layout | Own line, end of file |
 | `<!-- simplesaurus:template name="…" category="…" -->` | A built-in template's name and group (section 2.3) | Own line, under the title |
 | `<!-- simplesaurus:attachments` … `-->` | The document's attachments, one per line (section 6) | Own line, end of file |

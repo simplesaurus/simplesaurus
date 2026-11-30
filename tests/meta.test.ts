@@ -70,16 +70,17 @@ async function editor(markdown: string) {
 
 describe("hidden blocks in the editor", () => {
   it("are the app's own changes: Suggesting mode leaves them alone", async () => {
-    const { view, file } = await editor("# Essay\n\nText.\n");
+    const { view, file } = await editor("# Essay\n\nText, [a link](https://a.example/x).\n");
     setSuggesting(view, true);
     setAttachments(view, [{ path: ".attachments/brief-1.pdf", label: "Brief", brief: true }]);
     setArchive(view, "https://a.example/x", "https://web.archive.org/web/2026/https://a.example/x");
-    markNotClaim(view, "Text.");
+    markNotClaim(view, "Text, a link.");
     setLayout(view, "a4");
     const md = file();
     expect(md).not.toMatch(/<!--(add|del)/);
     expect(readMeta(md, "attachments")).toHaveLength(1);
-    expect(readMeta(md, "archive")).toHaveLength(1);
+    // Archived: the link itself goes to the copy (format/archive.ts), not a suggestion.
+    expect(md).toContain("[a link](https://web.archive.org/web/2026/https://a.example/x)");
     expect(readMeta(md, "not-claims")).toHaveLength(1);
     expect(readMeta(md, "layout")[0].head).toBe("a4");
     expect(readAttachments(view.state.doc)).toEqual([{ path: ".attachments/brief-1.pdf", label: "Brief", brief: true }]);

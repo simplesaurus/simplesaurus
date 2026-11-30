@@ -24,6 +24,7 @@ import { FIGREF, NARRATIVE, mapTextblocks } from "./review/model";
 import { figuresOf } from "./figure-plugin";
 import { openSourcePanel } from "./source-panel";
 import { archivedCopy } from "./archive-store";
+import { originalOf } from "./format/archived-url";
 import { scrolling } from "./ui";
 
 const EDIT_ICON = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`;
@@ -594,9 +595,10 @@ export function entryUrl(def: PMNode): string | null {
   def.descendants((n) => {
     if (found) return false;
     const link = n.marks.find((m) => m.type.name === "link");
-    if (link && /^https?:/.test(link.attrs.href) && !link.attrs.href.includes("web.archive.org")) found = link.attrs.href;
+    if (link && /^https?:/.test(link.attrs.href)) found = link.attrs.href;
     else if (n.isText) found = /https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/.exec(n.text!)?.[0] ?? null;
-    if (found?.includes("web.archive.org")) found = null;
+    // An archived copy's page (format/archive.ts): the copy is archivedCopy's.
+    if (found) found = originalOf(found);
     return !found;
   });
   return found;

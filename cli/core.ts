@@ -9,9 +9,10 @@ import { render, type DiagramKind } from "../src/diagrams/render";
 import { figureProblems, figuresToEnd, pandocFigures, renumberFigures } from "../src/figures";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
+import { applyArchiveBlock, archiveLinks, archivedLinks } from "../src/format/archive";
 import { chartBlock, chartsIn, lineTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { forTarget, type Compat } from "../src/format/targets";
-import { archiveBlock, cleanMarkdown, metaBlocks, metaToEnd, parseArchive, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
+import { cleanMarkdown, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
@@ -58,7 +59,8 @@ export function normalise(md: string): string {
   // Figures' details first: old-form ones are tied to the caption above them.
   // Charts in the old form are written in the new, a figure's data moves to
   // the appendix, and every chart is drawn from its data (chart-file.ts).
-  const body = metaToEnd(orderReferences(figuresToEnd(md.replace(/\r\n/g, "\n"))));
+  // An older file's hidden archived copies go into its links (format/archive.ts).
+  const body = metaToEnd(orderReferences(figuresToEnd(applyArchiveBlock(md.replace(/\r\n/g, "\n")))));
   return redrawCharts(renumberFigures(metaToEnd(upgradeCharts(body)))).trimEnd() + "\n";
 }
 
@@ -458,10 +460,12 @@ export function replaceMany(md: string, edits: { old: string; new: string; all?:
 
 // --------------------------------------------------------- archived links
 
-export const archiveMap = (md: string): Map<string, string> => new Map(readMeta(md, "archive").flatMap((m) => [...parseArchive(m)]));
+/** The archived copies linked in a file: original -> copy. */
+export const archiveMap = (md: string): Map<string, string> => archivedLinks(applyArchiveBlock(md));
 
+/** The file with links to `url` going to its archived copy instead. */
 export function setArchive(md: string, url: string, copy: string): string {
-  return normalise(setMeta(md, "archive", archiveBlock(archiveMap(md).set(url, copy))));
+  return normalise(archiveLinks(applyArchiveBlock(md), url, copy));
 }
 
 // ---------------------------------------------------------------- export
@@ -675,7 +679,6 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
   for (const [key, text] of defs) {
     for (const m of text.matchAll(/<([^>]+)>|(https?:\/\/\S+|10\.\d{4,}\/\S+)/g)) {
       const raw = (m[1] ?? m[2]).replace(/[).,;]+$/, "");
-      if (raw.includes("web.archive.org")) continue;
       const id = sourceIdentity(raw);
       const first = seen.get(id);
       if (first && first !== key) problems.push({ kind: "duplicate citation", detail: `[^${first}] and [^${key}] are the same source (${raw}): cite one key and remove the other entry.` });

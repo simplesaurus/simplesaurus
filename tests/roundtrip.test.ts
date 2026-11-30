@@ -3,7 +3,7 @@
 // the same way. These tests drive the real editor schema + our plugins and
 // check what ends up on disk.
 
-import { metaToEnd, stripMeta } from "../src/format/meta";
+import { metaToEnd } from "../src/format/meta";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -167,25 +167,25 @@ describe("citation styles", () => {
 });
 
 describe("archive links", () => {
-  it("are kept in one hidden block at the end, listed subtly in the editor, and left out of exports", async () => {
+  it("go to the archived copy, in the text and in entries, with nothing hidden", async () => {
     const { setArchive, removeArchive, readArchive } = await import("../src/archive-store");
-    const { view, md } = await editor("See [Valkey](https://valkey.io) docs[^r].\n\n[^r]: Redis Ltd. (2024). https://redis.io");
+    const { view, md } = await editor("See [Valkey](https://valkey.io) docs[^r].\n\n[^r]: Redis Ltd. (2024). <https://redis.io>");
     setArchive(view, "https://valkey.io", "https://web.archive.org/web/20261116044838/https://valkey.io/");
     setArchive(view, "https://redis.io", "https://web.archive.org/web/20261116000000/https://redis.io/");
     const out = metaToEnd(md());
-    expect(out.trimEnd().endsWith(
-      "<!-- simplesaurus:archive\nhttps://valkey.io https://web.archive.org/web/20261116044838/https://valkey.io/\nhttps://redis.io https://web.archive.org/web/20261116000000/https://redis.io/\n-->",
-    )).toBe(true);
-    expect(stripMeta(out)).not.toContain("archive");
-    // Editor: a small icon after the archived link, and a References-style list.
-    expect(view.dom.querySelectorAll(".archived-mark")).toHaveLength(2); // the inline link and the entry's
+    expect(out).toContain("[Valkey](https://web.archive.org/web/20261116044838/https://valkey.io/)");
+    expect(out).toContain("<https://web.archive.org/web/20261116000000/https://redis.io/>");
+    expect(out).not.toContain("simplesaurus:archive");
+    // Editor: a small icon after each archived link, and a References-style list.
+    expect(view.dom.querySelectorAll(".archived-mark")).toHaveLength(2);
     const rows = [...view.dom.querySelectorAll(".archive-row")].map((r) => r.textContent);
     expect(rows[0]).toContain("valkey.io");
     expect(rows[0]).toContain("archived 16 Nov 2026");
-    removeArchive(view, "https://valkey.io");
-    removeArchive(view, "https://redis.io");
+    // Back to the current pages.
+    removeArchive(view, "https://valkey.io/");
+    removeArchive(view, "https://redis.io/");
     expect(readArchive(view.state.doc).pos).toBeNull();
-    expect(md()).not.toContain("simplesaurus:archive");
+    expect(md()).toContain("[Valkey](https://valkey.io/)");
   });
 
   it("tidies up the earlier visible format", async () => {
@@ -200,10 +200,11 @@ describe("archive links", () => {
     const out = md();
     expect(out).not.toContain("## Archived links");
     expect(out).not.toContain("Archived at");
-    expect([...readArchive(view.state.doc).map]).toEqual([
+    expect(out).toContain("[Site](https://web.archive.org/web/20261116/https://site.io/)");
+    expect(new Map(readArchive(view.state.doc).map)).toEqual(new Map([
+      ["https://site.io/", "https://web.archive.org/web/20261116/https://site.io/"],
       ["https://redis.io", "https://web.archive.org/web/20261115/https://redis.io"],
-      ["https://site.io", "https://web.archive.org/web/20261116/https://site.io/"],
-    ]);
+    ]));
   });
 });
 

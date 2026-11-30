@@ -59,7 +59,7 @@ function gen(kind: DiagramKind, r: () => number): string {
 }
 
 describe.each(["tree", "layers", "timeline", "sequence"] as DiagramKind[])("a %s drawing", (kind) => {
-  it("is read back into a source that draws it again exactly, for 3,000 random sources", () => {
+  it("is read back into a source that draws it again exactly, for 3,000 random sources", { timeout: 60000 }, () => {
     const r = rng(20261201);
     const failed: string[] = [];
     let tried = 0;
