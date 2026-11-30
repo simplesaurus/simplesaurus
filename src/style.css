@@ -2213,7 +2213,7 @@ body.has-overlay .trash-bin { display: none; }
    room; never on a phone. Its picture is a canvas; the box over the part on
    screen is an element, so scrolling only moves it. */
 .minimap { position: absolute; z-index: 4; overflow: hidden; cursor: default; touch-action: none; user-select: none; font-family: var(--font-ui);
-  --mm-heading: var(--accent); --mm-title: var(--text); --mm-text: var(--text); --mm-block: var(--muted); --mm-figure: var(--accent);
+  --mm-heading: var(--accent); --mm-title: var(--text); --mm-sheet: var(--page); --mm-text: var(--text); --mm-block: var(--muted); --mm-figure: var(--accent);
   --mm-claim: var(--danger); --mm-note: var(--warning); --mm-suggest: var(--suggest); --mm-find: var(--accent); }
 .minimap canvas { display: block; width: 100%; height: 100%; }
 /* The part on screen: a soft band, a little stronger while it's used. */

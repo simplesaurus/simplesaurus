@@ -78,6 +78,25 @@ const NARROW: Pick<MediaQueryList, "matches" | "addEventListener" | "removeEvent
 
 const current = () => (document.documentElement.dataset.layout ?? "page") as Layout;
 export const isPaged = () => ["a4", "a4-landscape", "a4-book"].includes(current());
+
+/** The sheets of paper on screen, in page order, as rectangles in the
+ *  window (scaled down with the pages when the window is narrow); null in
+ *  a layout without pages. For the minimap. */
+export function pageRects(view: EditorView): DOMRect[] | null {
+  const mode = current();
+  if (!isPaged()) return null;
+  if (mode === "a4-book") {
+    const sheets = view.dom.parentElement?.querySelectorAll<HTMLElement>(".book-sheet");
+    return sheets?.length ? [...sheets].map((s) => s.getBoundingClientRect()) : null;
+  }
+  // Portrait and landscape: the editor is the column of pages, one under
+  // another, a gap apart.
+  const r = view.dom.getBoundingClientRect();
+  const h = pageHeight() * pageZoom;
+  const gap = GAP * pageZoom;
+  const n = pageBreaks(view.state).length + 1;
+  return Array.from({ length: n }, (_, i) => new DOMRect(r.left, r.top + i * (h + gap), r.width, h));
+}
 const pageHeight = () => (current() === "a4-landscape" ? A4_SHORT : A4_LONG);
 const contentHeight = () => pageHeight() - 2 * MARGIN;
 

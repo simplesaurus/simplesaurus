@@ -24,6 +24,7 @@ import { cancelIdle, whenIdle, type Deadline } from "./idle";
 import { findFlags, isChecking } from "./claims-check";
 import { collectItems } from "./review/model";
 import { findMatches, findQueryOf } from "./find-replace";
+import { pageRects } from "./pagination";
 
 // ---------------------------------------------------------------- shapes
 
@@ -178,6 +179,17 @@ interface Placed extends Shape {
   /** Across the text column, 0 to 1. */
   left: number;
   width: number;
+  /** From the left of the pages and across, in pixels (paged layouts). */
+  px: number;
+  pw: number;
+}
+
+/** A sheet of paper, in document pixels from the left of the pages. */
+interface Sheet {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 type Mark = { from: number; to: number; kind: "claim" | "note" | "suggest" | "find" };
@@ -196,6 +208,8 @@ class Minimap {
   private job = 0;
   private frame = 0;
   private placed: Placed[] = [];
+  /** The pages, in a paged layout (null: one long column). */
+  private sheets: Sheet[] | null = null;
   private geom: Geometry = { scale: MAX_SCALE, scrollHeight: 1, clientHeight: 1 };
   private drag: { grab: number; from: number; moved: boolean } | null = null;
   private ro: ResizeObserver;
@@ -273,6 +287,8 @@ class Minimap {
       const cs = getComputedStyle(pm);
       const colLeft = pr.left + parseFloat(cs.paddingLeft);
       const colWidth = Math.max(1, pr.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+      const rects = pageRects(this.view);
+      const pagesLeft = rects?.length ? Math.min(...rects.map((r) => r.left)) : colLeft;
       for (; i < shapes.length; i++) {
         if (i % 32 === 0 && d.timeRemaining() < 2 && i) {
           this.job = idle(slice);
@@ -289,9 +305,12 @@ class Minimap {
           height: r.height,
           left: Math.max(0, Math.min(1, (r.left - colLeft) / colWidth)),
           width: Math.max(0.02, Math.min(1, r.width / colWidth)),
+          px: r.left - pagesLeft,
+          pw: r.width,
         });
       }
       this.placed = placed;
+      this.sheets = rects?.length ? rects.map((r) => ({ left: r.left - pagesLeft, top: r.top + top0, width: r.width, height: r.height })) : null;
       this.paint(state, colWidth, parseFloat(getComputedStyle(pm).lineHeight) || 24, parseFloat(cs.fontSize) || 16);
     };
     slice(deadline);
@@ -304,12 +323,16 @@ class Minimap {
     const host = this.strip.parentElement!;
     const rr = root.getBoundingClientRect();
     const hr = host.getBoundingClientRect();
-    let right = this.view.dom.getBoundingClientRect().right;
+    // The pages' right edge: in book layout the right-hand pages are moved
+    // beside the left ones, outside the editor's own box.
+    const rects = pageRects(this.view);
+    let right = rects?.length ? Math.max(...rects.map((r) => r.right)) : this.view.dom.getBoundingClientRect().right;
     const margin = root.querySelector<HTMLElement>(".review-margin:not(.drawer)");
     if (margin?.querySelector(".rcard")) right = Math.max(right, margin.getBoundingClientRect().right);
     const scrollbar = root.offsetWidth - root.clientWidth;
     // Two pages side by side (book) or a page wider than the window: no room.
-    const sideways = root.scrollWidth > root.clientWidth + 1;
+    // (Not when the pages are scaled down to fit: then nothing scrolls sideways.)
+    const sideways = root.scrollWidth > root.clientWidth + 1 && getComputedStyle(root).overflowX !== "hidden";
     const w = this.phone.matches || sideways ? 0 : stripWidth(rr.right - scrollbar - right);
     this.strip.hidden = !w;
     if (!w) return false;
@@ -325,6 +348,10 @@ class Minimap {
     const H = this.strip.clientHeight;
     if (!W || !H) return;
     const scrollHeight = this.root.scrollHeight;
+    // The whole document fits the strip's height; with pages, the pages
+    // (one, or two side by side in book layout) fill its width.
+    const sheets = this.sheets;
+    const pagesWidth = sheets ? Math.max(...sheets.map((p) => p.left + p.width)) : 0;
     const scale = fit(scrollHeight, H);
     this.geom = { scale, scrollHeight, clientHeight: this.root.clientHeight };
     const dpr = window.devicePixelRatio || 1;
@@ -344,9 +371,16 @@ class Minimap {
       block: colour("--mm-block"),
       figure: colour("--mm-figure"),
       title: colour("--mm-title"),
+      sheet: colour("--mm-sheet"),
     };
     const x0 = 3;
     const textW = W - x0 - LANE - 4;
+    // Paged: across, the pages stretched to the strip; everything where it
+    // is on its page, margins included.
+    const ox = 1;
+    const across = sheets ? (W - LANE - 3) / pagesWidth : 0;
+    const xOf = (b: Placed) => (sheets ? ox + b.px * across : x0 + b.left * textW);
+    const wOf = (b: Placed) => (sheets ? Math.max(1, b.pw * across) : Math.max(2, b.width * textW));
     const line = lineHeight * scale;
     // Characters on a full line of text, for the length of the last one.
     const perLine = Math.max(10, colWidth / (fontSize * 0.5));
@@ -372,7 +406,9 @@ class Minimap {
     // them to read. Chosen first: the lines they'd sit on are left out.
     const titles = new Map<Placed, { text: string; mid: number; size: number }>();
     const font = (b: Placed, size: number) => `${b.level === 1 ? 600 : 500} ${size}px ${css.fontFamily}`;
-    if (settings.minimapTitles && W >= 64) {
+    // Room for a title: the text column, or a page.
+    const titleW = sheets ? Math.min(textW, Math.min(...sheets.map((p) => p.width)) * across * 0.86) : textW;
+    if (settings.minimapTitles && titleW >= 56) {
       let free = 0;
       for (const b of this.placed) {
         if (b.kind !== "heading" || b.level > 2 || !b.label) continue;
@@ -382,8 +418,8 @@ class Minimap {
         if (mid - size / 2 < free) continue;
         ctx.font = font(b, size);
         let text = b.label;
-        if (ctx.measureText(text).width > textW) {
-          while (text.length > 1 && ctx.measureText(`${text}…`).width > textW) text = text.slice(0, -1);
+        if (ctx.measureText(text).width > titleW) {
+          while (text.length > 1 && ctx.measureText(`${text}…`).width > titleW) text = text.slice(0, -1);
           text = `${text.trimEnd()}…`;
         }
         titles.set(b, { text, mid, size });
@@ -392,11 +428,34 @@ class Minimap {
     }
     bands = [...titles.values()].map((t) => [t.mid - t.size / 2 - 2, t.mid + t.size / 2 + 2] as const);
 
+    // The sheets, under everything.
+    if (sheets) {
+      ctx.fillStyle = c.sheet;
+      // A clear gap between sheets, however small the real one is drawn.
+      const gap = 1;
+      for (const p of sheets) {
+        const x = ox + p.left * across;
+        const y = p.top * scale + gap / 2;
+        const w = p.width * across;
+        const h = Math.max(1, p.height * scale - gap);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = c.sheet;
+        ctx.fillRect(x, y, w, h);
+        // Its edge, kept out of titles' rows like everything else.
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = c.block;
+        pill(x, y, w, 1, 0);
+        pill(x, y + h - 1, w, 1, 0);
+        pill(x, y, 1, h, 0);
+        pill(x + w - 1, y, 1, h, 0);
+      }
+    }
+
     for (const b of this.placed) {
       const y = b.top * scale;
       const h = Math.max(1, b.height * scale);
-      const x = x0 + b.left * textW;
-      const w = Math.max(2, b.width * textW);
+      const x = xOf(b);
+      const w = wOf(b);
       ctx.globalAlpha = 1;
       switch (b.kind) {
         case "heading": {
@@ -458,7 +517,7 @@ class Minimap {
     for (const [b, t] of titles) {
       ctx.font = font(b, t.size);
       ctx.globalAlpha = b.level === 1 ? 0.9 : 0.72;
-      ctx.fillText(t.text, x0, t.mid);
+      ctx.fillText(t.text, sheets ? xOf(b) : x0, t.mid);
     }
 
     // Marks, in the lane at the right edge.
