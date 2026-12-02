@@ -32,7 +32,7 @@
 // and are rewritten on every save. A reference to something that is gone
 // reads "Table ?".
 
-import { blocksOf, fnv, tieFigures, type Block, type FigureEntry } from "./figures";
+import { REF_RE as FIGURE_REF, blocksOf, fnv, tieFigures, type Block, type FigureEntry } from "./figures";
 import { mapProse, matchProse } from "./format/prose";
 
 export type Kind = "table" | "equation" | "theorem";
@@ -78,9 +78,12 @@ export const keyOf = (plain: string): string => fnv(plain.normalize("NFC").toLow
 
 /** A paragraph's Markdown as a reader sees it: no comments, citations,
  *  references, link targets or tags. */
-function plain(md: string): string {
+export function plain(md: string): string {
   return md
     .replace(REF_RE, "")
+    .replace(FIGURE_REF, "")
+    // (Inline maths isn't text in the editor, so it doesn't count here.)
+    .replace(/\$(?!\s)[^$\n]*?(?<!\s)\$(?!\d)/g, "")
     .replace(PLACEHOLDER_RE, "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/\[\^[^\]\s]+\]/g, "")
