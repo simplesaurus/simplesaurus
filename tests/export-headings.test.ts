@@ -16,7 +16,7 @@ const MD = normalise(`# Paper
 
 See [[sec:Method]] and [[tbl:tbl-sizes]].
 
-## Method
+## 2 Method
 
 *Table 1.* Sizes.
 

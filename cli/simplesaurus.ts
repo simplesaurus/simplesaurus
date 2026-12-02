@@ -266,6 +266,7 @@ LONG DOCUMENTS
                                          the headings and kept right on save). A
                                          document numbers them while its first
                                          heading below the title starts with 1
+                                         and another heading has a number
   simplesaurus contents <doc> [--depth N] [--remove]
                                          Add a contents list before the first
                                          heading (links to the headings, N levels

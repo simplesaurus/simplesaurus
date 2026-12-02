@@ -3,8 +3,10 @@
 //
 // Nothing is stored. A document numbers its headings when the first one
 // below its title starts with the number 1 ("## 1 Introduction", or
-// "## 1. Introduction"): then every heading below the title has its number
-// written into it, by its level (1, 1.1, 1.2, 2), and kept right on save.
+// "## 1. Introduction") and another has a number too: then every heading
+// below the title has its number written into it, by its level (1, 1.1,
+// 1.2, 2), and kept right on save. One numbered heading alone is only a
+// suggestion: the editor underlines it and offers to number the rest.
 // The title is never numbered: it names the file.
 //
 // A reference to a section is an ordinary link to its heading, as GitHub
@@ -72,9 +74,12 @@ export function slugs(texts: string[]): string[] {
 export const isNumbered = (firstBelowTitle: string | undefined): boolean => !!firstBelowTitle && numberOf(firstBelowTitle) === "1";
 
 /** Which heading says so, among those below the title (-1: none does):
- *  the first. (Not the second: plenty of documents have a preface with no
- *  number before "1. Overview", and number nothing themselves.) */
-export const saysNumbered = (texts: string[]): number => (isNumbered(texts[0]) ? 0 : -1);
+ *  the first, when it starts with 1 and another heading has a number too.
+ *  One numbered heading alone ("1 thing I learned") numbers nothing: the
+ *  editor offers to number the rest (headings-plugin.ts). (And not the
+ *  second: plenty of documents have a preface with no number before
+ *  "1. Overview".) */
+export const saysNumbered = (texts: string[]): number => (isNumbered(texts[0]) && texts.slice(1).some((t) => numberOf(t) !== null) ? 0 : -1);
 
 /** A heading was just put above the first of a numbered document: the
  *  first has no number and the second is still 1. The editor, which knows
@@ -104,10 +109,10 @@ export function outline(headings: { level: number; text: string }[], title: bool
   // (The heading over a contents list, `unnumbered`, has no number and
   // isn't the one asked whether the document numbers its headings.)
   const body = headings.slice(title ? 1 : 0).filter((_, i) => i + (title ? 1 : 0) !== unnumbered);
-  const says = saysNumbered(body.slice(0, 2).map((h) => h.text));
+  const says = saysNumbered(body.map((h) => h.text));
   // (A heading that was numbered 1 before a contents list went under it
   // still says so: its number goes, the others' stay.)
-  const own = says < 0 && isNumbered(headings[unnumbered]?.text);
+  const own = says < 0 && isNumbered(headings[unnumbered]?.text) && body.some((h) => numberOf(h.text) !== null);
   const was = says >= 0 || own;
   const numbered = on ?? was;
   const dot = was ? (NUMBER.exec(own ? headings[unnumbered].text : body[says].text)?.[2] ?? "") : "";
@@ -124,7 +129,7 @@ export function outline(headings: { level: number; text: string }[], title: bool
     const words = bare(h.text);
     if (!numbered) {
       numbers.push(null);
-      texts.push(was ? words : h.text);
+      texts.push(was || on === false ? words : h.text);
       continue;
     }
     const depth = h.level - top;

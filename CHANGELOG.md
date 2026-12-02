@@ -8,7 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
-- Numbered headings: **⋮ → Number headings** writes 1, 1.1, 2 into the headings and keeps them right as sections are added and moved. Nothing is stored: a document numbers its headings while the first one below its title starts with 1.
+- Numbered headings: **⋮ → Number headings** writes 1, 1.1, 2 into the headings and keeps them right as sections are added and moved. Type a number on a heading yourself and it is underlined: click it to number the rest. Nothing is stored: a document numbers its headings while the first one below its title starts with 1 and another has a number.
 - Links to a heading keep working when its number changes, from other documents too, and in an exported web page or PDF a section reference and the contents list go to their headings.
 - A contents list: **⋮ → Insert contents list** adds a list of links to the headings, rebuilt as they change. A heading that reads **Contents** is underlined: click it to add the list under it.
 - Tables, equations and theorems can be numbered and referred to, as figures are: **Table with a caption**, **Numbered equation**, **Theorem**, **Lemma**, **Definition** and the rest, and **Proof**, in the `/` menu's Numbered group. Type `[^` to refer to one, or to a section: "Table 2", "Equation 1", "Section 2.1" stay right as things move. The file stays plain Markdown.

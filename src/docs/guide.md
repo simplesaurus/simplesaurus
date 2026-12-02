@@ -242,7 +242,9 @@ Maths is written in TeX between dollar signs, as in Obsidian and Pandoc, and dra
 
 **⋮ → Number headings** writes a number into every heading below the title, by its level: 1, 1.1, 1.2, 2. They stay right as you add, move and delete sections. **Remove heading numbers** takes them out again.
 
-Nothing about this is stored. A document numbers its headings while the first heading below its title starts with 1 (`## 1 Introduction` or `## 1. Introduction`), so typing `1 ` at the start of that heading turns it on, and deleting it turns it off. The numbers are part of the headings' text, so every other Markdown reader shows them.
+If you type a number at the start of a heading yourself, nothing else changes: the number is underlined, and clicking it offers **Number all headings**. While headings are numbered, a number you delete by hand is written back; take them out with **Remove heading numbers**.
+
+Nothing about this is stored. A document numbers its headings while the first heading below its title starts with 1 (`## 1 Introduction` or `## 1. Introduction`) and another heading has a number too. The numbers are part of the headings' text, so every other Markdown reader shows them.
 
 To refer to a section, type `[^` and some of its heading's words, and choose it: the text reads **Section 2.1** in a numbered document and the heading's words in one that isn't, and follows the heading when its number changes. It is an ordinary link to the heading, as GitHub names it. Other links to a heading follow it too, in the same document and in the others in your library (`Paper.md#2-method`).
 

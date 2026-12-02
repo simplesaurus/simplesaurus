@@ -13,7 +13,7 @@ import { metaHide } from "../src/meta-blocks";
 import { obsidianStringify } from "../src/obsidian";
 import { forEditor, metaToEnd } from "../src/format/meta";
 import { renumberHeadings } from "../src/headings";
-import { headingsNumbered, addContentsUnder, contentsPrompts, headingsPlugin, insertContents, sectionsOf, setHeadingNumbers } from "../src/headings-plugin";
+import { headingsNumbered, addContentsUnder, contentsPrompts, headingsPlugin, insertContents, numberPrompt, sectionsOf, setHeadingNumbers } from "../src/headings-plugin";
 
 async function app(fileText: string) {
   const root = document.createElement("div");
@@ -64,13 +64,34 @@ describe("numbered headings in the editor", () => {
     expect(file()).toBe(DOC);
   });
 
-  it("typing a number on the first heading numbers them all; a new section renumbers", async () => {
+  it("a number typed on a heading is only a suggestion: underlined, and accepting numbers them all", async () => {
+    const { view, root, file } = await app(DOC);
+    let pos = 0;
+    view.state.doc.forEach((n, p) => { if (n.textContent === "Introduction") pos = p; });
+    view.dispatch(view.state.tr.insertText("1 ", pos + 1));
+    expect(file()).toBe(DOC.replace("## Introduction", "## 1 Introduction"));
+    expect(headingsNumbered(view.state.doc)).toBe(false);
+    const p = numberPrompt(view.state.doc)!;
+    expect(view.state.doc.textBetween(p.from, p.to)).toBe("1");
+    expect(p.many).toBe(false);
+    expect(root.querySelectorAll("h2 .typed-fence")).toHaveLength(1);
+    setHeadingNumbers(view, true);
+    expect(file()).toBe(renumberHeadings(DOC, true));
+    expect(numberPrompt(view.state.doc)).toBeNull();
+    expect(root.querySelectorAll(".typed-fence")).toHaveLength(0);
+    // Numbered, a number deleted by hand is written back.
+    view.state.doc.forEach((n, q) => { if (n.textContent === "2 Method") pos = q; });
+    view.dispatch(view.state.tr.delete(pos + 1, pos + 3));
+    expect(file()).toBe(renumberHeadings(DOC, true));
+  });
+
+  it("numbered, a new section renumbers; one added above the first joins in", async () => {
     const { view, file } = await app(DOC);
     const first = view.state.doc.child(1);
     expect(first.textContent).toBe("Introduction");
     let pos = 0;
     view.state.doc.forEach((n, p) => { if (n === first) pos = p; });
-    view.dispatch(view.state.tr.insertText("1 ", pos + 1));
+    setHeadingNumbers(view, true);
     expect(file()).toContain("### 1.1 Goals");
     expect(file()).toContain("## 2 Method");
     // A heading added above the first joins the numbering.

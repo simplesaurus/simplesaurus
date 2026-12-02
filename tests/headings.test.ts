@@ -79,11 +79,16 @@ describe("numbered headings", () => {
     expect(renumberHeadings(md)).toBe(md);
   });
   it("headings in code are not headings", () => {
-    const md = "# T\n\n## 1 A\n\n```md\n## Not one\n```\n\n## B\n";
+    const md = "# T\n\n## 1 A\n\n```md\n## Not one\n```\n\n## 7 B\n";
     expect(headingsIn(renumberHeadings(md)).map((h) => h.text)).toEqual(["T", "1 A", "2 B"]);
   });
   it("with no title, every heading is numbered", () => {
-    expect(headingsIn(renumberHeadings("## 1 A\n\n## B\n")).map((h) => h.text)).toEqual(["1 A", "2 B"]);
+    expect(headingsIn(renumberHeadings("## 1 A\n\n## B\n\n## 5 C\n")).map((h) => h.text)).toEqual(["1 A", "2 B", "3 C"]);
+  });
+  it("one numbered heading alone numbers nothing", () => {
+    const md = "# T\n\n## 1 thing I learned\n\n## Another\n\n### More\n";
+    expect(renumberHeadings(md)).toBe(md);
+    expect(headingsIn(renumberHeadings(md, true)).map((h) => h.text)).toEqual(["T", "1 thing I learned", "2 Another", "2.1 More"]);
   });
 });
 
@@ -98,7 +103,7 @@ describe("a contents list", () => {
 
 ## 1 Intro
 
-### Goals
+### 1.1 Goals
 
 #### Deep
 
@@ -130,8 +135,8 @@ describe("check", () => {
 
 describe("the outline of headings from the editor", () => {
   it("is the same rule", () => {
-    const o = outline([{ level: 1, text: "T" }, { level: 2, text: "1 A" }, { level: 3, text: "B" }], true);
-    expect(o.texts).toEqual(["T", "1 A", "1.1 B"]);
-    expect(o.slugs).toEqual(["t", "1-a", "11-b"]);
+    const o = outline([{ level: 1, text: "T" }, { level: 2, text: "1 A" }, { level: 3, text: "B" }, { level: 2, text: "9 C" }], true);
+    expect(o.texts).toEqual(["T", "1 A", "1.1 B", "2 C"]);
+    expect(o.slugs).toEqual(["t", "1-a", "11-b", "2-c"]);
   });
 });

@@ -10,7 +10,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { CONTENTS_MARK, CONTENTS_RE, bare, outline, pushedDown, sectionText, slugs, type Outline } from "./headings";
+import { CONTENTS_MARK, CONTENTS_RE, bare, isNumbered, numberOf, outline, pushedDown, sectionText, slugs, type Outline } from "./headings";
 import { showMenu } from "./ui";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
@@ -186,6 +186,20 @@ export function contentsPrompts(doc: PMNode): { from: number; to: number; after:
     .map((h) => ({ from: h.pos + 1, to: h.pos + h.node.nodeSize - 1, after: h.pos + h.node.nodeSize }));
 }
 
+/** A heading with a number, in a document that doesn't number its
+ *  headings: the first such is offered the rest (underlined). `many`:
+ *  other headings have numbers too (typed by hand, or left behind). */
+export function numberPrompt(doc: PMNode): { from: number; to: number; many: boolean } | null {
+  const s = scan(doc);
+  if (s.o.numbers.some(Boolean)) return null;
+  const body = s.hs.filter((_, i) => !(s.title && i === 0) && i !== s.own);
+  const numbered = body.filter((h) => numberOf(h.text) !== null && h.node.firstChild?.isText);
+  const h = numbered[0];
+  if (!h) return null;
+  const n = numberOf(h.text)!;
+  return { from: h.pos + 1, to: h.pos + 1 + n.length + (h.text[n.length] === "." ? 1 : 0), many: numbered.length > 1 };
+}
+
 /** The contents list under the heading that ends at `after`. */
 export function addContentsUnder(view: EditorView, after: number) {
   const { schema } = view.state;
@@ -205,7 +219,10 @@ export const headingsPlugin = $prose(
         // the numbering (by the file's rule alone it would end it).
         const s = scan(state.doc);
         const body = s.hs.filter((_, i) => !(s.title && i === 0) && i !== s.own).map((h) => h.text);
-        const tr = inStep(state, headingsNumbered(old) && pushedDown(body) ? true : undefined);
+        // So does one added anywhere else, and a number deleted by hand is
+        // written back: while numbered, the numbers are the app's. They
+        // go by the menu (Remove heading numbers).
+        const tr = inStep(state, headingsNumbered(old) && (isNumbered(body[0]) || pushedDown(body)) ? true : undefined);
         return tr ? markInternal(tr).setMeta("addToHistory", false) : null;
       },
       props: {
@@ -217,6 +234,8 @@ export const headingsPlugin = $prose(
             const all = m
               ? [Decoration.node(m.pos, m.pos + m.size, { class: "simplesaurus-meta" })]
               : contentsPrompts(state.doc).map((p) => Decoration.inline(p.from, p.to, { class: "typed-fence", title: "Click to add a contents list under this heading: links to the headings, kept in step" }));
+            const n = numberPrompt(state.doc);
+            if (n) all.push(Decoration.inline(n.from, n.to, { class: "typed-fence", title: "Click to number every heading: 1, 1.1, 2, kept right as sections are added and moved" }));
             set = all.length ? DecorationSet.create(state.doc, all) : null;
             decos.set(state.doc, set);
           }
@@ -224,6 +243,14 @@ export const headingsPlugin = $prose(
         },
         handleClick(view, pos, event) {
           if (!view.editable || !(event.target as Element | null)?.closest?.(".typed-fence")) return false;
+          const n = numberPrompt(view.state.doc);
+          if (n && pos >= n.from && pos <= n.to) {
+            showMenu({ x: event.clientX, y: event.clientY }, [
+              { label: "Number all headings", hint: "1, 1.1, 2: kept in step", run: () => (setHeadingNumbers(view, true), view.focus()) },
+              ...(n.many ? [{ label: "Remove heading numbers", run: () => (setHeadingNumbers(view, false), view.focus()) }] : []),
+            ]);
+            return true;
+          }
           const p = contentsPrompts(view.state.doc).find((x) => pos >= x.from && pos <= x.to);
           if (!p) return false;
           showMenu({ x: event.clientX, y: event.clientY }, [

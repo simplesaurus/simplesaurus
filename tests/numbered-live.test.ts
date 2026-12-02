@@ -46,7 +46,7 @@ const DOC = normalise(`# Paper
 
 See [[sec:Method]], [[tbl:tbl-sizes]], [[eq:eq-equation]] and [[thm:thm-bound]].
 
-## Method
+## 2 Method
 
 *Table 1.* Sizes.
 
