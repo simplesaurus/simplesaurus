@@ -15,6 +15,7 @@
 //   k3j9a 1x0p2
 //   -->
 //   <!-- simplesaurus:layout a4 -->                 the page layout
+//   <!-- simplesaurus:sync off -->                  kept on this computer: left out of sync (kept.rs)
 //   <!-- simplesaurus:figure fig-x 3f9a1c07 diagram -->  a figure's details (figures.ts)
 //   <!-- simplesaurus:ai                            Claude sessions that worked on it (ai-use.ts)
 //   5fa0040a-… words=812 reviews=0 first=2026-11-30 last=2026-11-30
@@ -37,7 +38,7 @@ import { redrawCharts, upgradeCharts } from "../diagrams/chart-file";
 import { reviewIn } from "../review/file-form";
 import { applyArchiveBlock } from "./archive";
 
-export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "ai"] as const;
+export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "ai", "sync"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
 
 export interface Meta {
@@ -73,6 +74,14 @@ export function writeMeta(kind: MetaKind, head = "", body = ""): string {
   const b = escape(body.trimEnd());
   return b ? `${first}\n${b}\n-->` : `${first} -->`;
 }
+
+/** The block that keeps a document on this computer, out of sync: the app's
+ *  Rust side reads it (src-tauri/src/kept.rs), in exactly this spelling. */
+export const SYNC_OFF = "<!-- simplesaurus:sync off -->";
+/** Is the document kept on this computer? */
+export const keptHere = (md: string): boolean => readMeta(md, "sync").some((m) => m.head === "off");
+/** The document kept on this computer, or synced again. */
+export const keepHere = (md: string, on: boolean): string => setMeta(md, "sync", on ? SYNC_OFF : null);
 
 /** Every block of `kind` in a file, in order. */
 export function readMeta(md: string, kind: MetaKind): Meta[] {

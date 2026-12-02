@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Keep on this computer: a document (its ⋮ menu on the home page) or a folder (its tab's ⋯ menu) can be left out of sync, so it is never sent to the remote. Its images and attachments stay with it, it keeps its version history here, and a sync never writes over it. A new title, a move or a rename doesn't put it back into sync. Something already synced leaves the remote's newest version; earlier versions there still hold it. `simplesaurus sync <doc> off` does the same from the command line.
 - Archive all sources, in the citations list: saves a public copy of every web source on the Internet Archive after you confirm the list once. Sources that don't look public are left out and named. Archived sources show the date of their copy.
 - The citations list and version history can be made wider or narrower by dragging their left edge, as an open source can. The width is remembered.
 - A folder tab's ⋯ opens its menu (rename, delete). Pressing it chose the tab again instead, so nothing happened.

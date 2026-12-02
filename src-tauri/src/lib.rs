@@ -11,6 +11,7 @@ mod links;
 mod share;
 mod trash;
 mod history;
+mod kept;
 mod merge;
 mod conflicts;
 mod code_cite;
@@ -551,6 +552,8 @@ pub fn run() {
             library::read_doc,
             library::create_doc,
             library::list_folders,
+            library::keep_here,
+            library::kept_folders,
             library::create_folder,
             library::move_doc,
             library::rename_folder,

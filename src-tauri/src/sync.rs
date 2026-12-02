@@ -14,6 +14,9 @@
 //!   version, and the other's is saved beside it as a copy. A file deleted
 //!   on one side but edited on the other is kept.
 //!
+//! What is kept on this computer (kept.rs) isn't in the history, so it is
+//! never pushed, and a sync never writes over or deletes it.
+//!
 //! Fetching and pushing use the computer's own `git` command, so the
 //! sign-in people already have for their remote (SSH keys, `gh auth
 //! login`, a credential helper) just works. Everything else is done here.
@@ -299,6 +302,10 @@ pub fn sync_member(h: &Hist, author: &str, key: Option<&str>, me: &Member) -> Re
 fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &dyn Fn()) -> Result<Outcome, String> {
     let earlier = me.earlier;
     let root = h.work.as_path();
+    // What is kept on this computer is never the remote's to write or
+    // delete, whatever the remote holds at its path (kept.rs).
+    let kept = (h.side == history::Side::Synced).then(|| crate::kept::Kept::of(&h.root));
+    let kept_here = |path: &str| kept.as_ref().is_some_and(|k| k.has(path));
     let push = || git(h, key, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")]);
     history::commit_at(h, author)?;
     let repo = history::open_at(h)?;
@@ -325,7 +332,7 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &
             let mut changed = Vec::new();
             for path in files(&theirs) {
                 let file = root.join(&path);
-                if !safe_path(&path) || file.exists() {
+                if !safe_path(&path) || file.exists() || kept_here(&path) {
                     continue;
                 }
                 if let Some(dir) = file.parent() {
@@ -368,7 +375,7 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &
     let all: BTreeSet<String> = files(&ours).union(&files(&theirs)).cloned().collect();
     for path in &all {
         // A path that would lead out of the folder is never written.
-        if !safe_path(path) {
+        if !safe_path(path) || kept_here(path) {
             continue;
         }
         let o = blob(&repo, &ours, path);
@@ -474,9 +481,8 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &
         index.write().map_err(|e| e.to_string())?;
         return Ok(Outcome { result: "pulled".into(), changed, with_suggestions, kept_here: false });
     }
-    index.add_all(["*"].iter(), git2::IndexAddOption::DEFAULT, None).map_err(|e| e.to_string())?;
-    index.update_all(["*"].iter(), None).map_err(|e| e.to_string())?;
-    index.write().map_err(|e| e.to_string())?;
+    drop(index);
+    let mut index = history::stage(h, &repo)?;
     let tree = repo.find_tree(index.write_tree().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let name = if author.trim().is_empty() { "Simplesaurus" } else { author.trim() };
     let sig = Signature::now(name, "simplesaurus@localhost").map_err(|e| e.to_string())?;
@@ -1100,6 +1106,55 @@ Filled in by mistake.
         assert_eq!(sync(&a, "A", Some(&key)).unwrap().result, "pulled");
         assert_eq!(fs::read_to_string(a.join("trip.md")).unwrap(), "# Trip\n\nFriday, early.\n");
         for d in [a, b] {
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn what_is_kept_on_this_computer_never_reaches_the_remote_and_is_never_written_over() {
+        let (remote, a, b) = computers("kept");
+        let on_remote = || {
+            let out = Command::new("git").arg("--git-dir").arg(&remote).args(["ls-tree", "-r", "--name-only", "main"]).output().unwrap();
+            String::from_utf8(out.stdout).unwrap().lines().map(str::to_owned).collect::<Vec<_>>()
+        };
+        // Kept from the start: a folder (with its picture), and a document
+        // with the picture it shows.
+        put(&a, "open.md", b"# Open\n");
+        put(&a, "secret.md", b"# Secret\n\nA's text.\n");
+        put(&a, "Private/a.md", b"# A\n");
+        put(&a, "Private/images/x.png", PNG);
+        put(&a, "diary.md", b"# Diary\n\n![me](images/me.png)\n\n<!-- simplesaurus:sync off -->\n");
+        put(&a, "images/me.png", PNG);
+        crate::kept::set_folder(&a, "Private", true).unwrap();
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(on_remote(), ["open.md", "secret.md"]);
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        assert!(b.join("secret.md").exists() && !b.join("diary.md").exists() && !b.join("Private").exists());
+
+        // Kept after it was synced: gone from the remote's newest version,
+        // still here.
+        crate::kept::set_doc(&a, "secret.md", true).unwrap();
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(on_remote(), ["open.md"]);
+        let mine = fs::read_to_string(a.join("secret.md")).unwrap();
+        assert!(mine.contains("A's text."));
+
+        // The other computer had edited it meanwhile, so its copy comes
+        // back to the remote. This computer's is left exactly as it is,
+        // and goes from the remote again at the next sync.
+        put(&b, "secret.md", b"# Secret\n\nB's text.\n");
+        put(&b, "Private/a.md", b"# B's own A\n");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "merged");
+        assert_eq!(on_remote(), ["Private/a.md", "open.md", "secret.md"]);
+        let back = sync(&a, "A", None).unwrap();
+        assert_eq!((back.result.as_str(), back.changed.len()), ("pulled", 0), "{back:?}");
+        assert_eq!(fs::read_to_string(a.join("secret.md")).unwrap(), mine);
+        assert_eq!(fs::read_to_string(a.join("Private/a.md")).unwrap(), "# A\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(on_remote(), ["open.md"]);
+        assert_eq!(fs::read_to_string(a.join("secret.md")).unwrap(), mine);
+        assert!(a.join("diary.md").exists() && a.join("images/me.png").exists() && a.join("Private/images/x.png").exists());
+        for d in [remote, a, b] {
             fs::remove_dir_all(d).unwrap();
         }
     }

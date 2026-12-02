@@ -13,7 +13,7 @@ import { applyArchiveBlock, archiveLinks, archivedLinks } from "../src/format/ar
 import { chartBlock, chartsIn, lineTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { forTarget, type Compat } from "../src/format/targets";
 import { guideProblems } from "./guide-check";
-import { cleanMarkdown, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
+import { cleanMarkdown, keepHere, keptHere, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
@@ -104,8 +104,10 @@ export function appendBlock(md: string, block: string): string {
 }
 
 /** New text for a whole document keeps the old one's front matter
- *  (Obsidian's Properties) at the top, unless it brings its own. */
+ *  (Obsidian's Properties) at the top, unless it brings its own. A document
+ *  kept on this computer stays so: new text can't put it back into sync. */
 export function keepFrontMatter(old: string, next: string): string {
+  if (keptHere(old) && !keptHere(next)) next = keepHere(next, true);
   const { front, body } = splitFrontMatter(old);
   if (!front || splitFrontMatter(next).front) return next;
   return `${front}${/^\n*/.exec(body)![0] || "\n"}${next.replace(/^\s*\n/, "")}`;
