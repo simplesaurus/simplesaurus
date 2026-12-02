@@ -39,6 +39,8 @@
 // change under its caption or disappear). Numbers follow the order of the
 // captions and are rewritten whenever the document is saved.
 
+import { mapProse, matchProse } from "./format/prose";
+
 export interface FigureMeta {
   id: string;
   /** Footnote key of the source's bibliography entry. */
@@ -439,8 +441,8 @@ export function entryTitle(md: string, key: string): string | null {
  *  a figure that doesn't exist (or whose caption isn't tied) reads "Figure ?". */
 export function renumberFigures(md: string): string {
   const num = new Map(figuresIn(md).map((f) => [f.id, f.number]));
-  let out = md.replace(PLACEHOLDER_RE, (_, id: string) => figureRef(num.get(id) ?? "?", id));
-  out = out.replace(REF_RE, (...m: string[]) => figureRef(num.get(refId(m)) ?? "?", refId(m)));
+  // (Not in code: an example of a reference stays as it was typed.)
+  let out = mapProse(md, (t) => t.replace(PLACEHOLDER_RE, (_, id: string) => figureRef(num.get(id) ?? "?", id)).replace(REF_RE, (...m: string[]) => figureRef(num.get(refId(m)) ?? "?", refId(m))));
   for (const f of [...figuresIn(out)].reverse()) {
     const at = f.caption.at;
     out = out.slice(0, at) + out.slice(at).replace(LABEL_MD, (_m, d: string) => `${d}Figure ${f.number}.${d}`);
@@ -450,10 +452,7 @@ export function renumberFigures(md: string): string {
 
 /** For export: Simplesaurus's figure metadata out, the visible text kept. */
 export function stripFigures(md: string): string {
-  return md
-    .replace(ENTRY_LINES, "")
-    .replace(REF_RE, (...m: string[]) => `Figure ${m[1] ?? m[3]}`)
-    .replace(/\n{3,}/g, "\n\n");
+  return mapProse(md.replace(ENTRY_LINES, ""), (t) => t.replace(REF_RE, (...m: string[]) => `Figure ${m[1] ?? m[3]}`)).replace(/\n{3,}/g, "\n\n");
 }
 
 /** Problems for `check`: references to missing figures; figures whose
@@ -464,8 +463,8 @@ export function figureProblems(md: string): string[] {
   const ids = new Set(figures.map((f) => f.id));
   const all = new Set([...ids, ...orphans.map((o) => o.id)]);
   const out: string[] = [];
-  for (const m of md.matchAll(REF_RE)) if (!all.has(refId(m))) out.push(`A reference to figure “${refId(m)}” points at no figure (it reads “Figure ?”).`);
-  for (const m of md.matchAll(PLACEHOLDER_RE)) if (!all.has(m[1])) out.push(`[[fig:${m[1]}]] points at no figure.`);
+  for (const m of matchProse(md, REF_RE)) if (!all.has(refId(m))) out.push(`A reference to figure “${refId(m)}” points at no figure (it reads “Figure ?”).`);
+  for (const m of matchProse(md, PLACEHOLDER_RE)) if (!all.has(m[1])) out.push(`[[fig:${m[1]}]] points at no figure.`);
   for (const o of orphans)
     out.push(
       `Figure “${o.id}” has lost its caption (it was changed or moved outside Simplesaurus, or deleted), so it has no number. If its caption is still there, tie it again: simplesaurus figure tie <doc> ${o.id} --caption "words from the caption"; if the figure is gone, remove the line <!-- simplesaurus:figure ${o.id} … --> at the end of the file.`,
@@ -506,7 +505,7 @@ export function pandocFigures(md: string): string {
     out = out.slice(0, from) + block + out.slice(c.end);
   }
   const ref = (id: string, whole: string) => (ids.has(id) ? `@${label(id)}` : whole);
-  return out.replace(REF_RE, (...m: string[]) => ref(refId(m), m[0])).replace(PLACEHOLDER_RE, (m, id: string) => ref(id, m));
+  return mapProse(out, (t) => t.replace(REF_RE, (...m: string[]) => ref(refId(m), m[0])).replace(PLACEHOLDER_RE, (m, id: string) => ref(id, m)));
 }
 
 /** The Internet Archive's raw copy of a capture: "/web/<ts>/" -> "/web/<ts>id_/". */
