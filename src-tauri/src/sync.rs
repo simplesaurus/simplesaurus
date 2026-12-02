@@ -128,6 +128,9 @@ fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
 
 /// Point the library's history at `url` (empty: stop syncing).
 pub fn set_remote(root: &Path, url: &str) -> Result<(), String> {
+    if let Some(what) = crate::places::holder(root, url, None) {
+        return Err(format!("{what} already syncs with that address, and the library can't share it. Give the library a location of its own."));
+    }
     set_remote_at(&Hist::library(root), url)
 }
 
@@ -284,6 +287,32 @@ pub struct Member<'a> {
 /// One computer of several, with nothing open live.
 const ANY: Member = Member { may_push: true, earlier: &|_, _| false };
 
+/// Why a folder with documents can't start syncing with a location whose
+/// history isn't its own: merging the two would copy everything there into
+/// the folder, and send the folder's documents to whoever else uses the
+/// location. Nothing to say when the location holds the same documents
+/// (the folder was copied from another computer), which merge cleanly.
+fn strangers(h: &Hist, ours: &Tree, remote: &git2::Commit) -> Option<String> {
+    let theirs = remote.tree().ok()?;
+    let there = files(&theirs);
+    let id = |tree: &Tree, path: &str| tree.get_path(Path::new(path)).ok().map(|e| e.id());
+    if there.is_empty() || files(ours).iter().all(|p| id(ours, p) == id(&theirs, p)) {
+        return None;
+    }
+    let mut names: Vec<String> = theirs.iter().filter_map(|e| e.name().ok().map(str::to_owned)).filter(|n| !n.starts_with('.')).take(4).collect();
+    if theirs.len() > names.len() {
+        names.push("…".into());
+    }
+    let holds = format!("{} files: {}", there.len(), names.join(", "));
+    let folder = h.prefix.trim_end_matches('/');
+    let library = Repository::open_bare(Hist::library(&h.root).git_dir).is_ok_and(|r| r.find_commit(remote.id()).is_ok());
+    Some(if library {
+        format!("That location holds the whole library's history ({holds}), so “{folder}” can't sync with it too. Nothing was merged. Give the folder an empty location of its own.")
+    } else {
+        format!("That location already holds documents that didn't come from “{folder}” ({holds}). Nothing was merged. To bring them in, give the address to a new, empty folder; to sync “{folder}”, give it an empty location.")
+    })
+}
+
 /// Sync a history now. Unreachable remote: committed here, "offline".
 pub fn sync_at(h: &Hist, author: &str, key: Option<&str>) -> Result<Outcome, String> {
     sync_member(h, author, key, &ANY)
@@ -365,6 +394,11 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &
     }
     let ours = local.tree().map_err(|e| e.to_string())?;
     let theirs = remote.tree().map_err(|e| e.to_string())?;
+    if base.is_none() && !h.prefix.is_empty() && h.side == history::Side::Synced {
+        if let Some(why) = strangers(h, &ours, &remote) {
+            return Err(why);
+        }
+    }
     let base_tree = match base {
         Some(b) => Some(repo.find_commit(b).and_then(|c| c.tree()).map_err(|e| e.to_string())?),
         None => None,
@@ -1181,6 +1215,40 @@ Filled in by mistake.
         assert_eq!(fs::read_to_string(a.join("Work/plan.md")).unwrap(), "# Plan\n\nB's plan.\n");
         assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
         assert_eq!(on(&remote), ["notes.md"]);
+
+        // A folder that already has documents doesn't take in a location
+        // holding others: not the library's old one, though the library
+        // has let go of it, nor anyone else's.
+        put(&a, "Side/own.md", b"# Own\n");
+        set_remote(&a, "").unwrap();
+        crate::places::set(&a, "Side", &remote.to_string_lossy()).unwrap();
+        let side = Hist::place(&a, &crate::places::at(&a, "Side").unwrap());
+        let no = sync_at(&side, "A", None).unwrap_err();
+        assert!(no.contains("whole library's history") && no.contains("notes.md"), "{no}");
+        assert!(crate::places::set(&a, "Side", &work_url).is_err(), "Work has it");
+        let other = dir("places-other");
+        assert!(Command::new("git").args(["init", "--bare", "-q", "-b", "main"]).arg(&other).status().unwrap().success());
+        assert!(Command::new("git").arg("--git-dir").arg(&work).args(["push", "-q"]).arg(&other).arg("main").status().unwrap().success());
+        crate::places::set(&a, "Side", &other.to_string_lossy()).unwrap();
+        let no = sync_at(&side, "A", None).unwrap_err();
+        assert!(no.contains("didn't come from “Side”"), "{no}");
+        assert_eq!(fs::read_dir(a.join("Side")).unwrap().count(), 2, "own.md and the mark");
+        assert_eq!(on(&remote), ["notes.md"]);
+        assert_eq!(on(&other), ["2026/q1.md", "new.md", "plan.md"]);
+        fs::remove_dir_all(other).unwrap();
+        crate::places::remove(&a, "Side").unwrap();
+        fs::remove_dir_all(a.join("Side")).unwrap();
+        set_remote(&a, &remote.to_string_lossy()).unwrap();
+        // A copy of the folder from another computer is the same documents:
+        // it joins the location.
+        put(&b, "Copy/plan.md", b"# Plan\n\nB's plan.\n");
+        crate::places::set(&b, "Copy", "/tmp/elsewhere.git").unwrap();
+        assert!(crate::places::set(&b, "Copy", &work_url).is_err(), "Job has it");
+        crate::places::remove(&b, "Job").unwrap();
+        crate::places::set(&b, "Copy", &work_url).unwrap();
+        let copy = sync_at(&Hist::place(&b, &crate::places::at(&b, "Copy").unwrap()), "B", None).unwrap();
+        assert_eq!(copy.result, "merged", "{copy:?}");
+        assert!(b.join("Copy/new.md").exists());
 
         // No location of its own any more: it syncs with the library again.
         crate::places::remove(&a, "Work").unwrap();
