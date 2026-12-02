@@ -4,7 +4,7 @@ import { el } from "./ui";
 // Folders on the home page, as tabs along the top of the document list, the
 // way tabs stick up from folders in a filing cabinet:
 //
-//   | All files | 2026 | Work |        ← the library's top-level folders
+//   | All files | New | 2026 | Work | Other files |   ← the library's top-level folders
 //   | All of 2026 | Jan | Feb | + |    ← shown once 2026 is chosen
 //
 // Each row starts with an "All" tab: every document in that folder and the
@@ -32,8 +32,19 @@ export function setCurrentFolder(folder: string) {
  *  Not a folder on disk: they sit at the top of the library. */
 export const NEW = ":new";
 
+/** The "Other files" tab: Markdown files outside the library that were
+ *  opened with Simplesaurus (a double click, Open with), where they are.
+ *  Not a folder either: the list is kept on this computer (outside.rs). */
+export const OTHER = ":other";
+
+/** Is this document a file outside the library? Its id is then its full
+ *  path ("/home/ann/notes.md", "C:\\Users\\ann\\notes.md"); a library
+ *  document's id is relative to the library. */
+export const isOutside = (id: string) => id.startsWith("/") || id.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(id);
+
 /** Is document `id` in `folder` (or a folder inside it)? */
-export const inFolder = (id: string, folder: string) => (folder === NEW ? !id.includes("/") : !folder || id.startsWith(`${folder}/`));
+export const inFolder = (id: string, folder: string) =>
+  folder === OTHER ? isOutside(id) : isOutside(id) ? false : folder === NEW ? !id.includes("/") : !folder || id.startsWith(`${folder}/`);
 
 /** The folders directly inside `parent` ("" = the library). */
 export function childrenOf(folders: string[], parent: string): string[] {
@@ -68,7 +79,8 @@ export function folderTabs(opts: {
   box.setAttribute("aria-label", "Folders");
   // The chain of chosen folders: "" then "2026" then "2026/jan"…
   const chain = [""];
-  for (const part of current && current !== NEW ? current.split("/") : []) chain.push(chain.length > 1 ? `${chain[chain.length - 1]}/${part}` : part);
+  const pseudo = current === NEW || current === OTHER;
+  for (const part of current && !pseudo ? current.split("/") : []) chain.push(chain.length > 1 ? `${chain[chain.length - 1]}/${part}` : part);
 
   chain.forEach((parent, level) => {
     const kids = childrenOf(folders, parent);
@@ -85,7 +97,7 @@ export function folderTabs(opts: {
       const left = on.offsetLeft - row.offsetLeft;
       if (left < row.scrollLeft || left + on.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = left - 24;
     });
-    const chosen = chain[level + 1] ?? (level === 0 && current === NEW ? NEW : null);
+    const chosen = chain[level + 1] ?? (level === 0 && pseudo ? current : null);
     const tab = (label: string, folder: string, active: boolean, all = false) => {
       const b = el("button", `folder-tab${all ? " all" : ""}`);
       b.setAttribute("role", "tab");
@@ -93,16 +105,16 @@ export function folderTabs(opts: {
       b.append(el("span", "folder-tab-name", label), el("span", "folder-tab-count", String(opts.counts(folder))));
       const shared = !all && folder === opts.shared?.folder;
       if (shared) b.classList.add("shared");
-      b.title = shared ? `Shared with everyone in ${opts.shared!.organisation}` : all ? (folder ? `Everything in ${folder}, including its folders` : "Every document, in every folder") : folder === NEW ? "Documents not in a folder yet: new documents start here" : folder;
+      b.title = shared ? `Shared with everyone in ${opts.shared!.organisation}` : all ? (folder ? `Everything in ${folder}, including its folders` : "Every document, in every folder") : folder === NEW ? "Documents not in a folder yet: new documents start here" : folder === OTHER ? "Markdown files outside your library that you opened with Simplesaurus. They stay where they are and have no version history." : folder;
       b.addEventListener("click", () => opts.choose(folder));
       // A card dragged here (card-drag.ts): dropped, it moves into this
       // folder ("All of 2026": into 2026 itself; New: out of every folder).
       // "All files" isn't a place. Held over a folder that isn't open yet,
       // the folder opens to show the ones inside it.
       b.dataset.folder = folder;
-      b.dataset.droppable = String(!(all && !folder));
-      b.dataset.spring = String(!all && !active && folder !== NEW);
-      if (!all && folder !== NEW && !shared) {
+      b.dataset.droppable = String(!(all && !folder) && folder !== OTHER);
+      b.dataset.spring = String(!all && !active && folder !== NEW && folder !== OTHER);
+      if (!all && folder !== NEW && folder !== OTHER && !shared) {
         b.addEventListener("contextmenu", (e) => {
           e.preventDefault();
           opts.menu(folder, b);
@@ -124,6 +136,8 @@ export function folderTabs(opts: {
     row.append(tab(parent ? `All of ${name(parent)}` : "All files", parent, chosen === null, true));
     if (level === 0) row.append(tab("New", NEW, chosen === NEW));
     for (const k of kids) row.append(tab(name(k), k, chosen === k));
+    // Files from outside the library, once there are any.
+    if (level === 0 && (opts.counts(OTHER) || current === OTHER)) row.append(tab("Other files", OTHER, chosen === OTHER));
     // New folder, inside the folder the last row belongs to.
     if (last) {
       const add = el("button", "folder-tab folder-add", "+");

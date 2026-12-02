@@ -3,6 +3,7 @@
 
 mod archive;
 mod cite;
+mod agent_targets;
 mod agents;
 mod claude;
 mod config;
@@ -21,6 +22,7 @@ mod launch_log;
 mod attachments;
 mod images;
 mod import;
+mod outside;
 mod problems;
 mod pdf;
 mod sync;
@@ -31,6 +33,7 @@ mod quiet;
 mod tree;
 mod updates;
 mod watch;
+mod web_process;
 
 use config::read_config;
 use library::{doc_path, library_dir, valid_id};
@@ -474,6 +477,9 @@ pub fn run() {
             // Simplesaurus's own window needs no camera, microphone or location either.
             if let Some(main) = tauri::Manager::get_webview_window(app, "main") {
                 source_view::deny_permissions(main.as_ref());
+                // Its web process, lost, is started again (the window is
+                // drawn by its page: without it there is nothing to close).
+                web_process::recover(&main);
             }
             // Version history: a commit once the library has been quiet, and
             // with a remote, a sync after it and every few minutes.
@@ -531,6 +537,8 @@ pub fn run() {
             library::kept_baseline,
             library::set_kept,
             claude::connect_claude,
+            agent_targets::list_agents,
+            agent_targets::connect_agent,
             share::share_start,
             source_view::fetch_page,
             source_view::saved_source,
@@ -563,11 +571,12 @@ pub fn run() {
             import::import_list,
             import::import_doc,
             import::take_launch_file,
+            outside::list_other_docs,
+            outside::forget_other_doc,
             config::first_run,
             problems::problem_note,
             problems::problem_report,
             problems::take_crash,
-            claude::claude_code_found,
             agents::claude_agents_ready,
             agents::start_claude_agent,
             agents::claude_agent_state,

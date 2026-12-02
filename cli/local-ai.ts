@@ -25,7 +25,7 @@ function ask(args: string[], input: string): unknown {
     // Run from a checkout: how to build it. Installed by the app: the app
     // puts it there (an older copy of the app didn't).
     const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-    const how = fs.existsSync(path.join(repo, "ai", "Cargo.toml")) ? `Build it with: cd ${repo} && npm run install:cli (needs Rust's cargo).` : "In Simplesaurus, press Settings → Claude → Connect to Claude again: it installs it with the command.";
+    const how = fs.existsSync(path.join(repo, "ai", "Cargo.toml")) ? `Build it with: cd ${repo} && npm run install:cli (needs Rust's cargo).` : "In Simplesaurus, press Settings → Agents → Connect again: it installs it with the command.";
     throw new Unavailable(`the local AI helper isn't installed (${bin}). ${how}`);
   }
   const r = spawnSync(bin, args, { input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });

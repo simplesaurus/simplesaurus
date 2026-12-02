@@ -9,6 +9,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { addressPrompt, authorSession, reviewPrompt, type DocRef } from "./ai-prompts";
 import { errorText, showMenu, toast, toolButton } from "./ui";
+
+/** How start_claude_agent's error begins when Claude Code won't work in the folder. */
+const UNTRUSTED = "Claude Code hasn't been allowed to work in";
 import { stripReview } from "./review/format";
 import { settings } from "./settings";
 
@@ -103,12 +106,23 @@ export function claudeButton(c: AiButtonContext): HTMLButtonElement {
     const d: DocRef = { id: c.docId() ?? docId, title: c.title() };
     const md = c.text();
     const author = task === "address" ? authorSession(md) : null;
-    try {
-      const started = await invoke<{ id: string; copy: boolean; resumed: boolean }>("start_claude_agent", {
-        library: await c.library(),
+    const library = await c.library();
+    const begin = (resume: string | null) =>
+      invoke<{ id: string; copy: boolean; resumed: boolean }>("start_claude_agent", {
+        library,
         name: `${task === "review" ? "Review" : "Address suggestions"}: ${d.title}`.slice(0, 80),
-        prompt: task === "review" ? reviewPrompt(d) : addressPrompt(d, !!author),
-        resume: author,
+        prompt: task === "review" ? reviewPrompt(d) : addressPrompt(d, !!resume),
+        resume,
+      });
+    let untrusted = false;
+    try {
+      // The session that wrote it may have been started in a folder Claude
+      // Code won't work in unasked (it never keeps the home folder's trust):
+      // then a new session, in the library, deals with them.
+      const started = await begin(author).catch((e) => {
+        if (!author || !errorText(e).includes(UNTRUSTED)) throw e;
+        untrusted = true;
+        return begin(null);
       });
       running.set(d.id, { id: started.id, task, doc: d.id });
       toast(
@@ -118,7 +132,9 @@ export function claudeButton(c: AiButtonContext): HTMLButtonElement {
             ? started.copy
               ? "The session that wrote this document is busy, so a copy of it is dealing with the notes and suggestions."
               : "The session that wrote this document is dealing with the notes and suggestions."
-            : "Claude is dealing with the notes and suggestions.",
+            : untrusted
+              ? "The session that wrote this document was started in a folder Claude Code hasn't been allowed to work in, so a new session is dealing with the notes and suggestions."
+              : "Claude is dealing with the notes and suggestions.",
       );
     } catch (e) {
       toast(errorText(e));

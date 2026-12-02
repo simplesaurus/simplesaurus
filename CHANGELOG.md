@@ -8,6 +8,11 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Settings → Agents** connects more than Claude Code: Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp get the Simplesaurus skill in their own skills folder, so they can write documents here with the `simplesaurus` command. Simplesaurus finds the ones on your computer (the welcome offers to connect them), and **Diagrams in chat** and `simplesaurus skill diagrams` cover every agent you've connected. The Request review and Address suggestions buttons still use Claude Code only.
+- On Linux, when the computer runs out of memory and the window goes blank (nothing to see, and no way to close it), Simplesaurus loads the window again. If it can't, the window gets the system's title bar so it can be closed.
+- Claude can cite PDFs: `simplesaurus source add` reads a PDF on this computer or at a web address, page by page (it said PDFs couldn't be read, and took a PDF file for code). A PDF of scanned pages has no text to read, and it says so.
+- **Address suggestions** on a document written by a Claude session started in your home folder no longer stops with “Claude Code hasn't been allowed to work in…”: a new session deals with the notes and suggestions instead.
+- Markdown files opened from the file manager (a double click, Open with) open where they are instead of being copied into your library, and are listed in a new **Other files** tab on the home page. They're saved in place, under their own name, with no version history.
 - A code block written out as text (a line of ``` or ```python, some lines, a closing ```) has its opening backticks underlined: click them to make it a real code block. Nothing changes until you do.
 - Export for Slack: Markdown to paste into a Slack message, which Slack formats (a table becomes a real table). References are a list, tick boxes are ☐ and ☑, maths is code and images are links. Also `simplesaurus export <doc> --for slack`.
 - A diff in a code block (language `diff`) shows its added lines in green and its removed lines in red.

@@ -15,23 +15,23 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The skill, as shipped with this version of Simplesaurus.
-pub const SKILL: &str = include_str!("../../skill/SKILL.md");
+pub(crate) const SKILL: &str = include_str!("../../skill/SKILL.md");
 /// The skill's instructions for codebase guides, a file beside SKILL.md that
 /// the skill tells Claude to read when it writes one (so the skill itself
 /// stays short).
-pub const GUIDE_SKILL: &str = include_str!("../../skill/codebase-guide.md");
+pub(crate) const GUIDE_SKILL: &str = include_str!("../../skill/codebase-guide.md");
 const GUIDE_FILE: &str = "codebase-guide.md";
 /// The second skill, on or off in Settings → Claude: diagrams in chat replies,
 /// drawn with `simplesaurus diagram --art`.
-pub const DIAGRAM_SKILL: &str = include_str!("../../skill/diagrams/SKILL.md");
+pub(crate) const DIAGRAM_SKILL: &str = include_str!("../../skill/diagrams/SKILL.md");
 /// Where Claude Code finds the diagram skill, under ~/.claude/skills. The
 /// folder also says whether it's on: SKILL.md there is on; this file there
 /// (and no SKILL.md) is off, chosen in Settings or by an agent with
 /// `simplesaurus skill diagrams off`; neither is on, the default, until
 /// Claude is connected. The command keeps the same rules (cli/skills.ts).
-const DIAGRAM_SKILL_DIR: &str = "simplesaurus-diagrams";
+pub(crate) const DIAGRAM_SKILL_DIR: &str = "simplesaurus-diagrams";
 const TURNED_OFF: &str = "turned-off";
-const TURNED_OFF_TEXT: &str = "Diagrams in chat is turned off. Turn it on in Simplesaurus (Settings → Claude) or with: simplesaurus skill diagrams on\n";
+const TURNED_OFF_TEXT: &str = "Diagrams in chat is turned off. Turn it on in Simplesaurus (Settings → Agents) or with: simplesaurus skill diagrams on\n";
 /// The `simplesaurus` command (a single bundled script for Node.js).
 const CLI: &str = include_str!("../../cli/dist/simplesaurus.mjs");
 
@@ -209,7 +209,7 @@ fn install_command_in(home: &Path, bundled: Option<&Path>, helper: Option<&Path>
 }
 
 /// Write a skill where Claude Code finds it, keeping a different older copy.
-fn install_skill(dir: &Path, text: &str) -> Result<String, String> {
+pub(crate) fn install_skill(dir: &Path, text: &str) -> Result<String, String> {
     let file = dir.join("SKILL.md");
     let state = match fs::read_to_string(&file) {
         Ok(old) if old == text => return Ok("current".into()),
@@ -237,7 +237,7 @@ fn install_skill_files(dir: &Path) -> Result<(), String> {
 /// Turn the diagram skill off: its SKILL.md and the older copy kept beside
 /// it go, and the folder keeps a note that it was turned off, so connecting
 /// and launching leave it out.
-fn turn_off_skill(dir: &Path) -> Result<(), String> {
+pub(crate) fn turn_off_skill(dir: &Path) -> Result<(), String> {
     for name in ["SKILL.md", "SKILL.md.bak"] {
         match fs::remove_file(dir.join(name)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
@@ -248,7 +248,7 @@ fn turn_off_skill(dir: &Path) -> Result<(), String> {
 }
 
 /// Turn it on: the note goes and the skill is written.
-fn turn_on_skill(dir: &Path) -> Result<(), String> {
+pub(crate) fn turn_on_skill(dir: &Path) -> Result<(), String> {
     match fs::remove_file(dir.join(TURNED_OFF)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
         _ => {}
@@ -256,11 +256,11 @@ fn turn_on_skill(dir: &Path) -> Result<(), String> {
     install_skill(dir, DIAGRAM_SKILL).map(|_| ())
 }
 
-fn skill_on(dir: &Path) -> bool {
+pub(crate) fn skill_on(dir: &Path) -> bool {
     !dir.join(TURNED_OFF).exists()
 }
 
-fn diagram_skill_dir() -> Result<PathBuf, String> {
+pub(crate) fn diagram_skill_dir() -> Result<PathBuf, String> {
     Ok(home()?.join(".claude/skills").join(DIAGRAM_SKILL_DIR))
 }
 
@@ -270,33 +270,48 @@ pub fn diagram_skill_on() -> Result<bool, String> {
     Ok(skill_on(&diagram_skill_dir()?))
 }
 
-/// At launch: where Claude is connected (the Simplesaurus skill is
-/// installed), bring the files beside it up to date with this version, and
-/// unless Diagrams in chat is turned off, install the diagram skill or bring
-/// it up to date too.
+/// At launch: for each agent that is connected (the Simplesaurus skill is
+/// installed in its skills folder), bring the files beside it up to date with
+/// this version, and unless Diagrams in chat is turned off for it, install the
+/// diagram skill or bring it up to date too.
 #[tauri::command(async)]
 pub fn keep_diagram_skill() -> Result<(), String> {
-    let main = home()?.join(".claude/skills/simplesaurus");
-    if !main.join("SKILL.md").is_file() {
-        return Ok(());
-    }
-    install_skill_files(&main)?;
-    let dir = diagram_skill_dir()?;
-    if skill_on(&dir) {
-        install_skill(&dir, DIAGRAM_SKILL)?;
+    for skills in crate::agent_targets::connected_skills_dirs() {
+        install_skill_files(&skills.join("simplesaurus"))?;
+        let dir = skills.join(DIAGRAM_SKILL_DIR);
+        if skill_on(&dir) {
+            install_skill(&dir, DIAGRAM_SKILL)?;
+        }
     }
     Ok(())
 }
 
-/// The switch in Settings: on writes the skill, off takes it out.
+/// The switch in Settings: on writes the skill, off takes it out. Claude's
+/// folder always follows it (it is where the switch is read from); the other
+/// agents' only once they are connected.
 #[tauri::command(async)]
 pub fn set_diagram_skill(on: bool) -> Result<(), String> {
-    let dir = diagram_skill_dir()?;
-    if on { turn_on_skill(&dir) } else { turn_off_skill(&dir) }
+    let mut dirs = vec![diagram_skill_dir()?];
+    for d in crate::agent_targets::connected_skills_dirs().into_iter().map(|d| d.join(DIAGRAM_SKILL_DIR)) {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    for dir in dirs {
+        if on { turn_on_skill(&dir)? } else { turn_off_skill(&dir)? }
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
 pub fn connect_claude(library: String) -> Result<Connection, String> {
+    connect_at(&home()?.join(".claude/skills"), library)
+}
+
+/// Connect an agent whose skills live in `skills` (~/.claude/skills for
+/// Claude Code; agent_targets.rs has the others): the command, as an agent
+/// runs it, then the skill, then the diagram skill unless it's turned off.
+pub(crate) fn connect_at(skills: &Path, library: String) -> Result<Connection, String> {
     // 1. The command, as an agent runs it.
     let mut command = "found";
     let answer = match shell("simplesaurus path") {
@@ -318,22 +333,21 @@ pub fn connect_claude(library: String) -> Result<Connection, String> {
             return Ok(Connection { command: "missing".into(), detail: format!("{e}{hint}"), same_library: false, skill_path: String::new(), skill: String::new() });
         }
     };
-    // 2. The skill, for Claude Code.
-    let dir = home()?.join(".claude/skills/simplesaurus");
+    // 2. The skill.
+    let dir = skills.join("simplesaurus");
     let skill = install_skill(&dir, SKILL)?;
     install_skill_files(&dir)?;
-    // The diagram skill goes with it, unless it's turned off.
-    let diagrams = diagram_skill_dir()?;
-    if skill_on(&diagrams) {
+    // The diagram skill goes with it, unless it's turned off: here, or for
+    // Claude Code, where the switch in Settings is read from (an agent
+    // connected after the switch was turned off gets it turned off too).
+    let diagrams = skills.join(DIAGRAM_SKILL_DIR);
+    let claude_diagrams = diagram_skill_dir()?;
+    if diagrams != claude_diagrams && !skill_on(&claude_diagrams) {
+        turn_off_skill(&diagrams)?;
+    } else if skill_on(&diagrams) {
         install_skill(&diagrams, DIAGRAM_SKILL)?;
     }
     Ok(Connection { command: command.into(), detail, same_library, skill_path: dir.join("SKILL.md").display().to_string(), skill })
-}
-
-/// Whether Claude Code is on this computer (the welcome offers to connect it).
-#[tauri::command(async)]
-pub fn claude_code_found() -> bool {
-    home().is_ok_and(|h| h.join(".claude").is_dir()) || find("claude").is_ok()
 }
 
 #[tauri::command]

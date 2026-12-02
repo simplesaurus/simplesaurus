@@ -169,7 +169,7 @@ pub(crate) static DOC_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// asked), to be renamed over it with `finish`; dropped unfinished, the
 /// hidden file goes.
 pub(crate) struct Staged {
-    tmp: PathBuf,
+    pub(crate) tmp: PathBuf,
     path: PathBuf,
 }
 
@@ -305,17 +305,25 @@ fn collect_docs(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DocSummary
         if !name.ends_with(".md") {
             continue;
         }
-        let text = read_text(&path).unwrap_or_default();
-        out.push(DocSummary {
-            id: format!("{prefix}{name}"),
-            title: title_of(&text).unwrap_or_else(|| name.trim_end_matches(".md").to_owned()),
-            preview: preview_of(&text),
-            head: without_front_matter(&text).chars().take(1500).collect(),
-            modified: modified_ms(&path),
-            created: created_ms(&path),
-            kept: false,
-            text,
-        });
+        out.push(summary_of(&format!("{prefix}{name}"), &path));
+    }
+}
+
+/// A document's card on the home page: its title (its file's name without
+/// one), the start of its text, and its times.
+pub(crate) fn summary_of(id: &str, path: &Path) -> DocSummary {
+    let text = read_text(path).unwrap_or_default();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = name.strip_suffix(".md").or_else(|| name.strip_suffix(".markdown")).unwrap_or(&name).to_owned();
+    DocSummary {
+        id: id.to_owned(),
+        title: title_of(&text).unwrap_or(stem),
+        preview: preview_of(&text),
+        head: without_front_matter(&text).chars().take(1500).collect(),
+        modified: modified_ms(path),
+        created: created_ms(path),
+        kept: false,
+        text,
     }
 }
 
@@ -808,6 +816,10 @@ pub(crate) fn read_text(path: &Path) -> std::io::Result<String> {
 
 #[tauri::command]
 pub fn read_doc(id: String) -> Result<String, String> {
+    // A file outside the library, opened where it is (outside.rs).
+    if crate::outside::is_outside(&id) {
+        return crate::outside::read(&id);
+    }
     read_text(&doc_path(&id)?).map_err(|e| e.to_string())
 }
 
@@ -871,6 +883,11 @@ pub struct Saved {
 /// the window last knew was in the file.
 #[tauri::command(async)]
 pub fn save_doc(id: String, content: String, base: Option<String>) -> Result<Saved, String> {
+    // A file outside the library: saved where it is, under its own name,
+    // with no history (outside.rs).
+    if crate::outside::is_outside(&id) {
+        return crate::outside::save(&crate::outside::path(&id)?, &id, content, base.as_deref());
+    }
     // The document open live: its saves are kept (sync.rs `Live`).
     let live = crate::lock(&crate::LIVE).as_ref().is_some_and(|l| l.path == id);
     let text = if live { Some(content.clone()) } else { None };

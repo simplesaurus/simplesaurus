@@ -1,0 +1,87 @@
+[
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "skills": ".claude/skills",
+    "paths": [".claude"],
+    "programs": ["claude"],
+    "docs": "https://code.claude.com/docs/en/skills"
+  },
+  {
+    "id": "kiro",
+    "name": "Kiro",
+    "skills": ".kiro/skills",
+    "paths": [".kiro"],
+    "programs": ["kiro-cli", "kiro"],
+    "mac_apps": ["Kiro.app"],
+    "docs": "https://kiro.dev/docs/skills/"
+  },
+  {
+    "id": "codex",
+    "name": "Codex",
+    "skills": ".agents/skills",
+    "paths": [".codex"],
+    "programs": ["codex"],
+    "docs": "https://learn.chatgpt.com/docs/build-skills"
+  },
+  {
+    "id": "gemini",
+    "name": "Gemini CLI",
+    "skills": ".gemini/skills",
+    "paths": [".gemini/settings.json", ".gemini/GEMINI.md", ".gemini/oauth_creds.json"],
+    "programs": ["gemini"],
+    "docs": "https://geminicli.com/docs/cli/skills/"
+  },
+  {
+    "id": "copilot",
+    "name": "GitHub Copilot",
+    "skills": ".copilot/skills",
+    "paths": [".copilot"],
+    "programs": ["copilot"],
+    "extensions": ["github.copilot-chat-"],
+    "docs": "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills"
+  },
+  {
+    "id": "cursor",
+    "name": "Cursor",
+    "skills": ".cursor/skills",
+    "paths": [".cursor"],
+    "programs": ["cursor"],
+    "mac_apps": ["Cursor.app"],
+    "docs": "https://cursor.com/docs/skills"
+  },
+  {
+    "id": "windsurf",
+    "name": "Windsurf",
+    "skills": ".codeium/windsurf/skills",
+    "paths": [".codeium/windsurf"],
+    "programs": ["windsurf"],
+    "mac_apps": ["Windsurf.app"],
+    "docs": "https://docs.windsurf.com/windsurf/cascade/skills"
+  },
+  {
+    "id": "cline",
+    "name": "Cline",
+    "skills": ".cline/skills",
+    "paths": [".cline"],
+    "programs": ["cline"],
+    "extensions": ["saoudrizwan.claude-dev-"],
+    "docs": "https://docs.cline.bot/customization/skills"
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "skills": ".config/opencode/skills",
+    "paths": [".config/opencode", ".local/share/opencode"],
+    "programs": ["opencode"],
+    "docs": "https://opencode.ai/docs/skills/"
+  },
+  {
+    "id": "amp",
+    "name": "Amp",
+    "skills": ".config/agents/skills",
+    "paths": [".config/amp", ".local/share/amp"],
+    "programs": ["amp"],
+    "docs": "https://ampcode.com/docs/customize/skills"
+  }
+]

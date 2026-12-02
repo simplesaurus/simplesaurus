@@ -197,19 +197,34 @@ pub fn only_images(dir: &Path) -> bool {
 pub fn image_save(request: tauri::ipc::Request<'_>) -> Result<String, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("no image".into()) };
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(|v| urlencoding::decode(v).map(|s| s.into_owned()).unwrap_or_default()).unwrap_or_default();
-    save(&crate::library::library_dir()?, &header("doc"), bytes, &header("ext"), &header("name"))
+    let (root, doc) = root_of(&header("doc"))?;
+    save(&root, &doc, bytes, &header("ext"), &header("name"))
 }
 
 /// An image file from this computer (picked or dropped).
 #[tauri::command(async)]
 pub fn image_import(doc: String, path: String) -> Result<String, String> {
-    import(&crate::library::library_dir()?, &doc, Path::new(&path))
+    let (root, doc) = root_of(&doc)?;
+    import(&root, &doc, Path::new(&path))
+}
+
+/// Where a document's images are found from: the library, with the
+/// document's id; for a file outside it (outside.rs), its own folder, with
+/// a stand-in name there, so its images are beside it or below, as they
+/// are for a library document.
+fn root_of(doc: &str) -> Result<(PathBuf, String), String> {
+    if crate::outside::is_outside(doc) {
+        let file = crate::outside::path(doc)?;
+        return Ok((file.parent().ok_or("bad path")?.to_path_buf(), "document.md".into()));
+    }
+    Ok((crate::library::library_dir()?, doc.to_owned()))
 }
 
 /// An image a document links to, as raw bytes.
 #[tauri::command(async)]
 pub fn image_read(doc: String, src: String) -> Result<tauri::ipc::Response, String> {
-    let file = resolve(&crate::library::library_dir()?, &doc, &src)?;
+    let (root, doc) = root_of(&doc)?;
+    let file = resolve(&root, &doc, &src)?;
     let bytes = std::fs::read(&file).map_err(|_| "This image's file is missing (it may not have synced yet).".to_string())?;
     Ok(tauri::ipc::Response::new(bytes))
 }

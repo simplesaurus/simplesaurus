@@ -40,6 +40,8 @@ import { splitForOpening } from "./format/opening";
 import { fillIn } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
+import { isOutside } from "./folder-tabs";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
 import { baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
 import { screenFits, type DocRole, type Made } from "./screens";
@@ -349,6 +351,10 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   const role = roleFor(id, guest);
   const readOnly = builtIn || role === "view";
   const isTemplate = id.startsWith("Templates/");
+  // A file outside the library, opened where it is (outside.rs): no
+  // version history, sharing, attachments, templates or trash, which are
+  // all the library's.
+  const outside = isOutside(id);
 
   const back = iconButton(ICON.back, "Back to documents", () => void showHome());
   const home = h("button", { class: "doc-home", title: "Back to documents", html: ICON.logo });
@@ -526,18 +532,19 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       { label: "Copy as Markdown", run: copyMarkdown },
       // A view of the document, for everyone; remembered (Settings → General).
       { label: settings.minimap ? "Hide minimap" : "Show minimap", run: () => void updateSettings({ minimap: !settings.minimap }) },
-      owns && { label: "Version history…", run: () => void showHistory() },
+      owns && !outside && { label: "Version history…", run: () => void showHistory() },
+      outside && { label: "Show in folder", run: () => void revealItemInDir(id).catch((e) => toast(errorText(e))) },
       edits && "sep",
       edits && checkClaimsItem(),
       edits && { label: "Accept all suggestions", run: () => resolveAll(editorView(), true) },
       edits && { label: "Reject all suggestions", run: () => resolveAll(editorView(), false) },
-      owns && "sep",
-      owns && !isTemplate && { label: "Save as template", run: () => void attempt("Couldn't save it as a template", async () => {
+      owns && !outside && "sep",
+      owns && !isTemplate && !outside && { label: "Save as template", run: () => void attempt("Couldn't save it as a template", async () => {
         await flush();
         await invoke("create_doc", { template: saves.id, asTemplate: true, today: localDate() });
         toast("Saved as a template");
       }) },
-      owns && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
+      owns && !outside && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
         if (!(await mayEndSharing("move this document to the trash"))) return;
         await flush();
         const target = saves.id!;
@@ -603,14 +610,14 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         // switch to editing; page layout is the host's (or an editor's).
         ...(claudeBtn ? [claudeBtn] : []),
         ...(readOnly ? [] : [citeInput, citeBtn, diagramBtn, commentBtn, h("span", { class: "bar-divider" }), ...(role === "suggest" ? [] : [modeBtn, layoutBtn])]),
-        ...(builtIn || guest || isTemplate ? [] : [shareBtn]),
+        ...(builtIn || guest || isTemplate || outside ? [] : [shareBtn]),
         exportBtn,
         more,
         ...(guest ? [] : [settingsButton(), windowControls()]),
       ),
       // The document, with attachments on its left and a source or the
       // citations list on its right; corner buttons open them.
-      h("div", { class: "editor-body" }, h("div", { class: "editor-center" }, root, ...(builtIn ? [] : [attachBtn, citesBtn]))),
+      h("div", { class: "editor-body" }, h("div", { class: "editor-center" }, root, ...(builtIn ? [] : outside ? [citesBtn] : [attachBtn, citesBtn]))),
     );
   return { page, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport };
 }
@@ -1430,8 +1437,6 @@ export async function start() {
   // It crashed last time: offer a report, once (report.ts).
   const crash = await invoke<string | null>("take_crash").catch(() => null);
   if (crash) void import("./report").then((r) => r.openReportDialog({ crash }));
-  if (launched) {
-    await openEditor(launched[0]);
-    if (launched[1]) toast("Copied into your library, where Simplesaurus keeps documents. The original file is unchanged.");
-  }
+  // One from outside the library opens where it is, and is listed under Other files.
+  if (launched) await openEditor(launched[0]);
 }

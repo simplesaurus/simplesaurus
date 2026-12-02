@@ -5,6 +5,7 @@
 // Run `simplesaurus help` for the commands.
 
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,6 +23,7 @@ import { diagramCaption, dropDeletedFigures, entryTitle, figureId, figureIds, fi
 import { hash as diagramHash } from "../src/diagrams/format";
 import { commitRef, codeEntry, codeRef, numbered, parseRef, permalink } from "./code-source";
 import { pinOrgVersion } from "./org-source";
+import { isPdf, pdfText, pdfWords } from "./pdf";
 import { ORG_KIND, orgCitation, orgText } from "../src/org-cite";
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
 import { STYLES, type CitationStyle } from "../src/citestyle";
@@ -138,6 +140,11 @@ SOURCES AND CITATIONS (a source must be read in full before it can be cited)
   simplesaurus source add <url|doi|file> [--no-citoid] [--for <doc>]
                                          Fetch a source, keep its text; prints its id.
                                          --for: list it under that document
+  simplesaurus source add <file.pdf|url of a PDF> [--title T] [--author A] [--date YYYY]
+                                         A PDF: its text, under a [Page N] line for
+                                         each page. Cited by what the file says of
+                                         itself unless told. Scanned pages have no
+                                         text to read
   simplesaurus source add <file> [--lines A-B[,C-D…]] [--author NAME]
                                          Lines of a file (also file:A-B or
                                          file#LA-LB), one source per range. In git:
@@ -677,7 +684,7 @@ async function lookUp(source: string, useCitoid: boolean): Promise<Citation> {
 function ensureEntry(md: string, s: Source, citing: string): { key: string; isNew: boolean; entry: string } {
   // An organisation document's entry links to it from where the citing
   // document is, so it is written for that document.
-  const entry = s.code ? s.code.entry : s.org ? entryText(orgCitation(s.org, citing)) : entryText(s.citation);
+  const entry = s.code ? s.code.entry : s.entry ? s.entry : s.org ? entryText(orgCitation(s.org, citing)) : entryText(s.citation);
   const existing = citedKey(md, s.url) ?? [...entries(md)].find(([, t]) => t === entry)?.[0] ?? null;
   if (existing) return { key: existing, isNew: false, entry: entries(md).get(existing) ?? entry };
   // A commit's key is its source id ("commit-31f79309"); a line range's, the
@@ -685,6 +692,7 @@ function ensureEntry(md: string, s: Source, citing: string): { key: string; isNe
   const base = s.code && !s.code.file ? s.id
     : s.code ? `${path.basename(s.code.file).replace(/\.\w+$/, "")}-${s.code.from}-${s.code.to}`
     : s.org ? path.basename(s.org.id).replace(/\.md$/i, "")
+    : s.entry ? path.basename(s.url).replace(/\.\w+$/, "")
     : keyForUrl(s.url);
   return { key: flag("key") ?? freeKey(md, base), isNew: true, entry };
 }
@@ -807,6 +815,47 @@ function addOrgSource(doc: Doc): Source {
   return source;
 }
 
+/** A PDF as a source: its text, page by page, cited by what was looked up
+ *  for its address, then what the file says of itself, then its name.
+ *  --title, --author and --date say otherwise (files often say little). */
+async function addPdfSource(bytes: Uint8Array, url: string, name: string, found: Citation | null, file?: string): Promise<Source> {
+  const pdf = await pdfText(bytes).catch((e) => fail(`${name}: ${(e as Error).message}`));
+  const words = pdfWords(pdf.text).length;
+  if (words < 200)
+    fail(`${name} has almost no text that can be read (${words} characters in ${pdf.pages} page${pdf.pages === 1 ? "" : "s"}): it is probably scanned pages, which need their text recognised (OCR) first`);
+  const title = flag("title") ?? (found?.title || pdf.title || name.replace(/\.pdf$/i, ""));
+  const citation: Citation = {
+    ...found,
+    title,
+    authors: flag("author") ? [flag("author")!] : found?.authors.length ? found.authors : pdf.authors,
+    date: flag("date") ?? (found?.date || pdf.date),
+    url,
+  };
+  const source = addSourceFrom(url, title, pdf.text, citation);
+  if (file) {
+    // A file on this computer has no address a reader can open: as other
+    // local files, it is named and pinned by a hash of its contents.
+    const d = fs.statSync(file).mtime;
+    const modified = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const year = citation.date?.slice(0, 4) || "n.d.";
+    const who = citation.authors.join(", ");
+    source.entry = `${who ? `${who} (${year}). *${title}* [PDF].` : `*${title}* [PDF]. (${year}).`} Local file ${url}, modified ${modified}, SHA-256 \`${crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 12)}\`.`;
+  }
+  saveSource(source);
+  return source;
+}
+
+/** The start of a file, enough to tell what it is. */
+function fileStart(file: string): Uint8Array {
+  const fd = fs.openSync(file, "r");
+  try {
+    const buf = Buffer.alloc(1024);
+    return buf.subarray(0, fs.readSync(fd, buf, 0, 1024, 0));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 async function addSource(ref: string, useCitoid: boolean, lines = flag("lines")): Promise<Source> {
   if (flag("commit")) {
     // A commit: its message and diffstat, linked on the repository's host.
@@ -834,6 +883,14 @@ async function addSource(ref: string, useCitoid: boolean, lines = flag("lines"))
   // Any local file: in git, pinned to the commit; otherwise (benchmark
   // output, a crate in ~/.cargo/registry), pinned by a hash of its contents.
   if (fs.existsSync(parsed.file) && fs.statSync(parsed.file).isFile()) {
+    // A PDF is read as its text, whole: it has pages, not lines.
+    if (isPdf(fileStart(parsed.file))) {
+      if (parsed.from !== undefined) fail(`${parsed.file} is a PDF, which is read whole: leave out the lines`);
+      const abs = path.resolve(parsed.file);
+      const home = os.homedir();
+      const shown = abs.startsWith(home + path.sep) ? `~/${path.relative(home, abs).split(path.sep).join("/")}` : abs;
+      return addPdfSource(fs.readFileSync(abs), shown, path.basename(abs), null, abs);
+    }
     const s = addCodeSource(parsed.file, parsed.from, parsed.to);
     saveSource(s);
     return s;
@@ -859,9 +916,12 @@ async function addSource(ref: string, useCitoid: boolean, lines = flag("lines"))
     const r = await fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(20000) }).catch((e) => fail(`couldn't fetch ${url}: ${e.message}`));
     if (!r.ok) fail(`couldn't fetch ${url}: HTTP ${r.status}`);
     const type = r.headers.get("content-type") ?? "";
-    if (/pdf/i.test(type)) fail("PDFs can't be read yet: save the text as a .txt or .md file and add that file");
-    const raw = await r.text();
+    const bytes = new Uint8Array(await r.arrayBuffer());
     url = r.url || url;
+    // By what it is, not only what the server calls it (PDFs are often
+    // sent as application/octet-stream).
+    if (isPdf(bytes)) return addPdfSource(bytes, url, new URL(url).pathname.split("/").filter(Boolean).pop() || url, await lookUp(url, useCitoid));
+    const raw = new TextDecoder().decode(bytes);
     if (/html/i.test(type) || /^\s*</.test(raw)) ({ title, text, images } = htmlToText(raw, url));
     else text = raw;
   }

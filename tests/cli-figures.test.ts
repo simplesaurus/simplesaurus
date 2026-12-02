@@ -155,4 +155,27 @@ describe("skill diagrams", () => {
     expect(fs.existsSync(path.join(dir, "turned-off"))).toBe(false);
     expect(run("", "skill", "nope").code).not.toBe(0);
   });
+
+  it("also follows every other agent that has the Simplesaurus skill, and leaves the rest alone", () => {
+    const { run } = library({});
+    const home = path.dirname(run("", "path").out.trim());
+    // Kiro and Codex are connected; Cursor isn't (so nothing is made in its folder).
+    for (const skills of [path.join(".kiro", "skills"), path.join(".agents", "skills")]) {
+      fs.mkdirSync(path.join(home, skills, "simplesaurus"), { recursive: true });
+      fs.writeFileSync(path.join(home, skills, "simplesaurus", "SKILL.md"), "---\nname: simplesaurus\n---\n");
+    }
+    const kiro = path.join(home, ".kiro", "skills", "simplesaurus-diagrams");
+    const codex = path.join(home, ".agents", "skills", "simplesaurus-diagrams");
+    const claude = path.join(home, ".claude", "skills", "simplesaurus-diagrams");
+    expect(run("", "skill", "diagrams", "on").out).toMatch(/Kiro.*Codex/);
+    for (const d of [kiro, codex, claude]) expect(fs.readFileSync(path.join(d, "SKILL.md"), "utf8")).toMatch(/^---\nname: simplesaurus-diagrams\n/);
+    run("", "skill", "diagrams", "off");
+    for (const d of [kiro, codex, claude]) {
+      expect(fs.existsSync(path.join(d, "SKILL.md"))).toBe(false);
+      expect(fs.existsSync(path.join(d, "turned-off"))).toBe(true);
+    }
+    expect(fs.existsSync(path.join(home, ".cursor"))).toBe(false);
+    run("", "skill", "diagrams", "on");
+    expect(fs.existsSync(path.join(kiro, "turned-off"))).toBe(false);
+  });
 });

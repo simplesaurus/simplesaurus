@@ -9,7 +9,8 @@ import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
 import { makeDraggable } from "./card-drag";
 import { showTrash, BIN_ICON, type TrashItem } from "./trash-view";
-import { folderTabs, currentFolder, setCurrentFolder, inFolder, NEW, renameInPlace, name as folderName } from "./folder-tabs";
+import { folderTabs, currentFolder, setCurrentFolder, inFolder, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
 import { windowControls } from "./window";
 import { importFiles, importSummary, pickForImport, droppedForImport, type Picked } from "./import";
@@ -370,6 +371,57 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
   return card;
 }
 
+/** A file outside the library on the Other files tab: opened where it is.
+ *  Its menu takes it off the list or shows it in its folder; it can't be
+ *  moved into a folder or trashed from here (it isn't the library's). */
+function otherCard(d: DocSummary): HTMLElement {
+  const card = h("article", { class: "doc-card", tabIndex: 0, title: d.id });
+  const dir = d.id.slice(0, Math.max(d.id.lastIndexOf("/"), d.id.lastIndexOf("\\")));
+  const menu = (at: HTMLElement | { x: number; y: number }) =>
+    showMenu(at, [
+      { label: "Open", run: () => nav.open(d.id) },
+      { label: "Show in folder", run: () => void revealItemInDir(d.id).catch((e) => toast(String(e))) },
+      "sep",
+      { label: "Remove from Other files", run: async () => {
+        await invoke("forget_other_doc", { id: d.id }).catch((e) => toast(String(e)));
+        toast("Removed from Other files. The file itself is unchanged.");
+        void nav.home();
+      } },
+    ]);
+  const more = iconButton(ICON.more, "More actions", (e) => {
+    e.stopPropagation();
+    menu(more);
+  });
+  more.classList.add("small");
+  card.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    menu({ x: e.clientX, y: e.clientY });
+  });
+  card.append(
+    thumbnail(d.head),
+    h(
+      "div",
+      { class: "doc-meta" },
+      h("div", { class: "doc-title", textContent: d.title, title: d.title }),
+      h(
+        "div",
+        { class: "doc-sub" },
+        h("span", { class: "doc-icon", html: ICON.doc }),
+        h("span", { class: "doc-folder", textContent: homeDir ? dir.replace(homeDir, "~") : dir, title: dir }),
+        h("span", { textContent: cardDate(d) }),
+        more,
+      ),
+    ),
+  );
+  card.addEventListener("click", () => nav.open(d.id));
+  card.addEventListener("keydown", (e) => e.key === "Enter" && e.target === card && nav.open(d.id));
+  return card;
+}
+
+/** The home folder, shown as ~ in other files' folders. */
+let homeDir = "";
+void import("@tauri-apps/api/path").then((p) => p.homeDir()).then((d) => (homeDir = d.replace(/[\\/]$/, "")), () => {});
+
 /** The documents the home page last listed (for their titles). */
 let homeDocs: DocSummary[] = [];
 
@@ -379,23 +431,26 @@ let homeDocs: DocSummary[] = [];
  *  window's). */
 export async function renderHome(app: HTMLElement, listed?: () => void) {
   // All four asked for at once: none waits for another.
-  const [docs, templates, folders, trash, kept] = await Promise.all([
+  const [docs, templates, folders, trash, kept, others] = await Promise.all([
     invoke<DocSummary[]>("list_docs", { templates: false }),
     invoke<DocSummary[]>("list_docs", { templates: true }),
     invoke<string[]>("list_folders").catch(() => [] as string[]),
     invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[]),
     invoke<string[]>("kept_folders").catch(() => [] as string[]),
+    // Files outside the library opened with Simplesaurus (outside.rs).
+    invoke<DocSummary[]>("list_other_docs").catch(() => [] as DocSummary[]),
   ]);
   keptFolders = kept ?? [];
   listed?.();
   homeDocs = docs;
   const inTrash = trash.length;
   // The chosen folder, unless it has gone (renamed or removed outside).
-  if (currentFolder() && currentFolder() !== NEW && !folders.includes(currentFolder())) setCurrentFolder("");
+  if (currentFolder() && currentFolder() !== NEW && currentFolder() !== OTHER && !folders.includes(currentFolder())) setCurrentFolder("");
+  if (currentFolder() === OTHER && !others.length) setCurrentFolder("");
   homeFolders = folders;
   keepCards(docs);
   // Nothing changed since it was drawn, and it's what's on screen: kept as it is.
-  const shown = JSON.stringify([docs, templates, folders, inTrash, currentFolder(), settings.sortBy, settings.sortBy === "opened" ? settings.opened : 0, search]);
+  const shown = JSON.stringify([docs, others, templates, folders, inTrash, currentFolder(), settings.sortBy, settings.sortBy === "opened" ? settings.opened : 0, search]);
   if (shown === lastShown && lastHome?.parentElement === app && !lastHome.inert && app.children.length === 1) return;
   lastShown = shown;
 
@@ -409,18 +464,18 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     const when = (d: DocSummary) =>
       settings.sortBy === "created" ? d.created : settings.sortBy === "opened" ? (settings.opened[d.id] ?? 0) : d.modified;
     const folder = currentFolder();
-    const shown = docs
+    const shown = (folder === OTHER ? others : docs)
       .filter((d) => inFolder(d.id, folder))
       .filter((d) => !q || d.title.toLowerCase().includes(q) || d.preview.toLowerCase().includes(q))
       .sort((a, b) => when(b) - when(a) || b.modified - a.modified);
     // The built-in documentation, always last (it isn't a file in the folder).
     const guideShown = !folder && (!q || guide.toLowerCase().includes(q));
-    grid.replaceChildren(...shown.map((d) => cardFor(d, folder)), ...(guideShown ? [guideCard()] : []));
+    grid.replaceChildren(...shown.map((d) => (folder === OTHER ? otherCard(d) : cardFor(d, folder))), ...(guideShown ? [guideCard()] : []));
     if (!shown.length) {
-      const empty = q ? `No documents match “${search}”.` : folder === NEW ? "Nothing unsorted: every document is in a folder. New documents start here." : folder ? "No documents in this folder yet. Start one above: it will be made here." : docs.length ? "" : "No documents of your own yet. Start one above.";
+      const empty = q ? `No documents match “${search}”.` : folder === OTHER ? "No other files. Markdown files you open with Simplesaurus from outside your library are listed here." : folder === NEW ? "Nothing unsorted: every document is in a folder. New documents start here." : folder ? "No documents in this folder yet. Start one above: it will be made here." : docs.length ? "" : "No documents of your own yet. Start one above.";
       if (empty) grid.append(h("div", { class: "empty", textContent: empty }));
     }
-    heading.textContent = search ? "Search results" : folder === NEW ? "New" : folder ? folder.split("/").join(" › ") : "Documents";
+    heading.textContent = search ? "Search results" : folder === NEW ? "New" : folder === OTHER ? "Other files" : folder ? folder.split("/").join(" › ") : "Documents";
     drawTabs();
   };
   const drawTabs = () => {
@@ -430,7 +485,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
         folders,
         current: folder,
         shared: settings.org ? { folder: settings.org.folder, organisation: settings.org.organisation } : undefined,
-        counts: (f) => docs.filter((d) => inFolder(d.id, f)).length,
+        counts: (f) => (f === OTHER ? others.length : docs.filter((d) => inFolder(d.id, f)).length),
         choose: (f) => {
           setCurrentFolder(f);
           renderGrid();

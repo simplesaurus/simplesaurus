@@ -42,6 +42,9 @@ export interface Source {
   /** A document in the organisation's shared folder, at one version: its
    *  entry links to it relative to the citing document (org-cite.ts). */
   org?: OrgVersion;
+  /** Its reference entry, when it has no address to make one from (a PDF
+   *  on this computer). */
+  entry?: string;
 }
 
 /** Characters per page: well under what agent tools truncate. */

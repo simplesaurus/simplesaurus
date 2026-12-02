@@ -605,6 +605,105 @@ function buildSettings(section?: string) {
     status.textContent = "Skill copied: paste it into a Claude project's instructions or save it as a SKILL.md for another agent.";
   });
 
+  // Agents: every agent Simplesaurus knows how to connect to (skill/agents.json),
+  // found on this computer (agent_targets.rs), each with its own Connect.
+  type AgentStatus = { id: string; name: string; detected: boolean; skill: "none" | "outdated" | "current"; skill_path: string; docs: string };
+  type Connected = { command: string; detail: string; same_library: boolean; skill_path: string; skill: string };
+  const agentsControl = (): HTMLElement => {
+    const box = document.createElement("div");
+    box.className = "agent-list";
+    const list = document.createElement("div");
+    list.className = "agent-rows";
+    const all = document.createElement("button");
+    all.className = "secondary";
+    const note = document.createElement("p");
+    note.className = "claude-status";
+    box.append(list, all, note);
+    let agents: AgentStatus[] = [];
+    const connectOne = async (a: AgentStatus): Promise<boolean> => {
+      const r = await invoke<Connected>("connect_agent", { id: a.id, library: code.textContent ?? path });
+      if (r.command === "missing") {
+        note.className = "claude-status bad";
+        note.textContent = `${a.name} can't use Simplesaurus yet: the simplesaurus command doesn't run (${r.detail}).`;
+        return false;
+      }
+      const cmd = r.command === "installed" ? "Installed the simplesaurus command" : "The simplesaurus command works";
+      const lib = r.same_library ? "and uses this library" : `but uses a different library (${r.detail}); set the same folder here or in its config`;
+      const skill = { installed: "installed the skill", updated: "updated the skill (the old one is kept as SKILL.md.bak)", current: "the skill is up to date" }[r.skill] ?? r.skill;
+      // Kiro's custom agents list the skills they load.
+      const more = a.id === "kiro" ? " A custom Kiro agent also needs skill://~/.kiro/skills/*/SKILL.md in its resources." : "";
+      note.className = r.same_library ? "claude-status good" : "claude-status bad";
+      note.textContent = `${a.name}: ${cmd} ${lib}; ${skill} at ${r.skill_path}. Start a new ${a.name} session (or reload its skills) and ask it for a report or notes.${more}`;
+      return r.same_library;
+    };
+    const draw = () => {
+      list.replaceChildren();
+      const todo = agents.filter((a) => a.detected && a.skill !== "current");
+      for (const a of [...agents].sort((x, y) => Number(y.detected) - Number(x.detected))) {
+        const line = document.createElement("div");
+        line.className = "agent";
+        const name = document.createElement("span");
+        name.className = "agent-name";
+        name.textContent = a.name;
+        const state = document.createElement("span");
+        state.className = "agent-state" + (a.skill === "current" ? " good" : "");
+        state.textContent = a.skill === "current" ? "Connected" : a.skill === "outdated" ? "Older skill" : a.detected ? "Found" : "Not found";
+        const b = document.createElement("button");
+        b.className = "secondary";
+        b.textContent = a.skill === "none" ? "Connect" : "Update";
+        b.disabled = a.skill === "current";
+        b.setAttribute("aria-label", `${b.textContent} ${a.name}`);
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          note.className = "claude-status";
+          note.textContent = `Connecting ${a.name}…`;
+          try {
+            await connectOne(a);
+          } catch (e) {
+            note.className = "claude-status bad";
+            note.textContent = String(e);
+          }
+          await load();
+        });
+        line.append(name, state, b);
+        list.append(line);
+      }
+      all.hidden = todo.length === 0;
+      all.textContent = `Connect ${todo.map((a) => a.name).join(", ")}`;
+    };
+    const load = async () => {
+      agents = await invoke<AgentStatus[]>("list_agents").catch(() => []);
+      draw();
+    };
+    all.addEventListener("click", async () => {
+      all.disabled = true;
+      const todo = agents.filter((a) => a.detected && a.skill !== "current");
+      let ok = 0;
+      for (const a of todo) {
+        note.className = "claude-status";
+        note.textContent = `Connecting ${a.name}…`;
+        try {
+          if (await connectOne(a)) ok++;
+        } catch (e) {
+          note.className = "claude-status bad";
+          note.textContent = `${a.name}: ${String(e)}`;
+        }
+      }
+      if (ok === todo.length && todo.length > 1) {
+        note.className = "claude-status good";
+        note.textContent = `Connected ${todo.map((a) => a.name).join(", ")}. Start a new session in each (or reload its skills) and ask it for a report or notes.`;
+      }
+      all.disabled = false;
+      await load();
+    });
+    note.textContent = "Looking for agents…";
+    void load().then(() => {
+      if (!agents.length) note.textContent = "Couldn't look for agents on this computer.";
+      else if (note.textContent === "Looking for agents…") note.textContent = "";
+    });
+    return box;
+  };
+
   // Diagrams in chat: a second skill, on unless turned off (here, or by an
   // agent with `simplesaurus skill diagrams off`). Its folder says which
   // (claude.rs), so the switch reads it each time Settings opens.
@@ -621,7 +720,7 @@ function buildSettings(section?: string) {
     diagramBox.disabled = true;
     try {
       await invoke("set_diagram_skill", { on });
-      toast(on ? "Claude Code will draw diagrams in chat with Simplesaurus" : "Diagram skill removed from Claude Code");
+      toast(on ? "Your connected agents will draw diagrams in chat with Simplesaurus" : "Diagram skill removed from your agents");
     } catch (e) {
       diagramBox.checked = !on;
       toast(`Couldn't ${on ? "install" : "remove"} the diagram skill: ${String(e)}`);
@@ -776,6 +875,14 @@ function buildSettings(section?: string) {
       ],
     },
     {
+      id: "agents",
+      name: "Agents",
+      intro: "Let AI coding agents write documents in your library.",
+      rows: () => [
+        row("Connect your agents", "Simplesaurus looks for Claude Code, Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp. Connect checks the simplesaurus command works (installing it if needed) and puts the Simplesaurus skill in the agent's skills folder, where it finds it in new sessions. Only Claude Code has the buttons in a document's bar (the Claude section).", agentsControl()),
+      ],
+    },
+    {
       id: "claude",
       name: "Claude",
       intro: "Let Claude write documents in your library.",
@@ -785,7 +892,7 @@ function buildSettings(section?: string) {
         row("Decisions", "When Claude plans software for you, it puts each big choice to you as a box of options to choose from. Off: Claude makes those choices itself and lists them in the plan for you to check.", toggle("claudeDecisions")),
         row("AI use line", "Documents Claude writes or reviews end with a line saying so, citing each Claude session with a way to open it again. Off: the simplesaurus command stops adding and updating it (lines already in documents stay).", toggle("claudeAiUse")),
         row("Ask for my AI statement", "After the AI use line's sentence you can say how you used Claude and that you checked its work, as journals and universities ask. On: Claude's checks list a document as waiting for you until you have written it.", toggle("claudeAiStatement")),
-        row("Diagrams in chat", "A second skill for Claude Code, installed with the Simplesaurus skill: when a picture would help in its replies (a flow, states, a sequence of calls, a tree, a chart), Claude draws it with the simplesaurus command, so the boxes and arrows line up. Off takes the skill out of ~/.claude/skills and keeps it out.", diagramSkill),
+        row("Diagrams in chat", "A second skill for the agents you have connected, installed with the Simplesaurus skill: when a picture would help in its replies (a flow, states, a sequence of calls, a tree, a chart), the agent draws it with the simplesaurus command, so the boxes and arrows line up. Off takes the skill out of each agent's skills folder (~/.claude/skills for Claude Code) and keeps it out.", diagramSkill),
       ],
     },
   ];
