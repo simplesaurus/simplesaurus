@@ -14,9 +14,8 @@ import { archiveBlock, metaBlocks } from "../src/format/meta";
 import { RUNS } from "./gen/runs";
 
 /** An address as people cite one. */
-// Known fault, reported: a copy of an address with brackets in it, as Wikipedia's have ("/wiki/Redis_(software)"), is read back cut short at the bracket, so none of these has one.
 const address = fc
-  .tuple(fc.constantFrom("https", "http"), fc.constantFrom("valkey.io", "example.com", "en.wikipedia.org", "a.example", "日本.example"), fc.constantFrom("", "/", "/docs", "/docs/", "/wiki/Redis", "/a/b.html", "/x_y-z", "/~user/a%20b"), fc.constantFrom("", "", "?a=1", "?q=a+b&x=1"), fc.constantFrom("", "", "#top"))
+  .tuple(fc.constantFrom("https", "http"), fc.constantFrom("valkey.io", "example.com", "en.wikipedia.org", "a.example", "日本.example"), fc.constantFrom("", "/", "/docs", "/docs/", "/wiki/Redis", "/wiki/Redis_(software)", "/a_(b)/c_(d)", "/a/b.html", "/x_y-z", "/~user/a%20b"), fc.constantFrom("", "", "?a=1", "?q=a+b&x=1"), fc.constantFrom("", "", "#top"))
   .map(([scheme, host, path, query, anchor]) => `${scheme}://${host}${path}${query}${anchor}`);
 
 /** When a copy was made, as the archive writes it, and the copy's address. */

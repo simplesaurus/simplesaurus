@@ -38,7 +38,11 @@ export function archiveLinks(md: string, url: string, copy: string): string {
 /** The archived copies linked in a file: original -> copy. */
 export function archivedLinks(md: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of md.matchAll(/https?:\/\/web\.archive\.org\/web\/\d{4,14}(?:[a-z]{2}_)?\/[^\s<>()\]]+[^\s<>()\].,;:!?'"]/g)) {
+  // An address may hold brackets in pairs, as Wikipedia's do
+  // ("/wiki/Redis_(software)"): a pair is part of it, where the bracket
+  // that closes a Markdown link around it is not. (It was cut short at the
+  // first bracket.)
+  for (const m of md.matchAll(/https?:\/\/web\.archive\.org\/web\/\d{4,14}(?:[a-z]{2}_)?\/(?:[^\s<>()\]]|\([^\s<>()]*\))*(?:[^\s<>()\].,;:!?'"]|\([^\s<>()]*\))/g)) {
     // Not a figure's image (an "id_" copy): that is the image, not a link.
     if (/\/web\/\d+id_\//.test(m[0])) continue;
     out.set(originalOf(m[0]), m[0]);
