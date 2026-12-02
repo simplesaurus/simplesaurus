@@ -74,6 +74,10 @@ describe("numbered headings", () => {
     const md = "# T\n\n## How to read this\n\nGo to [10. Codemap](#10-codemap).\n\n## 10. Codemap\n";
     expect(renumberHeadings(md)).toBe(md);
   });
+  it("a preface with no number before 1. Overview numbers nothing", () => {
+    const md = "# T\n\n## How to read this\n\n## 1. Overview\n\n## 2. Parts\n";
+    expect(renumberHeadings(md)).toBe(md);
+  });
   it("headings in code are not headings", () => {
     const md = "# T\n\n## 1 A\n\n```md\n## Not one\n```\n\n## B\n";
     expect(headingsIn(renumberHeadings(md)).map((h) => h.text)).toEqual(["T", "1 A", "2 B"]);

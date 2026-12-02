@@ -104,8 +104,11 @@ describe("numbered headings in the editor", () => {
   });
 
   it("a heading that reads Contents is offered a contents list; accepting adds one that matches the headings", async () => {
-    const { view, root, file } = await app(renumberHeadings(DOC, true).replace("## 1 Introduction", "## Table of contents\n\n## 1 Introduction"));
-    // (Added above the first heading, it joined the numbering.)
+    const { view, root, file } = await app(renumberHeadings(DOC, true));
+    // Typed above the first heading, it joins the numbering.
+    let at = 0;
+    view.state.doc.forEach((n, p) => { if (n.textContent === "1 Introduction") at = p; });
+    view.dispatch(view.state.tr.insert(at, view.state.schema.nodes.heading.create({ level: 2 }, view.state.schema.text("Table of contents"))));
     expect(view.state.doc.child(1).textContent).toBe("1 Table of contents");
     const prompts = contentsPrompts(view.state.doc);
     expect(prompts).toHaveLength(1);

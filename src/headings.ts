@@ -71,13 +71,15 @@ export function slugs(texts: string[]): string[] {
  *  the title: it starts with 1. */
 export const isNumbered = (firstBelowTitle: string | undefined): boolean => !!firstBelowTitle && numberOf(firstBelowTitle) === "1";
 
-/** Which heading says so, among those below the title (-1: none does). The
- *  first, or the second when the first has no number at all: a heading
- *  just added above "1 Introduction" joins the numbering, it doesn't end it. */
-export function saysNumbered(texts: string[]): number {
-  if (isNumbered(texts[0])) return 0;
-  return texts.length > 1 && numberOf(texts[0]) === null && isNumbered(texts[1]) ? 1 : -1;
-}
+/** Which heading says so, among those below the title (-1: none does):
+ *  the first. (Not the second: plenty of documents have a preface with no
+ *  number before "1. Overview", and number nothing themselves.) */
+export const saysNumbered = (texts: string[]): number => (isNumbered(texts[0]) ? 0 : -1);
+
+/** A heading was just put above the first of a numbered document: the
+ *  first has no number and the second is still 1. The editor, which knows
+ *  the document was numbered a moment ago, numbers the new one too. */
+export const pushedDown = (texts: string[]): boolean => texts.length > 1 && numberOf(texts[0]) === null && isNumbered(texts[1]);
 
 export interface Outline {
   /** Each heading's text as it should be written (numbered or not). */

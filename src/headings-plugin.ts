@@ -10,7 +10,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { CONTENTS_MARK, CONTENTS_RE, bare, outline, sectionText, slugs, type Outline } from "./headings";
+import { CONTENTS_MARK, CONTENTS_RE, bare, outline, pushedDown, sectionText, slugs, type Outline } from "./headings";
 import { showMenu } from "./ui";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
@@ -198,9 +198,14 @@ export const headingsPlugin = $prose(
   () =>
     new Plugin({
       key: new PluginKey("numbered-headings"),
-      appendTransaction: (trs, _old, state) => {
+      appendTransaction: (trs, oldState, state) => {
+        const old = oldState.doc;
         if (!trs.some((t) => t.docChanged) || trs.some(isRemote)) return null;
-        const tr = inStep(state);
+        // A heading added above the first of a numbered document joins
+        // the numbering (by the file's rule alone it would end it).
+        const s = scan(state.doc);
+        const body = s.hs.filter((_, i) => !(s.title && i === 0) && i !== s.own).map((h) => h.text);
+        const tr = inStep(state, headingsNumbered(old) && pushedDown(body) ? true : undefined);
         return tr ? markInternal(tr).setMeta("addToHistory", false) : null;
       },
       props: {
