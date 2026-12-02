@@ -8,6 +8,11 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Numbered headings: **⋮ → Number headings** writes 1, 1.1, 2 into the headings and keeps them right as sections are added and moved. Nothing is stored: a document numbers its headings while the first one below its title starts with 1.
+- A contents list: **⋮ → Insert contents list** adds a list of links to the headings, rebuilt as they change.
+- Tables, equations and theorems can be numbered and referred to, as figures are: **Table with a caption**, **Numbered equation**, **Theorem**, **Lemma**, **Definition** and the rest, and **Proof**, in the `/` menu's Numbered group. Type `[^` to refer to one, or to a section: "Table 2", "Equation 1", "Section 2.1" stay right as things move. The file stays plain Markdown.
+- `simplesaurus refs`, `simplesaurus headings` and `simplesaurus contents` do the same from the command line, and `check` reports a reference that points at nothing.
+- Figure numbers and references written inside code are left as they are (a save renumbered them).
 - What is kept on this computer is marked wherever you see it: a cloud with a line through it on a kept folder's tab (and the folders inside it), and **Not synced** on a kept document's card and beside its title while it is open.
 - **Settings → Agents** connects more than Claude Code: Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp get the Simplesaurus skill in their own skills folder, so they can write documents here with the `simplesaurus` command. Simplesaurus finds the ones on your computer (the welcome offers to connect them), and **Diagrams in chat** and `simplesaurus skill diagrams` cover every agent you've connected. The Request review and Address suggestions buttons still use Claude Code only.
 - On Linux, when the computer runs out of memory and the window goes blank (nothing to see, and no way to close it), Simplesaurus loads the window again. If it can't, the window gets the system's title bar so it can be closed.
