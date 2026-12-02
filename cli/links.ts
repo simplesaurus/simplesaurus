@@ -217,7 +217,18 @@ function encodedChars(dest: string): Set<string> {
  * the change. A link that finds the same document afterwards, the same way,
  * is left exactly as it is.
  */
-export function relink(text: string, doc: string, moves: Map<string, string>, ids: string[]): string {
+export function relink(text: string, doc: string, moves: Map<string, string>, ids: string[], anchors?: { doc: string; names: Map<string, string> }): string {
+  // `anchors`: headings of one document (its id after the moves) whose link
+  // names changed, old to new: "#old" on a link to it becomes "#new".
+  const named = (target: string, frag: string): string | null => {
+    if (!anchors || target !== anchors.doc || frag.length < 2) return null;
+    let name = frag.slice(1);
+    try {
+      name = decodeURIComponent(name);
+    } catch {}
+    const to = anchors.names.get(name.toLowerCase());
+    return to ? `#${to}` : null;
+  };
   const before = new Ids(ids);
   const after = new Ids(ids.map((id) => moves.get(id) ?? id));
   const fromBefore = folderOf(doc);
@@ -259,13 +270,19 @@ export function relink(text: string, doc: string, moves: Map<string, string>, id
     const [style, was] = markdownTarget(p, fromBefore, before);
     if (!was) return all;
     const target = moved(was);
+    const newFrag = named(target, frag);
     // Left alone when it finds its document the way it did, and read as a
-    // link is read (a path relative to this folder first) it finds it too.
-    // (Without the second check, a path from the library's folder was left
-    // as it was when a document had moved to that same path under this
-    // folder, and the link then went to that one.)
+    // link is read (a path relative to this folder first) it finds it too;
+    // then only a heading's changed link name is rewritten. (Without the
+    // second check, a path from the library's folder was left as it was
+    // when a document had moved to that same path under this folder, and
+    // the link then went to that one.)
     const reads = (to: string) => markdownTarget(withoutMd(to), fromAfter, after)[1];
-    if (findAgain(style, p, fromAfter, after, false) === target && reads(decoded) === target) return all;
+    if (findAgain(style, p, fromAfter, after, false) === target && reads(decoded) === target) {
+      if (!newFrag) return all;
+      return `${bang}[${label}](${angle !== undefined ? `<${rawPath}${newFrag}>` : `${rawPath}${newFrag}`}${title ?? ""})`;
+    }
+    const frag2 = newFrag ?? frag;
     let relative = relativePath(fromAfter, target);
     if (decoded.startsWith("./") && !relative.startsWith("../")) relative = `./${relative}`;
     // Written the way it was where that finds the document from here, and
@@ -275,7 +292,7 @@ export function relink(text: string, doc: string, moves: Map<string, string>, id
     else if (style === "name" && after.name(stemOf(target), fromAfter) === target) out = target.slice(target.lastIndexOf("/") + 1);
     else out = relative;
     if (reads(out) !== target) out = relative;
-    const written = angle !== undefined ? `<${out}${frag}>` : `${encode(out, encodedChars(rawPath))}${frag}`;
+    const written = angle !== undefined ? `<${out}${frag2}>` : `${encode(out, encodedChars(rawPath))}${frag2}`;
     return `${bang}[${label}](${written}${title ?? ""})`;
   };
 
@@ -367,6 +384,46 @@ export function relinkLibrary(lib: string, moves: Map<string, string>, write = w
       }
       if (!mayLink(text, back.has(id), real)) break;
       const next = relink(text, old, real, before);
+      if (next === text) break;
+      try {
+        write(file, next, text);
+      } catch (e) {
+        if (e instanceof Changed) continue;
+        throw e;
+      }
+      changed.push(id);
+      break;
+    }
+  }
+  return changed;
+}
+
+/**
+ * After headings of `doc` changed their link names (`names`: old to new,
+ * headings.ts `anchorChanges`), keep links to them from other documents
+ * working: "Doc.md#2-method" becomes "Doc.md#3-method". The organisation's
+ * shared documents are changed only when `doc` is one of them. Returns the
+ * ids of the documents rewritten.
+ */
+export function reanchorLibrary(lib: string, doc: string, names: Map<string, string>, write = writeWhole): string[] {
+  if (!names.size) return [];
+  const ids = libraryIds(lib);
+  const org = orgFolder(lib);
+  const stem = lower(stemOf(doc));
+  const changed: string[] = [];
+  for (const id of ids) {
+    if (id === doc || (org && under(id, org) && !under(doc, org))) continue;
+    const file = path.join(lib, id);
+    for (let tries = 0; tries < 3; tries++) {
+      let text: string;
+      try {
+        text = fs.readFileSync(file, "utf8");
+      } catch {
+        break;
+      }
+      const t = lower(text);
+      if (!t.includes("#") || !(t.includes(stem) || t.includes(stem.replaceAll(" ", "%20")) || t.includes("%"))) break;
+      const next = relink(text, id, new Map(), ids, { doc, names });
       if (next === text) break;
       try {
         write(file, next, text);

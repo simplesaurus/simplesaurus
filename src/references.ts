@@ -22,6 +22,8 @@ import { settings } from "./settings";
 import { inText, isAuthorDate, sourceInfos, type CitationStyle, type SourceInfo, entryParts, citesAddress, freeKeyAmong, keyForUrl, type Citation } from "./citestyle";
 import { FIGREF, NARRATIVE, mapTextblocks } from "./review/model";
 import { figuresOf } from "./figure-plugin";
+import { numberedOf } from "./numbered-plugin";
+import { sectionsOf } from "./headings-plugin";
 import { openSourcePanel } from "./source-panel";
 import { archivedCopy } from "./archive-store";
 import { originalOf } from "./format/archived-url";
@@ -418,6 +420,19 @@ const picker = suggest({
       .slice(0, 6)
       .map((f) => ({ key: `fig:${f.id}`, label: `Figure ${f.number}`, detail: f.caption.slice(0, 70), icon: "▣" }));
     found.push(...figs);
+    // And tables, equations, theorems and sections.
+    const numbered = numberedOf(state.doc)
+      .filter((x) => !q || `${x.word} ${x.number} ${x.text}`.toLowerCase().includes(q) || x.id.includes(q))
+      .slice(0, 6)
+      .map((x) => ({ key: `fig:${x.id}`, label: `${x.word} ${x.number}`, detail: x.text.slice(0, 70), icon: x.kind === "table" ? "▦" : x.kind === "equation" ? "∑" : "¶" }));
+    found.push(...numbered);
+    if (q) {
+      const secs = sectionsOf(state.doc)
+        .filter((x) => `${x.label} ${x.words}`.toLowerCase().includes(q))
+        .slice(0, 6)
+        .map((x) => ({ key: `sec:${x.slug}`, label: x.label, detail: x.label === x.words ? "Section" : x.words.slice(0, 70), icon: "§" }));
+      found.push(...secs);
+    }
     if (q && !defs.has(query)) {
       found.push({ key: "new", label: `New source “${query}”`, detail: "add an entry at the end", icon: "+" });
     }
@@ -438,6 +453,10 @@ const picker = suggest({
       }
     } else if (item.key.startsWith("use:")) {
       insertCitation(view, range.from, range.to, item.key.slice(4));
+    } else if (item.key.startsWith("sec:")) {
+      const { schema } = view.state;
+      const text = schema.text(item.label, [schema.marks.link.create({ href: `#${item.key.slice(4)}` })]);
+      view.dispatch(view.state.tr.replaceWith(range.from, range.to, text).removeStoredMark(schema.marks.link).scrollIntoView());
     } else if (item.key.startsWith("fig:")) {
       const { schema } = view.state;
       const text = schema.text(item.label, [schema.marks[FIGREF].create({ id: item.key.slice(4) })]);

@@ -238,6 +238,18 @@ Maths is written in TeX between dollar signs, as in Obsidian and Pandoc, and dra
 - **When it's hidden:** in a window too narrow to fit it beside the page (and the notes beside the page), in the book layout, and on a phone.
 - It is redrawn a moment after you stop typing, so it never slows typing. Screen readers skip it: it shows what the scrollbar does.
 
+### 4.9 Numbered headings and a contents list
+
+**⋮ → Number headings** writes a number into every heading below the title, by its level: 1, 1.1, 1.2, 2. They stay right as you add, move and delete sections. **Remove heading numbers** takes them out again.
+
+If you type a number at the start of a heading yourself, nothing else changes: the number is underlined, and clicking it offers **Number all headings**. While headings are numbered, a number you delete by hand is written back; take them out with **Remove heading numbers**.
+
+Nothing about this is stored. A document numbers its headings while the first heading below its title starts with 1 (`## 1 Introduction` or `## 1. Introduction`) and another heading has a number too. The numbers are part of the headings' text, so every other Markdown reader shows them.
+
+To refer to a section, type `[^` and some of its heading's words, and choose it: the text reads **Section 2.1** in a numbered document and the heading's words in one that isn't, and follows the heading when its number changes. It is an ordinary link to the heading, as GitHub names it. Other links to a heading follow it too, in the same document and in the others in your library (`Paper.md#2-method`).
+
+**⋮ → Insert contents list** (or **Contents list** in the `/` menu) puts a list of links to the headings before the block the cursor is in, under a heading of its own, three levels deep. It is rebuilt as the headings change, so don't edit it: what you type in the list is replaced. A heading you type yourself that reads **Contents** or **Table of contents** is underlined while the document has no contents list: click it and choose **Add a contents list here**.
+
 ## 5. Find and replace
 
 **Ctrl+F**, **Ctrl+H** or **Ctrl+Alt+F** opens the find bar over the document, with its replace field. **⇄** hides the replace field until you show it again. Selected text is searched for at once.
@@ -359,6 +371,20 @@ Its details are a hidden line at the end of the file, with the other hidden bloc
 - **Other viewers** show the image, the caption and the credit line, without the hidden lines and markers.
 - **Editing a caption** in Simplesaurus keeps its figure. In another editor, a caption you change stays tied to its figure while it is in the same place, between the same figures and under the same image or drawing. A caption that is changed and also moved or swapped in another editor loses its figure: its number stays as it was, references to it read "Figure ?", and its details are kept at the end of the file. `simplesaurus check` says which figure lost its caption, and `simplesaurus figure tie` ties it again. Deleting a figure in Simplesaurus deletes its details; cutting and pasting it keeps them.
 - **Older files** with each figure's details on the line after its caption still open as before; the next save moves the details to the end of the file.
+
+### 8.1 Tables, equations and theorems
+
+These are numbered the same way, each kind with its own count, from the **Numbered** group of the `/` menu:
+
+| Thing | In the file | How |
+| --- | --- | --- |
+| Table | a paragraph `*Table 1.* Caption` above the table | **Table with a caption** |
+| Equation | `\tag{1}` in a `$$` block | **Numbered equation** (with the cursor in an equation, it numbers that one) |
+| Theorem, Lemma, Proposition, Corollary, Definition, Example, Remark | a paragraph starting `**Theorem 1.**`, or `**Theorem 1 (Name).**` | its name in the menu; **Proof** starts a proof that ends ∎ |
+
+You can also type the label yourself, with any number: it is put in order. Each word has its own count, so a document can have Theorem 1 and Lemma 1. To refer to one, type `[^` and choose it: the text reads **Table 2** and stays right as things move. A reference to something deleted reads **Table ?**.
+
+Like a figure, each has a hidden line at the end of the file that gives it a name for links, so the file stays plain Markdown: the caption, the `\tag` and the bold label are what other readers show. GitHub draws `\tag` numbers; a reader that doesn't draw maths shows the TeX. **Export → Markdown for Pandoc** writes them as Quarto cross-references.
 
 ## 9. Diagrams and charts
 
@@ -850,6 +876,8 @@ Links between documents are kept working when a document's path changes: `move`,
 - figure problems, and the same source cited under two keys
 - sentences that look like claims with no citation (section 7.2)
 - an AI use line (section 22.9) still waiting for the author's own statement, when **Settings → Agents → Ask for my AI statement** is on
+
+Numbered things: `simplesaurus refs <doc>` lists everything the text can refer to (figures, captioned tables, numbered equations, theorems, sections) with what to write for each (`[[tbl:id]]`, `[[eq:id]]`, `[[thm:id]]`, `[[sec:Heading words]]`), which the save turns into a link that stays numbered. `simplesaurus headings <doc> [number|plain]` shows or sets whether headings are numbered, and `simplesaurus contents <doc> [--depth N] [--remove]` adds or removes a contents list.
 
 ### 22.4 Diagrams
 

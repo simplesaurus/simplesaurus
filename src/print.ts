@@ -24,6 +24,7 @@
 // (WebKit, which the app prints with, has none), and the preview shows the
 // exact pages.
 
+import { slugs } from "./headings";
 import { micromark } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { withoutFrontMatter } from "./format/meta";
@@ -405,6 +406,19 @@ function textCss(preset: Preset, t: TextSettings): string {
   return css;
 }
 
+/** Each heading named as GitHub names it (headings.ts), so a reference to
+ *  a section and the contents list's links have somewhere to land. */
+export function withHeadingIds(html: string): string {
+  const found = [...html.matchAll(/<h([1-6])>([\s\S]*?)<\/h\1>/g)];
+  const text = (inner: string) => inner.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+  const names = slugs(found.map((m) => text(m[2])));
+  let i = 0;
+  return html.replace(/<h([1-6])>([\s\S]*?)<\/h\1>/g, (_all, level: string, inner: string) => {
+    const name = names[i++];
+    return name ? `<h${level} id="${name.replace(/"/g, "")}">${inner}</h${level}>` : `<h${level}>${inner}</h${level}>`;
+  });
+}
+
 /** Markdown to the document: references and figure captions marked up for
  *  the style, then either a web page or a document that lays out its pages. */
 export function buildDocument(md: string, o: PrintOptions): string {
@@ -414,13 +428,16 @@ export function buildDocument(md: string, o: PrintOptions): string {
     .replace(/<p>(?:&nbsp;|\u00a0)<\/p>/g, '<div class="page-break"></div>')
     // A figure's caption: the paragraph that starts "*Figure N.*".
     .replace(/<p><em>(Figure \d+\.)<\/em>/g, '<p class="figure-caption"><em>$1</em>')
+    // A table's, over it.
+    .replace(/<p><em>(Table \d+\.)<\/em>/g, '<p class="figure-caption table-caption"><em>$1</em>')
     .replace(/<section data-footnotes="" class="footnotes"><h2 id="footnote-label" class="sr-only">Footnotes<\/h2>/, `<section data-footnotes="" class="footnotes ${o.authorDate ? "author-date" : "numbered"}"><h2 id="footnote-label">References</h2>`);
+  body = withHeadingIds(body);
   // Author-date styles: the footnote number after the in-text citation goes.
   if (o.authorDate) body = body.replace(/<sup><a href="#user-content-fn-[^"]*" id="user-content-fnref-[^"]*" data-footnote-ref="" aria-describedby="footnote-label">\d+<\/a><\/sup>/g, "");
   const date = new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
   const paged = !!o.paper;
   const margins = o.text?.margin ? [o.text.margin, o.text.margin, o.text.margin, o.text.margin] : preset.margins;
-  const css = BASE + preset.css + (o.text ? textCss(preset, o.text) : "") + (paged ? pageCss(margins, o.paper!, !!o.preview) : webCss(preset));
+  const css = BASE + "\n  p.table-caption { margin-top: 1em; margin-bottom: 0.3em; }\n" + preset.css + (o.text ? textCss(preset, o.text) : "") + (paged ? pageCss(margins, o.paper!, !!o.preview) : webCss(preset));
   const cfg = paged
     ? JSON.stringify({
         title: o.title,

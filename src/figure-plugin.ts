@@ -16,6 +16,7 @@ import { ADD, FIGREF } from "./review/model";
 import { captionKey, parseEntry, tieFigures, withKey, type Above, type FigureEntry } from "./figures";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
+import { kindOfId } from "./numbered";
 
 export interface FigureInDoc {
   id: string;
@@ -220,7 +221,8 @@ function renumber(tr: Transaction): Transaction {
   }
   doc.descendants((node, pos) => {
     const ref = node.isText ? node.marks.find((m) => m.type.name === FIGREF) : null;
-    if (!ref) return;
+    // (A table's, equation's or theorem's is numbered-plugin.ts's.)
+    if (!ref || kindOfId(String(ref.attrs.id))) return;
     const want = `Figure ${num.get(ref.attrs.id) ?? "?"}`;
     if (node.text !== want) edits.push({ from: pos, to: pos + node.nodeSize, text: want, marks: node.marks });
   });

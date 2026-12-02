@@ -4,6 +4,8 @@
 //
 // Run `simplesaurus help` for the commands.
 
+import { CONTENTS_MARK, CONTENTS_RE, anchorChanges, bare, contentsHeading, headingsIn, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
+import { PREFIX, readNumbered } from "../src/numbered";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -15,7 +17,7 @@ import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
 import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "./files";
 import { configRoot, documentsRoot } from "./paths";
-import { libraryIds, orgFolder, relinkLibrary } from "./links";
+import { libraryIds, orgFolder, reanchorLibrary, relinkLibrary } from "./links";
 import { excerpt, nearestDocs, searchDocs } from "./find";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
@@ -244,6 +246,31 @@ LONG DOCUMENTS
                                          applied in order, all or none (if any old
                                          text isn't found, nothing changes). The way
                                          to make several edits: no shell quoting
+  simplesaurus refs <doc>                   Everything the text can refer to (figures,
+                                         captioned tables, numbered equations,
+                                         theorems, sections), each with what to
+                                         write: [[tbl:id]], [[eq:id]], [[thm:id]],
+                                         [[sec:Heading words]]. On save it becomes
+                                         a link ("Table 2") that stays numbered.
+                                         To number something, write its label: a
+                                         paragraph "*Table 1.* Caption" above a
+                                         table, \\tag{1} in a $$ block, or a
+                                         paragraph starting "**Theorem 1.**" (or
+                                         Lemma, Proposition, Corollary, Definition,
+                                         Example, Remark; a name in brackets:
+                                         "**Theorem 1 (Zorn).**"). Any number will
+                                         do: the save puts them in order
+  simplesaurus headings <doc> [number|plain]
+                                         Show, or set, whether headings are
+                                         numbered (1, 1.1, 2 by level, written into
+                                         the headings and kept right on save). A
+                                         document numbers them while its first
+                                         heading below the title starts with 1
+                                         and another heading has a number
+  simplesaurus contents <doc> [--depth N] [--remove]
+                                         Add a contents list before the first
+                                         heading (links to the headings, N levels
+                                         deep, 3 unless said), rebuilt on save
   simplesaurus layout <doc> [page|full|a4|a4-landscape|a4-book]
                                          Show or set the document's page layout
   simplesaurus sync <doc> [on|off]          Show or set whether the document syncs.
@@ -525,6 +552,11 @@ function save(doc: Doc, text: string, seen?: string): string {
     sideFilesMoved(library(), doc.id, id);
     relinked(new Map([[doc.id, id]]));
   }
+  // Headings whose link names changed (a new number): links to them from
+  // other documents follow (links.ts).
+  const renamed = reanchorLibrary(library(), id, anchorChanges(onDisk, body));
+  for (const other of renamed) noteAgentWrite(other);
+  if (renamed.length) process.stderr.write(`Updated links to headings in ${renamed.length === 1 ? "1 document" : `${renamed.length} documents`}: ${renamed.join(", ")}\n`);
   return id;
 }
 
@@ -1480,6 +1512,60 @@ async function main() {
       if (orgFolder(library()) && doc.id.startsWith(`${orgFolder(library())}/`)) fail("documents in the organisation's folder are shared with its members: cloud sync can't be disabled for them");
       const id = save(doc, keepHere(md, want === "off"), md);
       return console.log(id);
+    }
+
+    case "refs": {
+      // Everything in the document that the text can refer to, with what
+      // to write for each: the save turns it into a link that stays numbered.
+      const doc = resolveDoc(rest[0], true);
+      const md = normalise(readDoc(doc.file));
+      const lines: string[] = [];
+      for (const f of figuresIn(md)) lines.push(`Figure ${f.number}\t[[fig:${f.id}]]\t${f.caption.text.slice(0, 70)}`);
+      for (const x of readNumbered(md).items) lines.push(`${x.word} ${x.number}\t[[${PREFIX[x.kind]}:${x.id}]]\t${x.text}`);
+      const hs = headingsIn(md);
+      const o = headingOutline(hs, hs[0]?.level === 1, undefined, contentsHeading(md, hs));
+      hs.forEach((h, i) => {
+        if (i === 0 && h.level === 1) return;
+        lines.push(`${sectionText(o.numbers[i], o.texts[i])}\t[[sec:${plainHeading(bare(h.text))}]]\t${"#".repeat(h.level)}`);
+      });
+      return console.log(lines.length ? lines.join("\n") : "Nothing to refer to yet: no headings, figures, captioned tables, numbered equations or theorems.");
+    }
+
+    case "headings": {
+      // Number the headings, or take the numbers out. Nothing is stored:
+      // the document numbers them while its first heading starts with 1.
+      const doc = resolveDoc(rest[0], true);
+      const md = readDoc(doc.file);
+      const want = rest[1];
+      const hs = headingsIn(md);
+      const own = contentsHeading(md, hs);
+      const first = hs.find((h, i) => !(i === 0 && h.level === 1) && i !== own);
+      if (!want) return console.log(headingOutline(hs, hs[0]?.level === 1, undefined, own).numbers.some(Boolean) ? "numbered" : "plain");
+      if (want !== "number" && want !== "plain") fail("simplesaurus headings <doc> [number|plain]");
+      if (!first) fail(`${doc.id} has no headings below its title`);
+      return console.log(save(doc, renumberHeadings(md, want === "number"), md));
+    }
+
+    case "contents": {
+      // A contents list: a list of links to the headings, rebuilt on save.
+      const doc = resolveDoc(rest[0], true);
+      const md = readDoc(doc.file);
+      const depth = flag("depth");
+      if (depth && !/^[1-5]$/.test(depth)) fail("--depth is 1 to 5");
+      const mark = depth ? `<!-- simplesaurus:contents ${depth} -->` : CONTENTS_MARK;
+      if (flags.has("remove")) {
+        if (!CONTENTS_RE.test(md)) fail(`${doc.id} has no contents list`);
+        const m = CONTENTS_RE.exec(md)!;
+        const rest2 = md.slice(m.index + m[0].length).replace(/^\n*(?:[ \t]*[-*+][ \t]+.*(?:\n|$))*/, "");
+        return console.log(save(doc, `${md.slice(0, m.index).trimEnd()}\n\n${rest2.replace(/^\n+/, "")}`, md));
+      }
+      if (CONTENTS_RE.test(md)) return console.log(save(doc, md.replace(CONTENTS_RE, mark), md));
+      // Before the first heading below the title, under a heading of its own.
+      const hs = headingsIn(md);
+      const first = hs[hs[0]?.level === 1 ? 1 : 0];
+      if (!first) fail(`${doc.id} has no headings below its title to list`);
+      const block = `${"#".repeat(first.level)} Contents\n\n${mark}\n\n`;
+      return console.log(save(doc, md.slice(0, first.at) + block + md.slice(first.at), md));
     }
 
     case "layout": {

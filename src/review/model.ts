@@ -16,6 +16,7 @@
 //  - GitHub's parser rejects inline comments containing "--", so "--" in
 //    note/suggestion text is written as "-&#45;" and restored on load.
 
+import { WORDS, kindOfId } from "../numbered";
 import { descend, perBlock } from "../per-block";
 import { $markSchema } from "@milkdown/kit/utils";
 import { Fragment, type Mark, type Node as PMNode, type Schema } from "@milkdown/kit/prose/model";
@@ -206,9 +207,16 @@ export function toFileDoc(doc: PMNode, schema: Schema, inlineMd: (nodes: PMNode[
 
 /** "Figure 2" linked to "#id": a reference to a figure in the file. */
 function figureLink(c: PMNode): { id: string; mark: Mark } | null {
-  if (!c.isText || !/^Figure\s+(?:\d+|\?)$/.test(c.text!)) return null;
+  if (!c.isText) return null;
+  // "[Table 2](#tbl-x)", "[Lemma 1](#thm-x)": the same, for the other
+  // numbered kinds (numbered.ts), told by the id's start.
+  const word = /^([A-Z][a-z]+)\s+(?:\d+|\?)$/.exec(c.text!)?.[1];
+  if (!word) return null;
   const mark = c.marks.find((m) => m.type.name === "link" && /^#[a-z0-9-]+$/.test(String(m.attrs.href)));
-  return mark ? { id: String(mark.attrs.href).slice(1), mark } : null;
+  if (!mark) return null;
+  const id = String(mark.attrs.href).slice(1);
+  const kind = kindOfId(id);
+  return (word === "Figure" ? !kind : !!kind && (WORDS as readonly string[]).includes(word)) ? { id, mark } : null;
 }
 
 /** The reverse of `toFileDoc`: turn comment markers back into marks.

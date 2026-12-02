@@ -61,11 +61,22 @@ import { highlightMark } from "./highlight";
 import { selectionInk } from "./selection-ink";
 import { dragMove } from "./drag-move";
 import { figurePlugin } from "./figure-plugin";
+import { addTableCaption, insertTheorem, numberEquation, numberedPlugin } from "./numbered-plugin";
+import { headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
+import { anchorChanges } from "./headings";
+import { THEOREM_WORDS } from "./numbered";
+import { createTable } from "@milkdown/kit/preset/gfm";
+
+const NUMBERED_SVG = (d: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const TABLE_ICON = NUMBERED_SVG('<rect x="4" y="8" width="16" height="12" rx="1.5"/><path d="M4 12h16M4 16h16M10 8v12M7 4.5h10"/>');
+const THEOREM_ICON = NUMBERED_SVG('<path d="M5 5v14M9 7h10M9 12h10M9 17h6"/>');
+const CONTENTS_ICON = NUMBERED_SVG('<path d="M5 6h14M8 11h11M8 16h11M5 11h.01M5 16h.01"/>');
 import { figurePreview } from "./figure-preview";
 import { decisionsPlugin } from "./decisions/plugin";
 import { staleReviewPlugin } from "./review/stale";
 import { agentButton } from "./ai-actions";
 import { figuresToEnd, pandocFigures } from "./figures";
+import { pandocNumbered, tieNumbered } from "./numbered";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
 import { openExportDialog } from "./export";
@@ -178,7 +189,16 @@ function titleOf(md: string): string {
 /** The open document's saves (doc-saves.ts): its id, what its file holds,
  *  and what is waiting to be saved. */
 const saves = new DocSaves({
-  save: (id, content, base) => invoke<{ id: string; found: string | null; gone?: boolean }>("save_doc", { id, content, base }),
+  save: async (id, content, base) => {
+    const saved = await invoke<{ id: string; found: string | null; gone?: boolean }>("save_doc", { id, content, base });
+    // Headings whose link names changed (a new number): links to them from
+    // other documents follow, behind the save (headings.ts, links.rs).
+    if (base !== undefined && base !== null && !saved.found && !saved.gone) {
+      const names = anchorChanges(base, content);
+      if (names.size) void invoke("heading_links", { id: saved.id, names: Object.fromEntries(names) }).catch(() => {});
+    }
+    return saved;
+  },
   status: (text, failed) => {
     setStatus(text, failed);
     // Kept for a problem report (problems.rs): what failed, not the text.
@@ -541,6 +561,11 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       owns && !outside && { label: "Version history…", run: () => void showHistory() },
       outside && { label: "Show in folder", run: () => void revealItemInDir(id).catch((e) => toast(errorText(e))) },
       edits && "sep",
+      // Nothing is stored: the first heading says so (headings.ts).
+      edits && (headingsNumbered(editorView().state.doc)
+        ? { label: "Remove heading numbers", run: () => setHeadingNumbers(editorView(), false) }
+        : { label: "Number headings", run: () => setHeadingNumbers(editorView(), true) }),
+      edits && { label: "Insert contents list", run: () => insertContents(editorView()) },
       edits && checkClaimsItem(),
       edits && { label: "Accept all suggestions", run: () => resolveAll(editorView(), true) },
       edits && { label: "Reject all suggestions", run: () => resolveAll(editorView(), false) },
@@ -741,6 +766,17 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
             insertMathBlock(view);
           },
         });
+        // Things the text refers to by number (numbered.ts, headings.ts).
+        const numbered = builder.addGroup("numbered", "Numbered");
+        const run = (act: (view: EditorView, ctx: Ctx) => void) => (ctx: Ctx) => {
+          const view = ctx.get(editorViewCtx);
+          clearSlashText(view);
+          act(view, ctx);
+        };
+        numbered.addItem("table-caption", { label: "Table with a caption", icon: TABLE_ICON, onRun: run((view, ctx) => addTableCaption(view, createTable(ctx, 3, 3))) });
+        numbered.addItem("equation", { label: "Numbered equation", icon: MATHS_ICON, onRun: run((view) => numberEquation(view)) });
+        for (const word of [...THEOREM_WORDS, "Proof"]) numbered.addItem(`theorem-${word.toLowerCase()}`, { label: word, icon: THEOREM_ICON, onRun: run((view) => insertTheorem(view, word)) });
+        numbered.addItem("contents", { label: "Contents list", icon: CONTENTS_ICON, onRun: run((view) => insertContents(view)) });
         const figures = builder.addGroup("figures", "Figures");
         figures.addItem("figure", {
           label: "Figure from a source",
@@ -780,7 +816,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
-  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(citePreview).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(citePreview).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)
@@ -973,7 +1009,7 @@ function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggesti
     if (o.suggestions === "accepted") doc = resolvedDoc(doc, true);
     const md = fileMarkdown(ctx, withInTextCitations(doc, o.style));
     // Pandoc or Quarto: figures and references to them as they number them.
-    return cleanMarkdown(o.pandoc ? pandocFigures(figuresToEnd(md)) : md);
+    return cleanMarkdown(o.pandoc ? pandocNumbered(tieNumbered(pandocFigures(figuresToEnd(md)))) : md);
   });
 }
 

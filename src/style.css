@@ -1530,6 +1530,10 @@ body::before {
 .milkdown .ProseMirror p.figure-caption > em:first-child { font-style: normal; font-weight: 600; color: var(--text); }
 .milkdown .ProseMirror img { max-width: 100%; }
 /* "Figure 2" in the text: a quiet underline, like a citation. */
+/* A table's caption, over it; a theorem-like paragraph (numbered-plugin.ts). */
+.milkdown .ProseMirror p.table-caption { font-size: 0.9em; color: var(--muted); margin: 18px 0 6px; text-align: center; }
+.milkdown .ProseMirror p.table-caption > em:first-child { font-style: normal; font-weight: 600; color: var(--text); }
+.milkdown .ProseMirror p.theorem-block { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; }
 .milkdown .figure-ref { border-bottom: 1px dotted var(--accent); cursor: default; }
 .milkdown .figure-ref:hover { background: var(--accent-soft); border-radius: 3px; }
 /* Hovering a reference to a figure (figure-preview.ts): the figure, small. */
