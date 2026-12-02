@@ -784,6 +784,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | `simplesaurus move <doc> --to <folder>` | Move a document into a folder. `""` is the top of the library. Prints the new id. |
 | `simplesaurus templates` | List template names for `new --template`, each with its purpose. |
 | `simplesaurus read <doc>` | Print the document's Markdown. |
+| `simplesaurus search <words> [--folder F] [--json]` | The documents with a line holding every word (any order, capitals ignored; `"in quotes"` as a phrase), best first: a title that has them, then the most lines. Each shows its first three lines found, with their line numbers. Hidden blocks and front matter aren't searched. |
 | `simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]` | Create a document and print its id. `--folder` puts it in that folder, creating it if needed. `--stdin` reads the body from standard input. |
 | `simplesaurus write <doc> [--file F]` | Replace the whole text and print the id. A new title changes the id. Front matter at the top is kept unless the new text has its own. |
 | `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |
