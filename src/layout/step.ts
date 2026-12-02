@@ -11,13 +11,24 @@
 // the same document with a "people are still here" question on top. Yes
 // carries on to the home page, and no takes the question away again.
 //
+// Leaving a document never waits for its save. A save that failed carries
+// on being tried after the document has gone from the screen, so nothing
+// is asked. The two cases where a save can't carry on do ask: the
+// document's file has gone, and the app is closing.
+//
+// Closing the app shows a notice at once, in place of any window that was
+// open. While it shows, nothing a person does changes the layout. It ends when the work
+// is done (the window goes), or when a save fails (a question shows in its
+// place, and staying takes both away).
+//
 // Every `switch` over a `kind` ends in a line that only compiles when
 // every kind has a case. Adding a kind of event, window or menu then
 // lists each place that has to decide what it means.
 //
 // Rules this file keeps, which the test checks on every layout it can reach:
 //   - A menu is open only while no window is on top.
-//   - A question about leaving is the only window on its screen.
+//   - A question about leaving, and the closing notice, take the place of
+//     any other window on the screen.
 //   - A window opens when nothing is on top, or from inside the window it
 //     belongs to (the licences from Settings, say).
 //   - Going to another screen closes every window, panel and menu.
@@ -25,6 +36,7 @@
 import type { LayoutEvent, Openable } from "./events";
 import { folderPath, type FolderPath } from "./kinds";
 import type {
+  ClosesApp,
   ConfirmTopic,
   Destination,
   DocumentScreen,
@@ -122,15 +134,45 @@ function cutsPeopleOff(screen: LibraryScreen, stopping: boolean): boolean {
   return screen.sharing.people && (stopping || !screen.sharing.kept);
 }
 
+/** Can this screen's changes never be saved, because the document's file
+ *  has gone? A save that only failed is tried again, so it doesn't count. */
+const cannotSave = (screen: LibraryScreen) => screen.kind === "document" && screen.saves === "fileGone";
+
 /** Leave the screen for `to`, asking first where the person could lose
  *  something. People in a shared document are asked about first, and a
- *  failed save second. A question takes the place of any other window
- *  that was open. */
+ *  document whose file has gone second. A question takes the place of any
+ *  other window that was open. */
 function leave(l: LibraryLayout, to: Destination): LibraryLayout {
   if (asksAboutLeaving(topOf(l.windows))) return l;
   if (cutsPeopleOff(l.screen, false)) return { ...l, windows: [{ kind: "peoplePresent", then: to }], menu: null };
-  if (l.screen.kind === "document" && l.screen.saves !== "saved") return { ...l, windows: [{ kind: "unsaved", then: to }], menu: null };
+  if (cannotSave(l.screen)) return { ...l, windows: [{ kind: "unsaved", then: to }], menu: null };
   return arrive(to);
+}
+
+const closeApp: ClosesApp = { kind: "closeApp" };
+
+/** Show the closing notice, in place of any window that was open. Where
+ *  the document's file has gone, the save is known to fail, so its question
+ *  shows with it. */
+function closing(l: LibraryLayout): LibraryLayout {
+  const notice: Window = { kind: "closing", says: "saving" };
+  return { ...l, menu: null, windows: cannotSave(l.screen) ? [notice, { kind: "unsaved", then: closeApp }] : [notice] };
+}
+
+/** The top window gone. The question a failed save asks while the app is
+ *  closing takes the closing notice away with it: the person is staying. */
+function dismissed(l: LibraryLayout, top: Window): LibraryLayout {
+  const staysOpen = top.kind === "unsaved" && top.then.kind === "closeApp";
+  return { ...l, windows: l.windows.slice(0, staysOpen ? -2 : -1) };
+}
+
+/** The layout while the closing notice is on top. It covers the app, so
+ *  only the three things that can happen to closing move it. */
+function stepClosing(l: LibraryLayout, top: Window & { kind: "closing" }, e: LayoutEvent): LibraryLayout {
+  if (e.kind === "closingDone") return show({ kind: "closed" });
+  if (e.kind === "closingSlow" && top.says === "saving") return { ...l, windows: [...l.windows.slice(0, -1), { kind: "closing", says: "stillSaving" }] };
+  if (e.kind === "closingSaveFailed" && l.screen.kind === "document") return { ...l, windows: [...l.windows, { kind: "unsaved", then: closeApp }] };
+  return l;
 }
 
 /** The person said yes to "people are still here": carry on with what
@@ -145,11 +187,14 @@ function carryOn(l: LibraryLayout, then: EndsSharing): LibraryLayout {
     case "trashDocument":
       // Nothing is asked about saving: the document is going to the trash.
       return arrive({ kind: "home", tab: then.tab });
+    case "closeApp":
+      // The notice takes the question's place.
+      return closing(l);
     case "home":
     case "document":
     case "guide":
-      // The second question, if the document's changes aren't saved.
-      if (screen.kind === "document" && screen.saves !== "saved") return { ...l, windows: [...l.windows.slice(0, -1), { kind: "unsaved", then }] };
+      // The second question, if the document's file has gone.
+      if (cannotSave(screen)) return { ...l, windows: [...l.windows.slice(0, -1), { kind: "unsaved", then }] };
       return arrive(then);
     default: {
       const never: never = then;
@@ -276,7 +321,20 @@ function openPanel(l: LibraryLayout, panel: LeftPanel | RightPanel): LibraryLayo
 function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
   const screen = l.screen;
   const top = topOf(l.windows);
+  // The app's window has gone: nothing happens any more.
+  if (screen.kind === "closed") return l;
+  if (top?.kind === "closing") return stepClosing(l, top, e);
   switch (e.kind) {
+    case "closeRequested":
+      // A question about leaving is answered first.
+      if (asksAboutLeaving(top)) return l;
+      if (cutsPeopleOff(screen, false)) return { ...l, menu: null, windows: [{ kind: "peoplePresent", then: closeApp }] };
+      return closing(l);
+    // These three only mean something while the closing notice is on top.
+    case "closingSlow":
+    case "closingSaveFailed":
+    case "closingDone":
+      return l;
     case "openDocument":
     case "documentCreated":
       return leave(l, { kind: "document", doc: e.doc, place: e.place });
@@ -312,16 +370,20 @@ function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
     case "openWindow":
       return mayOpen(screen, top, e.which) ? { ...l, windows: [...l.windows, e.which], menu: null } : l;
     case "closeWindow":
-      return top === null ? l : withoutTop(l);
+      return top === null ? l : dismissed(l, top);
     case "escape":
       // The menu first, then the window on top. The welcome has no way out
       // but its own buttons.
       if (l.menu !== null) return { ...l, menu: null };
-      return top === null || top.kind === "welcome" ? l : withoutTop(l);
+      return top === null || top.kind === "welcome" ? l : dismissed(l, top);
     case "answer":
       if (top === null) return l;
       if (top.kind === "confirm") return withoutTop(l);
-      if (top.kind === "unsaved") return e.yes ? arrive(top.then) : withoutTop(l);
+      if (top.kind === "unsaved") {
+        if (!e.yes) return dismissed(l, top);
+        // Closing anyway: the notice shows again until the rest is done.
+        return top.then.kind === "closeApp" ? withoutTop(l) : arrive(top.then);
+      }
       if (top.kind === "peoplePresent") return e.yes ? carryOn(l, top.then) : withoutTop(l);
       return l;
     case "showSettingsSection":
@@ -541,6 +603,10 @@ function stepGuest(l: GuestLayout, e: LayoutEvent): Layout {
     case "showSettingsSection":
     case "trashDocument":
     case "stopSharing":
+    case "closeRequested":
+    case "closingSlow":
+    case "closingSaveFailed":
+    case "closingDone":
     case "documentRenamed":
     case "sharingStarted":
     case "peopleChanged":

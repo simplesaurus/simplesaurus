@@ -15,8 +15,8 @@ import type { DocId, FolderPath, SettingsSection } from "./kinds";
 import type { FolderTab, GuestRole, JoinRefusal, LeftPanel, Menu, Place, RightPanel, Window } from "./layout";
 
 /** A window that an event can open. The two questions about leaving a
- *  document are left out: only step.ts asks those. */
-export type Openable = Exclude<Window, { kind: "peoplePresent" | "unsaved" }>;
+ *  document and the closing notice are left out: only step.ts shows those. */
+export type Openable = Exclude<Window, { kind: "peoplePresent" | "unsaved" | "closing" }>;
 
 export type LayoutEvent =
   // ------------------------------------------------- what a person does
@@ -53,6 +53,8 @@ export type LayoutEvent =
   | { kind: "stopSharing" }
   /** A guest pressed Join with a name typed. */
   | { kind: "submitName" }
+  /** The person asked to close the app's window. */
+  | { kind: "closeRequested" }
 
   // --------------------------------------------------------- from outside
   /** The new document's file exists now. */
@@ -78,6 +80,13 @@ export type LayoutEvent =
   /** A folder was removed, with everything in it. */
   | { kind: "folderGone"; path: FolderPath }
   | { kind: "folderRenamed"; from: FolderPath; to: FolderPath }
+  /** The app has been closing for six seconds and is still saving. */
+  | { kind: "closingSlow" }
+  /** A save failed while the app was closing. */
+  | { kind: "closingSaveFailed" }
+  /** Everything closing waits for is done: the saves, the last version in
+   *  the history, and telling the people in a shared document. */
+  | { kind: "closingDone" }
   /** The last file outside the library was taken off the list. */
   | { kind: "otherFilesEmptied" }
   /** A guest's link answered with the document's title and the guest's role. */

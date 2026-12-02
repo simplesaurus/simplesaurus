@@ -114,6 +114,8 @@ function screenNeeds(layout: LibraryLayout): ContentKey[] {
       return [];
     case "guide":
       return [{ kind: "guideText" }];
+    case "closed":
+      return [];
     case "document": {
       const text: ContentKey = { kind: "documentText", doc: screen.doc };
       switch (screen.place) {
@@ -166,6 +168,7 @@ function windowNeeds(w: Window): ContentKey[] {
     case "confirm":
     case "peoplePresent":
     case "unsaved":
+    case "closing":
       return [];
     default: {
       const never: never = w;

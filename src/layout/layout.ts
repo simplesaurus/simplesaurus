@@ -33,9 +33,15 @@ export type CreatingScreen = { kind: "creating"; template: boolean };
 /** The built-in documentation. It is read only and has no panels. */
 export type GuideScreen = { kind: "guide" };
 
-/** Whether the open document's changes are reaching its file. "fileGone"
- *  means the file was renamed, moved or deleted outside the app: a bar
- *  above the document says so, and nothing is saved until the person asks. */
+/** The app's window has gone: its work was saved and it closed. Nothing
+ *  leads on from here. */
+export type ClosedScreen = { kind: "closed" };
+
+/** Whether the open document's changes are reaching its file. A save that
+ *  failed is tried again, and carries on after the document is left.
+ *  "fileGone" means the file was renamed, moved or deleted outside the app:
+ *  a bar above the document says so, and nothing can be saved until the
+ *  person asks, so leaving it asks first. */
 export type Saves = "saved" | "failed" | "fileGone";
 
 /** Whether this document is shared on the network from this computer.
@@ -63,7 +69,7 @@ export type DocumentScreen =
   | { kind: "document"; place: "template"; doc: DocId; saves: Saves; left: LeftPanel | null; right: RightPanel | null }
   | { kind: "document"; place: "outside"; doc: DocId; saves: Saves; right: PlainRightPanel | null };
 
-export type LibraryScreen = HomeScreen | CreatingScreen | GuideScreen | DocumentScreen;
+export type LibraryScreen = HomeScreen | CreatingScreen | GuideScreen | DocumentScreen | ClosedScreen;
 
 /** A guest's first screen, in a browser that opened a share link. The page
  *  loads what the link is for, asks for a name, connects, and may show a
@@ -91,18 +97,27 @@ export type GuestScreen = JoinScreen | JoinClosedScreen | GuestDocumentScreen;
 /** Somewhere a person asked to go while a document was open. */
 export type Destination = { kind: "home"; tab: FolderTab } | { kind: "document"; doc: DocId; place: Place } | { kind: "guide" };
 
+/** Closing the app's window. */
+export type ClosesApp = { kind: "closeApp" };
+
 /** What a person asked for that would cut off the people in a shared
- *  document. Going somewhere else and moving the document to the trash
- *  both close it; stopping sharing keeps it open. */
-export type EndsSharing = Destination | { kind: "trashDocument"; tab: FolderTab } | { kind: "stopSharing" };
+ *  document. Going somewhere else, moving the document to the trash and
+ *  closing the app all close it; stopping sharing keeps it open. */
+export type EndsSharing = Destination | ClosesApp | { kind: "trashDocument"; tab: FolderTab } | { kind: "stopSharing" };
 
 /** A yes-or-no question with nothing to remember but its subject. */
 export type ConfirmTopic = "deleteFolder" | "emptyTrash" | "deleteForGood" | "removeSource" | "removeAttachment" | "disconnectOrganisation" | "deleteModel";
 
-/** A window on top of the screen. The last three are questions.
+/** A window on top of the screen. Three of them are questions.
  *  "peoplePresent" is "people are still in this document": it remembers
  *  what was asked for, and yes carries on with it. "unsaved" is "this
- *  document isn't saved": yes leaves without the changes. */
+ *  document isn't saved": yes goes ahead without the changes. It is asked
+ *  only where saving can't carry on afterwards: the document's file has
+ *  gone, or the app is closing.
+ *
+ *  "closing" is the notice that covers the app once the person has asked
+ *  to close it: "Saving your work before closing…", and after a few
+ *  seconds a line that it is still saving. */
 export type Window =
   | { kind: "settings"; section: SettingsSection }
   | { kind: "licences" }
@@ -121,7 +136,8 @@ export type Window =
   | { kind: "attachmentName" }
   | { kind: "confirm"; about: ConfirmTopic }
   | { kind: "peoplePresent"; then: EndsSharing }
-  | { kind: "unsaved"; then: Destination };
+  | { kind: "unsaved"; then: Destination | ClosesApp }
+  | { kind: "closing"; says: "saving" | "stillSaving" };
 
 /** The windows a guest can have. A guest has no Settings and no library,
  *  and is never asked about leaving. */

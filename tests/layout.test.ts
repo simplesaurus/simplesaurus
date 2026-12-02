@@ -116,6 +116,10 @@ const EVENTS: LayoutEvent[] = [
   { kind: "closeMenu" },
   { kind: "stopSharing" },
   { kind: "submitName" },
+  { kind: "closeRequested" },
+  { kind: "closingSlow" },
+  { kind: "closingSaveFailed" },
+  { kind: "closingDone" },
   // A renamed document takes the id A. (Renaming to B as well would only
   // walk every library layout a second time under another name.)
   { kind: "documentRenamed", to: A },
@@ -246,6 +250,27 @@ const walkCpu = process.cpuUsage(cpu).user / 1000;
 const { layouts } = found;
 
 const windowsOf = (layout: Layout): readonly Window[] => layout.windows;
+const isClosed = (layout: Layout) => layout.screen.kind === "closed";
+/** The question a failed save asks while the app is closing. */
+const asksAboutClosingUnsaved = (w: Window | undefined) => w?.kind === "unsaved" && w.then.kind === "closeApp";
+/** `layout` as it is when the person turns down its top window: the top
+ *  window gone, and the closing notice with it under a failed save's question. */
+const dismissed = (layout: Layout): Layout => (asksAboutClosingUnsaved(layout.windows.at(-1)) ? withoutTop(withoutTop(layout)) : withoutTop(layout));
+/** Every layout from which some chain of events reaches one that `goal` picks. */
+function reaching(goal: (layout: Layout) => boolean): Set<number> {
+  const before: number[][] = layouts.map(() => []);
+  found.moves.forEach((changed, from) => changed.forEach(([, to]) => before[to]!.push(from)));
+  const reaches = new Set<number>(layouts.flatMap((l, i) => (goal(l) ? [i] : [])));
+  const queue = [...reaches];
+  for (let at = queue.pop(); at !== undefined; at = queue.pop()) {
+    for (const from of before[at]!) {
+      if (reaches.has(from)) continue;
+      reaches.add(from);
+      queue.push(from);
+    }
+  }
+  return reaches;
+}
 /** `layout` with its top window closed. */
 const withoutTop = (layout: Layout): Layout => (layout.kind === "library" ? { ...layout, windows: layout.windows.slice(0, -1) } : { ...layout, windows: layout.windows.slice(0, -1) });
 const isHome = (layout: Layout) => layout.kind === "library" && layout.screen.kind === "home" && layout.windows.length === 0 && layout.menu === null;
@@ -257,7 +282,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(8939);
+    expect(layouts.length).toBe(9830);
   });
 
   it("never makes step throw, whatever the event", () => {
@@ -268,43 +293,98 @@ describe("every layout the machine can reach", () => {
     expect(
       breaking((layout) => {
         const after = step(layout, { kind: "escape" });
-        if (layout.menu !== null) return same(after, { ...layout, menu: null });
         const top = layout.windows.at(-1);
-        // The welcome is the one window with no way out but its own buttons.
-        if (top === undefined || top.kind === "welcome") return after === layout;
-        return same(after, withoutTop(layout));
+        // The welcome has no way out but its own buttons, and the closing
+        // notice has none at all.
+        if (top?.kind === "closing" || top?.kind === "welcome") return after === layout;
+        if (layout.menu !== null) return same(after, { ...layout, menu: null });
+        return top === undefined ? after === layout : same(after, dismissed(layout));
       }),
     ).toEqual([]);
   });
 
-  it("closes its top window with the window's own way out, the welcome included", () => {
+  it("closes its top window with the window's own way out, the welcome included and the closing notice left out", () => {
     expect(
       breaking((layout) => {
         const after = step(layout, { kind: "closeWindow" });
-        return layout.windows.length === 0 ? after === layout : same(after, withoutTop(layout));
+        const top = layout.windows.at(-1);
+        return top === undefined || top.kind === "closing" ? after === layout : same(after, dismissed(layout));
       }),
     ).toEqual([]);
   });
 
-  it("can get to the home page if it is the app's own window, and never if it is a guest's", () => {
-    // Backwards from the home page: every layout that some chain of events
-    // brings there.
-    const before: number[][] = layouts.map(() => []);
-    found.moves.forEach((changed, from) => changed.forEach(([, to]) => before[to]!.push(from)));
-    const reaches = new Set<number>(layouts.flatMap((l, i) => (isHome(l) ? [i] : [])));
-    const queue = [...reaches];
-    for (let at = queue.pop(); at !== undefined; at = queue.pop()) {
-      for (const from of before[at]!) {
-        if (reaches.has(from)) continue;
-        reaches.add(from);
-        queue.push(from);
-      }
-    }
+  it("can get to the home page if it is the app's own window and hasn't closed, and never if it is a guest's", () => {
+    // Even from the closing notice: a save can fail, and the person can
+    // stay. Over a screen with no document there is no save to fail, so
+    // from there the app only closes.
+    const reaches = reaching(isHome);
+    const onlyCloses = (layout: Layout) => layout.windows.at(-1)?.kind === "closing" && layout.screen.kind !== "document";
+    const may = (layout: Layout) => layout.kind === "library" && !isClosed(layout) && !onlyCloses(layout);
+    expect(breaking((layout, i) => reaches.has(i) === may(layout))).toEqual([]);
+  });
+
+  it("can get to closed from every layout of the app's own window, and never from a guest's", () => {
+    const reaches = reaching(isClosed);
     expect(breaking((layout, i) => reaches.has(i) === (layout.kind === "library"))).toEqual([]);
   });
 
-  it("has an event that changes it, unless it is a guest's link that can't be used", () => {
-    expect(breaking((layout, i) => (found.moves[i]!.length === 0) === (layout.kind === "guest" && layout.screen.kind === "joinClosed"))).toEqual([]);
+  it("is moved only by slow, save failed and done while the closing notice is on top", () => {
+    const allowed = ["closingSlow", "closingSaveFailed", "closingDone"];
+    expect(breaking((layout, i) => layout.windows.at(-1)?.kind !== "closing" || (found.moves[i]!.length > 0 && found.moves[i]!.every(([event]) => allowed.includes(event.kind))))).toEqual([]);
+  });
+
+  it("goes to closed, with nothing on top, when closing is done", () => {
+    expect(
+      breaking((layout) => {
+        const after = step(layout, { kind: "closingDone" });
+        if (layout.windows.at(-1)?.kind !== "closing") return after === layout;
+        return isClosed(after) && after.windows.length === 0 && after.menu === null;
+      }),
+    ).toEqual([]);
+  });
+
+  it("has the closing notice as the only window, or under only its own question about a failed save", () => {
+    expect(
+      breaking((layout) => {
+        const ws = windowsOf(layout);
+        const at = ws.findIndex((w) => w.kind === "closing");
+        if (at < 0) return !ws.some(asksAboutClosingUnsaved);
+        return at === 0 && (ws.length === 1 || (ws.length === 2 && asksAboutClosingUnsaved(ws[1])));
+      }),
+    ).toEqual([]);
+  });
+
+  it("has no window and no menu once it is closed", () => {
+    expect(breaking((layout) => !isClosed(layout) || (layout.windows.length === 0 && layout.menu === null))).toEqual([]);
+  });
+
+  it("comes back from a close request to the layout it was made in when the person stays", () => {
+    // Every way a close request can end in staying: keep sharing, or keep
+    // editing after a save failed. The layout is as it was, less any menu
+    // or window the close request took the place of.
+    const wrong: string[] = [];
+    const stay: LayoutEvent = { kind: "answer", yes: false };
+    layouts.forEach((layout, i) => {
+      const was: Layout = layout.kind === "library" ? { ...layout, windows: [], menu: null } : layout;
+      for (const [event, to] of found.moves[i]!) {
+        if (event.kind !== "closeRequested") continue;
+        let asked = layouts[to]!;
+        const top = asked.windows.at(-1);
+        if (top?.kind === "peoplePresent") {
+          if (!same(step(asked, stay), was)) wrong.push(`keep sharing: ${text(layout)}`);
+          asked = step(asked, { kind: "answer", yes: true });
+        }
+        if (asked.windows.at(-1)?.kind === "closing") asked = step(asked, { kind: "closingSaveFailed" });
+        // A screen with no document has no save to fail: it only closes.
+        if (asked.windows.at(-1)?.kind === "closing") continue;
+        if (!same(step(asked, stay), was)) wrong.push(`keep editing: ${text(layout)}`);
+      }
+    });
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+
+  it("has an event that changes it, unless the app has closed or it is a guest's link that can't be used", () => {
+    expect(breaking((layout, i) => (found.moves[i]!.length === 0) === (isClosed(layout) || layout.screen.kind === "joinClosed"))).toEqual([]);
   });
 
   it("has a menu open only while no window is on top", () => {
@@ -317,7 +397,7 @@ describe("every layout the machine can reach", () => {
 
   it("asks at most one question, as the top window", () => {
     const question = (w: Window) => asksAboutLeaving(w) || w.kind === "confirm";
-    expect(breaking((layout) => windowsOf(layout).every((w, i) => !question(w) || i === layout.windows.length - 1))).toEqual([]);
+    expect(breaking((layout) => windowsOf(layout).every((w, i, ws) => !question(w) || i === ws.length - 1))).toEqual([]);
   });
 
   it("asks about leaving only over a document, and about people only over a library document", () => {
@@ -332,16 +412,32 @@ describe("every layout the machine can reach", () => {
     ).toEqual([]);
   });
 
-  it("shows a question about leaving with no other window, except stopping sharing over the Share window", () => {
+  it("shows a question about leaving with no other window, except over the Share window it stops or the closing notice it belongs to", () => {
     expect(
       breaking((layout) => {
         const ws = windowsOf(layout);
         const top = ws.at(-1);
         if (!asksAboutLeaving(top)) return true;
         if (top?.kind === "peoplePresent" && top.then.kind === "stopSharing") return ws.length === 2 && ws[0]!.kind === "share";
+        if (asksAboutClosingUnsaved(top)) return ws.length === 2 && ws[0]!.kind === "closing";
         return ws.length === 1;
       }),
     ).toEqual([]);
+  });
+
+  it("asks about a save when leaving for another screen only where the document's file has gone", () => {
+    // Checked where the question is first asked: the file can come back
+    // ("Save it here again") while the question is still up.
+    const wrong: string[] = [];
+    layouts.forEach((layout, i) => {
+      if (layout.windows.at(-1)?.kind === "unsaved") return;
+      for (const [event, to] of found.moves[i]!) {
+        const top = layouts[to]!.windows.at(-1);
+        if (top?.kind !== "unsaved" || top.then.kind === "closeApp") continue;
+        if (layout.screen.kind !== "document" || layout.screen.saves !== "fileGone") wrong.push(`${text(layout)} + ${JSON.stringify(event)}`);
+      }
+    });
+    expect(wrong.slice(0, 5)).toEqual([]);
   });
 
   it("has each window only on a screen that has a way to open it", () => {
@@ -363,11 +459,11 @@ describe("every layout the machine can reach", () => {
     ).toEqual([]);
   });
 
-  it("takes a question about leaving away again when the person stays", () => {
+  it("takes a question about leaving away again when the person stays, and the closing notice with it", () => {
     expect(
       breaking((layout) => {
         if (!asksAboutLeaving(layout.windows.at(-1))) return true;
-        return same(step(layout, { kind: "answer", yes: false }), withoutTop(layout));
+        return same(step(layout, { kind: "answer", yes: false }), dismissed(layout));
       }),
     ).toEqual([]);
   });
@@ -380,8 +476,9 @@ describe("every layout the machine can reach", () => {
       for (const [event, to] of found.moves[i]!) {
         const asked = layouts[to]!;
         if (!asksAboutLeaving(asked.windows.at(-1))) continue;
-        const same = part(asked.screen) === part(layout.screen) && asked.menu === null && (!plain || asked.windows.length === 1);
-        if (!same) wrong.push(`${text(layout)} + ${JSON.stringify(event)}`);
+        const noticeToo = asksAboutClosingUnsaved(asked.windows.at(-1)) ? 1 : 0;
+        const kept = part(asked.screen) === part(layout.screen) && asked.menu === null && (!plain || asked.windows.length === 1 + noticeToo);
+        if (!kept) wrong.push(`${text(layout)} + ${JSON.stringify(event)}`);
       }
     });
     expect(wrong.slice(0, 5)).toEqual([]);
@@ -479,22 +576,21 @@ describe("the flows, one at a time", () => {
     expect(stopped.screen).toMatchObject({ kind: "document", sharing: { kind: "private" } });
   });
 
-  it("asks before leaving a document whose save failed, and leaves without the changes on yes", () => {
+  it("leaves a document whose save failed at once, because the save carries on behind", () => {
     const failed = after(homePage, open, { kind: "saveFailed" });
-    const asked = after(failed, back);
-    expect(asked.windows).toEqual([{ kind: "unsaved", then: { kind: "home", tab: { kind: "folder", path: F1 } } }]);
-    expect(after(asked, no)).toEqual(failed);
-    expect(after(asked, yes)).toEqual(homePage);
-    expect(after(failed, { kind: "saveSucceeded" }, back)).toEqual(homePage);
+    expect(after(failed, back)).toEqual(homePage);
+    expect(after(failed, { kind: "openGuide" }).screen).toEqual({ kind: "guide" });
   });
 
-  it("asks about the people first and the failed save second", () => {
-    const both = after(sharedWithPeople, { kind: "saveFailed" });
+  it("asks about the people first, and then about a document whose file has gone", () => {
+    const both = after(sharedWithPeople, { kind: "fileGone" });
     const second = after(both, back, yes);
     expect(second.windows).toEqual([{ kind: "unsaved", then: { kind: "home", tab: { kind: "folder", path: F1 } } }]);
     // Keeping the document after all leaves it shared, with the people in it.
     expect(after(second, no)).toEqual(both);
     expect(after(second, yes)).toEqual(homePage);
+    // A save that only failed is not asked about.
+    expect(after(sharedWithPeople, { kind: "saveFailed" }, back, yes)).toEqual(homePage);
   });
 
   it("keeps a document open when its file is deleted, and asks before leaving it", () => {
@@ -505,7 +601,7 @@ describe("the flows, one at a time", () => {
   });
 
   it("moves a shared document to the trash only after asking, and without asking about saving", () => {
-    const failing = after(sharedWithPeople, { kind: "saveFailed" });
+    const failing = after(sharedWithPeople, { kind: "fileGone" });
     const asked = after(failing, { kind: "trashDocument", tab: ALL });
     expect(asked.windows).toEqual([{ kind: "peoplePresent", then: { kind: "trashDocument", tab: ALL } }]);
     expect(after(asked, yes)).toEqual(initialLayout(ALL));
@@ -515,6 +611,64 @@ describe("the flows, one at a time", () => {
     const asked = after(sharedWithPeople, back);
     expect(step(asked, { kind: "openGuide" })).toBe(asked);
     expect(step(asked, { kind: "openDocument", doc: B, place: "library" })).toBe(asked);
+  });
+
+  it("says it is saving the moment the app is asked to close, and closes when the work is done", () => {
+    const doc = after(homePage, open);
+    const closing = after(doc, { kind: "closeRequested" });
+    expect(closing.screen).toEqual(doc.screen);
+    expect(closing.windows).toEqual([{ kind: "closing", says: "saving" }]);
+    expect(after(closing, { kind: "closingSlow" }).windows).toEqual([{ kind: "closing", says: "stillSaving" }]);
+    expect(after(closing, { kind: "closingSlow" }, { kind: "closingDone" })).toEqual({ kind: "library", screen: { kind: "closed" }, windows: [], menu: null });
+    expect(after(homePage, { kind: "closeRequested" }, { kind: "closingDone" }).screen).toEqual({ kind: "closed" });
+  });
+
+  it("lets nothing a person does through the closing notice, a second close request included", () => {
+    const closing = after(homePage, open, { kind: "closeRequested" });
+    for (const event of [{ kind: "closeRequested" }, { kind: "escape" }, { kind: "closeWindow" }, back, yes, no, { kind: "openGuide" }, { kind: "openWindow", which: { kind: "settings", section: GENERAL } }] satisfies LayoutEvent[])
+      expect(step(closing, event)).toBe(closing);
+  });
+
+  it("asks before closing while people are in a shared document, and not when the document is kept", () => {
+    const asked = after(sharedWithPeople, { kind: "closeRequested" });
+    expect(asked.windows).toEqual([{ kind: "peoplePresent", then: { kind: "closeApp" } }]);
+    expect(step(asked, { kind: "closeRequested" })).toBe(asked);
+    expect(after(asked, no)).toEqual(sharedWithPeople);
+    expect(after(asked, yes).windows).toEqual([{ kind: "closing", says: "saving" }]);
+    const kept = after(homePage, open, { kind: "sharingStarted", kept: true }, { kind: "peopleChanged", present: true });
+    expect(after(kept, { kind: "closeRequested" }).windows).toEqual([{ kind: "closing", says: "saving" }]);
+  });
+
+  it("asks when a save fails while closing, and staying returns to the layout before the close was asked for", () => {
+    const before = after(homePage, open, { kind: "openPanel", panel: { kind: "citations" } }, { kind: "saveFailed" });
+    const asked = after(before, { kind: "closeRequested" }, { kind: "closingSlow" }, { kind: "closingSaveFailed" });
+    expect(asked.windows).toEqual([{ kind: "closing", says: "stillSaving" }, { kind: "unsaved", then: { kind: "closeApp" } }]);
+    expect(after(asked, no)).toEqual(before);
+    expect(after(asked, { kind: "escape" })).toEqual(before);
+    // Closing anyway: the notice shows again until the rest is done.
+    const anyway = after(asked, yes);
+    expect(anyway.windows).toEqual([{ kind: "closing", says: "stillSaving" }]);
+    expect(after(anyway, { kind: "closingDone" }).screen).toEqual({ kind: "closed" });
+  });
+
+  it("closes a window that was open when the app is asked to close, so staying comes back without it", () => {
+    const before = after(homePage, open);
+    const withExport = after(before, { kind: "openWindow", which: { kind: "export" } });
+    const closing = after(withExport, { kind: "closeRequested" });
+    expect(closing.windows).toEqual([{ kind: "closing", says: "saving" }]);
+    expect(after(closing, { kind: "closingSaveFailed" }, no)).toEqual(before);
+  });
+
+  it("asks at once when closing a document whose file has gone, since its save can only fail", () => {
+    const gone = after(homePage, open, { kind: "fileGone" });
+    const asked = after(gone, { kind: "closeRequested" });
+    expect(asked.windows).toEqual([{ kind: "closing", says: "saving" }, { kind: "unsaved", then: { kind: "closeApp" } }]);
+    expect(after(asked, no)).toEqual(gone);
+  });
+
+  it("does nothing more once the app has closed", () => {
+    const closed = after(homePage, { kind: "closeRequested" }, { kind: "closingDone" });
+    for (const event of EVENTS) expect(step(closed, event)).toBe(closed);
   });
 
   it("shows a new document's screen at once, then the document when its file is made", () => {
