@@ -1,7 +1,7 @@
 // The home page: start a document (blank or from a template), folders, and
 // every document, with search and the trash.
 
-import { syncLocations, locationOf, shortAddress, openLocationDialog, type SyncLocation } from "./sync-locations";
+import { syncLocations, locationOf, shortAddress, openLocationDialog, withChange, type SyncLocation } from "./sync-locations";
 import { invoke } from "@tauri-apps/api/core";
 import { h, iconButton, toast, showMenu, confirm, whenPointerRests, scrolling } from "./ui";
 import { ICON } from "./icons";
@@ -518,9 +518,9 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
               label: "Sync location…",
               hint: at ? shortAddress(at.url) || "No address yet" : "The library's",
               disabled: at && at.folder !== f ? `It syncs with the location of the folder “${at.folder}” it is in` : false,
-              run: async () => {
-                if (await openLocationDialog(f, at?.url ?? "")) void nav.home();
-              },
+              // The tab shows it at the press; the page is drawn again
+              // from the backend once that has answered.
+              run: () => openLocationDialog(f, at?.url ?? "", { pressed: (folder, url) => ((places = withChange(places, folder, url)), drawTabs()), settled: () => void nav.home() }),
             }))(locationOf(places, f)),
             "sep",
             { label: "Delete folder…", danger: true, run: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length) },
