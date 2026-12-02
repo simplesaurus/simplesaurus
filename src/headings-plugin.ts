@@ -11,6 +11,7 @@ import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { CONTENTS_MARK, CONTENTS_RE, bare, outline, sectionText, slugs, type Outline } from "./headings";
+import { showMenu } from "./ui";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
 
@@ -174,6 +175,23 @@ export function insertContents(view: EditorView) {
   view.dispatch(state.tr.insert(at, nodes).scrollIntoView());
 }
 
+/** A heading that reads "Contents" in a document with no contents list:
+ *  it is offered one (underlined, like a code block typed out as text). */
+const PROMPT = /^(?:table of )?contents$/i;
+export function contentsPrompts(doc: PMNode): { from: number; to: number; after: number }[] {
+  const s = scan(doc);
+  if (s.mark) return [];
+  return s.hs
+    .filter((h, i) => !(s.title && i === 0) && PROMPT.test(bare(h.text).trim()))
+    .map((h) => ({ from: h.pos + 1, to: h.pos + h.node.nodeSize - 1, after: h.pos + h.node.nodeSize }));
+}
+
+/** The contents list under the heading that ends at `after`. */
+export function addContentsUnder(view: EditorView, after: number) {
+  const { schema } = view.state;
+  view.dispatch(view.state.tr.insert(after, schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: CONTENTS_MARK }))).scrollIntoView());
+}
+
 const decos = new WeakMap<PMNode, DecorationSet | null>();
 
 export const headingsPlugin = $prose(
@@ -191,10 +209,31 @@ export const headingsPlugin = $prose(
           let set = decos.get(state.doc);
           if (set === undefined) {
             const m = scan(state.doc).mark;
-            set = m ? DecorationSet.create(state.doc, [Decoration.node(m.pos, m.pos + m.size, { class: "simplesaurus-meta" })]) : null;
+            const all = m
+              ? [Decoration.node(m.pos, m.pos + m.size, { class: "simplesaurus-meta" })]
+              : contentsPrompts(state.doc).map((p) => Decoration.inline(p.from, p.to, { class: "typed-fence", title: "Click to add a contents list under this heading: links to the headings, kept in step" }));
+            set = all.length ? DecorationSet.create(state.doc, all) : null;
             decos.set(state.doc, set);
           }
           return set;
+        },
+        handleClick(view, pos, event) {
+          if (!view.editable || !(event.target as Element | null)?.closest?.(".typed-fence")) return false;
+          const p = contentsPrompts(view.state.doc).find((x) => pos >= x.from && pos <= x.to);
+          if (!p) return false;
+          showMenu({ x: event.clientX, y: event.clientY }, [
+            {
+              label: "Add a contents list here",
+              hint: "kept in step with the headings",
+              run: () => {
+                // Found again: the document may have changed while the menu was open.
+                const now = contentsPrompts(view.state.doc).find((x) => x.from === p.from);
+                if (now) addContentsUnder(view, now.after);
+                view.focus();
+              },
+            },
+          ]);
+          return true;
         },
       },
     }),

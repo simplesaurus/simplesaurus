@@ -246,7 +246,7 @@ Nothing about this is stored. A document numbers its headings while the first he
 
 To refer to a section, type `[^` and some of its heading's words, and choose it: the text reads **Section 2.1** in a numbered document and the heading's words in one that isn't, and follows the heading when its number changes. It is an ordinary link to the heading, as GitHub names it. Other links to a heading in the same document follow it too. Links from other documents to a heading whose number changes are not rewritten.
 
-**⋮ → Insert contents list** (or **Contents list** in the `/` menu) puts a list of links to the headings before the block the cursor is in, under a heading of its own, three levels deep. It is rebuilt as the headings change, so don't edit it: what you type in the list is replaced.
+**⋮ → Insert contents list** (or **Contents list** in the `/` menu) puts a list of links to the headings before the block the cursor is in, under a heading of its own, three levels deep. It is rebuilt as the headings change, so don't edit it: what you type in the list is replaced. A heading you type yourself that reads **Contents** or **Table of contents** is underlined while the document has no contents list: click it and choose **Add a contents list here**.
 
 ## 5. Find and replace
 

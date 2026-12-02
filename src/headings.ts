@@ -103,8 +103,12 @@ export function outline(headings: { level: number; text: string }[], title: bool
   // isn't the one asked whether the document numbers its headings.)
   const body = headings.slice(title ? 1 : 0).filter((_, i) => i + (title ? 1 : 0) !== unnumbered);
   const says = saysNumbered(body.slice(0, 2).map((h) => h.text));
-  const numbered = on ?? says >= 0;
-  const dot = says >= 0 ? (NUMBER.exec(body[says].text)?.[2] ?? "") : "";
+  // (A heading that was numbered 1 before a contents list went under it
+  // still says so: its number goes, the others' stay.)
+  const own = says < 0 && isNumbered(headings[unnumbered]?.text);
+  const was = says >= 0 || own;
+  const numbered = on ?? was;
+  const dot = was ? (NUMBER.exec(own ? headings[unnumbered].text : body[says].text)?.[2] ?? "") : "";
   const top = Math.min(...body.map((h) => h.level), 6);
   const count: number[] = [];
   const numbers: (string | null)[] = title ? [null] : [];
@@ -112,13 +116,13 @@ export function outline(headings: { level: number; text: string }[], title: bool
   for (const h of headings.slice(title ? 1 : 0)) {
     if (h === headings[unnumbered]) {
       numbers.push(null);
-      texts.push(h.text);
+      texts.push(was || numbered ? bare(h.text) : h.text);
       continue;
     }
     const words = bare(h.text);
     if (!numbered) {
       numbers.push(null);
-      texts.push(says >= 0 ? words : h.text);
+      texts.push(was ? words : h.text);
       continue;
     }
     const depth = h.level - top;

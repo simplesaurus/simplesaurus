@@ -13,7 +13,7 @@ import { metaHide } from "../src/meta-blocks";
 import { obsidianStringify } from "../src/obsidian";
 import { forEditor, metaToEnd } from "../src/format/meta";
 import { renumberHeadings } from "../src/headings";
-import { headingsNumbered, headingsPlugin, insertContents, sectionsOf, setHeadingNumbers } from "../src/headings-plugin";
+import { headingsNumbered, addContentsUnder, contentsPrompts, headingsPlugin, insertContents, sectionsOf, setHeadingNumbers } from "../src/headings-plugin";
 
 async function app(fileText: string) {
   const root = document.createElement("div");
@@ -101,5 +101,21 @@ describe("numbered headings in the editor", () => {
     // Opened again, nothing changes.
     const again = await app(out);
     expect(again.file()).toBe(out);
+  });
+
+  it("a heading that reads Contents is offered a contents list; accepting adds one that matches the headings", async () => {
+    const { view, root, file } = await app(renumberHeadings(DOC, true).replace("## 1 Introduction", "## Table of contents\n\n## 1 Introduction"));
+    // (Added above the first heading, it joined the numbering.)
+    expect(view.state.doc.child(1).textContent).toBe("1 Table of contents");
+    const prompts = contentsPrompts(view.state.doc);
+    expect(prompts).toHaveLength(1);
+    expect(root.querySelectorAll("h2 .typed-fence")).toHaveLength(1);
+    addContentsUnder(view, prompts[0].after);
+    const out = file();
+    expect(out).toContain("## Table of contents\n\n<!-- simplesaurus:contents -->\n\n- [1 Introduction](#1-introduction)\n  - [1.1 Goals](#11-goals)\n- [2 Method](#2-method)\n\n## 1 Introduction");
+    expect(out).toContain("See [Section 2](#2-method)");
+    expect(renumberHeadings(out)).toBe(out);
+    expect(contentsPrompts(view.state.doc)).toEqual([]);
+    expect(root.querySelectorAll(".typed-fence")).toHaveLength(0);
   });
 });
