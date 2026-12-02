@@ -56,7 +56,11 @@ export function hiddenBlock(kinds: readonly MetaKind[] = META_KINDS): fc.Arbitra
 /** The kinds a save only moves to the end: not the properties (which go
  *  back to the top as front matter) nor a figure's details (which are put
  *  in the figures' order, figures.ts). */
-export const MOVED_KINDS = META_KINDS.filter((k) => k !== "properties" && k !== "figure");
+// (A figure's line, and a numbered table's, equation's or theorem's, is
+// tied to what it describes: a save drops one whose thing is gone, so a
+// loose one isn't simply moved.)
+const TIED: readonly MetaKind[] = ["figure", "table", "equation", "theorem"];
+export const MOVED_KINDS = META_KINDS.filter((k) => k !== "properties" && !TIED.includes(k));
 
 /** YAML front matter as Obsidian writes it: from "---" to "---". */
 export const frontMatter: fc.Arbitrary<string> = fc
