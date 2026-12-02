@@ -717,7 +717,7 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
   for (const f of figureProblems(md)) problems.push({ kind: "figure", detail: f });
   // The command writes what Claude did; how the author used it and that
   // they checked its work is theirs to say (ai-use.ts), asked for only when
-  // Settings → Claude → Ask for my AI statement is on.
+  // Settings → Agents → Ask for my AI statement is on.
   const ai = AI_LINE.exec(stripSources(md))?.[0];
   if (opts.aiStatement && ai && !authorsPart(ai))
     problems.push({

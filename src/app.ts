@@ -64,7 +64,7 @@ import { figurePlugin } from "./figure-plugin";
 import { figurePreview } from "./figure-preview";
 import { decisionsPlugin } from "./decisions/plugin";
 import { staleReviewPlugin } from "./review/stale";
-import { claudeButton } from "./ai-actions";
+import { agentButton } from "./ai-actions";
 import { figuresToEnd, pandocFigures } from "./figures";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
@@ -438,7 +438,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   const claudeBtn =
     readOnly || guest || isTemplate
       ? null
-      : claudeButton({
+      : agentButton({
           library: () => invoke<string>("library_path"),
           docId: () => saves.id,
           title: () => titleOf(currentText()),

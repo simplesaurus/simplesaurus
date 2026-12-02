@@ -48,9 +48,9 @@ GitHub, Obsidian, VS Code and any text editor can open too.
   app.
 - **Edits and suggestions.** Suggest changes and leave comments in the
   document, then accept or reject them.
-- **Claude as a co-writer.** Claude can write in your library with the
-  `simplesaurus` command, and has to read a source in full before it may
-  cite it: Settings → Claude.
+- **AI agents as co-writers.** Claude Code, Kiro, Codex and other coding
+  agents can write in your library with the `simplesaurus` command, and have
+  to read a source in full before they may cite it: Settings → Agents.
 - **Sources beside your writing.** Read a cited web page or PDF in a panel
   next to the document.
 - **Writing tools that run on your computer.** Spelling and grammar, word

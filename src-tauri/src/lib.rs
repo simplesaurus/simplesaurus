@@ -5,6 +5,7 @@ mod archive;
 mod cite;
 mod agent_targets;
 mod agents;
+mod kiro_agent;
 mod claude;
 mod config;
 mod library;
@@ -637,7 +638,6 @@ pub fn run() {
             library::save_page_map,
             library::kept_baseline,
             library::set_kept,
-            claude::connect_claude,
             agent_targets::list_agents,
             agent_targets::connect_agent,
             share::share_start,
@@ -679,10 +679,10 @@ pub fn run() {
             problems::problem_note,
             problems::problem_report,
             problems::take_crash,
-            agents::claude_agents_ready,
-            agents::start_claude_agent,
-            agents::claude_agent_state,
-            agents::stop_claude_agent,
+            agents::runnable_agents,
+            agents::start_agent,
+            agents::agent_state,
+            agents::stop_agent,
             server_check,
             merge_text,
             library::library_words,

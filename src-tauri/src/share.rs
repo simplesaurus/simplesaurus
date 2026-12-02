@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn only_lookups_are_open_to_guests() {
-        for c in ["archive_url", "save_doc", "read_doc", "folder_tree", "delete_doc", "connect_claude", "check_public"] {
+        for c in ["archive_url", "save_doc", "read_doc", "folder_tree", "delete_doc", "connect_agent", "start_agent", "check_public"] {
             assert!(!GUEST_COMMANDS.contains(&c), "{c}");
         }
     }

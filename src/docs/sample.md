@@ -40,7 +40,7 @@ Switch **Editing** to **Suggesting** at the top, and your changes show as sugges
 
 ## Agents
 
-In **Settings → Claude**, connect Claude Code, and Claude can write and edit documents here while you watch.
+In **Settings → Agents**, connect Claude Code, Kiro or another agent, and it can write and edit documents here while you watch.
 
 <!-- simplesaurus:diagram flow 4300ffa3 r15
 Idea -> Draft
