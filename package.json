@@ -57,6 +57,7 @@
     "@types/mdast": "4.0.4",
     "@types/node": "^24.19.2",
     "esbuild": "^0.25.12",
+    "fast-check": "^4.11.0",
     "ignore": "^7.0.14",
     "jsdom": "^25.0.1",
     "playwright-core": "1.65.1",

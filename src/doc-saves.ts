@@ -94,6 +94,9 @@ export class DocSaves {
   private chain: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  /** How many changes from outside the app have been taken in (`takeIn`):
+   *  text set aside to save before the latest is older than the file. */
+  private takenIn = 0;
   /** The file has gone (see `gone`): nothing is saved until `keepHere`. */
   private lost = false;
   /** Opened read-only: its text can change (a view member's live document
@@ -214,7 +217,15 @@ export class DocSaves {
 
   /** Write any pending change. Saves are chained so they never overlap.
    *  After a failed save, the editor's text as it is now is saved: newer
-   *  than the text that failed. Never rejects: a failure is in `failed`. */
+   *  than the text that failed. Never rejects: a failure is in `failed`.
+   *
+   *  A save waits its turn holding the text it was asked to write. If a
+   *  change from outside the app is taken in while it waits (the save
+   *  before it was refused, and wrote the two merged), that text is from
+   *  before the merge: written as it is, it would put the file back without
+   *  the outside change, with nothing left to say so. So when its turn
+   *  comes it writes what is waiting by then, or the editor's text as it
+   *  is now (tests/doc-saves.law.test.ts found this order). */
   flush(): Promise<void> {
     this.hooks.catchUp?.();
     clearTimeout(this.timer);
@@ -225,8 +236,13 @@ export class DocSaves {
     if (content === null) return this.chain;
     clearTimeout(this.retry);
     const session = this.session;
+    const takenIn = this.takenIn;
     this.chain = this.chain.then(async () => {
       let text: string | null = content;
+      if (takenIn !== this.takenIn && session === this.session) {
+        this.hooks.catchUp?.();
+        text = this.take(session) ?? this.hooks.text?.() ?? content;
+      }
       // A save refused because the file changed is merged and saved again
       // (a few times at most: then after a moment).
       for (let tries = 0; text !== null; tries++) {
@@ -286,6 +302,7 @@ export class DocSaves {
     const base = this.disk;
     const session = this.session;
     this.disk = text;
+    this.takenIn++;
     try {
       await this.hooks.outside?.(id, text, base);
     } catch (e) {
