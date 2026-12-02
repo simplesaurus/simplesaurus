@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- A code block written out as text (a line of ``` or ```python, some lines, a closing ```) has its opening backticks underlined: click them to make it a real code block. Nothing changes until you do.
 - Export for Slack: Markdown to paste into a Slack message, which Slack formats (a table becomes a real table). References are a list, tick boxes are ☐ and ☑, maths is code and images are links. Also `simplesaurus export <doc> --for slack`.
 - A diff in a code block (language `diff`) shows its added lines in green and its removed lines in red.
 - `simplesaurus search <words>` lists the documents with a line holding every word, and where. The skill tells Claude to look in the library first (a codebase guide, earlier decisions, earlier reports) and gives it the commands used most, so it needn't read the whole help each time.
