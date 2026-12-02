@@ -57,6 +57,8 @@ type Left = {
   told: boolean;
   /** The try being made now. */
   running: Promise<void>;
+  /** Call when it is over: saved, given up or taken back. */
+  done: () => void;
 };
 
 /** How long after a failed save it is tried again. */
@@ -169,8 +171,9 @@ export class DocSaves {
    *  tried again until it is (`leftUnsaved` says so if a try fails). So
    *  leaving never waits for a save, and never loses one. A document whose
    *  file has gone has nowhere to be saved: its changes are dropped, which
-   *  the person is asked about before this is called. */
-  leave() {
+   *  the person is asked about before this is called. Resolves when the
+   *  saving behind is over (at once, when there was nothing to save). */
+  leave(): Promise<void> {
     this.hooks.catchUp?.();
     const id = this.id;
     const waiting = this.pending?.session === this.session ? this.pending.text : null;
@@ -178,12 +181,34 @@ export class DocSaves {
     const job = id === null || text === null || this.lost || this.readOnly || (text === this.disk && this.writing === null) ? null : { id, text, base: this.disk, wrote: this.writing };
     const after = this.chain;
     this.close();
-    if (!job) return;
-    const left: Left = { ...job, stopped: false, told: false, running: Promise.resolve() };
-    this.left.set(left.id, left);
+    if (!job) return Promise.resolve();
     // After the save in flight (it gives up when it sees the document has
     // closed, but what it wrote may have landed).
+    return this.saveBehind(job, after);
+  }
+
+  /** Save `text` to document `id`, which isn't open, behind whatever is on
+   *  screen, as `leave` does (`base`: what its file held when the window
+   *  last saw it). For a document taken back with `resume` and then not
+   *  opened after all. */
+  leaveText(id: string, text: string, base: string | null): Promise<void> {
+    return this.saveBehind({ id, text, base, wrote: null }, Promise.resolve());
+  }
+
+  private saveBehind(job: Pick<Left, "id" | "text" | "base" | "wrote">, after: Promise<void>): Promise<void> {
+    // One already waiting for this document is older: this takes its place.
+    const before = this.left.get(job.id);
+    if (before) {
+      before.stopped = true;
+      clearTimeout(before.timer);
+      before.done();
+    }
+    let done = () => {};
+    const over = new Promise<void>((r) => (done = r));
+    const left: Left = { ...job, stopped: false, told: false, running: Promise.resolve(), done };
+    this.left.set(left.id, left);
     left.running = after.catch(() => {}).then(() => this.saveLeft(left));
+    return over;
   }
 
   /** One round of saving a document that was left. */
@@ -191,6 +216,7 @@ export class DocSaves {
     const over = (saved: boolean) => {
       if (this.left.get(left.id) === left) this.left.delete(left.id);
       left.stopped = true;
+      left.done();
       if (saved && left.told) this.hooks.leftSaved?.(left.id);
     };
     const giveUp = (why: string) => {
@@ -244,6 +270,7 @@ export class DocSaves {
     if (left.stopped) return null;
     left.stopped = true;
     this.left.delete(id);
+    left.done();
     // (Against what the window knew the file held: if the save in flight
     // did land, the file's text is found to differ and is merged in, where
     // a save made against it unseen would be taken for the file's.)
@@ -271,8 +298,14 @@ export class DocSaves {
     for (const left of this.left.values()) {
       left.stopped = true;
       clearTimeout(left.timer);
+      left.done();
     }
     this.left.clear();
+  }
+
+  /** Whether the open document's file has gone (see `keepHere`). */
+  get gone(): boolean {
+    return this.lost;
   }
 
   /** Why the last save failed, until one succeeds. */

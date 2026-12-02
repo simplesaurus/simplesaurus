@@ -81,6 +81,10 @@ import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
 import { openExportDialog } from "./export";
 import { onBeforeRestart } from "./updates";
+import { layoutNow, onLayout, putLayout, send } from "./layout-driver";
+import type { LayoutEvent } from "./layout/events";
+import { docId } from "./layout/kinds";
+import type { EndsSharing, FolderTab, LibraryScreen, Place } from "./layout/layout";
 import { openHistoryPanel } from "./history-panel";
 import { closeAllPanels, onPanelsChange } from "./side-panel";
 
@@ -123,7 +127,8 @@ function queued<A extends unknown[]>(run: (...a: A) => Promise<void>, now?: (...
 }
 // The home page as it was, at the press (unless people are in a shared
 // document: that asks first).
-const showHome = queued(showHomeNow, () => void (crepe && !hosting && !saves.failed && showLastHome(app)));
+// (Or its file has gone: that asks too.)
+const showHome = queued(showHomeNow, () => void (crepe && !asksBeforeLeaving() && showLastHome(app)));
 export const openEditor = queued(openEditorNow);
 setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide(), prepare, opening: showOpening });
 onLibraryMoved(() => void showHome());
@@ -134,8 +139,7 @@ let openWordCount: (() => void) | null = null;
 
 /** Leave the open document (asking first if people are in it) for the home page. */
 async function showHomeNow() {
-  if (!(await mayEndSharing("go back to your documents"))) return;
-  if (!(await mayLeave())) {
+  if (!(await mayGo({ kind: "back", tab: HOME_TAB }))) {
     // Staying: the document's screen back, if the home page took its place.
     if (screenPage && !screenPage.isConnected) {
       parkHome(app);
@@ -151,12 +155,6 @@ async function showHomeNow() {
   await renderHome(app);
 }
 
-/** Before anything that ends sharing: ask, if people are in the document. */
-async function mayEndSharing(action: string, stopping = false): Promise<boolean> {
-  // A kept document stays open for the others when this app leaves.
-  if (!hosting || !hosting.people.length || (hosting.kept && !stopping)) return true;
-  return confirmEndSharing(hosting.people, action);
-}
 
 // ------------------------------------------------------------------- editor
 
@@ -215,13 +213,21 @@ const saves = new DocSaves({
   read: (id) => invoke<string>("read_doc", { id }).catch(() => null),
   outside: (id, text, base) => tookOutsideChange(id, text, base),
   gone: () => showGoneBar(),
+  mergeLeft: async (base, mine, theirs) => (await invoke<{ text: string; conflicts: number }>("merge_text", { base: base ?? "", ours: mine, theirs, path: "", from: "Outside Simplesaurus" })).text,
+  leftUnsaved: (id, why, stopped) => toast(stopped ? `The last changes to ${named(id)} couldn't be saved: ${why}.` : `${named(id)} isn't saved yet: ${why}. Simplesaurus keeps trying.`),
+  leftSaved: (id) => toast(`${named(id)} is saved now.`),
 });
+/** A document's name as said in a message: its file's, in quotes. */
+function named(id: string): string {
+  return `“${id.slice(id.lastIndexOf("/") + 1).replace(/\.md$/i, "")}”`;
+}
+
 // The citation window links an organisation document from the open one.
 setCitingDoc(() => saves.id);
 
 /** The bar above a document whose file was renamed, moved or deleted
  *  outside Simplesaurus: nothing is saved until the person chooses to save
- *  it under its old name again (or leaves it, asked first: see mayLeave). */
+ *  it under its old name again (or leaves it, asked first: see answerQuestions). */
 function showGoneBar() {
   document.querySelector(".gone-bar")?.remove();
   const bar = el("div", "conflict-bar gone-bar");
@@ -238,21 +244,125 @@ function showGoneBar() {
 /** Write any pending change. */
 const flush = () => saves.flush();
 
-/** Before leaving the open document (another document, the home page,
- *  closing or restarting): save it, and if that fails, ask before dropping
- *  the changes. True to go ahead. */
-async function mayLeave(): Promise<boolean> {
-  await flush();
-  const why = saves.failed;
-  if (why === null) return true;
-  const leave = await confirm({
-    title: "This document isn't saved",
-    body: [`Saving failed: ${why}. If you leave now, the changes since it was last saved are lost.`],
-    ok: "Leave without saving",
-    cancel: "Keep editing",
+// ------------------------------------------------- the layout machine
+// Leaving a document and closing the app are decided by the layout machine
+// (src/layout/): it is told what is on screen and what was asked for, and
+// says whether a question comes first. A document is always saved when it
+// is left: its saving carries on behind the next screen (doc-saves.ts
+// `leave`), so leaving never waits and never asks, unless people are in
+// it or its file has gone.
+
+/** The home page's tab, for events that can end there. The home page
+ *  remembers the tab chosen itself (folder-tabs.ts), so any will do. */
+const HOME_TAB: FolderTab = { kind: "all" };
+
+const placeOf = (id: string): Place => (isOutside(id) ? "outside" : id.startsWith("Templates/") ? "template" : "library");
+
+/** The screen the app is showing, as the machine describes one. */
+function screenNow(): LibraryScreen {
+  if (!crepe) return { kind: "home", tab: HOME_TAB, showing: "documents" };
+  const id = saves.id;
+  if (id === null) return { kind: "guide" };
+  const doc = docId(id);
+  const place = placeOf(id);
+  const state = saves.gone ? "fileGone" : saves.failed !== null ? "failed" : "saved";
+  if (place === "outside") return { kind: "document", place, doc, saves: state, right: null };
+  if (place === "template") return { kind: "document", place, doc, saves: state, left: null, right: null };
+  const sharing = hosting ? ({ kind: "hosting", people: hosting.people.length > 0, kept: hosting.kept } as const) : ({ kind: "private" } as const);
+  return { kind: "document", place, doc, saves: state, sharing, left: null, right: null };
+}
+
+/** Tell the machine what is on screen now. (It doesn't yet hear of every
+ *  panel, window and menu as they open, so before it decides anything it
+ *  is given the screen as it is.) */
+function tellScreen() {
+  putLayout({ kind: "library", screen: screenNow(), windows: [], menu: null });
+}
+
+/** Would leaving the open document ask something first? */
+function asksBeforeLeaving(): boolean {
+  if (guestToken || isClosing()) return false;
+  tellScreen();
+  const after = send({ kind: "back", tab: HOME_TAB });
+  tellScreen();
+  return after.windows.length > 0;
+}
+
+/** What the person asked for, in the question about people still here. */
+function saidFor(then: EndsSharing): string {
+  switch (then.kind) {
+    case "home":
+      return "go back to your documents";
+    case "document":
+    case "guide":
+      return "open another document";
+    case "trashDocument":
+      return "move this document to the trash";
+    case "stopSharing":
+      return "stop sharing";
+    case "closeApp":
+      return "close Simplesaurus";
+  }
+}
+
+/** The question about changes that can't be saved: the open document's,
+ *  or those of documents left earlier whose saving hasn't worked yet. True
+ *  to go ahead without them, which drops them. */
+async function askUnsaved(closing: boolean): Promise<boolean> {
+  const left = saves.failed === null ? saves.leftUnsaved : [];
+  const yes = await confirm({
+    title: left.length ? (left.length === 1 ? "A document isn't saved" : `${left.length} documents aren't saved`) : "This document isn't saved",
+    body: [
+      left.length
+        ? `Simplesaurus is still trying to save ${left.map(named).join(", ")}. If you close now, the changes since ${left.length === 1 ? "it was" : "they were"} last saved are lost.`
+        : `Saving failed: ${saves.failed ?? "it couldn't be saved"}. If you leave now, the changes since it was last saved are lost.`,
+    ],
+    ok: closing ? "Close without saving" : "Leave without saving",
+    cancel: closing ? "Keep Simplesaurus open" : "Keep editing",
   });
-  if (leave) saves.discard();
-  return leave;
+  if (yes) {
+    if (left.length) saves.dropLeft();
+    else saves.discard();
+  }
+  return yes;
+}
+
+/** Whether the app is closing: the notice covers it, and nothing else may
+ *  change the screen. */
+const isClosing = () => layoutNow().windows.some((w) => w.kind === "closing");
+
+/** Ask the questions the machine has put on top, one after another: about
+ *  the people in a shared document, then about a document that can't be
+ *  saved. True when every answer was to go ahead. */
+async function answerQuestions(): Promise<boolean> {
+  for (;;) {
+    const top = layoutNow().windows.at(-1);
+    let yes: boolean;
+    if (top?.kind === "peoplePresent") yes = await confirmEndSharing(hosting?.people ?? [], saidFor(top.then));
+    else if (top?.kind === "unsaved") yes = await askUnsaved(top.then.kind === "closeApp");
+    else return true;
+    send({ kind: "answer", yes });
+    if (!yes) return false;
+  }
+}
+
+/** The person asked for `event`, which leaves the open document: true to
+ *  go ahead, once any question the machine asks has been answered yes. */
+async function mayGo(event: LayoutEvent): Promise<boolean> {
+  // A guest in a browser has one document and is never asked.
+  if (guestToken) return true;
+  if (isClosing()) return false;
+  tellScreen();
+  send(event);
+  return answerQuestions();
+}
+
+/** Before the app restarts to update: everything saved, the open document
+ *  and any left with changes. Asks before going on without one. */
+async function savedBeforeRestart(): Promise<boolean> {
+  await flush();
+  const left = await saves.settleLeft();
+  return saves.failed === null && !left.length ? true : askUnsaved(true);
 }
 
 /** What to stop when the open document closes (watchers that would
@@ -284,7 +394,12 @@ function roleFor(id: string, guest: GuestSession | null): DocRole {
 }
 
 async function closeEditor() {
-  await flush();
+  // Left at once: what its file hasn't got is saved behind what comes next
+  // (doc-saves.ts `leave`), and its last state goes into the history then.
+  const closed = saves.id;
+  const keptText = hosting?.kept && closed ? currentText() : null;
+  const left = saves.leave();
+  if (closed) void left.then(() => invoke("history_commit")).catch(() => null);
   setImageDocument(null);
   for (const stop of whileOpen.splice(0)) stop();
   adoptOutside = null;
@@ -302,8 +417,6 @@ async function closeEditor() {
     }
     live.close();
   }
-  // A closed document's last state goes into the history.
-  if (saves.id) void invoke("history_commit").catch(() => null);
   // Closing a shared document ends the sharing; guests are told. A kept
   // one stays open on the server: remember the text as left, to merge
   // changes made to the file meanwhile on return.
@@ -316,14 +429,13 @@ async function closeEditor() {
     } catch {
       /* not connected */
     }
-    if (h.kept && saves.id) {
-      await setKept(saves.id, currentText());
+    if (h.kept && closed && keptText !== null) {
+      await setKept(closed, keptText);
       h.leave();
     } else await h.stop();
   }
   if (crepe) await crepe.destroy();
   crepe = null;
-  saves.close();
   screenPage = null;
   statusEl = null;
   titleEl = null;
@@ -417,7 +529,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         return hosting;
       },
       stop: async () => {
-        if (!(await mayEndSharing("stop sharing", true))) return false;
+        if (hosting?.people.length && !(await confirmEndSharing(hosting.people, "stop sharing"))) return false;
         const h = hosting;
         hosting = null;
         if (!h) return;
@@ -576,7 +688,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         toast("Saved as a template");
       }) },
       owns && !outside && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
-        if (!(await mayEndSharing("move this document to the trash"))) return;
+        if (!(await mayGo({ kind: "trashDocument", tab: HOME_TAB }))) return;
         await flush();
         const target = saves.id!;
         saves.discard();
@@ -677,8 +789,7 @@ export function showOpening(title: string, template = false) {
 
 async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
   const seq = navSeq;
-  if (!(await mayEndSharing("open another document"))) return;
-  if (!(await mayLeave())) return;
+  if (!(await mayGo(builtIn ? { kind: "openGuide" } : { kind: "openDocument", doc: docId(id), place: placeOf(id) }))) return;
   await closeEditor();
   if (superseded(seq)) return;
   guest = joined ?? null;
@@ -704,16 +815,27 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   screenPage = screen.page;
   // A guest's document arrives from the host (through the shared document).
   let markdown: string;
+  // Left with changes that aren't saved yet: opened as it was left.
+  let left: { text: string; base: string | null } | null = null;
   try {
     markdown = builtIn ? builtIn.markdown : guest ? "" : await invoke<string>("read_doc", { id });
-    if (superseded(seq)) return;
+    if (!builtIn && !guest) left = await saves.resume(id);
+    if (superseded(seq)) {
+      // Not opened after all: its saving carries on behind again.
+      if (left) saves.leaveText(id, left.text, left.base);
+      return;
+    }
   } catch (e) {
     toast(`Couldn't open it: ${errorText(e)}`);
     void showHome();
     return;
   }
   // No id: nothing is saved (flush needs one). Guests never save: the host does.
-  saves.open(builtIn || guest ? null : id, builtIn || guest ? null : markdown, { readOnly });
+  saves.open(builtIn || guest ? null : id, builtIn || guest ? null : left ? left.base : markdown, { readOnly });
+  if (left) {
+    markdown = left.text;
+    saves.edit(left.text);
+  }
   setImageDocument(saves.id);
   if (!builtIn && !guest) void recordOpened(id);
   if (!guest) titleEl!.textContent = titleOf(markdown);
@@ -1280,40 +1402,68 @@ document.addEventListener("keydown", (e) => {
 // Saving and committing can take a few seconds (the commit waits for a sync
 // that is talking to the server), so the window says at once that it is
 // closing instead of seeming not to respond.
-let closing = false;
+// The machine decides each step (src/layout/step.ts): the question about
+// people, the notice, the question when a save fails, and when it is done.
+// The notice is drawn from the layout, so it shows whenever the machine
+// says it does and never otherwise.
+let closingNotice: { overlay: HTMLElement; said: HTMLElement } | null = null;
+onLayout((now) => {
+  const notice = now.windows.find((w) => w.kind === "closing");
+  if (!notice) {
+    closingNotice?.overlay.remove();
+    closingNotice = null;
+    return;
+  }
+  if (!closingNotice) {
+    const overlay = el("div", "dialog-overlay closing-notice");
+    const card = el("div", "closing-card");
+    card.setAttribute("role", "status");
+    const said = el("span", "");
+    card.append(el("div", "join-spinner"), said);
+    overlay.append(card);
+    document.body.append(overlay);
+    closingNotice = { overlay, said };
+  }
+  closingNotice.said.textContent = notice.kind === "closing" && notice.says === "stillSaving" ? "Still saving… a save that doesn't finish soon is reported, and you can close without it." : "Saving your work before closing…";
+  // A question about a save that failed shows alone.
+  closingNotice.overlay.hidden = now.windows.at(-1)?.kind !== "closing";
+});
 void getCurrentWindow().onCloseRequested(async (event) => {
   // A second click on close while the first is still saving: the first
   // closes the window when it's done.
-  if (closing) return event.preventDefault();
-  if (!(await mayEndSharing("close Simplesaurus"))) return event.preventDefault();
-  closing = true;
-  const notice = el("div", "dialog-overlay closing-notice");
-  const card = el("div", "closing-card");
-  card.setAttribute("role", "status");
-  const said = el("span", "", "Saving your work before closing…");
-  card.append(el("div", "join-spinner"), said);
-  notice.append(card);
-  document.body.append(notice);
+  if (isClosing()) return event.preventDefault();
+  tellScreen();
+  send({ kind: "closeRequested" });
+  /** Staying after all: the notice goes, and the window stays open. */
+  const stay = () => {
+    event.preventDefault();
+  };
+  // People in a shared document, or a document whose file has gone, are
+  // asked about first.
+  if (!(await answerQuestions())) return stay();
   // Every step below has a time limit (a save: SAVE_TIMEOUT_MS, then the
   // "isn't saved" question; the commit: 10 s, then skipped), so this never
   // waits for ever. Said, so a long wait reads as working, not stuck.
-  const slow = setTimeout(() => (said.textContent = "Still saving… a save that doesn't finish soon is reported, and you can close without it."), 6000);
+  const slow = setTimeout(() => send({ kind: "closingSlow" }), 6000);
   try {
     await flush();
-    // mayLeave asks before dropping a failed save: its dialog shows alone.
-    notice.hidden = saves.failed !== null;
-    if (!(await mayLeave())) {
-      closing = false;
-      return event.preventDefault();
+    // The open document's save failed, or one left earlier still isn't
+    // saved: asked before closing without it.
+    if ((saves.failed !== null && !saves.gone) || (await saves.settleLeft()).length) {
+      send({ kind: "closingSaveFailed" });
+      if (!(await answerQuestions())) return stay();
     }
-    notice.hidden = false;
     await invoke("history_commit").catch(() => null);
     // Ending sharing tells the others; if the network doesn't answer, the
     // window goes anyway (they see the connection drop).
     if (hosting) await inTime(closeEditor(), 10000, "Ending sharing").catch(() => {});
+    send({ kind: "closingDone" });
+  } catch (e) {
+    // A fault here must not leave a window that can't be closed: it is
+    // noted for a problem report, and the window goes.
+    noteProblem(`closing: ${errorText(e)}`, e);
   } finally {
     clearTimeout(slow);
-    if (!closing) notice.remove();
   }
 });
 
@@ -1465,7 +1615,7 @@ if (guestToken) {
 /** After main.ts has drawn the home page. */
 export async function start() {
   // Updating restarts the app: the open document is saved first.
-  onBeforeRestart(mayLeave);
+  onBeforeRestart(savedBeforeRestart);
   // The library's folder isn't being watched (the system's limit on
   // watched folders, usually): said once, since nothing else would show it.
   void invoke<string | null>("watch_problem")

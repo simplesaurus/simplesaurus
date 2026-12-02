@@ -171,7 +171,9 @@ function dismissed(l: LibraryLayout, top: Window): LibraryLayout {
 function stepClosing(l: LibraryLayout, top: Window & { kind: "closing" }, e: LayoutEvent): LibraryLayout {
   if (e.kind === "closingDone") return show({ kind: "closed" });
   if (e.kind === "closingSlow" && top.says === "saving") return { ...l, windows: [...l.windows.slice(0, -1), { kind: "closing", says: "stillSaving" }] };
-  if (e.kind === "closingSaveFailed" && l.screen.kind === "document") return { ...l, windows: [...l.windows, { kind: "unsaved", then: closeApp }] };
+  // Asked over any screen: the save that failed may be of a document that
+  // was left, its saving carrying on behind the home page.
+  if (e.kind === "closingSaveFailed") return { ...l, windows: [...l.windows, { kind: "unsaved", then: closeApp }] };
   return l;
 }
 

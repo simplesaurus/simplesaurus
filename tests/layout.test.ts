@@ -282,7 +282,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(9830);
+    expect(layouts.length).toBe(9856);
   });
 
   it("never makes step throw, whatever the event", () => {
@@ -314,12 +314,11 @@ describe("every layout the machine can reach", () => {
   });
 
   it("can get to the home page if it is the app's own window and hasn't closed, and never if it is a guest's", () => {
-    // Even from the closing notice: a save can fail, and the person can
-    // stay. Over a screen with no document there is no save to fail, so
-    // from there the app only closes.
+    // Even from the closing notice, over any screen: a save can fail (of
+    // the open document, or of one that was left and is still being saved
+    // behind this screen), and the person can stay.
     const reaches = reaching(isHome);
-    const onlyCloses = (layout: Layout) => layout.windows.at(-1)?.kind === "closing" && layout.screen.kind !== "document";
-    const may = (layout: Layout) => layout.kind === "library" && !isClosed(layout) && !onlyCloses(layout);
+    const may = (layout: Layout) => layout.kind === "library" && !isClosed(layout);
     expect(breaking((layout, i) => reaches.has(i) === may(layout))).toEqual([]);
   });
 
@@ -404,7 +403,8 @@ describe("every layout the machine can reach", () => {
     expect(
       breaking((layout) =>
         windowsOf(layout).every((w) => {
-          if (w.kind === "unsaved") return layout.screen.kind === "document";
+          // (While closing it may be about a document that was left.)
+          if (w.kind === "unsaved") return layout.screen.kind === "document" || w.then.kind === "closeApp";
           if (w.kind === "peoplePresent") return layout.screen.kind === "document" && layout.screen.place === "library";
           return true;
         }),
@@ -452,6 +452,7 @@ describe("every layout the machine can reach", () => {
           if (underSettings.includes(w.kind)) return windowsOf(layout)[i - 1]?.kind === "settings";
           if (w.kind === "share") return layout.screen.kind === "document" && layout.screen.place === "library";
           if (w.kind === "attachmentName") return layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.left !== null;
+          if (w.kind === "unsaved" && w.then.kind === "closeApp") return true;
           if (document.includes(w.kind)) return screen === "document" || screen === "guestDocument" || (screen === "guide" && (w.kind === "export" || w.kind === "wordCount"));
           return true;
         }),

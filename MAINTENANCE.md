@@ -97,6 +97,7 @@ A command that panics never answers the window: the promise stays pending,
 and whatever is queued behind it (every later save, closing the window)
 waits with it. So:
 
+- **Leaving a document always saves it, and never waits** (`leave` in src/doc-saves.ts). What its file hasn't got is handed to a save that carries on behind the next screen and is tried again every 5 s until it works; if the file changed meanwhile the two are merged (`merge_text`). Opening the document again takes the text back as it was left (`resume`); closing the app tries every such save first (`settleLeft`) and asks before closing without one. The only question on leaving is for a document whose file has gone. The layout machine decides when a question comes (src/layout/step.ts; `mayGo` and the close handler in src/app.ts ask it). `node scripts/leave-check.mjs` checks all this in a real browser with slow and failing saves.
 - **Saves have a time limit** (`SAVE_TIMEOUT_MS` in src/doc-saves.ts, 20 s).
   Past it the save counts as failed: red status, the usual retry, and the
   "This document isn't saved" question when leaving. A save that answers
