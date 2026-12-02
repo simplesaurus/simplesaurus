@@ -6,7 +6,6 @@
 1 cli/jira.ts
 14 cli/links.ts
 1 cli/org-source.ts
-1 cli/paths.ts
 1 cli/pdf.ts
 11 cli/public-check.ts
 2 cli/review.ts

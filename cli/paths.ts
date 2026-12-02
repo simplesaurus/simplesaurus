@@ -48,6 +48,7 @@ export function documentsRoot(s: Sys, userDirs: string | null = null): string {
   // A value that is neither under $HOME nor a full path is ignored, as
   // `dirs` ignores it: taken as written it was a folder relative to
   // wherever the command happened to be run.
-  if (m && /^(\$HOME(\/|$)|\/)/.test(m[1])) return m[1].replace(/^\$HOME/, s.home).replace(/\/$/, "") || s.home;
+  const named = m?.[1];
+  if (named !== undefined && /^(\$HOME(\/|$)|\/)/.test(named)) return named.replace(/^\$HOME/, s.home).replace(/\/$/, "") || s.home;
   return s.home;
 }
