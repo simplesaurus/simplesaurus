@@ -102,7 +102,7 @@ export const withKey = (line: string, key: string): string => {
 
 // ------------------------------------------------------------ the tie
 
-function fnv(s: string): string {
+export function fnv(s: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -214,11 +214,11 @@ export function tieFigures(entries: FigureEntry[], captions: { key: string; abov
 
 // ------------------------------------------------------- reading a file
 
-interface Block { at: number; end: number; text: string; kind: "para" | "fence" | "comment" }
+export interface Block { at: number; end: number; text: string; kind: "para" | "fence" | "comment" }
 
 /** The file's top-level blocks (paragraphs, code fences, comments), with
  *  where they are. A comment line ends a paragraph, as in CommonMark. */
-function blocksOf(md: string): Block[] {
+export function blocksOf(md: string): Block[] {
   const out: Block[] = [];
   let at = 0;
   let cur: Block | null = null;

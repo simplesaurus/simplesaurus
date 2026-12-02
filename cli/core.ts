@@ -7,6 +7,7 @@
 
 import { render, type DiagramKind } from "../src/diagrams/render";
 import { figureProblems, figuresToEnd, pandocFigures, renumberFigures } from "../src/figures";
+import { numberedProblems, pandocNumbered, renumberNumbered, tieNumbered } from "../src/numbered";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { applyArchiveBlock, archiveLinks, archivedLinks } from "../src/format/archive";
@@ -62,7 +63,7 @@ export function normalise(md: string): string {
   // the appendix, and every chart is drawn from its data (chart-file.ts).
   // An older file's hidden archived copies go into its links (format/archive.ts).
   const body = metaToEnd(orderReferences(figuresToEnd(applyArchiveBlock(md.replace(/\r\n/g, "\n")))));
-  return redrawCharts(renumberFigures(metaToEnd(upgradeCharts(body)))).trimEnd() + "\n";
+  return redrawCharts(renumberNumbered(renumberFigures(metaToEnd(upgradeCharts(body))))).trimEnd() + "\n";
 }
 
 const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|\n(?=\[\^)|$))+)$/;
@@ -498,7 +499,7 @@ export function setArchive(md: string, url: string, copy: string): string {
  *  them (figures.ts pandocFigures). */
 /** Clean Markdown with citations in `style`, for its target (`o`: format/targets.ts). */
 export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Compat> = {}): string {
-  let out = o.pandoc ? pandocFigures(figuresToEnd(md)) : md;
+  let out = o.pandoc ? pandocNumbered(tieNumbered(pandocFigures(figuresToEnd(md)))) : md;
   if (isAuthorDate(style)) {
     const defs = entries(md);
     const order = [...new Set([...stripSources(md).matchAll(/\[\^([^\]\s]+)\](?!:)/g)].map((m) => m[1]))];
@@ -715,6 +716,7 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
     problems.push({ kind: "stale suggestion", detail: `“${s.replace(/\*\*/g, "")}”: its words aren't in the paragraph above it, or are there more than once. Quote enough words to be found once, or remove it if it's done.` });
   // Diagrams: every source must still draw its art, and draw it fully.
   for (const f of figureProblems(md)) problems.push({ kind: "figure", detail: f });
+  for (const f of numberedProblems(md)) problems.push({ kind: "reference", detail: f });
   // The command writes what Claude did; how the author used it and that
   // they checked its work is theirs to say (ai-use.ts), asked for only when
   // Settings → Claude → Ask for my AI statement is on.

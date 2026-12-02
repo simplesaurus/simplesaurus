@@ -66,6 +66,7 @@ import { decisionsPlugin } from "./decisions/plugin";
 import { staleReviewPlugin } from "./review/stale";
 import { claudeButton } from "./ai-actions";
 import { figuresToEnd, pandocFigures } from "./figures";
+import { pandocNumbered, tieNumbered } from "./numbered";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
 import { openExportDialog } from "./export";
@@ -973,7 +974,7 @@ function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggesti
     if (o.suggestions === "accepted") doc = resolvedDoc(doc, true);
     const md = fileMarkdown(ctx, withInTextCitations(doc, o.style));
     // Pandoc or Quarto: figures and references to them as they number them.
-    return cleanMarkdown(o.pandoc ? pandocFigures(figuresToEnd(md)) : md);
+    return cleanMarkdown(o.pandoc ? pandocNumbered(tieNumbered(pandocFigures(figuresToEnd(md)))) : md);
   });
 }
 

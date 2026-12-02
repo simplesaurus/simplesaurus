@@ -17,6 +17,7 @@
 //   <!-- simplesaurus:layout a4 -->                 the page layout
 //   <!-- simplesaurus:sync off -->                  kept on this computer: left out of sync (kept.rs)
 //   <!-- simplesaurus:figure fig-x 3f9a1c07 diagram -->  a figure's details (figures.ts)
+//   <!-- simplesaurus:table tbl-x 3f9a1c07 -->      a numbered table, equation or theorem (numbered.ts)
 //   <!-- simplesaurus:ai                            Claude sessions that worked on it (ai-use.ts)
 //   5fa0040a-… words=812 reviews=0 first=2026-11-30 last=2026-11-30
 //   -->
@@ -33,12 +34,13 @@
 
 import { stripReview } from "../review/format";
 import { figuresToEnd, stripFigures } from "../figures";
+import { stripNumbered, tieNumbered } from "../numbered";
 import { stripDecisions, upgradeDecisions } from "../decisions/format";
 import { redrawCharts, upgradeCharts } from "../diagrams/chart-file";
 import { reviewIn } from "../review/file-form";
 import { applyArchiveBlock } from "./archive";
 
-export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "ai", "sync"] as const;
+export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "table", "equation", "theorem", "ai", "sync"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
 
 export interface Meta {
@@ -102,7 +104,7 @@ const withBlocks = (body: string, blocks: string[]) => (blocks.length ? `${body.
 /** Move every hidden block to the end of the file, and the properties
  *  block (front matter, in the editor) back to the top. Run on save. */
 export function metaToEnd(md: string): string {
-  md = figuresToEnd(md);
+  md = tieNumbered(figuresToEnd(md));
   const found = metaBlocks(md);
   if (!found.length) return md;
   const props = found.map(parseMeta).filter((m) => m?.kind === "properties").at(-1);
@@ -126,7 +128,7 @@ export function stripMeta(md: string): string {
  *  notes, no figure markers, decisions as plain text (decisions/format.ts). Front matter stays at the top. */
 export function cleanMarkdown(md: string): string {
   const { front, body } = splitFrontMatter(metaToEnd(md));
-  const clean = stripDecisions(stripFigures(stripReview(stripMeta(body)))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  const clean = stripDecisions(stripNumbered(stripFigures(stripReview(stripMeta(body))))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
   if (!front) return clean;
   const rest = clean.replace(/^\n+/, "");
   return rest.trim() ? `${front}${/^\n*/.exec(body)![0] || "\n"}${rest}` : `${front}\n`;
