@@ -19,11 +19,13 @@ const word = fc.constantFrom("cache", "Redis", "the", "is", "fast", "plan", "ré
 const words = (min: number, max: number) => fc.array(word, { minLength: min, maxLength: max }).map((a) => a.join(" "));
 /** Paragraphs around a clash; some have a suggestion of their own waiting
  *  (a replacement, or an insertion), which resolving must leave alone. */
-// Known fault, reported: smallestChanges reads a suggested deletion with no insertion after it, and everything up to the next replacement, as one replacement ("<!--del-->the old<!--/del--> … <!--del-->this<!--/del--><!--add: that-->" comes back as "th<!--del-->e old<!--/del--> … <!--del-->this<!--/del--><!--add: at-->"), so resolving a clash rewrites other suggestions in the document; so no deletion on its own is made here, in the paragraphs or as a clash.
 const paragraph = fc.oneof(
   { weight: 4, arbitrary: words(1, 8) },
   { weight: 1, arbitrary: fc.tuple(words(1, 3), words(0, 2)).map(([a, b]) => `${a} <!--del-->old<!--/del--><!--add: new--> ${b}`) },
   { weight: 1, arbitrary: fc.tuple(words(1, 3), words(0, 2)).map(([a, b]) => `${a}<!--add:  more--> ${b}`) },
+  // A deletion on its own: it was once read, with what followed, as the
+  // deleted text of the next replacement.
+  { weight: 1, arbitrary: fc.tuple(words(1, 3), words(0, 2)).map(([a, b]) => `${a} <!--del-->the old<!--/del--> ${b}`) },
 );
 const paragraphs = fc.array(paragraph, { maxLength: 3 });
 

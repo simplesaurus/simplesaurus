@@ -92,3 +92,12 @@ describe("a suggestion that can't be placed", () => {
     ]);
   });
 });
+
+describe("replacements reduced to the part that differs", () => {
+  it("leave a deletion on its own, and the replacement after it, as they are", async () => {
+    const { smallestChanges } = await import("../src/review/file-form");
+    const text = "a <!--del-->the old<!--/del--> b <!--del-->this<!--/del--><!--add: that--> c";
+    expect(smallestChanges(text)).toBe("a <!--del-->the old<!--/del--> b <!--del-->this<!--/del--><!--add: that--> c".replace("<!--del-->this<!--/del--><!--add: that-->", "th<!--del-->is<!--/del--><!--add: at-->"));
+    expect(smallestChanges("x <!--del-->gone<!--/del--> y")).toBe("x <!--del-->gone<!--/del--> y");
+  });
+});

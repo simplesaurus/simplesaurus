@@ -397,7 +397,11 @@ export function stripReviewQuotes(md: string): string {
  *  "<!--del-->B<!--/del--><!--add: A-->'s ". For finding text written in
  *  the inline form (a sync's merge) in a file read back. */
 export function smallestChanges(s: string): string {
-  return s.replace(new RegExp(`<!--del-->([\\s\\S]*?)<!--/del-->${ZWSP}?<!--add: ?([\\s\\S]*?)-->`, "g"), (whole, x: string, yEnc: string) => {
+  // The deleted text stops at its own "<!--/del-->": a deletion with no
+  // insertion after it must not be read, with everything up to the next
+  // replacement, as that replacement's deleted text (both then came back
+  // changed, in a document where a clash was resolved).
+  return s.replace(new RegExp(`<!--del-->((?:(?!<!--/del-->)[\\s\\S])*)<!--/del-->${ZWSP}?<!--add: ?([\\s\\S]*?)-->`, "g"), (whole, x: string, yEnc: string) => {
     const y = dec(yEnc);
     let p = 0;
     while (p < x.length && p < y.length && x[p] === y[p]) p++;

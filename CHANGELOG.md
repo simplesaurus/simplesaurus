@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Resolving a clash after a sync no longer changes other suggestions in the document. A suggested deletion earlier in the text, and the next suggested replacement after it, could both come back altered.
 - A change made to the open document from outside the app (by Claude, another editor or sync) while you were typing and a save was slow could be taken in, shown, and then left out of the file by the next save. It now stays in the file.
 - What is kept on this computer is marked wherever you see it: a cloud with a line through it on a kept folder's tab (and the folders inside it), and **Not synced** on a kept document's card and beside its title while it is open.
 - **Settings → Agents** connects more than Claude Code: Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp get the Simplesaurus skill in their own skills folder, so they can write documents here with the `simplesaurus` command. Simplesaurus finds the ones on your computer (the welcome offers to connect them), and **Diagrams in chat** and `simplesaurus skill diagrams` cover every agent you've connected. The Request review and Address suggestions buttons still use Claude Code only.
