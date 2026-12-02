@@ -2,6 +2,7 @@
 // every document, with search and the trash.
 
 import { invoke } from "@tauri-apps/api/core";
+import { commands } from "./bindings";
 import { h, iconButton, toast, showMenu, confirm, whenPointerRests, scrolling } from "./ui";
 import { ICON } from "./icons";
 import { docMoved, openSettings, prepareSettings, setSortBy, settings } from "./settings";
@@ -435,7 +436,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     invoke<DocSummary[]>("list_docs", { templates: false }),
     invoke<DocSummary[]>("list_docs", { templates: true }),
     invoke<string[]>("list_folders").catch(() => [] as string[]),
-    invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[]),
+    commands.listTrash().catch(() => [] as TrashItem[]),
     invoke<string[]>("kept_folders").catch(() => [] as string[]),
     // Files outside the library opened with Simplesaurus (outside.rs).
     invoke<DocSummary[]>("list_other_docs").catch(() => [] as DocSummary[]),

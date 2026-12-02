@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { analyze, applyCitation, citationNodes, entryFields, entryFor, freeKey, keyForUrl, isUrl, type Citation } from "./references";
+import { analyze, applyCitation, citationNodes, entryFields, entryFor, freeKey, keyForUrl, isUrl, lookUp, type Citation } from "./references";
 import { inText, isAuthorDate, sourceInfo, STYLES, dayMonthYear } from "./citestyle";
 import { settings } from "./settings";
 import { evaluatorBox } from "./source-evaluator";
@@ -194,7 +194,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
       look.disabled = true;
       status.textContent = "Looking it up…";
       try {
-        const c = await invoke<Citation>("cite_url", { url: u, useCitoid: settings.useCitoid });
+        const c = await lookUp(u);
         fill(c);
         status.textContent = c.source === "none" ? "Couldn't find details for it: fill them in below." : "Found. Check the details below.";
       } catch (e) {

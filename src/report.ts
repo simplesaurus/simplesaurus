@@ -3,7 +3,7 @@
 // recent problems, with folder paths hidden), with a box for what the person
 // was doing, and opens their mail app with it. Nothing is sent by itself.
 
-import { invoke } from "@tauri-apps/api/core";
+import { commands } from "./bindings";
 import { fromHtml, openOverlay, toast } from "./ui";
 
 export const REPORT_ADDRESS = "reporting@simplesaurus.app";
@@ -28,7 +28,7 @@ export const reportLink = (body: string) =>
   `mailto:${REPORT_ADDRESS}?subject=${encodeURIComponent("Simplesaurus problem report")}&body=${encodeURIComponent(body)}`;
 
 export async function openReportDialog(o: { crash?: string } = {}) {
-  const report = await invoke<string>("problem_report").catch((e) => `Couldn't put the report together: ${e}`);
+  const report = await commands.problemReport().catch((e) => `Couldn't put the report together: ${e}`);
   const dialog = fromHtml(`
     <div class="dialog report-dialog" role="dialog" aria-label="Report a problem">
       <header class="dialog-head"><h2>${o.crash ? "Simplesaurus closed unexpectedly" : "Report a problem"}</h2></header>

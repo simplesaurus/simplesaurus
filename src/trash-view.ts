@@ -3,18 +3,11 @@
 // here it can be put back or deleted for good.
 
 import { invoke } from "@tauri-apps/api/core";
+import { commands, type TrashItem } from "./bindings";
 import { thumbnail } from "./thumb";
 import { el, confirm, toast, errorText } from "./ui";
 
-export interface TrashItem {
-  name: string;
-  original: string;
-  folder: boolean;
-  deleted: number;
-  title: string;
-  head: string;
-  documents: number;
-}
+export type { TrashItem };
 
 export const BIN_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l1 12.5h9L17.5 7M10 10.5v6M14 10.5v6"/></svg>`;
 const FOLDER_ICON = `<svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3.5 6.5a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/></svg>`;
@@ -35,7 +28,7 @@ const whereFrom = (i: TrashItem) => {
 
 /** Draw the trash into `box`; `back` returns to the documents, `toast` says what happened. */
 export async function showTrash(box: HTMLElement, back: () => void) {
-  const items = await invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[]);
+  const items = await commands.listTrash().catch(() => [] as TrashItem[]);
   const head = el("div", "recent-head trash-head");
   const backBtn = el("button", "text-button", "← Documents");
   backBtn.addEventListener("click", back);

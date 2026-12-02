@@ -12,7 +12,7 @@
 //  - typing [^key] by hand becomes a citation; [^key]: at a line start an entry
 //  - pasting a URL into an empty entry (or into the picker) looks it up
 
-import { invoke } from "@tauri-apps/api/core";
+import { commands } from "./bindings";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
@@ -158,13 +158,29 @@ function setEntry(view: EditorView, label: string, nodes: PMNode[]) {
   view.dispatch(tr.setMeta("addToHistory", true));
 }
 
+/** A web address or DOI's details (cite.rs). What nothing was found for is
+ *  null from the backend, and left out here. */
+export async function lookUp(url: string): Promise<Citation> {
+  const c = await commands.citeUrl(url, settings.useCitoid);
+  return {
+    title: c.title ?? undefined,
+    authors: c.authors,
+    container: c.container ?? undefined,
+    publisher: c.publisher ?? undefined,
+    date: c.date ?? undefined,
+    url: c.url,
+    doi: c.doi ?? undefined,
+    source: c.source as Citation["source"],
+  };
+}
+
 /** Look a URL up and fill entry `label` with the result. */
 export async function fillFromUrl(view: EditorView, label: string, url: string) {
   const schema = view.state.schema;
   setEntry(view, label, [schema.text(`Looking up ${url} …`)]);
   let cite: Citation;
   try {
-    cite = await invoke<Citation>("cite_url", { url, useCitoid: settings.useCitoid });
+    cite = await lookUp(url);
   } catch {
     cite = { url, authors: [], source: "none" };
   }
