@@ -82,8 +82,6 @@ export function plain(md: string): string {
   return md
     .replace(REF_RE, "")
     .replace(FIGURE_REF, "")
-    // (Inline maths isn't text in the editor, so it doesn't count here.)
-    .replace(/\$(?!\s)[^$\n]*?(?<!\s)\$(?!\d)/g, "")
     .replace(PLACEHOLDER_RE, "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/\[\^[^\]\s]+\]/g, "")
