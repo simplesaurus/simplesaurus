@@ -93,6 +93,30 @@ pub fn checked(url: &str) -> Result<&str, String> {
     Ok(url)
 }
 
+/// An address as it is compared: "…/notes.git/" and "…/notes" are one
+/// location.
+fn bare(url: &str) -> &str {
+    let url = url.trim().trim_end_matches('/');
+    url.strip_suffix(".git").unwrap_or(url)
+}
+
+fn origin(git_dir: &Path) -> String {
+    git2::Repository::open_bare(git_dir).ok().and_then(|r| r.find_remote("origin").ok().and_then(|o| o.url().ok().map(str::to_owned))).unwrap_or_default()
+}
+
+/// What already syncs with this address, in words: the library, or a
+/// folder other than `but`.
+pub fn holder(root: &Path, url: &str, but: Option<&str>) -> Option<String> {
+    let url = bare(url);
+    if url.is_empty() {
+        return None;
+    }
+    if but.is_some() && bare(&origin(&Hist::library(root).git_dir)) == url {
+        return Some("The library".into());
+    }
+    all(root).into_iter().find(|p| Some(p.folder.as_str()) != but && bare(&origin(&p.git_dir(root))) == url).map(|p| format!("The folder “{}”", p.folder))
+}
+
 /// Give a folder a location of its own (made if it isn't there: a folder
 /// to bring in from the location), or change it.
 pub fn set(root: &Path, folder: &str, url: &str) -> Result<Place, String> {
@@ -108,6 +132,9 @@ pub fn set(root: &Path, folder: &str, url: &str) -> Result<Place, String> {
         return Err("The organisation's folder syncs with its server.".into());
     }
     let places = all(root);
+    if let Some(what) = holder(root, url, Some(folder)) {
+        return Err(format!("{what} already syncs with that address. Two folders can't share a location: each would be written into the other."));
+    }
     let place = match places.iter().find(|p| p.folder == folder) {
         Some(p) => p.clone(),
         None => {
@@ -139,7 +166,7 @@ pub fn remove(root: &Path, folder: &str) -> Result<(), String> {
 
 /// A place's address ("" when it has none yet).
 pub fn url(root: &Path, place: &Place) -> String {
-    git2::Repository::open_bare(place.git_dir(root)).ok().and_then(|r| r.find_remote("origin").ok().and_then(|o| o.url().ok().map(str::to_owned))).unwrap_or_default()
+    origin(&place.git_dir(root))
 }
 
 fn rand_id() -> u128 {
@@ -182,6 +209,15 @@ mod tests {
         // A new address for it; then none.
         set(&root, "Job", "/tmp/moved.git").unwrap();
         assert_eq!(url(&root, &renamed), "/tmp/moved.git");
+        // An address something else syncs with is refused, however written.
+        crate::sync::set_remote(&root, "/tmp/library.git").unwrap();
+        fs::create_dir_all(root.join("Side")).unwrap();
+        for taken in ["/tmp/library.git", "/tmp/library", "/tmp/moved.git/", "/tmp/inner"] {
+            assert!(set(&root, "Side", taken).is_err(), "{taken}");
+        }
+        assert_eq!(at(&root, "Side"), None);
+        assert!(crate::sync::set_remote(&root, "/tmp/moved").unwrap_err().contains("“Job”"));
+        set(&root, "Job", "/tmp/moved.git").unwrap();
         remove(&root, "Job").unwrap();
         assert_eq!(at(&root, "Job"), None);
         assert!(root.join("Job/2026").is_dir());
