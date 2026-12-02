@@ -22,11 +22,24 @@ something that won't be merged. [ROADMAP.md](ROADMAP.md) has what's planned.
 2. Make the change. Changes to the interface follow [STYLE.md](STYLE.md):
    its colours, its five kinds of button and its plain words.
 3. Add a test for it in `tests/` (the window) or beside the Rust code it
-   changes.
-4. Run `npx tsc` and `npm test`, and `cargo test` in the crate you changed
-   (`src-tauri/`, `relay/`, `server/` or `ai/`; after `relay/` or
-   `server/`, both). After a change to the editor, the home page or the
-   styles, run `npm run perf` as well.
+   changes. A fix for a fault comes with the rule that would have caught
+   it: a type, where a type can say it, so the compiler refuses the
+   mistake; otherwise a law (`tests/*.law.test.ts`), which is tried on
+   generated cases; otherwise an example.
+4. Run `npm run gate`: the types, the stricter type checks, every test
+   (the laws on many more cases than usual) and `cargo test` in each crate
+   you changed. It runs by itself before a push (`.githooks/pre-push`,
+   turned on by `npm install`), and GitHub runs it for every pull request.
+   While working, `npm run watch` keeps the type checker and the tests
+   running, and a save reruns only the tests that reach the file saved.
+   After a change to the editor, the home page or the styles, run
+   `npm run perf` as well.
+
+   The stricter type checks are four compiler flags the older code doesn't
+   pass yet (`scripts/strict-ratchet.mjs`). A file may have fewer
+   objections than `scripts/strict-baseline.txt` records for it, never
+   more, and a new file has none. After cleaning a file, record it:
+   `node scripts/strict-ratchet.mjs --update`.
 5. If people using the app will notice the change, add a line under
    **Unreleased** in [CHANGELOG.md](CHANGELOG.md), in the app's words.
 6. Open a pull request that says what it changes and why.
