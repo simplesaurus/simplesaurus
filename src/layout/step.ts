@@ -1,0 +1,560 @@
+// The layout machine: one function that takes the layout on screen and an
+// event, and gives back the next layout.
+//
+// It answers at once because it only works out a value. It never waits,
+// never reads the page or the disk, and never calls the native app. A test
+// (tests/layout.test.ts) reads this folder's imports and fails if that
+// changes.
+//
+// A question that has to be answered before leaving a document is a
+// layout of its own. Back in a shared document with people in it gives
+// the same document with a "people are still here" question on top. Yes
+// carries on to the home page, and no takes the question away again.
+//
+// Every `switch` over a `kind` ends in a line that only compiles when
+// every kind has a case. Adding a kind of event, window or menu then
+// lists each place that has to decide what it means.
+//
+// Rules this file keeps, which the test checks on every layout it can reach:
+//   - A menu is open only while no window is on top.
+//   - A question about leaving is the only window on its screen.
+//   - A window opens when nothing is on top, or from inside the window it
+//     belongs to (the licences from Settings, say).
+//   - Going to another screen closes every window, panel and menu.
+
+import type { LayoutEvent, Openable } from "./events";
+import { folderPath, type FolderPath } from "./kinds";
+import type {
+  ConfirmTopic,
+  Destination,
+  DocumentScreen,
+  EndsSharing,
+  FolderTab,
+  GuestLayout,
+  GuestMenu,
+  GuestScreen,
+  GuestWindow,
+  Layout,
+  LeftPanel,
+  LibraryLayout,
+  LibraryScreen,
+  Menu,
+  Place,
+  RightPanel,
+  Window,
+} from "./layout";
+
+/** The layout after `event` happens in `layout`. An event that means
+ *  nothing here gives back the same layout. */
+export function step(layout: Layout, event: LayoutEvent): Layout {
+  switch (layout.kind) {
+    case "library":
+      return stepLibrary(layout, event);
+    case "guest":
+      return stepGuest(layout, event);
+    default: {
+      const never: never = layout;
+      return never;
+    }
+  }
+}
+
+// ------------------------------------------------------------ small pieces
+
+const topOf = <W>(windows: readonly W[]): W | null => windows[windows.length - 1] ?? null;
+
+const sameTab = (a: FolderTab, b: FolderTab) => a.kind === b.kind && (a.kind !== "folder" || (b.kind === "folder" && a.path === b.path));
+
+const samePanel = (a: LeftPanel | RightPanel | null, b: LeftPanel | RightPanel) =>
+  a !== null && a.kind === b.kind && (a.kind !== "source" || (b.kind === "source" && a.source === b.source));
+
+/** Is folder `path` the folder `parent`, or somewhere inside it? */
+const isWithin = (path: FolderPath, parent: FolderPath) => path === parent || path.startsWith(`${parent}/`);
+
+/** One of the two questions that must be answered before anything else. */
+const asksAboutLeaving = (w: Window | null) => w !== null && (w.kind === "peoplePresent" || w.kind === "unsaved");
+
+/** A screen by itself: no window, no menu. */
+const show = (screen: LibraryScreen): LibraryLayout => ({ kind: "library", screen, windows: [], menu: null });
+
+const home = (tab: FolderTab): LibraryScreen => ({ kind: "home", tab, showing: "documents" });
+
+/** A document as it first opens: saved, private, with no panels. */
+function opened(doc: Destination & { kind: "document" }): DocumentScreen {
+  const place: Place = doc.place;
+  switch (place) {
+    case "library":
+      return { kind: "document", place, doc: doc.doc, saves: "saved", sharing: { kind: "private" }, left: null, right: null };
+    case "template":
+      return { kind: "document", place, doc: doc.doc, saves: "saved", left: null, right: null };
+    case "outside":
+      return { kind: "document", place, doc: doc.doc, saves: "saved", right: null };
+    default: {
+      const never: never = place;
+      return never;
+    }
+  }
+}
+
+/** The layout on arriving at `to`. */
+function arrive(to: Destination): LibraryLayout {
+  switch (to.kind) {
+    case "home":
+      return show(home(to.tab));
+    case "document":
+      return show(opened(to));
+    case "guide":
+      return show({ kind: "guide" });
+    default: {
+      const never: never = to;
+      return never;
+    }
+  }
+}
+
+const withoutTop = (l: LibraryLayout): LibraryLayout => ({ ...l, windows: l.windows.slice(0, -1) });
+const guestWithoutTop = (l: GuestLayout): GuestLayout => ({ ...l, windows: l.windows.slice(0, -1) });
+
+/** Would this cut people off from a shared document? Leaving a kept
+ *  document doesn't, because it stays open for them. Stopping always does. */
+function cutsPeopleOff(screen: LibraryScreen, stopping: boolean): boolean {
+  if (screen.kind !== "document" || screen.place !== "library" || screen.sharing.kind !== "hosting") return false;
+  return screen.sharing.people && (stopping || !screen.sharing.kept);
+}
+
+/** Leave the screen for `to`, asking first where the person could lose
+ *  something. People in a shared document are asked about first, and a
+ *  failed save second. A question takes the place of any other window
+ *  that was open. */
+function leave(l: LibraryLayout, to: Destination): LibraryLayout {
+  if (asksAboutLeaving(topOf(l.windows))) return l;
+  if (cutsPeopleOff(l.screen, false)) return { ...l, windows: [{ kind: "peoplePresent", then: to }], menu: null };
+  if (l.screen.kind === "document" && l.screen.saves !== "saved") return { ...l, windows: [{ kind: "unsaved", then: to }], menu: null };
+  return arrive(to);
+}
+
+/** The person said yes to "people are still here": carry on with what
+ *  they asked for. */
+function carryOn(l: LibraryLayout, then: EndsSharing): LibraryLayout {
+  const screen = l.screen;
+  switch (then.kind) {
+    case "stopSharing":
+      // The document stays open, with the Share window still on top.
+      if (screen.kind !== "document" || screen.place !== "library") return withoutTop(l);
+      return { ...withoutTop(l), screen: { ...screen, sharing: { kind: "private" } } };
+    case "trashDocument":
+      // Nothing is asked about saving: the document is going to the trash.
+      return arrive({ kind: "home", tab: then.tab });
+    case "home":
+    case "document":
+    case "guide":
+      // The second question, if the document's changes aren't saved.
+      if (screen.kind === "document" && screen.saves !== "saved") return { ...l, windows: [...l.windows.slice(0, -1), { kind: "unsaved", then }] };
+      return arrive(then);
+    default: {
+      const never: never = then;
+      return never;
+    }
+  }
+}
+
+// ------------------------------------------------ what may open, and where
+
+const attachmentsOpen = (screen: LibraryScreen) => screen.kind === "document" && screen.place !== "outside" && screen.left !== null;
+const citationsOpen = (screen: LibraryScreen | GuestScreen) => (screen.kind === "document" || screen.kind === "guestDocument") && screen.right?.kind === "citations";
+
+/** May a yes-or-no question about `about` be asked here? */
+function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTopic): boolean {
+  switch (about) {
+    case "deleteFolder":
+      return top === null && screen.kind === "home" && screen.showing === "documents";
+    case "emptyTrash":
+    case "deleteForGood":
+      return top === null && screen.kind === "home" && screen.showing === "trash";
+    case "removeSource":
+      return top === null && citationsOpen(screen);
+    case "removeAttachment":
+      return top === null && attachmentsOpen(screen);
+    case "disconnectOrganisation":
+    case "deleteModel":
+      return top?.kind === "settings";
+    default: {
+      const never: never = about;
+      return never;
+    }
+  }
+}
+
+/** May window `w` open on this screen, with `top` the window on top now? */
+function mayOpen(screen: LibraryScreen, top: Window | null, w: Openable): boolean {
+  switch (w.kind) {
+    case "settings":
+      return top === null;
+    case "licences":
+    case "admin":
+      return top?.kind === "settings";
+    case "report":
+      // From Settings, or by itself on the home page after a crash.
+      return top?.kind === "settings" || (top === null && screen.kind === "home");
+    case "templates":
+    case "welcome":
+      return top === null && screen.kind === "home";
+    case "export":
+    case "wordCount":
+      return top === null && (screen.kind === "document" || screen.kind === "guide");
+    case "share":
+      return top === null && screen.kind === "document" && screen.place === "library";
+    case "cite":
+    case "figure":
+    case "diagram":
+    case "image":
+    case "conflicts":
+      return top === null && screen.kind === "document";
+    case "attachmentName":
+      return top === null && attachmentsOpen(screen);
+    case "confirm":
+      return confirmFits(screen, top, w.about);
+    default: {
+      const never: never = w;
+      return never;
+    }
+  }
+}
+
+/** Is `menu` one of this screen's menus? */
+function menuFits(screen: LibraryScreen, menu: Menu): boolean {
+  switch (menu.kind) {
+    case "sort":
+    case "documentCard":
+    case "moveTo":
+    case "folder":
+      return screen.kind === "home" && screen.showing === "documents";
+    case "import":
+    case "templateCard":
+      return screen.kind === "home";
+    case "more":
+      return screen.kind === "document" || screen.kind === "guide";
+    case "mode":
+    case "pageLayout":
+    case "context":
+      return screen.kind === "document";
+    case "claude":
+      return screen.kind === "document" && screen.place !== "template";
+    case "attachment":
+      return attachmentsOpen(screen);
+    default: {
+      const never: never = menu;
+      return never;
+    }
+  }
+}
+
+/** Open `panel` beside the document, in place of any panel on its side. */
+function openPanel(l: LibraryLayout, panel: LeftPanel | RightPanel): LibraryLayout {
+  const screen = l.screen;
+  if (screen.kind !== "document" || l.windows.length > 0) return l;
+  switch (panel.kind) {
+    case "attachments":
+      if (screen.place === "outside" || samePanel(screen.left, panel)) return l;
+      return { ...l, menu: null, screen: { ...screen, left: panel } };
+    case "history":
+      if (screen.place === "outside" || samePanel(screen.right, panel)) return l;
+      return { ...l, menu: null, screen: { ...screen, right: panel } };
+    case "citations":
+    case "source":
+      if (samePanel(screen.right, panel)) return l;
+      return { ...l, menu: null, screen: { ...screen, right: panel } };
+    default: {
+      const never: never = panel;
+      return never;
+    }
+  }
+}
+
+// ------------------------------------------------- the app's own window
+
+function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
+  const screen = l.screen;
+  const top = topOf(l.windows);
+  switch (e.kind) {
+    case "openDocument":
+    case "documentCreated":
+      return leave(l, { kind: "document", doc: e.doc, place: e.place });
+    case "openGuide":
+      return leave(l, { kind: "guide" });
+    case "newDocument":
+      // From a document, the new file is made first and opens when it is
+      // ready ("documentCreated"), so nothing changes yet.
+      return screen.kind === "home" ? show({ kind: "creating", template: e.template }) : l;
+    case "back":
+    case "libraryMoved":
+      return screen.kind === "home" ? l : leave(l, { kind: "home", tab: e.tab });
+    case "createFailed":
+      return screen.kind === "creating" ? show(home(e.tab)) : l;
+    case "openFailed":
+      return screen.kind === "document" ? show(home(e.tab)) : l;
+    case "chooseTab":
+      if (screen.kind !== "home" || screen.showing !== "documents" || top !== null || sameTab(screen.tab, e.tab)) return l;
+      return { ...l, menu: null, screen: { ...screen, tab: e.tab } };
+    case "showTrash":
+      if (screen.kind !== "home" || screen.showing !== "documents" || top !== null) return l;
+      return { ...l, menu: null, screen: { ...screen, showing: "trash" } };
+    case "showDocuments":
+      if (screen.kind !== "home" || screen.showing !== "trash" || top !== null) return l;
+      return { ...l, menu: null, screen: { ...screen, showing: "documents" } };
+    case "openPanel":
+      return openPanel(l, e.panel);
+    case "closePanel": {
+      if (screen.kind !== "document" || top !== null) return l;
+      if (e.side === "left") return screen.place !== "outside" && screen.left !== null ? { ...l, menu: null, screen: { ...screen, left: null } } : l;
+      return screen.right !== null ? { ...l, menu: null, screen: { ...screen, right: null } } : l;
+    }
+    case "openWindow":
+      return mayOpen(screen, top, e.which) ? { ...l, windows: [...l.windows, e.which], menu: null } : l;
+    case "closeWindow":
+      return top === null ? l : withoutTop(l);
+    case "escape":
+      // The menu first, then the window on top. The welcome has no way out
+      // but its own buttons.
+      if (l.menu !== null) return { ...l, menu: null };
+      return top === null || top.kind === "welcome" ? l : withoutTop(l);
+    case "answer":
+      if (top === null) return l;
+      if (top.kind === "confirm") return withoutTop(l);
+      if (top.kind === "unsaved") return e.yes ? arrive(top.then) : withoutTop(l);
+      if (top.kind === "peoplePresent") return e.yes ? carryOn(l, top.then) : withoutTop(l);
+      return l;
+    case "showSettingsSection":
+      if (top?.kind !== "settings" || top.section === e.section) return l;
+      return { ...l, windows: [...l.windows.slice(0, -1), { kind: "settings", section: e.section }] };
+    case "openMenu":
+      // A menu opened while another is open takes its place.
+      return top === null && menuFits(screen, e.menu) ? { ...l, menu: e.menu } : l;
+    case "closeMenu":
+      return l.menu === null ? l : { ...l, menu: null };
+    case "trashDocument":
+      if (screen.kind !== "document" || screen.place === "outside" || top !== null) return l;
+      if (cutsPeopleOff(screen, false)) return { ...l, windows: [{ kind: "peoplePresent", then: { kind: "trashDocument", tab: e.tab } }], menu: null };
+      return show(home(e.tab));
+    case "stopSharing":
+      if (top?.kind !== "share" || screen.kind !== "document" || screen.place !== "library" || screen.sharing.kind !== "hosting") return l;
+      // Asked even for a kept document: stopping closes it for everyone.
+      if (cutsPeopleOff(screen, true)) return { ...l, windows: [...l.windows, { kind: "peoplePresent", then: { kind: "stopSharing" } }] };
+      return { ...l, screen: { ...screen, sharing: { kind: "private" } } };
+    case "documentRenamed":
+      return screen.kind === "document" && screen.doc !== e.to ? { ...l, screen: { ...screen, doc: e.to } } : l;
+    case "sharingStarted":
+      if (screen.kind !== "document" || screen.place !== "library" || screen.sharing.kind !== "private") return l;
+      return { ...l, screen: { ...screen, sharing: { kind: "hosting", people: false, kept: e.kept } } };
+    case "sharingEnded":
+      if (screen.kind !== "document" || screen.place !== "library" || screen.sharing.kind !== "hosting") return l;
+      return { ...l, screen: { ...screen, sharing: { kind: "private" } } };
+    case "peopleChanged":
+      if (screen.kind !== "document" || screen.place !== "library" || screen.sharing.kind !== "hosting" || screen.sharing.people === e.present) return l;
+      return { ...l, screen: { ...screen, sharing: { ...screen.sharing, people: e.present } } };
+    case "saveFailed":
+      return screen.kind === "document" && screen.saves === "saved" ? { ...l, screen: { ...screen, saves: "failed" } } : l;
+    case "saveSucceeded":
+      return screen.kind === "document" && screen.saves === "failed" ? { ...l, screen: { ...screen, saves: "saved" } } : l;
+    case "fileGone":
+      return screen.kind === "document" && screen.saves !== "fileGone" ? { ...l, screen: { ...screen, saves: "fileGone" } } : l;
+    case "fileKeptHere":
+      return screen.kind === "document" && screen.saves === "fileGone" ? { ...l, screen: { ...screen, saves: "saved" } } : l;
+    case "folderGone":
+      // The chosen folder went: the home page falls back to all files.
+      if (screen.kind !== "home" || screen.tab.kind !== "folder" || !isWithin(screen.tab.path, e.path)) return l;
+      return { ...l, screen: { ...screen, tab: { kind: "all" } } };
+    case "folderRenamed": {
+      // The chosen folder, or one inside it, follows the new name.
+      if (screen.kind !== "home" || screen.tab.kind !== "folder" || !isWithin(screen.tab.path, e.from) || e.from === e.to) return l;
+      const path = folderPath(e.to + screen.tab.path.slice(e.from.length));
+      return { ...l, screen: { ...screen, tab: { kind: "folder", path } } };
+    }
+    case "otherFilesEmptied":
+      return screen.kind === "home" && screen.tab.kind === "other" ? { ...l, screen: { ...screen, tab: { kind: "all" } } } : l;
+    // What only happens to a guest.
+    case "submitName":
+    case "joinInfoLoaded":
+    case "joinRefused":
+    case "codeIssued":
+    case "admitted":
+    case "removedFromDocument":
+      return l;
+    default: {
+      const never: never = e;
+      return never;
+    }
+  }
+}
+
+// ------------------------------------------------------ a guest's browser
+
+/** `w` as a guest's window, or null if a guest can't have it. */
+function guestWindow(w: Openable): GuestWindow | null {
+  switch (w.kind) {
+    case "export":
+    case "cite":
+    case "wordCount":
+    case "figure":
+    case "diagram":
+    case "image":
+    case "confirm":
+      return w;
+    case "settings":
+    case "licences":
+    case "report":
+    case "admin":
+    case "templates":
+    case "welcome":
+    case "share":
+    case "conflicts":
+    case "attachmentName":
+      return null;
+    default: {
+      const never: never = w;
+      return never;
+    }
+  }
+}
+
+/** `menu` as a guest's menu, or null if a guest can't have it. */
+function guestMenu(menu: Menu): GuestMenu | null {
+  switch (menu.kind) {
+    case "more":
+    case "mode":
+    case "pageLayout":
+    case "context":
+      return menu;
+    case "sort":
+    case "import":
+    case "documentCard":
+    case "moveTo":
+    case "templateCard":
+    case "folder":
+    case "claude":
+    case "attachment":
+      return null;
+    default: {
+      const never: never = menu;
+      return never;
+    }
+  }
+}
+
+/** May a guest open window `w` here? A guest who can only view, or whose
+ *  document has ended, gets the windows that change nothing. */
+function guestMayOpen(screen: GuestScreen, top: GuestWindow | null, w: GuestWindow): boolean {
+  if (screen.kind !== "guestDocument" || top !== null) return false;
+  const writes = screen.role !== "view" && !screen.ended;
+  switch (w.kind) {
+    case "export":
+    case "wordCount":
+      return true;
+    case "cite":
+    case "figure":
+    case "diagram":
+    case "image":
+      return writes;
+    case "confirm":
+      return writes && w.about === "removeSource" && citationsOpen(screen);
+    default: {
+      const never: never = w;
+      return never;
+    }
+  }
+}
+
+function guestMenuFits(screen: GuestScreen, menu: GuestMenu): boolean {
+  if (screen.kind !== "guestDocument") return false;
+  switch (menu.kind) {
+    case "more":
+    case "context":
+      return true;
+    case "mode":
+    case "pageLayout":
+      return screen.role === "edit";
+    default: {
+      const never: never = menu;
+      return never;
+    }
+  }
+}
+
+function stepGuest(l: GuestLayout, e: LayoutEvent): Layout {
+  const screen = l.screen;
+  const top = topOf(l.windows);
+  switch (e.kind) {
+    case "joinInfoLoaded":
+      return screen.kind === "join" && screen.step === "loading" ? { ...l, screen: { kind: "join", step: "name" } } : l;
+    case "submitName":
+      return screen.kind === "join" && screen.step === "name" ? { ...l, screen: { kind: "join", step: "connecting" } } : l;
+    case "codeIssued":
+      return screen.kind === "join" && screen.step === "connecting" ? { ...l, screen: { kind: "join", step: "code" } } : l;
+    case "admitted":
+      if (screen.kind !== "join" || (screen.step !== "connecting" && screen.step !== "code")) return l;
+      return { ...l, screen: { kind: "guestDocument", role: e.role, right: null, ended: false } };
+    case "joinRefused":
+      return screen.kind === "join" ? { ...l, screen: { kind: "joinClosed", why: e.why } } : l;
+    case "sharingEnded":
+      if (screen.kind === "join") return { ...l, screen: { kind: "joinClosed", why: "notShared" } };
+      return screen.kind === "guestDocument" && !screen.ended ? { ...l, screen: { ...screen, ended: true } } : l;
+    case "removedFromDocument":
+      return screen.kind === "guestDocument" && !screen.ended ? { ...l, screen: { ...screen, ended: true } } : l;
+    case "openPanel": {
+      const panel = e.panel;
+      if (screen.kind !== "guestDocument" || top !== null || panel.kind === "attachments" || panel.kind === "history" || samePanel(screen.right, panel)) return l;
+      return { ...l, menu: null, screen: { ...screen, right: panel } };
+    }
+    case "closePanel":
+      if (screen.kind !== "guestDocument" || top !== null || e.side !== "right" || screen.right === null) return l;
+      return { ...l, menu: null, screen: { ...screen, right: null } };
+    case "openWindow": {
+      const w = guestWindow(e.which);
+      return w !== null && guestMayOpen(screen, top, w) ? { ...l, windows: [...l.windows, w], menu: null } : l;
+    }
+    case "closeWindow":
+      return top === null ? l : guestWithoutTop(l);
+    case "escape":
+      if (l.menu !== null) return { ...l, menu: null };
+      return top === null ? l : guestWithoutTop(l);
+    case "answer":
+      return top?.kind === "confirm" ? guestWithoutTop(l) : l;
+    case "openMenu": {
+      const menu = guestMenu(e.menu);
+      return menu !== null && top === null && guestMenuFits(screen, menu) ? { ...l, menu } : l;
+    }
+    case "closeMenu":
+      return l.menu === null ? l : { ...l, menu: null };
+    // What only happens in the app's own window: a guest has no library,
+    // no Settings, and shares nothing.
+    case "openDocument":
+    case "documentCreated":
+    case "openGuide":
+    case "newDocument":
+    case "back":
+    case "libraryMoved":
+    case "createFailed":
+    case "openFailed":
+    case "chooseTab":
+    case "showTrash":
+    case "showDocuments":
+    case "showSettingsSection":
+    case "trashDocument":
+    case "stopSharing":
+    case "documentRenamed":
+    case "sharingStarted":
+    case "peopleChanged":
+    case "saveFailed":
+    case "saveSucceeded":
+    case "fileGone":
+    case "fileKeptHere":
+    case "folderGone":
+    case "folderRenamed":
+    case "otherFilesEmptied":
+      return l;
+    default: {
+      const never: never = e;
+      return never;
+    }
+  }
+}
