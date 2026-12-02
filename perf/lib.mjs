@@ -35,7 +35,7 @@ export async function appPage(browser, url, { docs = [], open = "", settings = {
         : cmd === "read_doc" ? open
         : cmd === "get_settings" ? settings
         : cmd === "save_doc" ? { id: args.id, found: null }
-        : ["list_folders", "list_trash", "library_words", "ai_models"].includes(cmd) ? []
+        : ["list_folders", "list_trash", "library_words", "ai_models", "kept_folders", "list_other_docs"].includes(cmd) ? []
         : null;
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },

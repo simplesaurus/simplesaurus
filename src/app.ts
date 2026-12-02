@@ -362,6 +362,12 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   const titleEl = h("div", { class: "doc-name", textContent: o.title });
   const statusEl = h("span", { class: "status", textContent: builtIn ? "Read only" : isTemplate ? "Editing a template" : "" });
   const wordsBtn = h("button", { class: "word-count", title: "Word count: what it includes (Ctrl+Shift+C)" });
+  // Kept on this computer (itself, or by its folder): said beside the title
+  // for as long as the document is open, so it's never a surprise that it
+  // isn't on another computer.
+  const keptEl = h("span", { class: "doc-kept-mark", html: "<span>Not synced</span>", title: "Kept on this computer: never sent to the remote. Change it from the document's menu on the home page." });
+  keptEl.hidden = true;
+  if (!builtIn && !outside) void invoke<boolean>("doc_kept", { id }).then((kept) => (keptEl.hidden = !kept)).catch(() => {});
 
   // Who else is in the document (shared documents).
   // An agent editing the document shows there too (agent-edits.ts).
@@ -602,6 +608,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
             role !== "host" ? h("span", { class: "role-badge", textContent: { edit: "Can edit", suggest: "Suggesting", view: "Viewing" }[role] }) : null,
             statusEl,
             wordsBtn,
+            keptEl,
           ),
         ),
         h("span", { class: "spacer", dataset: { tauriDragRegion: "" } }),

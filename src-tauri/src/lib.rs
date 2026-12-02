@@ -562,6 +562,7 @@ pub fn run() {
             library::list_folders,
             library::keep_here,
             library::kept_folders,
+            library::doc_kept,
             library::create_folder,
             library::move_doc,
             library::rename_folder,

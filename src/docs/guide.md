@@ -629,7 +629,8 @@ Simplesaurus keeps a history of the library. It saves a version a minute after y
 
 A document or a folder can be left out of sync, so it is never sent to the remote.
 
-- **Keep on this computer**, in a document's ⋮ menu on the home page or in a folder tab's ⋯ menu, leaves it out. **Sync again** puts it back. A kept document's card says **Not synced**.
+- **Keep on this computer**, in a document's ⋮ menu on the home page or in a folder tab's ⋯ menu, leaves it out. **Sync again** puts it back.
+- **What shows it.** A kept folder's tab has a cloud with a line through it, and so have the tabs of folders inside it. A kept document's card says **Not synced**, and so does the bar above the document while it is open (the cloud alone in a narrow window).
 - **A kept folder** keeps everything in it, its folders too. A document in one can't be synced by itself.
 - **A kept document's images and attachments** are kept with it, even when a synced document shows them too.
 - **Versions.** Kept documents still have version history. It is in `.simplesaurus/kept.git`, which has no remote.

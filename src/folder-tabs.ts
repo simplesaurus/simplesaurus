@@ -71,6 +71,9 @@ export function folderTabs(opts: {
   /** The organisation's shared folder, if there is one, and its organisation:
    *  marked as shared, and with no menu (its name is the organisation's). */
   shared?: { folder: string; organisation: string };
+  /** Is this folder kept on this computer (itself, or by a folder it is
+   *  in)? Marked, so it's plain which folders don't sync. */
+  kept?: (folder: string) => boolean;
 }): HTMLElement {
   const { folders, current } = opts;
   dropTargets.drop = opts.drop;
@@ -105,7 +108,16 @@ export function folderTabs(opts: {
       b.append(el("span", "folder-tab-name", label), el("span", "folder-tab-count", String(opts.counts(folder))));
       const shared = !all && folder === opts.shared?.folder;
       if (shared) b.classList.add("shared");
+      const kept = !all && folder !== NEW && !shared && !!opts.kept?.(folder);
+      if (kept) {
+        b.classList.add("kept");
+        const mark = el("span", "folder-tab-kept");
+        mark.setAttribute("role", "img");
+        mark.setAttribute("aria-label", "Not synced");
+        b.querySelector(".folder-tab-name")!.before(mark);
+      }
       b.title = shared ? `Shared with everyone in ${opts.shared!.organisation}` : all ? (folder ? `Everything in ${folder}, including its folders` : "Every document, in every folder") : folder === NEW ? "Documents not in a folder yet: new documents start here" : folder === OTHER ? "Markdown files outside your library that you opened with Simplesaurus. They stay where they are and have no version history." : folder;
+      if (kept) b.title = `${name(folder)}: kept on this computer, not synced`;
       b.addEventListener("click", () => opts.choose(folder));
       // A card dragged here (card-drag.ts): dropped, it moves into this
       // folder ("All of 2026": into 2026 itself; New: out of every folder).

@@ -795,6 +795,13 @@ pub fn keep_here(path: String, folder: bool, on: bool) -> Result<(), String> {
     crate::kept::set_doc(&root, &path, on)
 }
 
+/// Is this document kept on this computer, itself or by its folder?
+#[tauri::command(async)]
+pub fn doc_kept(id: String) -> Result<bool, String> {
+    doc_path(&id)?;
+    Ok(crate::kept::doc_is(&library_dir()?, &id))
+}
+
 /// The folders kept on this computer, each ending in "/": everything in
 /// one is kept with it.
 #[tauri::command(async)]
