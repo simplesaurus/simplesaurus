@@ -15,6 +15,7 @@ import { carryImages, tidyImages } from "./images";
 import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "./files";
 import { configRoot, documentsRoot } from "./paths";
 import { libraryIds, orgFolder, relinkLibrary } from "./links";
+import { excerpt, nearestDocs, searchDocs } from "./find";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
 import { diagramCaption, dropDeletedFigures, entryTitle, figureId, figureIds, figureMarkdown, figuresIn, rawArchived, readFigures, tieFigure } from "../src/figures";
@@ -56,6 +57,14 @@ DOCUMENTS
   simplesaurus path                         Print the library folder
   simplesaurus list [--templates] [--json]  List documents (newest first)
   simplesaurus templates                    List templates, each with what it is for
+  simplesaurus search <words> [--folder F] [--json]
+                                         Which documents say something, and where:
+                                         each document with a line holding every
+                                         word (any order, capitals ignored; "in
+                                         quotes" as a phrase), best first, with
+                                         its first lines found and their numbers.
+                                         Look here before writing: the library may
+                                         already hold a plan, guide or decision
   simplesaurus read <doc>                   Print a document's Markdown
   simplesaurus folders                      List the library's folders
   simplesaurus folder new <path>            Make a folder ("Clients/Acme": parents too);
@@ -417,7 +426,11 @@ function resolveDoc(ref: string | undefined, templates = false): Doc {
     all.find((d) => d.id === ref || d.id === `${ref}.md`) ??
     all.find((d) => d.title.toLowerCase() === want) ??
     (templates ? all.find((d) => d.id === `Templates/${ref}` || d.id === `Templates/${ref}.md`) : undefined);
-  if (!found) fail(`no document “${ref}” (try: simplesaurus list)`);
+  if (!found) {
+    // What it was probably meant to be, so the next try is right.
+    const near = nearestDocs(ref, all);
+    fail(near.length ? `no document “${ref}”. Did you mean:\n${near.map((d) => `  ${d.id}\t${d.title}`).join("\n")}` : `no document “${ref}” (try: simplesaurus list, or simplesaurus search <words>)`);
+  }
   return found;
 }
 
@@ -952,6 +965,26 @@ async function main() {
       return;
     }
 
+    case "search": {
+      const query = rest.join(" ").trim();
+      if (!query) fail("search <words> [--folder F] [--json]");
+      const folder = flag("folder")?.replace(/^\/+|\/+$/g, "");
+      const docs = listDocs(false).filter((d) => !folder || d.id.startsWith(`${folder}/`));
+      const found = searchDocs(docs.map((d) => ({ id: d.id, title: d.title, text: fs.readFileSync(d.file, "utf8") })), query);
+      if (has("json")) return console.log(JSON.stringify(found, null, 2));
+      if (!found.length) {
+        process.stderr.write(`Nothing in ${docs.length} document${docs.length === 1 ? "" : "s"} has all of: ${query}\n`);
+        return;
+      }
+      const MOST = 20;
+      for (const f of found.slice(0, MOST)) {
+        console.log(`${f.id}\t${f.title}${f.count ? `\t${f.count} line${f.count === 1 ? "" : "s"}` : ""}`);
+        for (const l of f.lines) console.log(`  ${l.line}: ${excerpt(l.text, query)}`);
+      }
+      if (found.length > MOST) process.stderr.write(`${found.length - MOST} more documents: add a word to narrow it\n`);
+      return;
+    }
+
     case "read":
       return void process.stdout.write(fs.readFileSync(resolveDoc(rest[0], true).file, "utf8"));
 
@@ -1192,6 +1225,8 @@ async function main() {
             ? `Now read all of it: simplesaurus source read ${one.id}${n > 1 ? " (then --page 2 … " + n + ")" : ""}\n`
             : `Now read them all: simplesaurus source read ${added.map((s) => s.id).join(" ")}\n`,
         );
+        // Citing before reading is the commonest mistake: say what cite will ask for.
+        process.stderr.write("Keep each ⟦receipt part …⟧ as you read: the first cite of a source needs them all, in order, as --receipt a1b2-c3d4-…\n");
         return;
       }
       if (sub === "read") {

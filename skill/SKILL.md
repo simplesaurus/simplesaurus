@@ -7,6 +7,32 @@ description: Simplesaurus is the user's Markdown document app; this skill makes 
 
 Simplesaurus documents are plain `.md` files in a library folder; the app watches that folder, so anything written there appears in the user's window straight away. The `simplesaurus` command does everything the app does. `simplesaurus help` and `simplesaurus diagram --help` are the source of truth for commands and diagram syntax: read both before your first use in a session.
 
+## Before you start: what the library already holds
+
+The library is the user's record of earlier work, so read it before writing or deciding. `simplesaurus search <words>` lists the documents with a line holding every word, and where (`--folder F` to look in one folder; `"in quotes"` for a phrase).
+
+- **A codebase guide.** Before exploring a repository, look for its guide: `simplesaurus search "codebase guide" <repository name>`, and an `ARCHITECTURE.md` in the repository itself. Its codemap says where each piece is written, which is quicker and more reliable than searching the code cold.
+- **Earlier decisions.** Before putting a choice to the user, search for it: an architecture plan may already record what they chose and why (`simplesaurus decisions <id>` lists a plan's decisions and answers). Follow a decision already made, and say which document it came from. Ask again only when something has changed since.
+- **Earlier reports.** A spike, review or plan on the same subject is somewhere to start from and to link to (`[[Title]]`), not to repeat.
+
+## Commands used most
+
+`simplesaurus help` has every command; these cover most sessions, so there is no need to read it first.
+
+| To | Run |
+|---|---|
+| Find documents | `simplesaurus search <words>` · `simplesaurus list` · `simplesaurus folders` |
+| Read one | `simplesaurus read <doc>` · `simplesaurus outline <doc>` · `simplesaurus section <doc> "Heading"` |
+| Start one | `simplesaurus new --title "…" [--template NAME] [--folder F]` (`simplesaurus templates` lists them) |
+| Write | `simplesaurus section <doc> "Heading" --write` (stdin) · `simplesaurus append <doc>` · `simplesaurus write <doc>` |
+| Change text | `simplesaurus replace <doc> --from-file F` (JSON list of `{"old", "new"}`) |
+| Add a source | `simplesaurus source add <url\|doi\|file>` then `simplesaurus source read <id>`, every page |
+| Cite it | `simplesaurus cite <source-id> --into <doc> --after "claim" --quote "passage" --receipt R` |
+| Draw | `simplesaurus diagram <kind> --into <doc> --section "Heading" --caption "…"` (stdin; `diagram --help` for each kind's syntax) |
+| Finish | `simplesaurus check <doc>` · `simplesaurus open <doc>` |
+
+A `<doc>` is an id, a name without `.md`, a title or a path. An unknown one lists the documents it was probably meant to be.
+
 If `simplesaurus` is not on the PATH, ask the user to install it: **Settings → Claude → Connect to Claude** in Simplesaurus.
 
 ## Writing a document
