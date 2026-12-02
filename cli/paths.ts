@@ -45,6 +45,9 @@ export function cacheRoot(s: Sys): string {
 export function documentsRoot(s: Sys, userDirs: string | null = null): string {
   if (s.platform === "darwin" || s.platform === "win32") return path.join(s.home, "Documents");
   const m = userDirs === null ? null : /^XDG_DOCUMENTS_DIR="(.*)"$/m.exec(userDirs);
-  if (m) return m[1].replace(/^\$HOME/, s.home).replace(/\/$/, "") || s.home;
+  // A value that is neither under $HOME nor a full path is ignored, as
+  // `dirs` ignores it: taken as written it was a folder relative to
+  // wherever the command happened to be run.
+  if (m && /^(\$HOME(\/|$)|\/)/.test(m[1])) return m[1].replace(/^\$HOME/, s.home).replace(/\/$/, "") || s.home;
   return s.home;
 }

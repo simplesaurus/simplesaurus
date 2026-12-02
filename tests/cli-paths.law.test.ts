@@ -120,17 +120,17 @@ describe("the laws of the command's folders", () => {
     );
   });
 
-  it("on Linux it is the Documents folder the user's file of folders names, under the home folder or a full path of its own, and the home folder when there is no file or the file turns Documents off", () => {
-    // Known fault, reported: a value that is neither "$HOME/…" nor a full path (XDG_DOCUMENTS_DIR="Docs") is returned as it is, where `dirs` ignores it for the home folder; so no such value is made here.
+  it("on Linux it is the Documents folder the user's file of folders names, under the home folder or a full path of its own, and the home folder when there is no file, the file turns Documents off, or what it names is neither", () => {
     const under = names.map((p) => p.join("/"));
     fc.assert(
-      fc.property(sys, under, fc.boolean(), fc.constantFrom("under", "full", "off", "none", "other"), (any, sub, slash, kind) => {
+      fc.property(sys, under, fc.boolean(), fc.constantFrom("under", "full", "off", "none", "other", "relative"), (any, sub, slash, kind) => {
         const s = { ...any, platform: "linux" as const, home: path.posix.resolve("/", ...any.home.split(path.sep).filter((x) => x && !x.endsWith(":"))) };
         const end = slash ? "/" : "";
         const [file, want] =
           kind === "under" ? [userDirs(`$HOME/${sub}${end}`), `${s.home}/${sub}`]
           : kind === "full" ? [userDirs(`/${sub}${end}`), `/${sub}`]
           : kind === "off" ? [userDirs("$HOME/"), s.home]
+          : kind === "relative" ? [userDirs(`${sub}${end}`), s.home]
           : kind === "other" ? ['XDG_MUSIC_DIR="$HOME/Music"\n', s.home]
           : [null, s.home];
         const got = documentsRoot(s, file);
