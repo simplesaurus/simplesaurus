@@ -21,7 +21,9 @@ type Step =
   | { do: "disk"; fails: boolean }
   | { do: "slow"; ms: number }
   | { do: "outside" }
-  | { do: "reopen" };
+  | { do: "reopen" }
+  | { do: "leave" }
+  | { do: "return" };
 
 const step: fc.Arbitrary<Step> = fc.oneof(
   { weight: 5, arbitrary: fc.constant<Step>({ do: "type" }) },
@@ -31,6 +33,8 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   { weight: 2, arbitrary: fc.record({ do: fc.constant("slow" as const), ms: fc.constantFrom(0, 30, 150, 6000) }) },
   { weight: 2, arbitrary: fc.constant<Step>({ do: "outside" }) },
   { weight: 1, arbitrary: fc.constant<Step>({ do: "reopen" }) },
+  { weight: 2, arbitrary: fc.constant<Step>({ do: "leave" }) },
+  { weight: 1, arbitrary: fc.constant<Step>({ do: "return" }) },
 );
 
 const lines = (text: string) => new Set(text.split("\n").filter(Boolean));
@@ -44,8 +48,9 @@ function world() {
     editor: "",
     fails: false,
     slow: 0,
-    /** Saves being written now, and the most there ever were at once. */
-    writing: 0,
+    /** Saves being written now to each file, and the most there ever
+     *  were at once to one file. */
+    writing: new Map<string, number>(),
     most: 0,
     /** Every save the disk took: where, and what. */
     written: [] as { id: string; content: string }[],
@@ -53,8 +58,8 @@ function world() {
   };
   w.saves = new DocSaves({
     save: async (id, content, base) => {
-      w.writing++;
-      w.most = Math.max(w.most, w.writing);
+      w.writing.set(id, (w.writing.get(id) ?? 0) + 1);
+      w.most = Math.max(w.most, w.writing.get(id)!);
       try {
         if (w.slow) await new Promise((r) => setTimeout(r, w.slow));
         if (w.fails) throw new Error("The disk is full");
@@ -65,12 +70,13 @@ function world() {
         w.written.push({ id, content });
         return { id };
       } finally {
-        w.writing--;
+        w.writing.set(id, w.writing.get(id)! - 1);
       }
     },
     status: () => {},
     text: () => w.editor,
     read: async (id) => files.get(id) ?? null,
+    mergeLeft: async (_base, mine, theirs) => text(new Set([...lines(mine), ...lines(theirs)])),
     outside: async (_id, found) => {
       const merged = text(new Set([...lines(w.editor), ...lines(found)]));
       if (merged === w.editor) return;
@@ -85,26 +91,37 @@ describe("the laws of saving the open document", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("whatever happens: one save at a time, each document gets only its own text, and once the disk works every line typed or written from outside is in the file", async () => {
+  it("whatever happens: one save at a time to a file, each document gets only its own text, and once the disk works every line typed or written from outside is in its file, in a document that was left as in the open one", async () => {
     await fc.assert(
       fc.asyncProperty(fc.array(step, { maxLength: 40 }), async (steps) => {
         const w = world();
         let n = 0;
         let doc = 0;
+        let made = 0;
         const id = () => `doc${doc}.md`;
-        /** The lines that belong in the open document's file. */
-        let wanted = new Set<string>();
+        /** The lines that belong in each document's file. */
+        const wanted = new Map<string, Set<string>>();
         const open = () => {
           w.files.set(id(), "");
           w.editor = "";
-          wanted = new Set();
+          wanted.set(id(), new Set());
           w.saves.open(id(), "");
+        };
+        /** Open a document that was left: with what it was left holding,
+         *  if that isn't saved yet, as the app does. */
+        const comeBack = async (to: number) => {
+          doc = to;
+          const left = await w.saves.resume(id());
+          const disk = w.files.get(id())!;
+          w.editor = left?.text ?? disk;
+          w.saves.open(id(), left ? left.base : disk);
+          if (left) w.saves.edit(left.text);
         };
         open();
         for (const s of steps) {
           if (s.do === "type") {
             const line = `${id()} typed ${n++}`;
-            wanted.add(line);
+            wanted.get(id())!.add(line);
             w.editor = text([...lines(w.editor), line]);
             w.saves.edit(w.editor);
           } else if (s.do === "wait") await vi.advanceTimersByTimeAsync(s.ms);
@@ -113,14 +130,27 @@ describe("the laws of saving the open document", () => {
           else if (s.do === "slow") w.slow = s.ms;
           else if (s.do === "outside") {
             const line = `${id()} outside ${n++}`;
-            wanted.add(line);
+            wanted.get(id())!.add(line);
             w.files.set(id(), text([...lines(w.files.get(id())!), line]));
             void w.saves.changedOnDisk([id()]).catch(() => {});
+          } else if (s.do === "leave") {
+            // Left at once, for a new document: its saving carries on.
+            w.saves.leave();
+            doc = ++made;
+            open();
+          } else if (s.do === "return") {
+            // Back to the first document, leaving this one the same way.
+            if (doc === 0) continue;
+            w.saves.leave();
+            const back = comeBack(0);
+            await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + 1);
+            await back;
           } else {
             // Closing drops what wasn't saved, by design: the next
             // document must still get none of it.
             w.saves.close();
-            doc++;
+            wanted.set(id(), new Set([...wanted.get(id())!].filter((l) => lines(w.files.get(id())!).has(l))));
+            doc = ++made;
             open();
           }
         }
@@ -134,8 +164,9 @@ describe("the laws of saving the open document", () => {
 
         expect(w.most).toBeLessThanOrEqual(1);
         for (const s of w.written) for (const line of lines(s.content)) expect(line.startsWith(s.id)).toBe(true);
+        expect(w.saves.leftUnsaved).toEqual([]);
+        for (const [name, its] of wanted) expect([...its].filter((l) => !lines(w.files.get(name)!).has(l))).toEqual([]);
         const file = w.files.get(id())!;
-        expect([...wanted].filter((l) => !lines(file).has(l))).toEqual([]);
         expect(w.saves.unsaved).toBe(false);
         expect(file).toBe(w.editor);
         expect(w.saves.disk).toBe(file);
@@ -147,6 +178,10 @@ describe("the laws of saving the open document", () => {
           // A save queued behind a slow one wrote its older text over the
           // merge the slow one made of an outside change.
           [[{ do: "type" }, { do: "slow", ms: 6000 }, { do: "wait", ms: 5001 }, { do: "type" }, { do: "outside" }]],
+          // Left while the disk was failing: saved once it works.
+          [[{ do: "disk", fails: true }, { do: "type" }, { do: "wait", ms: 101 }, { do: "leave" }, { do: "type" }]],
+          // Left with a slow save in flight, and returned to.
+          [[{ do: "slow", ms: 6000 }, { do: "type" }, { do: "wait", ms: 101 }, { do: "type" }, { do: "leave" }, { do: "return" }, { do: "type" }]],
         ],
       },
     );

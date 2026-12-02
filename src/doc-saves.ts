@@ -29,6 +29,34 @@ export type SaveHooks = {
   /** Document `id`'s file holds `text`, written from outside the app over
    *  `base` (what the window last knew was in it). */
   outside?: (id: string, text: string, base: string | null) => Promise<void>;
+  /** For a document left before its save finished, whose file then turned
+   *  out to hold `theirs`, written from outside the app over `base`: the
+   *  two merged, to save in place of `mine`. */
+  mergeLeft?: (base: string | null, mine: string, theirs: string) => Promise<string>;
+  /** A document left with changes couldn't be saved (said once for each;
+   *  it is tried again unless `stopped`: its file has gone, or changed with
+   *  nothing to merge it). */
+  leftUnsaved?: (id: string, why: string, stopped: boolean) => void;
+  /** A document said to be unsaved after it was left is saved now. */
+  leftSaved?: (id: string) => void;
+};
+
+/** A document left with changes its file hasn't got: saved behind whatever
+ *  is on screen now, and tried again until it is. */
+type Left = {
+  id: string;
+  text: string;
+  /** What the window last knew the file held. */
+  base: string | null;
+  /** The save being written when it was left, which may have landed. */
+  wrote: string | null;
+  timer?: ReturnType<typeof setTimeout>;
+  /** Taken back by `resume`, or given up: no more tries. */
+  stopped: boolean;
+  /** `leftUnsaved` has been called for it. */
+  told: boolean;
+  /** The try being made now. */
+  running: Promise<void>;
 };
 
 /** How long after a failed save it is tried again. */
@@ -86,6 +114,9 @@ export class DocSaves {
   disk: string | null = null;
   /** The text of the save being written now. */
   private writing: string | null = null;
+  /** The text of a save asked for and not finished: waiting its turn, or
+   *  being written. */
+  private asked: string | null = null;
   /** Which opening of a document this is: a save asked for in one is never
    *  made in another. */
   private session = 0;
@@ -125,8 +156,123 @@ export class DocSaves {
     this.id = null;
     this.disk = null;
     this.writing = null;
+    this.asked = null;
     this.lost = false;
     this.readOnly = false;
+  }
+
+  /** Documents left with changes not saved yet (`leave`), by id. */
+  private left = new Map<string, Left>();
+
+  /** Leave the open document at once, whatever its saves are doing: what
+   *  it has that its file hasn't is saved behind whatever comes next, and
+   *  tried again until it is (`leftUnsaved` says so if a try fails). So
+   *  leaving never waits for a save, and never loses one. A document whose
+   *  file has gone has nowhere to be saved: its changes are dropped, which
+   *  the person is asked about before this is called. */
+  leave() {
+    this.hooks.catchUp?.();
+    const id = this.id;
+    const waiting = this.pending?.session === this.session ? this.pending.text : null;
+    const text = waiting ?? (this.failure !== null ? (this.hooks.text?.() ?? null) : null) ?? this.asked ?? this.writing;
+    const job = id === null || text === null || this.lost || this.readOnly || (text === this.disk && this.writing === null) ? null : { id, text, base: this.disk, wrote: this.writing };
+    const after = this.chain;
+    this.close();
+    if (!job) return;
+    const left: Left = { ...job, stopped: false, told: false, running: Promise.resolve() };
+    this.left.set(left.id, left);
+    // After the save in flight (it gives up when it sees the document has
+    // closed, but what it wrote may have landed).
+    left.running = after.catch(() => {}).then(() => this.saveLeft(left));
+  }
+
+  /** One round of saving a document that was left. */
+  private async saveLeft(left: Left): Promise<void> {
+    const over = (saved: boolean) => {
+      if (this.left.get(left.id) === left) this.left.delete(left.id);
+      left.stopped = true;
+      if (saved && left.told) this.hooks.leftSaved?.(left.id);
+    };
+    const giveUp = (why: string) => {
+      over(false);
+      this.hooks.leftUnsaved?.(left.id, why, true);
+    };
+    for (let tries = 0; tries < 3; tries++) {
+      if (left.stopped) return;
+      try {
+        const saved = await inTime(this.hooks.save(left.id, left.text, left.base), SAVE_TIMEOUT_MS, "Saving");
+        if (left.stopped) return;
+        if (saved.gone) return giveUp(GONE);
+        if (saved.found == null || saved.found === left.text) return over(true);
+        if (saved.found === left.wrote) {
+          // The save in flight when it was left did land: saved over that.
+          left.base = left.wrote;
+          left.wrote = null;
+          continue;
+        }
+        if (!this.hooks.mergeLeft) return giveUp("its file changed while it was being saved");
+        left.text = await this.hooks.mergeLeft(left.base, left.text, saved.found);
+        left.base = saved.found;
+      } catch (e) {
+        if (left.stopped) return;
+        if (!left.told) this.hooks.leftUnsaved?.(left.id, reason(e), false);
+        left.told = true;
+        break;
+      }
+    }
+    if (left.stopped) return;
+    clearTimeout(left.timer);
+    left.timer = setTimeout(() => (left.running = this.saveLeft(left)), RETRY_MS);
+  }
+
+  /** The ids of documents left with changes that aren't saved yet. */
+  get leftUnsaved(): string[] {
+    return [...this.left.keys()];
+  }
+
+  /** Document `id` is being opened again: if it was left with changes not
+   *  saved yet, its text as it was left and what its file held then, to
+   *  open it with (and the saving behind it stops: the open document's
+   *  saves take over). Null when there is nothing waiting. */
+  async resume(id: string): Promise<{ text: string; base: string | null } | null> {
+    const left = this.left.get(id);
+    if (!left) return null;
+    clearTimeout(left.timer);
+    // The try being made now is let finish: it may be the one that works.
+    await left.running.catch(() => {});
+    clearTimeout(left.timer);
+    if (left.stopped) return null;
+    left.stopped = true;
+    this.left.delete(id);
+    // (Against what the window knew the file held: if the save in flight
+    // did land, the file's text is found to differ and is merged in, where
+    // a save made against it unseen would be taken for the file's.)
+    return { text: left.text, base: left.base };
+  }
+
+  /** Try now to save every document left with changes (the app is
+   *  closing): resolves to the ids of those still not saved. */
+  async settleLeft(): Promise<string[]> {
+    await Promise.all(
+      [...this.left.values()].map(async (left) => {
+        await left.running.catch(() => {});
+        if (left.stopped) return;
+        clearTimeout(left.timer);
+        left.running = this.saveLeft(left);
+        await left.running.catch(() => {});
+      }),
+    );
+    return this.leftUnsaved;
+  }
+
+  /** Stop trying to save the documents that were left (the person chose to
+   *  close without them). */
+  dropLeft() {
+    for (const left of this.left.values()) {
+      left.stopped = true;
+      clearTimeout(left.timer);
+    }
+    this.left.clear();
   }
 
   /** Why the last save failed, until one succeeds. */
@@ -237,7 +383,16 @@ export class DocSaves {
     clearTimeout(this.retry);
     const session = this.session;
     const takenIn = this.takenIn;
-    this.chain = this.chain.then(async () => {
+    this.asked = content;
+    this.chain = this.chain.then(() => this.saveInTurn(content, session, takenIn).finally(() => {
+      if (session === this.session && this.asked === content) this.asked = null;
+    }));
+    return this.chain;
+  }
+
+  /** The save `flush` asked for, when its turn comes. */
+  private async saveInTurn(content: string, session: number, takenIn: number): Promise<void> {
+    {
       let text: string | null = content;
       if (takenIn !== this.takenIn && session === this.session) {
         this.hooks.catchUp?.();
@@ -289,8 +444,7 @@ export class DocSaves {
         }
         text = null;
       }
-    });
-    return this.chain;
+    }
   }
 
   /** Hand `text`, which the file holds and the window hasn't seen, to
