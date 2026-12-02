@@ -4,6 +4,7 @@
 // document, see its AI-writing check, edit or remove it. Sources nothing
 // cites yet are marked.
 
+import { numberedOf, referToNumbered } from "./numbered-plugin";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
@@ -289,6 +290,34 @@ export function openCitations(view: EditorView, newCitation: () => void) {
           b.title = `Write “Figure ${f.number}” at the cursor (it updates if figures move)`;
           b.addEventListener("mousedown", (e) => e.preventDefault());
           b.addEventListener("click", () => atCursor(() => referToFigure(view, f.id, f.number)));
+          actions.append(b);
+        }
+        row.append(main, actions);
+        list.append(row);
+      }
+    }
+    // Tables, equations and theorems (numbered-plugin.ts), the same way.
+    const numbered = numberedOf(view.state.doc).filter((x) => !q || `${x.word} ${x.number} ${x.text}`.toLowerCase().includes(q));
+    for (const [kind, title] of [["table", "Tables"], ["equation", "Equations"], ["theorem", "Theorems and definitions"]] as const) {
+      const shown = numbered.filter((x) => x.kind === kind);
+      if (!shown.length) continue;
+      list.append(el("h4", "citations-section", title));
+      for (const x of shown) {
+        const row = el("div", "citation-row figure-row");
+        row.append(el("span", "citation-num", kind === "table" ? `Tbl. ${x.number}` : kind === "equation" ? `(${x.number})` : `${x.word.slice(0, 3)}. ${x.number}`));
+        const main = el("div", "citation-main");
+        main.append(el("div", "citation-text", x.text || `${x.word} ${x.number}`));
+        main.title = `Show ${x.word} ${x.number}`;
+        main.addEventListener("click", () => {
+          view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(x.pos))).scrollIntoView());
+          (view.nodeDOM(x.pos) as HTMLElement | null)?.scrollIntoView({ block: "center", behavior: scrolling() });
+        });
+        const actions = el("div", "citation-actions");
+        if (view.editable) {
+          const b = el("button", undefined, "Refer");
+          b.title = `Write “${x.word} ${x.number}” at the cursor (it updates if things move)`;
+          b.addEventListener("mousedown", (e) => e.preventDefault());
+          b.addEventListener("click", () => atCursor(() => referToNumbered(view, x)));
           actions.append(b);
         }
         row.append(main, actions);

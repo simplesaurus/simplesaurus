@@ -136,6 +136,9 @@ function scan(doc: PMNode): Scan {
 /** Everything numbered in the document, in order. */
 export const numberedOf = (doc: PMNode): NumberedInDoc[] => scan(doc).items;
 
+/** A name made with no words to make it from. */
+const STAND_IN = new RegExp(`^(?:tbl-(?:caption|table)|thm-(?:theorem|${THEOREM_WORDS.join("|").toLowerCase()}))(?:-\\d+)?$`);
+
 /** Lines whose thing was deleted lately, by its key: cut and pasted back
  *  (or dragged: a delete and an insert), it keeps its id, and so the
  *  references to it. */
@@ -147,10 +150,32 @@ const deleted = new Map<string, Entry>();
 function sync(state: EditorState): Transaction {
   const tr = state.tr;
   const now = scan(state.doc);
+  // A name given before its words were typed ("tbl-caption", from the
+  // menu) is made from them once the cursor has left, while nothing
+  // refers to it yet.
+  let referred: Set<string> | null = null;
+  const names = [...now.ids];
+  const head = state.selection.$head;
+  const cursorIn = head.depth ? head.before(1) : -1;
   for (const x of now.items) {
-    if (x.label.key === x.entry.key) continue;
+    let id = x.id;
+    if (STAND_IN.test(id) && x.pos !== cursorIn) {
+      if (!referred) {
+        referred = new Set();
+        state.doc.descendants((n) => {
+          const ref = n.isText ? n.marks.find((m) => m.type.name === FIGREF) : null;
+          if (ref) referred!.add(String(ref.attrs.id));
+        });
+      }
+      const better = numberedId(x.kind, x.label.text, names);
+      if (!referred.has(id) && !STAND_IN.test(better)) {
+        names.push(better);
+        id = better;
+      }
+    }
+    if (x.label.key === x.entry.key && id === x.id) continue;
     const node = state.doc.nodeAt(x.entryPos)!;
-    tr.setNodeMarkup(node.type.name === "html" ? x.entryPos : x.entryPos + 1, null, { value: entryLine(x.kind, x.id, x.label.key) });
+    tr.setNodeMarkup(node.type.name === "html" ? x.entryPos : x.entryPos + 1, null, { value: entryLine(x.kind, id, x.label.key) });
   }
   for (const o of [...now.orphans].sort((a, b) => b.pos - a.pos)) {
     if (o.entry.key) {

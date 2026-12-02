@@ -144,7 +144,9 @@ describe("numbered things in the editor", () => {
     expect(out).toContain("*Table 1.* Sizes\n\n| A");
     expect(out).toContain("x = 1 \\tag{1}");
     expect(out).toContain("**Lemma 1.** It holds.");
-    expect(out).toContain("*Proof.* [Lemma 1](#thm-theorem) ∎");
+    // (Each was named from its words once the cursor had left it.)
+    expect(out).toContain("*Proof.* [Lemma 1](#thm-holds) ∎");
+    expect(out).toContain("simplesaurus:table tbl-sizes ");
     expect(out.match(/simplesaurus:(table|equation|theorem)/g)).toHaveLength(3);
     expect(renumberNumbered(metaToEnd(out))).toBe(out);
   });
