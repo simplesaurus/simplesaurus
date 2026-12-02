@@ -247,6 +247,30 @@ export function rebuildContents(md: string): string {
   return `${md.slice(0, after)}\n\n${list}${list ? "\n" : ""}${tail ? `\n${tail}` : ""}`;
 }
 
+/** The headings whose link name changed between two texts of a document
+ *  while their words stayed (a new number, or numbers on or off): old name
+ *  to new. For links to them from other documents. */
+export function anchorChanges(before: string, after: string): Map<string, string> {
+  const read = (md: string) => {
+    const hs = headingsIn(md);
+    const names = slugs(hs.map((h) => plainHeading(h.text)));
+    return hs.map((h, i) => ({ words: plainHeading(bare(h.text)).toLowerCase(), name: names[i] }));
+  };
+  const was = read(before);
+  const now = read(after);
+  const kept = new Set(now.map((h) => h.name));
+  const nth = new Map<string, number>();
+  const out = new Map<string, string>();
+  for (const h of was) {
+    const n = nth.get(h.words) ?? 0;
+    nth.set(h.words, n + 1);
+    const same = now.filter((x) => x.words === h.words)[n];
+    // (A name another heading has now is left: the link may mean that one.)
+    if (same && same.name !== h.name && !kept.has(h.name)) out.set(h.name, same.name);
+  }
+  return out;
+}
+
 /** The contents list's marker out, for export: the list is ordinary Markdown. */
 export const stripContentsMark = (md: string): string => md.replace(new RegExp(`${CONTENTS_RE.source}\\n*`, "m"), "");
 

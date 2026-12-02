@@ -626,6 +626,7 @@ pub fn run() {
             library::purge_trash,
             library::empty_trash,
             library::save_doc,
+            library::heading_links,
             library::delete_doc,
             cite::cite_url,
             archive::archive_url,

@@ -4,7 +4,7 @@
 //
 // Run `simplesaurus help` for the commands.
 
-import { CONTENTS_MARK, CONTENTS_RE, bare, contentsHeading, headingsIn, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
+import { CONTENTS_MARK, CONTENTS_RE, anchorChanges, bare, contentsHeading, headingsIn, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
 import { PREFIX, readNumbered } from "../src/numbered";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -17,7 +17,7 @@ import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
 import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "./files";
 import { configRoot, documentsRoot } from "./paths";
-import { libraryIds, orgFolder, relinkLibrary } from "./links";
+import { libraryIds, orgFolder, reanchorLibrary, relinkLibrary } from "./links";
 import { excerpt, nearestDocs, searchDocs } from "./find";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
@@ -551,6 +551,11 @@ function save(doc: Doc, text: string, seen?: string): string {
     sideFilesMoved(library(), doc.id, id);
     relinked(new Map([[doc.id, id]]));
   }
+  // Headings whose link names changed (a new number): links to them from
+  // other documents follow (links.ts).
+  const renamed = reanchorLibrary(library(), id, anchorChanges(onDisk, body));
+  for (const other of renamed) noteAgentWrite(other);
+  if (renamed.length) process.stderr.write(`Updated links to headings in ${renamed.length === 1 ? "1 document" : `${renamed.length} documents`}: ${renamed.join(", ")}\n`);
   return id;
 }
 

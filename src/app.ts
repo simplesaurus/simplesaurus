@@ -63,6 +63,7 @@ import { dragMove } from "./drag-move";
 import { figurePlugin } from "./figure-plugin";
 import { addTableCaption, insertTheorem, numberEquation, numberedPlugin } from "./numbered-plugin";
 import { headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
+import { anchorChanges } from "./headings";
 import { THEOREM_WORDS } from "./numbered";
 import { createTable } from "@milkdown/kit/preset/gfm";
 
@@ -188,7 +189,16 @@ function titleOf(md: string): string {
 /** The open document's saves (doc-saves.ts): its id, what its file holds,
  *  and what is waiting to be saved. */
 const saves = new DocSaves({
-  save: (id, content, base) => invoke<{ id: string; found: string | null; gone?: boolean }>("save_doc", { id, content, base }),
+  save: async (id, content, base) => {
+    const saved = await invoke<{ id: string; found: string | null; gone?: boolean }>("save_doc", { id, content, base });
+    // Headings whose link names changed (a new number): links to them from
+    // other documents follow, behind the save (headings.ts, links.rs).
+    if (base !== undefined && base !== null && !saved.found && !saved.gone) {
+      const names = anchorChanges(base, content);
+      if (names.size) void invoke("heading_links", { id: saved.id, names: Object.fromEntries(names) }).catch(() => {});
+    }
+    return saved;
+  },
   status: (text, failed) => {
     setStatus(text, failed);
     // Kept for a problem report (problems.rs): what failed, not the text.

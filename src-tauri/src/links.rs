@@ -312,6 +312,20 @@ fn has_scheme(p: &str) -> bool {
 /// the change. A link that finds the same document afterwards, the same
 /// way, is left exactly as it is.
 pub(crate) fn relink(text: &str, doc: &str, moves: &HashMap<String, String>, ids: &[String]) -> String {
+    relink_with(text, doc, moves, ids, None)
+}
+
+/// `anchors`: headings of one document (its id after the moves) whose link
+/// names changed, old to new: "#old" on a link to it becomes "#new".
+pub(crate) fn relink_with(text: &str, doc: &str, moves: &HashMap<String, String>, ids: &[String], anchors: Option<(&str, &HashMap<String, String>)>) -> String {
+    let named = |target: &str, frag: &str| -> Option<String> {
+        let (doc, names) = anchors?;
+        if target != doc || frag.len() < 2 {
+            return None;
+        }
+        let name = urlencoding::decode(&frag[1..]).map_or_else(|_| frag[1..].to_owned(), |n| n.into_owned());
+        names.get(&name.to_lowercase()).map(|to| format!("#{to}"))
+    };
     let moved = |id: &str| moves.get(id).cloned().unwrap_or_else(|| id.to_owned());
     let before = Ids::new(ids.iter().map(String::as_str));
     let after_ids: Vec<String> = ids.iter().map(|id| moved(id)).collect();
@@ -361,9 +375,14 @@ pub(crate) fn relink(text: &str, doc: &str, moves: &HashMap<String, String>, ids
         let (style, was) = markdown_target(p, &from_before, &before);
         let Some(was) = was else { return all };
         let target = moved(&was);
+        let new_frag = named(&target, frag);
         if find_again(style, p, &from_after, &after, false).as_deref() == Some(&target) {
-            return all;
+            let Some(f) = new_frag else { return all };
+            let written = if angle.is_some() { format!("<{raw_path}{f}>") } else { format!("{raw_path}{f}") };
+            return format!("{}[{}]({written}{})", get(5), get(6), get(9));
         }
+        let new_frag = new_frag.unwrap_or_else(|| frag.to_owned());
+        let frag = new_frag.as_str();
         let out = if style == Style::Root {
             target.clone()
         } else if style == Style::Name && after.name(stem_of(&target), &from_after).as_deref() == Some(&target) {
@@ -497,10 +516,71 @@ fn relink_all(root: &Path, moves: &[(String, String)]) -> Vec<String> {
     changed
 }
 
+/// After headings of `doc` changed their link names (`names`: old to new,
+/// worked out by the window: headings.ts `anchorChanges`), keep links to
+/// them from other documents working: "Doc.md#2-method" becomes
+/// "Doc.md#3-method". The organisation's shared documents are changed only
+/// when `doc` is one of them. Returns the ids of the documents rewritten.
+pub(crate) fn reanchor_library(root: &Path, doc: &str, names: &HashMap<String, String>) -> Vec<String> {
+    if names.is_empty() {
+        return vec![];
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut ids = Vec::new();
+        library_ids(root, "", 0, &mut ids);
+        let org = crate::history::org_folder(root);
+        let under = |id: &str, folder: &str| id.starts_with(&format!("{folder}/"));
+        let stem = stem_of(doc).to_lowercase();
+        let none = HashMap::new();
+        let mut changed = Vec::new();
+        for id in &ids {
+            if id == doc || org.as_deref().is_some_and(|o| under(id, o) && !under(doc, o)) {
+                continue;
+            }
+            let file = root.join(id);
+            for _ in 0..3 {
+                let Ok(text) = fs::read_to_string(&file) else { break };
+                let t = text.to_lowercase();
+                if !t.contains('#') || !(t.contains(&stem) || t.contains(&stem.replace(' ', "%20")) || t.contains('%')) {
+                    break;
+                }
+                let next = relink_with(&text, id, &none, &ids, Some((doc, names)));
+                if next == text {
+                    break;
+                }
+                let Ok(staged) = Staged::new(&file, next.as_bytes(), true) else { break };
+                let _one = crate::lock(&DOC_WRITES);
+                if fs::read(&file).ok().as_deref() == Some(text.as_bytes()) {
+                    if staged.finish().is_ok() {
+                        changed.push(id.clone());
+                    }
+                    break;
+                }
+            }
+        }
+        changed
+    }))
+    .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn links_to_a_heading_follow_its_new_name() {
+        let root = library("anchors", &[
+            ("paper.md", "# Paper\n\n## 1 Method\n"),
+            ("notes.md", "See [m](paper.md#method), [r](<paper.md#results>), [o](other.md#method) and `[x](paper.md#method)`.\n"),
+            ("other.md", "# Other\n\n## Method\n"),
+        ]);
+        let names: HashMap<String, String> = [("method".to_owned(), "1-method".to_owned()), ("results".to_owned(), "2-results".to_owned())].into();
+        assert_eq!(reanchor_library(&root, "paper.md", &names), vec!["notes.md".to_owned()]);
+        assert_eq!(fs::read_to_string(root.join("notes.md")).unwrap(), "See [m](paper.md#1-method), [r](<paper.md#2-results>), [o](other.md#method) and `[x](paper.md#method)`.\n");
+        assert!(reanchor_library(&root, "paper.md", &names).is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     /// The cases both copies run (tests/link-vectors.json).
     #[test]

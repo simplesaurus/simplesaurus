@@ -117,4 +117,18 @@ describe("simplesaurus refs, headings and contents", () => {
     expect(out).toContain(": Latency by cache size. {#tbl-latency-cache-size}");
     expect(out).toContain("See @tbl-latency-cache-size.");
   });
+
+  it("links from other documents follow a heading whose number changes", () => {
+    const { run, read } = library({
+      "paper.md": DOC,
+      "notes.md": "# Notes\n\nSee [the method](paper.md#method), [results](<paper.md#results>), [top](paper.md) and [elsewhere](other.md#method). In code: `[x](paper.md#method)`.\n",
+      "other.md": "# Other\n\n## Method\n",
+    });
+    const r = run("", "headings", "paper", "number");
+    expect(r.err).toContain("Updated links to headings in 1 document: notes.md");
+    expect(read("notes.md")).toContain("See [the method](paper.md#1-method), [results](<paper.md#2-results>), [top](paper.md) and [elsewhere](other.md#method). In code: `[x](paper.md#method)`.");
+    run("## Background\n\nText.\n", "section", "paper", "Background", "--create", "--after", "Method");
+    run("", "headings", "paper", "plain");
+    expect(read("notes.md")).toContain("[the method](paper.md#method), [results](<paper.md#results>)");
+  });
 });

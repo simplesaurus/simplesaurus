@@ -886,6 +886,19 @@ pub struct Saved {
     pub gone: bool,
 }
 
+/// Headings of a document changed their link names (a new number): links
+/// to them from other documents follow (links.rs). `names`: old to new.
+#[tauri::command(async)]
+pub fn heading_links(id: String, names: std::collections::HashMap<String, String>) -> Result<Vec<String>, String> {
+    // (A file outside the library has no documents that link to it by id.)
+    if crate::outside::is_outside(&id) {
+        return Ok(vec![]);
+    }
+    doc_path(&id)?;
+    let root = library_dir()?;
+    Ok(crate::links::reanchor_library(&root, &id, &names))
+}
+
 /// Save a document and rename its file to match its title. `base` is what
 /// the window last knew was in the file.
 #[tauri::command(async)]
