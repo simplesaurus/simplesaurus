@@ -105,7 +105,10 @@ DOCUMENTS
                                          (confluence: plain diagrams, references
                                          as a list, maths as code, images as
                                          links; discord: those, and tables as
-                                         lists, headings to level 3, ☐ ☑)
+                                         lists, headings to level 3, ☐ ☑; slack:
+                                         to paste into a message: tables kept,
+                                         references as a list, ☐ ☑, maths as
+                                         code, images as links)
 
 DIAGRAMS (box-drawing art, editable in the app)
   simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading" | --after "text"]] [--art [--ascii]]

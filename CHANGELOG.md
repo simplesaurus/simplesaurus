@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Export for Slack: Markdown to paste into a Slack message, which Slack formats (a table becomes a real table). References are a list, tick boxes are ☐ and ☑, maths is code and images are links. Also `simplesaurus export <doc> --for slack`.
+- A diff in a code block (language `diff`) shows its added lines in green and its removed lines in red.
 - `simplesaurus search <words>` lists the documents with a line holding every word, and where. The skill tells Claude to look in the library first (a codebase guide, earlier decisions, earlier reports) and gives it the commands used most, so it needn't read the whole help each time.
 - A document name the command doesn't know says which documents were probably meant.
 - Keep on this computer: a document (its ⋮ menu on the home page) or a folder (its tab's ⋯ menu) can be left out of sync, so it is never sent to the remote. Its images and attachments stay with it, it keeps its version history here, and a sync never writes over it. A new title, a move or a rename doesn't put it back into sync. Something already synced leaves the remote's newest version; earlier versions there still hold it. `simplesaurus sync <doc> off` does the same from the command line.
