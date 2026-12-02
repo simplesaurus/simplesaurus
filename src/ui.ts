@@ -69,8 +69,11 @@ export function installFastPress() {
     (e) => {
       handled = false;
       if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
-      const b = (e.target as Element).closest?.("button");
-      if (!b || b.disabled || b.closest(".milkdown, [draggable='true']")) return;
+      // The innermost thing to press: a button inside a button (a folder
+      // tab's ⋯) is pressed itself, not the tab around it, which would
+      // choose the tab again and redraw it before the click arrived.
+      const b = (e.target as Element).closest?.<HTMLElement>("button, [role='button']");
+      if (!b || (b as HTMLButtonElement).disabled || b.closest(".milkdown, [draggable='true']")) return;
       e.preventDefault();
       handled = true;
       b.click();
