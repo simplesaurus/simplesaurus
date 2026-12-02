@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- In a flowchart or state diagram, the label of a box's arrow to itself is no longer drawn over the label of an arrow going back up from the same box. A timeline across with “now” part of the way between two events is always read back from its drawing.
 - An archived link to an address with brackets in it, as many Wikipedia pages have, is recognised as archived. Its address was read cut short at the bracket, so the source showed as not archived.
 - Resolving a clash after a sync no longer changes other suggestions in the document. A suggested deletion earlier in the text, and the next suggested replacement after it, could both come back altered.
 - A change made to the open document from outside the app (by Claude, another editor or sync) while you were typing and a save was slow could be taken in, shown, and then left out of the file by the next save. It now stays in the file.

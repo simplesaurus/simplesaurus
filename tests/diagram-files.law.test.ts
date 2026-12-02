@@ -56,8 +56,6 @@ describe("the laws of reading a drawing back", () => {
         const art = render("events", source);
         const back = sourceOfArt("events", art);
         const at = Number(now);
-        // Known fault, reported: a now part of the way between two events is sometimes read as a number that draws a column short, and then the drawing isn't read back at all.
-        if (back === null && now !== null && !Number.isInteger(at)) return;
         // (A date with nothing happening is read with its colon: it draws the same.)
         expect(back?.split("\n").filter((l) => !l.startsWith("now: "))).toEqual(wanted.map((e) => `${e.when}: ${e.what}`.trimEnd()));
         expect(render("events", back ?? "")).toBe(art);

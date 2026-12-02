@@ -87,9 +87,7 @@ describe.each([
         expect(boxNames(art).sort()).toEqual([...boxes].sort());
         if (states) expect([count(art, "●"), count(art, "◉")]).toEqual([start ? 1 : 0, end ? 1 : 0]);
         const lost = diagramWarnings(kind, source).filter((w) => w.startsWith("The label"));
-        // Known fault, reported: a loop's label is drawn over the label of an arrow back up from the same box, when that label takes three lines.
-        const looped = new Set(labels.filter((l) => l.from === l.to).map((l) => l.from));
-        const shown = lost.length ? [] : labels.filter((l) => l.from === l.to || !looped.has(l.from)).flatMap((l) => l.label.split(" "));
+        const shown = lost.length ? [] : labels.flatMap((l) => l.label.split(" "));
         expect(shown.filter((w) => !art.includes(w))).toEqual([]);
       }),
       { numRuns: fewer },

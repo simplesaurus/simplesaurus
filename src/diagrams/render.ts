@@ -741,6 +741,21 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       const first = l === 0 ? 0 : layerTop[l - 1] + layerH[l - 1] + headRows[l - 1] + outCount(l - 1);
       arriving.forEach((e, i) => inY.set(e, first + i));
     }
+    // A box's arrow to itself, with its label, before the arrows back up:
+    // their labels go in the first clear stretch beside the box, and must
+    // find this one already there. (Drawn after them, it went over a label
+    // that wrapped onto its row, with nothing to say words were lost.)
+    for (const [id, f] of side) {
+      if (!f.self) continue;
+      const n = nodes[id];
+      const a = layerTop[n.layer] + 1 + f.ins.length;
+      const c = right(n) + 2;
+      cv.hline(a, right(n), c);
+      cv.vline(c, a, a + 1);
+      cv.hline(a + 1, right(n), c);
+      cv.put(a + 1, right(n) + 1, "◀");
+      if (f.self.label) cv.put(a, c + 2, f.self.label);
+    }
     const lanes: { top: number; bottom: number; x: number }[] = [];
     for (const e of [...across].sort((a, b) => laneRank.get(a)! - laneRank.get(b)!)) {
       const F = nodes[e.from];
@@ -759,7 +774,9 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       let lines = e.label ? labelLines(e.label) : [];
       let text = lines.length ? ` ${lines[lines.length - 1]} ` : "";
       let at = cf + 2;
-      const above = () => lines.slice(0, -1).every((l, k) => clear(yo - (lines.length - 1) + k, at + 1, strWidth(l)));
+      // Two clear columns before a line above the row, so it doesn't read
+      // on from another label there (a loop's).
+      const above = () => lines.slice(0, -1).every((l, k) => clear(yo - (lines.length - 1) + k, at, strWidth(l) + 1));
       while (text && !(clear(yo, at, strWidth(text)) && above()) && at < cf + 2 + 200) at++;
       if (lines.length > 1 && !(clear(yo, at, strWidth(text)) && above())) {
         // No room above: the whole label on the row, as one line.
@@ -784,17 +801,6 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
         cv.put(yo, at, text);
         lines.slice(0, -1).forEach((l, k) => cv.put(yo - (lines.length - 1) + k, at + 1, l));
       }
-    }
-    for (const [id, f] of side) {
-      if (!f.self) continue;
-      const n = nodes[id];
-      const a = layerTop[n.layer] + 1 + f.ins.length;
-      const c = right(n) + 2;
-      cv.hline(a, right(n), c);
-      cv.vline(c, a, a + 1);
-      cv.hline(a + 1, right(n), c);
-      cv.put(a + 1, right(n) + 1, "◀");
-      if (f.self.label) cv.put(a, c + 2, f.self.label);
     }
   }
 
@@ -1226,7 +1232,10 @@ export function eventsAcross(src: string): string {
   if (parsed.now !== null) {
     const p = Math.min(last, Math.max(0, parsed.now - 1));
     reached = Math.floor(p);
-    const frac = p - reached;
+    // The fraction as it was written: 2.3 - 2 is 0.2999…, which landed a
+    // column short of where reading the drawing back works 0.3 out to be,
+    // so some drawings couldn't be read back.
+    const frac = Number((p - reached).toFixed(6));
     nowAt = centres[reached];
     if (frac > 0 && reached < last) {
       const d = centres[reached + 1] - centres[reached];
