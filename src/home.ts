@@ -70,7 +70,10 @@ function edited(ms: number): string {
  *  them. Those of documents no longer listed go (keepCards). */
 const cards = new Map<string, HTMLElement>();
 function cardFor(d: DocSummary, folder: string): HTMLElement {
-  const key = [d.id, d.modified, d.title, d.head.length, folder, cardDate(d)].join("\0");
+  // (Whether it syncs is part of what a card shows, its "Not synced" and
+  // its menu, and comes from its folder as much as from the document:
+  // cloud sync turned on or off for a folder changes no document's file.)
+  const key = [d.id, d.modified, d.title, d.head.length, folder, cardDate(d), d.kept, keptIn(d.id) ?? ""].join("\0");
   let card = cards.get(key);
   if (!card) cards.set(key, (card = docCard(d, folder)));
   return card;

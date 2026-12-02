@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- After cloud sync is enabled again for a folder, its documents' cards no longer go on saying “Not synced”.
 - Leaving a document never waits and never asks about saving: the home page or the next document comes at once, and the document you left is saved behind it, tried again until it works (a message says so if a save fails, and when it is saved at last). A document left unsaved opens again as you left it. You are still asked before leaving a document whose file has gone, and before closing Simplesaurus while something still isn't saved.
 - An export for a target without deep headings no longer loses a deep heading made only of stars when the export is exported again, and leaves out a deep heading with no words.
 - Links between documents keep finding the right document in two more cases: a link to a document at the top of the library that is renamed to a name a nearer document has, and a link written as a path from the library's folder when another document is moved to that same path beside the linking one. Both become relative paths.
