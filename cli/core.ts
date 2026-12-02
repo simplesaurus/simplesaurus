@@ -7,6 +7,7 @@
 
 import { render, type DiagramKind } from "../src/diagrams/render";
 import { figureProblems, figuresToEnd, pandocFigures, renumberFigures } from "../src/figures";
+import { headingProblems, renumberHeadings } from "../src/headings";
 import { numberedProblems, pandocNumbered, renumberNumbered, tieNumbered } from "../src/numbered";
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
@@ -63,7 +64,7 @@ export function normalise(md: string): string {
   // the appendix, and every chart is drawn from its data (chart-file.ts).
   // An older file's hidden archived copies go into its links (format/archive.ts).
   const body = metaToEnd(orderReferences(figuresToEnd(applyArchiveBlock(md.replace(/\r\n/g, "\n")))));
-  return redrawCharts(renumberNumbered(renumberFigures(metaToEnd(upgradeCharts(body))))).trimEnd() + "\n";
+  return redrawCharts(renumberHeadings(renumberNumbered(renumberFigures(metaToEnd(upgradeCharts(body)))))).trimEnd() + "\n";
 }
 
 const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|\n(?=\[\^)|$))+)$/;
@@ -717,6 +718,7 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
   // Diagrams: every source must still draw its art, and draw it fully.
   for (const f of figureProblems(md)) problems.push({ kind: "figure", detail: f });
   for (const f of numberedProblems(md)) problems.push({ kind: "reference", detail: f });
+  for (const f of headingProblems(md)) problems.push({ kind: "reference", detail: f });
   // The command writes what Claude did; how the author used it and that
   // they checked its work is theirs to say (ai-use.ts), asked for only when
   // Settings → Claude → Ask for my AI statement is on.

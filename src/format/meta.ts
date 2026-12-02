@@ -35,6 +35,7 @@
 import { stripReview } from "../review/format";
 import { figuresToEnd, stripFigures } from "../figures";
 import { stripNumbered, tieNumbered } from "../numbered";
+import { stripContentsMark } from "../headings";
 import { stripDecisions, upgradeDecisions } from "../decisions/format";
 import { redrawCharts, upgradeCharts } from "../diagrams/chart-file";
 import { reviewIn } from "../review/file-form";
@@ -128,7 +129,7 @@ export function stripMeta(md: string): string {
  *  notes, no figure markers, decisions as plain text (decisions/format.ts). Front matter stays at the top. */
 export function cleanMarkdown(md: string): string {
   const { front, body } = splitFrontMatter(metaToEnd(md));
-  const clean = stripDecisions(stripNumbered(stripFigures(stripReview(stripMeta(body))))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  const clean = stripDecisions(stripContentsMark(stripNumbered(stripFigures(stripReview(stripMeta(body)))))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
   if (!front) return clean;
   const rest = clean.replace(/^\n+/, "");
   return rest.trim() ? `${front}${/^\n*/.exec(body)![0] || "\n"}${rest}` : `${front}\n`;

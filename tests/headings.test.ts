@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { headingProblems, headingsIn, isNumbered, outline, rebuildContents, renumberHeadings, slugs } from "../src/headings";
+
+describe("heading link names, as GitHub gives them", () => {
+  it("lower case, punctuation dropped, spaces to hyphens, repeats counted", () => {
+    expect(slugs(["Goals and constraints", "What I've assumed", "2.1 Goals", "Goals and constraints", "Über uns: café!", "a_b c-d"])).toEqual([
+      "goals-and-constraints", "what-ive-assumed", "21-goals", "goals-and-constraints-1", "über-uns-café", "a_b-c-d",
+    ]);
+  });
+});
+
+describe("whether a document numbers its headings", () => {
+  it("is read from the first heading below the title", () => {
+    expect(isNumbered("1 Introduction")).toBe(true);
+    expect(isNumbered("1. Introduction")).toBe(true);
+    expect(isNumbered("Introduction")).toBe(false);
+    expect(isNumbered("2026 in review")).toBe(false);
+    expect(isNumbered("3 options")).toBe(false);
+    expect(isNumbered(undefined)).toBe(false);
+  });
+});
+
+const DOC = `# My paper
+
+## 1 Introduction
+
+See [[sec:method]] and [the goals](#goals).
+
+### Goals
+
+## Method
+
+### 9.9 Setup
+
+#### Deep
+
+## 2026 in review
+`;
+
+describe("numbered headings", () => {
+  it("are numbered by level, the title left alone", () => {
+    const out = renumberHeadings(DOC);
+    expect(headingsIn(out).map((h) => h.text)).toEqual(["My paper", "1 Introduction", "1.1 Goals", "2 Method", "2.1 Setup", "2.1.1 Deep", "3 2026 in review"]);
+  });
+  it("links follow a heading's new name, and a reference reads Section N", () => {
+    const out = renumberHeadings(DOC);
+    expect(out).toContain("See [Section 2](#2-method) and [the goals](#11-goals).");
+    expect(renumberHeadings(out)).toBe(out);
+  });
+  it("keep the first heading's full stop", () => {
+    const out = renumberHeadings(DOC.replace("## 1 Introduction", "## 1. Introduction"));
+    expect(headingsIn(out).map((h) => h.text).slice(1, 4)).toEqual(["1. Introduction", "1.1 Goals", "2. Method"]);
+  });
+  it("renumber when a section is added or moved", () => {
+    const once = renumberHeadings(DOC);
+    const out = renumberHeadings(once.replace("## 2 Method", "## Background\n\n## 2 Method"));
+    expect(headingsIn(out).map((h) => h.text)).toContain("3 Method");
+    expect(out).toContain("See [Section 3](#3-method)");
+  });
+  it("turned off, the numbers go and references read as the heading", () => {
+    const out = renumberHeadings(renumberHeadings(DOC), false);
+    expect(headingsIn(out).map((h) => h.text)).toEqual(["My paper", "Introduction", "Goals", "Method", "Setup", "Deep", "2026 in review"]);
+    expect(out).toContain("See [Method](#method) and [the goals](#goals).");
+  });
+  it("turned on in a document that had none", () => {
+    const out = renumberHeadings("# T\n\n## A\n\nSee [B](#b).\n\n## B\n", true);
+    expect(out).toBe("# T\n\n## 1 A\n\nSee [Section 2](#2-b).\n\n## 2 B\n");
+  });
+  it("a document that doesn't number them is left exactly as it is", () => {
+    const md = "# T\n\n## Intro\n\n## 2026 in review\n\n### 3 options\n\nSee [Intro](#intro), [here](#3-options), [Figure 1](#fig-a) and `[x](#intro)`.\n";
+    expect(renumberHeadings(md)).toBe(md);
+  });
+  it("a link that reads as a numbered heading does, in a document that doesn't number them", () => {
+    const md = "# T\n\n## How to read this\n\nGo to [10. Codemap](#10-codemap).\n\n## 10. Codemap\n";
+    expect(renumberHeadings(md)).toBe(md);
+  });
+  it("headings in code are not headings", () => {
+    const md = "# T\n\n## 1 A\n\n```md\n## Not one\n```\n\n## B\n";
+    expect(headingsIn(renumberHeadings(md)).map((h) => h.text)).toEqual(["T", "1 A", "2 B"]);
+  });
+  it("with no title, every heading is numbered", () => {
+    expect(headingsIn(renumberHeadings("## 1 A\n\n## B\n")).map((h) => h.text)).toEqual(["1 A", "2 B"]);
+  });
+});
+
+describe("a contents list", () => {
+  const WITH = `# T
+
+## Contents
+
+<!-- simplesaurus:contents -->
+
+- old
+
+## 1 Intro
+
+### Goals
+
+#### Deep
+
+##### Deeper
+
+## Method
+`;
+  it("is rebuilt from the headings, three levels deep, without its own heading", () => {
+    const out = renumberHeadings(WITH);
+    expect(out).toContain("<!-- simplesaurus:contents -->\n\n- [1 Intro](#1-intro)\n  - [1.1 Goals](#11-goals)\n    - [1.1.1 Deep](#111-deep)\n- [2 Method](#2-method)\n\n## 1 Intro");
+    expect(out).toContain("## Contents\n");
+    expect(renumberHeadings(out)).toBe(out);
+  });
+  it("takes a depth, and works with nothing after it", () => {
+    expect(rebuildContents("# T\n\n## A\n\n### B\n\n<!-- simplesaurus:contents 1 -->\n")).toBe("# T\n\n## A\n\n### B\n\n<!-- simplesaurus:contents 1 -->\n\n- [A](#a)\n");
+  });
+  it("keeps the text that follows the list", () => {
+    const out = rebuildContents("<!-- simplesaurus:contents -->\n\n- x\n  - y\n\nAfter.\n\n## A\n");
+    expect(out).toBe("<!-- simplesaurus:contents -->\n\n- [A](#a)\n\nAfter.\n\n## A\n");
+  });
+});
+
+describe("check", () => {
+  it("reports a section reference that points at no heading", () => {
+    expect(headingProblems("# T\n\n## 1 A\n\nSee [Section 4](#4-gone) and [[sec:nothing]].\n")).toHaveLength(2);
+    expect(headingProblems(renumberHeadings(DOC))).toEqual([]);
+  });
+});
+
+describe("the outline of headings from the editor", () => {
+  it("is the same rule", () => {
+    const o = outline([{ level: 1, text: "T" }, { level: 2, text: "1 A" }, { level: 3, text: "B" }], true);
+    expect(o.texts).toEqual(["T", "1 A", "1.1 B"]);
+    expect(o.slugs).toEqual(["t", "1-a", "11-b"]);
+  });
+});
