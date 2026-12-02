@@ -485,6 +485,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
         folders,
         current: folder,
         shared: settings.org ? { folder: settings.org.folder, organisation: settings.org.organisation } : undefined,
+        kept: (f) => !!keptIn(f),
         counts: (f) => (f === OTHER ? others.length : docs.filter((d) => inFolder(d.id, f)).length),
         choose: (f) => {
           setCurrentFolder(f);

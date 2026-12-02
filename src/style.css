@@ -2356,7 +2356,16 @@ body.has-overlay .trash-bin { display: none; }
 .admin-row-actions { text-align: right; width: 1%; white-space: nowrap; }
 .admin-badge { margin-left: 8px; font-size: 11.5px; padding: 1px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
 .admin-key { display: block; user-select: all; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin: 8px 0 16px; font-size: 13px; word-break: break-all; }
+/* A folder kept on this computer (not synced): a cloud with a line through it. */
+.folder-tab-kept { display: inline-block; flex: none; width: 15px; height: 15px; margin-right: 5px; vertical-align: -2px; background: var(--muted); -webkit-mask: var(--no-sync-icon) center / contain no-repeat; mask: var(--no-sync-icon) center / contain no-repeat; }
+.doc-kept-mark { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 9px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.doc-kept-mark::before, .doc-kept::before { content: ""; width: 13px; height: 13px; background: currentColor; -webkit-mask: var(--no-sync-icon) center / contain no-repeat; mask: var(--no-sync-icon) center / contain no-repeat; }
+.doc-kept { display: inline-flex; align-items: center; gap: 4px; }
+.doc-kept-mark[hidden] { display: none; }
+/* A narrow window: the mark alone (its tooltip says what it is). */
+@media (max-width: 1150px) { .doc-kept-mark { padding: 2px 5px; } .doc-kept-mark span { display: none; } }
 .folder-tab.shared .folder-tab-name::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; background: currentColor; -webkit-mask: var(--people-icon) center / contain no-repeat; mask: var(--people-icon) center / contain no-repeat; }
+:root { --no-sync-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 18.5a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.6 1.4 3.8 3.8 0 0 1-.2 7.5z'/%3E%3Cpath d='M4 3.5l16 17'/%3E%3C/svg%3E"); }
 :root { --people-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8.5' r='3'/%3E%3Cpath d='M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8'/%3E%3Ccircle cx='16.5' cy='9.5' r='2.5'/%3E%3Cpath d='M15.5 14.3c2.5-.2 4.4 1.4 5 4.2'/%3E%3C/svg%3E"); }
 
 /* ----------------------------------------------- clashes (conflicts.ts) */
