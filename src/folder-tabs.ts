@@ -117,7 +117,7 @@ export function folderTabs(opts: {
         b.querySelector(".folder-tab-name")!.before(mark);
       }
       b.title = shared ? `Shared with everyone in ${opts.shared!.organisation}` : all ? (folder ? `Everything in ${folder}, including its folders` : "Every document, in every folder") : folder === NEW ? "Documents not in a folder yet: new documents start here" : folder === OTHER ? "Markdown files outside your library that you opened with Simplesaurus. They stay where they are and have no version history." : folder;
-      if (kept) b.title = `${name(folder)}: kept on this computer, not synced`;
+      if (kept) b.title = `${name(folder)}: cloud sync is disabled, so it stays on this computer`;
       b.addEventListener("click", () => opts.choose(folder));
       // A card dragged here (card-drag.ts): dropped, it moves into this
       // folder ("All of 2026": into 2026 itself; New: out of every folder).

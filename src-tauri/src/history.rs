@@ -258,7 +258,7 @@ pub fn commit_at(h: &Hist, author: &str) -> Result<Option<String>, String> {
             git2::Delta::Added => format!("Created {}", title(root, &new)),
             // Still in the library: it has changed sides (kept.rs).
             git2::Delta::Deleted if root.join(&old).is_file() => {
-                format!("{} {}", if h.side == Side::Kept { "Synced again:" } else { "Kept on this computer:" }, title(root, &old))
+                format!("{} {}", if h.side == Side::Kept { "Cloud sync enabled:" } else { "Cloud sync disabled:" }, title(root, &old))
             }
             git2::Delta::Deleted => format!("Deleted {}", old_tree.as_ref().map(|t| old_title(&repo, t, &old)).unwrap_or(old)),
             git2::Delta::Renamed if folder_of(&old) != folder_of(&new) => {
@@ -584,7 +584,7 @@ mod tests {
         assert_eq!(names(&Hist::kept(&root)), ["Private/a.md", "diary.md"]);
         let repo = open_at(&Hist::library(&root)).unwrap();
         let msg = repo.head().unwrap().peel_to_commit().unwrap().message().unwrap().to_owned();
-        assert!(msg.contains("Kept on this computer: A") && msg.contains("Kept on this computer: Diary"), "{msg}");
+        assert!(msg.contains("Cloud sync disabled: A") && msg.contains("Cloud sync disabled: Diary"), "{msg}");
         fs::write(root.join("Private/a.md"), "# A\n\nMore.\n").unwrap();
         fs::write(root.join("Private/new.md"), "# New\n").unwrap();
         assert!(commit(&root, "").unwrap().is_some());

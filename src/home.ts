@@ -234,14 +234,15 @@ async function keepHere(path: string, folder: boolean, on: boolean) {
   try {
     await invoke("keep_here", { path, folder, on });
     const what = folder ? "Folder" : "Document";
-    toast(on ? `${what} kept on this computer: it won't be synced` : `${what} will sync again`);
+    toast(on ? `Cloud sync disabled for this ${what.toLowerCase()}: it stays on this computer` : `Cloud sync enabled for this ${what.toLowerCase()}`);
   } catch (e) {
     toast(String(e));
   }
   void nav.home();
 }
-const KEEP = "Keep on this computer";
-const KEEP_HINT = "Never synced";
+const KEEP = "Disable Cloud Sync";
+const UNKEEP = "Enable Cloud Sync";
+const KEEP_HINT = "Stays on this computer";
 
 
 async function renameFolder(folder: string, anchor: HTMLElement) {
@@ -326,7 +327,7 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
       },
       // Out of sync, or back in. One kept by its folder is the folder's to change.
       d.kept
-        ? { label: "Sync again", disabled: keptIn(d.id) ? `Its folder “${keptIn(d.id)!.slice(0, -1)}” is kept on this computer` : false, run: () => void keepHere(d.id, false, false) }
+        ? { label: UNKEEP, disabled: keptIn(d.id) ? `Cloud sync is disabled for its folder “${keptIn(d.id)!.slice(0, -1)}”` : false, run: () => void keepHere(d.id, false, false) }
         : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(d.id, false, true) },
       "sep",
       { label: "Save as template", run: async () => {
@@ -348,7 +349,7 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
   });
   card.append(
     // Kept on this computer: said in the corner of its page.
-    ...(d.kept ? [h("span", { class: "doc-kept", textContent: "Not synced", title: "Kept on this computer: never sent to the remote" })] : []),
+    ...(d.kept ? [h("span", { class: "doc-kept", textContent: "Not synced", title: "Cloud sync is disabled: it stays on this computer" })] : []),
     thumbnail(d.head),
     h(
       "div",
@@ -504,7 +505,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
           showMenu(anchor, [
             { label: "Rename folder", run: () => void renameFolder(f, anchor) },
             keptIn(f)
-              ? { label: "Sync again", disabled: keptIn(f) !== `${f}/` ? `The folder “${keptIn(f)!.slice(0, -1)}” it is in is kept on this computer` : false, run: () => void keepHere(f, true, false) }
+              ? { label: UNKEEP, disabled: keptIn(f) !== `${f}/` ? `Cloud sync is disabled for the folder “${keptIn(f)!.slice(0, -1)}” it is in` : false, run: () => void keepHere(f, true, false) }
               : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(f, true, true) },
             "sep",
             { label: "Delete folder…", danger: true, run: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length) },

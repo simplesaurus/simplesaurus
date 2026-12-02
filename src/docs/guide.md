@@ -625,11 +625,11 @@ Simplesaurus keeps a history of the library. It saves a version a minute after y
 - **Sign-in.** Syncing runs this computer's `git` program, which must be installed. It uses the sign-in git already has for the remote: an SSH key, or `gh auth login` for GitHub. Simplesaurus never asks for or stores a password.
 - Simplesaurus tells you when documents arrive from another computer and when overlapping edits become suggestions. If a sync fails, it says so once.
 
-### 16.3 Keeping documents and folders on this computer
+### 16.3 Disabling cloud sync for a document or folder
 
 A document or a folder can be left out of sync, so it is never sent to the remote.
 
-- **Keep on this computer**, in a document's ⋮ menu on the home page or in a folder tab's ⋯ menu, leaves it out. **Sync again** puts it back.
+- **Disable Cloud Sync**, in a document's ⋮ menu on the home page or in a folder tab's ⋯ menu, leaves it out: it stays on this computer. **Enable Cloud Sync** puts it back.
 - **What shows it.** A kept folder's tab has a cloud with a line through it, and so have the tabs of folders inside it. A kept document's card says **Not synced**, and so does the bar above the document while it is open (the cloud alone in a narrow window).
 - **A kept folder** keeps everything in it, its folders too. A document in one can't be synced by itself.
 - **A kept document's images and attachments** are kept with it, even when a synced document shows them too.
@@ -800,7 +800,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
 | `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds Pandoc or Quarto figures and `--ascii` diagrams in plain characters to any of them. |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
-| `simplesaurus sync <doc> [on\|off]` | Print or set whether the document syncs. `off` keeps it on this computer (section 16.3). New text from `write` never puts a kept document back into sync. |
+| `simplesaurus sync <doc> [on\|off]` | Print or set whether the document syncs. `off` disables cloud sync for it, so it stays on this computer (section 16.3). New text from `write` never puts a kept document back into sync. |
 
 Links between documents are kept working when a document's path changes: `move`, `folder rename`, and any command whose new title renames the file (section 4.3). The documents whose links changed are listed on standard error.
 
