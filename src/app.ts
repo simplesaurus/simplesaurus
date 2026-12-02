@@ -28,6 +28,7 @@ import { claimsCheck, isChecking, setChecking } from "./claims-check";
 import { findReplace, openFind } from "./find-replace";
 import { minimap } from "./minimap";
 import { handCitations } from "./hand-citations";
+import { typedFences } from "./typed-fences";
 import { attachmentsMeta, onAttachmentsChange, readAttachments } from "./attachments";
 import { metaHide, markInternal } from "./meta-blocks";
 import { closeAttachments, isAttachmentsOpen, openAttachments, wasOpen } from "./attachments-panel";
@@ -771,6 +772,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     .use(findReplace)
     .use(minimap)
     .use(handCitations)
+    .use(typedFences)
     .use(metaHide)
     .use(attachmentsMeta)
     .use(docWatch)

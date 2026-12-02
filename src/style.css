@@ -2183,6 +2183,10 @@ body.has-overlay .trash-bin { display: none; }
 .hand-cite-source p { flex: 1; margin: 0; font-size: 12.5px; }
 .hand-cite-card { width: min(380px, calc(100vw - 16px)); }
 @media print { .milkdown .hand-cite { text-decoration: none; } }
+/* A code block written out as text (typed-fences.ts): its opening ``` only. */
+.milkdown .typed-fence { text-decoration: underline wavy var(--accent) 1.5px; text-underline-offset: 3px; text-decoration-skip-ink: none; cursor: pointer; }
+.ProseMirror[contenteditable="false"] .typed-fence { text-decoration: none; cursor: auto; }
+@media print { .milkdown .typed-fence { text-decoration: none; } }
 
 /* Settings → Local AI (local-ai-settings.ts) */
 .ai-tools { display: flex; flex-direction: column; gap: 12px; }

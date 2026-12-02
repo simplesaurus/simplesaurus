@@ -158,6 +158,7 @@ Simplesaurus has 25 built-in templates in three groups:
 - **Highlights from other editors** (`<mark>…</mark>`) are shown and kept unchanged. Simplesaurus has no tool for adding them.
 - **Code blocks** are plain text with syntax colouring; formatting doesn't apply inside them.
 - **A diff** (a code block with the language `diff`) tints the lines starting with `+` green and those starting with `-` red.
+- **A code block written as text.** When a line of three backticks, some lines and a closing line of three backticks are ordinary text (typed, or pasted where Markdown wasn't read), the opening backticks get a wavy underline. Click them to make the lines a code block, in the language named after the backticks. Nothing changes until you do.
 
 ### 4.2 Tables
 
