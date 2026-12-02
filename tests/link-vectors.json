@@ -184,6 +184,30 @@
       "doc": "notes.md",
       "text": "Café · naïve 🦖 [[plan]] · `code·[[plan]]` 中文 <!-- note · [[plan]] --> é[p](plan.md)·\n",
       "want": "Café · naïve 🦖 [[project-plan]] · `code·[[plan]]` 中文 <!-- note · [[plan]] --> é[p](project-plan.md)·\n"
+    },
+    {
+      "name": "a wikilink to a document at the top, renamed to a name another document here has, becomes a relative path that finds only it",
+      "ids": ["work/Plan B.md", "notes.md"],
+      "moves": { "notes.md": "Plan B.md" },
+      "doc": "work/Plan B.md",
+      "text": "See [[notes]] and [[notes#Goals|them]].\n",
+      "want": "See [[../Plan B]] and [[../Plan B#Goals|them]].\n"
+    },
+    {
+      "name": "a Markdown link by its path from the library's folder becomes a relative path when a nearer document has that path",
+      "ids": ["work/plan.md", "2024/plan.md", "work/2024/a.md"],
+      "moves": { "2024/plan.md": "2024/a.md" },
+      "doc": "work/plan.md",
+      "text": "[x](2024/plan.md)\n",
+      "want": "[x](../2024/a.md)\n"
+    },
+    {
+      "name": "a Markdown link by its path from the library's folder is rewritten when another document moves to that path under the linking folder",
+      "ids": ["work/plan.md", "2024/notes.md", "notes.md"],
+      "moves": { "notes.md": "work/2024/notes.md" },
+      "doc": "work/plan.md",
+      "text": "See [the document](2024/notes.md) for more.\n",
+      "want": "See [the document](../2024/notes.md) for more.\n"
     }
   ]
 }

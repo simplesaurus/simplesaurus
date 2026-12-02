@@ -14,7 +14,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { relink } from "../cli/links";
-import { anyLibrary, libraryWithoutRootPaths, folderOf, found, foundBy, freshStep, linkIn, movesOf, settledLibrary, sharedAtTop, step, type Doc, type Step } from "./gen/library";
+import { anyLibrary, folderOf, found, foundBy, freshStep, linkIn, movesOf, settledLibrary, step, type Doc, type Step } from "./gen/library";
 import { RUNS } from "./gen/runs";
 
 const textOf = (d: Doc) => (d.parts.length ? d.parts.join("\n\n") + "\n" : "");
@@ -46,19 +46,20 @@ const targets = (docs: Doc[]): (number | null)[][] => {
  *  heading it goes to, the words shown for it. */
 const kept = (link: string) => ({ embed: link.startsWith("!"), heading: /#[^\]|)> "]*/.exec(link)?.[0] ?? "", shown: /\|[^\]]*|^!?\[[^\]]*\]\(| "[^"]*"\)$/.exec(link)?.[0] ?? "" });
 
+// Each case builds a library and moves things in it several times, so
+// these try fewer than the other laws.
+const runs = Math.max(50, Math.round(RUNS / 5));
+
 describe("the laws of links between documents", () => {
   it("after every move, folder rename and new title: each link finds the document it found before, keeps its heading and its shown words, and nothing that isn't a link to a document changes", () => {
-    // Known fault, reported: a Markdown link found by its path from the library's folder ("[x](2024/plan.md)" in work/plan.md) is kept or rewritten as such a path even when a document is now at that path from the linking document's own folder (work/2024/…), which is read first; so no such link is made here.
     fc.assert(
-      fc.property(libraryWithoutRootPaths, fc.array(step, { maxLength: 6 }), (library, steps) => {
+      fc.property(anyLibrary, fc.array(step, { maxLength: 6 }), (library, steps) => {
         let docs = library;
         let want = targets(docs);
         for (const s of steps) {
           const next = after(docs, s);
           if (!next) continue;
           const ids = next.docs.map((d) => d.id);
-          // Known fault, reported: a wikilink to a document at the top of the library is rewritten as its bare name even when another document has that name, so it finds that other one (from its folder) or none; so the steps stop before one that leaves such a pair.
-          if (sharedAtTop(ids)) break;
           next.docs.forEach((d, i) => {
             const before = docs[i];
             expect(d.parts.length).toBe(before?.parts.length);
@@ -79,11 +80,11 @@ describe("the laws of links between documents", () => {
           want = want.map((row, i) => row.map((to, j) => to ?? now[i]?.[j] ?? null));
         }
       }),
-      { numRuns: RUNS },
+      { numRuns: runs },
     );
   });
 
-  it("a document that didn't move, whose links all find their documents the way they did, is left byte for byte as it was", () => {
+  it("a document that didn't move, whose links all find their documents the way they did and as they are read now, is left byte for byte as it was", () => {
     fc.assert(
       fc.property(anyLibrary, step, (docs, s) => {
         const next = after(docs, s);
@@ -96,13 +97,17 @@ describe("the laws of links between documents", () => {
             const link = linkIn(p);
             const was = link === null ? null : foundBy(link, folderOf(d.id), before);
             if (link === null || was === null) return true;
-            return foundBy(link, folderOf(d.id), ids, was.way)?.id === (next.moves.get(was.id) ?? was.id);
+            // The way it did, and as a link is read now: a path from the
+            // library's folder that a nearer document has since taken is
+            // not the same link any more, and is rewritten.
+            const target = next.moves.get(was.id) ?? was.id;
+            return foundBy(link, folderOf(d.id), ids, was.way)?.id === target && found(link, folderOf(d.id), ids) === target;
           });
           if (sameWay) expect(next.docs[i]?.parts).toEqual(d.parts);
         });
       }),
       {
-        numRuns: RUNS,
+        numRuns: runs,
         // Cases that broke a law once, tried first for ever.
         examples: [
           // "plan.md" was found as a path from the document's folder; after
@@ -132,7 +137,7 @@ describe("the laws of links between documents", () => {
           }
         }
       }),
-      { numRuns: RUNS },
+      { numRuns: runs },
     );
   });
 
@@ -152,7 +157,7 @@ describe("the laws of links between documents", () => {
         });
       }),
       {
-        numRuns: RUNS,
+        numRuns: runs,
         examples: [
           // The document that moved away and back keeps "../Notes/plan.md",
           // which still finds its document: only those that stayed are as

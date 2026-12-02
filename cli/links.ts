@@ -236,12 +236,14 @@ export function relink(text: string, doc: string, moves: Map<string, string>, id
       if (!was) return all;
       const target = moved(was);
       if (findAgain(style, p, fromAfter, after, true) === target) return all;
-      let out: string;
-      if (style === "name" && after.name(stemOf(target), fromAfter) === target) out = stemOf(target);
-      else if (style === "relative") {
-        const r = relativePath(fromAfter, withoutMd(target));
-        out = r.startsWith("../") ? r : `./${r}`;
-      } else out = withoutMd(target);
+      // Written the way it was (a name, a relative path, a path from the
+      // library's folder) where that finds the document from here; where it
+      // would find another (a name two documents now share, the nearer one
+      // winning), as a relative path, which finds only the one.
+      const r = relativePath(fromAfter, withoutMd(target));
+      const relative = r.startsWith("../") ? r : `./${r}`;
+      const ways = style === "name" ? [stemOf(target), withoutMd(target)] : style === "relative" ? [relative] : [withoutMd(target)];
+      const out = ways.find((w) => wikiTarget(w, fromAfter, after)[1] === target) ?? relative;
       return `${bang}[[${out}${md ? ".md" : ""}${frag}${alias}]]`;
     }
     // A Markdown link.
@@ -257,14 +259,22 @@ export function relink(text: string, doc: string, moves: Map<string, string>, id
     const [style, was] = markdownTarget(p, fromBefore, before);
     if (!was) return all;
     const target = moved(was);
-    if (findAgain(style, p, fromAfter, after, false) === target) return all;
+    // Left alone when it finds its document the way it did, and read as a
+    // link is read (a path relative to this folder first) it finds it too.
+    // (Without the second check, a path from the library's folder was left
+    // as it was when a document had moved to that same path under this
+    // folder, and the link then went to that one.)
+    const reads = (to: string) => markdownTarget(withoutMd(to), fromAfter, after)[1];
+    if (findAgain(style, p, fromAfter, after, false) === target && reads(decoded) === target) return all;
+    let relative = relativePath(fromAfter, target);
+    if (decoded.startsWith("./") && !relative.startsWith("../")) relative = `./${relative}`;
+    // Written the way it was where that finds the document from here, and
+    // otherwise as a relative path, which always does.
     let out: string;
     if (style === "root") out = target;
     else if (style === "name" && after.name(stemOf(target), fromAfter) === target) out = target.slice(target.lastIndexOf("/") + 1);
-    else {
-      out = relativePath(fromAfter, target);
-      if (decoded.startsWith("./") && !out.startsWith("../")) out = `./${out}`;
-    }
+    else out = relative;
+    if (reads(out) !== target) out = relative;
     const written = angle !== undefined ? `<${out}${frag}>` : `${encode(out, encodedChars(rawPath))}${frag}`;
     return `${bang}[${label}](${written}${title ?? ""})`;
   };

@@ -336,14 +336,19 @@ pub(crate) fn relink(text: &str, doc: &str, moves: &HashMap<String, String>, ids
             if find_again(style, p, &from_after, &after, true).as_deref() == Some(&target) {
                 return all;
             }
-            let out = if style == Style::Name && after.name(stem_of(&target), &from_after).as_deref() == Some(&target) {
-                stem_of(&target).to_owned()
-            } else if style == Style::Relative {
-                let r = relative_path(&from_after, without_md(&target));
-                if r.starts_with("../") { r } else { format!("./{r}") }
-            } else {
-                without_md(&target).to_owned()
+            // Written the way it was (a name, a relative path, a path from
+            // the library's folder) where that finds the document from here;
+            // where it would find another (a name two documents now share,
+            // the nearer one winning), as a relative path, which finds only
+            // the one.
+            let r = relative_path(&from_after, without_md(&target));
+            let relative = if r.starts_with("../") { r } else { format!("./{r}") };
+            let ways: Vec<String> = match style {
+                Style::Name => vec![stem_of(&target).to_owned(), without_md(&target).to_owned()],
+                Style::Relative => vec![relative.clone()],
+                Style::Root => vec![without_md(&target).to_owned()],
             };
+            let out = ways.into_iter().find(|w| wiki_target(w, &from_after, &after).1.as_deref() == Some(&target)).unwrap_or(relative);
             return format!("{}[[{out}{}{}{}]]", get(1), if has_md(t) { ".md" } else { "" }, get(3), get(4));
         }
         // A Markdown link.
@@ -361,17 +366,27 @@ pub(crate) fn relink(text: &str, doc: &str, moves: &HashMap<String, String>, ids
         let (style, was) = markdown_target(p, &from_before, &before);
         let Some(was) = was else { return all };
         let target = moved(&was);
-        if find_again(style, p, &from_after, &after, false).as_deref() == Some(&target) {
+        // Left alone when it finds its document the way it did, and read as
+        // a link is read (a path relative to this folder first) it finds it
+        // too. (Without the second check, a path from the library's folder
+        // was left as it was when a document had moved to that same path
+        // under this folder, and the link then went to that one.)
+        let reads = |to: &str| markdown_target(without_md(to), &from_after, &after).1;
+        if find_again(style, p, &from_after, &after, false).as_deref() == Some(&target) && reads(&decoded).as_deref() == Some(&target) {
             return all;
         }
+        let r = relative_path(&from_after, &target);
+        let relative = if decoded.starts_with("./") && !r.starts_with("../") { format!("./{r}") } else { r };
+        // Written the way it was where that finds the document from here,
+        // and otherwise as a relative path, which always does.
         let out = if style == Style::Root {
             target.clone()
         } else if style == Style::Name && after.name(stem_of(&target), &from_after).as_deref() == Some(&target) {
             target.rsplit_once('/').map_or(target.as_str(), |(_, n)| n).to_owned()
         } else {
-            let r = relative_path(&from_after, &target);
-            if decoded.starts_with("./") && !r.starts_with("../") { format!("./{r}") } else { r }
+            relative.clone()
         };
+        let out = if reads(&out).as_deref() == Some(&target) { out } else { relative };
         let written = match angle {
             Some(_) => format!("<{out}{frag}>"),
             None => format!("{}{frag}", encode(&out, &encoded_chars(raw_path))),
