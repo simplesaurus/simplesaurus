@@ -13,6 +13,7 @@ mod share;
 mod trash;
 mod history;
 mod kept;
+mod places;
 mod merge;
 mod conflicts;
 mod code_cite;
@@ -151,15 +152,107 @@ fn run_sync() -> Result<sync::Outcome, String> {
     sync::sync(&library_dir()?, config["shareName"].as_str().unwrap_or(""), key)
 }
 
-#[tauri::command]
-async fn history_sync() -> Result<sync::Outcome, String> {
-    tauri::async_runtime::spawn_blocking(run_sync).await.map_err(|e| e.to_string())?
-}
-
 /// Point the history at a remote ("" to stop syncing).
 #[tauri::command(async)]
 fn history_set_remote(url: String) -> Result<(), String> {
     sync::set_remote(&library_dir()?, &url)
+}
+
+/// How each location's last sync in this session went, by folder ("" for
+/// the library's): when (milliseconds since 1970), and its outcome.
+static LAST_SYNC: Mutex<Option<std::collections::HashMap<String, (i64, Result<sync::Outcome, String>)>>> = Mutex::new(None);
+
+fn noted(folder: &str, outcome: Result<sync::Outcome, String>) -> Result<sync::Outcome, String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    lock(&LAST_SYNC).get_or_insert_with(Default::default).insert(folder.to_owned(), (now, outcome.clone()));
+    outcome
+}
+
+/// Sync one folder that has a location of its own (places.rs). Its paths
+/// in the outcome are the library's.
+fn run_place_sync(place: &places::Place) -> Result<sync::Outcome, String> {
+    let _one = lock(&HISTORY);
+    let config = read_config();
+    if config["history"].as_bool() == Some(false) {
+        return Err("Version history is off, so there is nothing to sync.".into());
+    }
+    let root = library_dir()?;
+    let remote = places::url(&root, place);
+    let server = config["serverUrl"].as_str().unwrap_or("").trim().trim_end_matches('/');
+    let key = config["serverKey"].as_str().filter(|_| !server.is_empty() && remote.starts_with(server));
+    let h = history::Hist::place(&root, place);
+    let mut outcome = sync::sync_at(&h, config["shareName"].as_str().unwrap_or(""), key)?;
+    for path in outcome.changed.iter_mut().chain(outcome.with_suggestions.iter_mut()) {
+        *path = format!("{}{path}", h.prefix);
+    }
+    Ok(outcome)
+}
+
+/// Where the library syncs: the library's own location first (folder ""),
+/// then each folder with one of its own.
+#[derive(serde::Serialize)]
+struct Location {
+    folder: String,
+    url: String,
+    /// The last sync in this session: when, and "pushed", "pulled", … or
+    /// the error.
+    at: Option<i64>,
+    result: Option<sync::Outcome>,
+    error: Option<String>,
+}
+
+#[tauri::command(async)]
+fn sync_locations() -> Result<Vec<Location>, String> {
+    let root = library_dir()?;
+    let last = lock(&LAST_SYNC).clone().unwrap_or_default();
+    let location = |folder: String, url: String| {
+        let (at, result, error) = match last.get(&folder) {
+            Some((at, Ok(o))) => (Some(*at), Some(o.clone()), None),
+            Some((at, Err(e))) => (Some(*at), None, Some(e.clone())),
+            None => (None, None, None),
+        };
+        Location { folder, url, at, result, error }
+    };
+    let mut all = vec![location(String::new(), read_config()["historyRemote"].as_str().unwrap_or("").trim().to_owned())];
+    all.extend(places::all(&root).into_iter().map(|p| location(p.folder.clone(), places::url(&root, &p))));
+    Ok(all)
+}
+
+/// Give a folder a sync location of its own, or change it. The folder is
+/// made if it isn't there (to bring one in from its location).
+#[tauri::command(async)]
+fn sync_location_set(folder: String, url: String) -> Result<(), String> {
+    let root = library_dir()?;
+    let _one = lock(&HISTORY);
+    places::set(&root, &folder, &url)?;
+    COMMITTER.touch();
+    Ok(())
+}
+
+/// The folder syncs with the rest of the library again.
+#[tauri::command(async)]
+fn sync_location_remove(folder: String) -> Result<(), String> {
+    let root = library_dir()?;
+    let _one = lock(&HISTORY);
+    places::remove(&root, &folder)?;
+    lock(&LAST_SYNC).get_or_insert_with(Default::default).remove(folder.trim_matches('/'));
+    COMMITTER.touch();
+    Ok(())
+}
+
+/// Sync one location now: a folder's own, or the library's (folder "").
+#[tauri::command]
+async fn sync_location_now(folder: String) -> Result<sync::Outcome, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = folder.trim_matches('/').to_owned();
+        if folder.is_empty() {
+            return noted("", run_sync());
+        }
+        let place = places::at(&library_dir()?, &folder).ok_or("That folder has no sync location of its own.")?;
+        noted(&folder, run_place_sync(&place))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Commit now: when a document is closed, and before the app quits; with
@@ -505,10 +598,18 @@ pub fn run() {
                             }
                         };
                     let remote = !read_config()["historyRemote"].as_str().unwrap_or("").trim().is_empty();
-                    if remote && (committed || since_sync.elapsed() >= std::time::Duration::from_secs(300)) {
-                        since_sync = std::time::Instant::now();
-                        let outcome = run_sync();
+                    let now = committed || since_sync.elapsed() >= std::time::Duration::from_secs(300);
+                    if remote && now {
+                        let outcome = noted("", run_sync());
                         let _ = handle.emit("history-synced", outcome.map_err(|e| e.to_string()));
+                    }
+                    // Each folder with a location of its own, at the same times.
+                    if now {
+                        since_sync = std::time::Instant::now();
+                        for place in library_dir().map(|root| places::all(&root).into_iter().filter(|p| !places::url(&root, p).is_empty()).collect::<Vec<_>>()).unwrap_or_default() {
+                            let outcome = noted(&place.folder, run_place_sync(&place));
+                            let _ = handle.emit("place-synced", serde_json::json!({ "folder": place.folder, "outcome": outcome }));
+                        }
                     }
                     if committed || since_org.elapsed() >= std::time::Duration::from_secs(60) {
                         since_org = std::time::Instant::now();
@@ -606,7 +707,6 @@ pub fn run() {
             pdf::export_pdf,
             server_share_open,
             server_share_close,
-            history_sync,
             org_join,
             org_leave,
             org_sync,
@@ -618,6 +718,10 @@ pub fn run() {
             conflict_clear,
             org_base,
             history_set_remote,
+            sync_locations,
+            sync_location_set,
+            sync_location_remove,
+            sync_location_now,
             history_versions,
             history_read,
             library::delete_folder,

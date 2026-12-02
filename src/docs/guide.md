@@ -625,11 +625,11 @@ Simplesaurus keeps a history of the library. It saves a version a minute after y
 - **Sign-in.** Syncing runs this computer's `git` program, which must be installed. It uses the sign-in git already has for the remote: an SSH key, or `gh auth login` for GitHub. Simplesaurus never asks for or stores a password.
 - Simplesaurus tells you when documents arrive from another computer and when overlapping edits become suggestions. If a sync fails, it says so once.
 
-### 16.3 Keeping documents and folders on this computer
+### 16.3 Disabling cloud sync for a document or folder
 
 A document or a folder can be left out of sync, so it is never sent to the remote.
 
-- **Keep on this computer**, in a document's ⋮ menu on the home page or in a folder tab's ⋯ menu, leaves it out. **Sync again** puts it back.
+- **Disable Cloud Sync**, in a document's ⋮ menu on the home page or in a folder tab's ⋯ menu, leaves it out: it stays on this computer. **Enable Cloud Sync** puts it back.
 - **What shows it.** A kept folder's tab has a cloud with a line through it, and so have the tabs of folders inside it. A kept document's card says **Not synced**, and so does the bar above the document while it is open (the cloud alone in a narrow window).
 - **A kept folder** keeps everything in it, its folders too. A document in one can't be synced by itself.
 - **A kept document's images and attachments** are kept with it, even when a synced document shows them too.
@@ -638,6 +638,21 @@ A document or a folder can be left out of sync, so it is never sent to the remot
 - **Already synced?** Keeping something takes it out of the remote's newest version at the next sync. Earlier versions on the remote still hold it, and other computers that sync with the remote remove their copy. To remove it from the remote's history, rewrite that history with git.
 - **A sync never changes a kept file.** If another computer sends a file with the same path, this computer's file stays as it is.
 - **What it doesn't cover.** Claude reads a document you ask it to work on, and a document you share is sent to the people you share it with. The organisation's shared folder can't be kept: it exists to be shared.
+
+### 16.4 Syncing a folder with a different location
+
+A folder can sync with a git location of its own: a work folder with the company's repository, the rest of the library with your own.
+
+- **Sync location…**, in a folder tab's ⋯ menu, gives the folder an address. **Settings → History & sync** lists every location, with **Sync now** and how its last sync went, and **Add a folder…**.
+- **It syncs there and nowhere else.** The folder and everything in it leave the library's own location at the next sync, and go to the folder's. Earlier versions on the library's location still hold them.
+- **What shows it.** The folder's tab has a cloud, and so have the tabs of folders inside it. Its tooltip gives the address.
+- **On another computer**, use **Add a folder…** with the same address and a folder name that isn't in the library yet: the folder is brought in from its location. The name can differ between computers.
+- **One folder, one location.** A folder inside one that has a location syncs with that one. The organisation's folder syncs with its server.
+- **Versions.** The folder has a history of its own from then on (in `.simplesaurus/places`). Versions from before no longer show in the version list.
+- **It travels with the folder.** The folder holds a hidden file named `.sync-here`. A rename or a move, in Simplesaurus or the file manager, keeps the location.
+- **Disable Cloud Sync** works inside it as anywhere else: what it covers stays on this computer.
+- **Remove location** makes the folder sync with the rest of the library again.
+- **A computer that hasn't been told** still sends the folder to the library's location. Give the folder its location on every computer that has it.
 
 ## 17. Working with your organisation
 
@@ -800,7 +815,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
 | `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds Pandoc or Quarto figures and `--ascii` diagrams in plain characters to any of them. |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
-| `simplesaurus sync <doc> [on\|off]` | Print or set whether the document syncs. `off` keeps it on this computer (section 16.3). New text from `write` never puts a kept document back into sync. |
+| `simplesaurus sync <doc> [on\|off]` | Print or set whether the document syncs. `off` disables cloud sync for it, so it stays on this computer (section 16.3). New text from `write` never puts a kept document back into sync. |
 
 Links between documents are kept working when a document's path changes: `move`, `folder rename`, and any command whose new title renames the file (section 4.3). The documents whose links changed are listed on standard error.
 

@@ -1,6 +1,7 @@
 // The home page: start a document (blank or from a template), folders, and
 // every document, with search and the trash.
 
+import { syncLocations, locationOf, shortAddress, openLocationDialog, withChange, type SyncLocation } from "./sync-locations";
 import { invoke } from "@tauri-apps/api/core";
 import { h, iconButton, toast, showMenu, confirm, whenPointerRests, scrolling } from "./ui";
 import { ICON } from "./icons";
@@ -226,6 +227,8 @@ function guideCard(): HTMLElement {
 let homeFolders: string[] = [];
 /** The folders kept on this computer (left out of sync), each ending in "/". */
 let keptFolders: string[] = [];
+/** Where the library syncs: its own location, and each folder's (sync-locations.ts). */
+let places: SyncLocation[] = [];
 /** The kept folder a path is in, if any ("Work/" for "Work/2026"). */
 const keptIn = (path: string) => keptFolders.find((f) => `${path}/`.startsWith(f) || path.startsWith(f));
 
@@ -234,14 +237,15 @@ async function keepHere(path: string, folder: boolean, on: boolean) {
   try {
     await invoke("keep_here", { path, folder, on });
     const what = folder ? "Folder" : "Document";
-    toast(on ? `${what} kept on this computer: it won't be synced` : `${what} will sync again`);
+    toast(on ? `Cloud sync disabled for this ${what.toLowerCase()}: it stays on this computer` : `Cloud sync enabled for this ${what.toLowerCase()}`);
   } catch (e) {
     toast(String(e));
   }
   void nav.home();
 }
-const KEEP = "Keep on this computer";
-const KEEP_HINT = "Never synced";
+const KEEP = "Disable Cloud Sync";
+const UNKEEP = "Enable Cloud Sync";
+const KEEP_HINT = "Stays on this computer";
 
 
 async function renameFolder(folder: string, anchor: HTMLElement) {
@@ -326,7 +330,7 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
       },
       // Out of sync, or back in. One kept by its folder is the folder's to change.
       d.kept
-        ? { label: "Sync again", disabled: keptIn(d.id) ? `Its folder “${keptIn(d.id)!.slice(0, -1)}” is kept on this computer` : false, run: () => void keepHere(d.id, false, false) }
+        ? { label: UNKEEP, disabled: keptIn(d.id) ? `Cloud sync is disabled for its folder “${keptIn(d.id)!.slice(0, -1)}”` : false, run: () => void keepHere(d.id, false, false) }
         : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(d.id, false, true) },
       "sep",
       { label: "Save as template", run: async () => {
@@ -348,7 +352,7 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
   });
   card.append(
     // Kept on this computer: said in the corner of its page.
-    ...(d.kept ? [h("span", { class: "doc-kept", textContent: "Not synced", title: "Kept on this computer: never sent to the remote" })] : []),
+    ...(d.kept ? [h("span", { class: "doc-kept", textContent: "Not synced", title: "Cloud sync is disabled: it stays on this computer" })] : []),
     thumbnail(d.head),
     h(
       "div",
@@ -431,7 +435,7 @@ let homeDocs: DocSummary[] = [];
  *  window's). */
 export async function renderHome(app: HTMLElement, listed?: () => void) {
   // All four asked for at once: none waits for another.
-  const [docs, templates, folders, trash, kept, others] = await Promise.all([
+  const [docs, templates, folders, trash, kept, others, synced] = await Promise.all([
     invoke<DocSummary[]>("list_docs", { templates: false }),
     invoke<DocSummary[]>("list_docs", { templates: true }),
     invoke<string[]>("list_folders").catch(() => [] as string[]),
@@ -439,8 +443,10 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     invoke<string[]>("kept_folders").catch(() => [] as string[]),
     // Files outside the library opened with Simplesaurus (outside.rs).
     invoke<DocSummary[]>("list_other_docs").catch(() => [] as DocSummary[]),
+    syncLocations(),
   ]);
   keptFolders = kept ?? [];
+  places = synced;
   listed?.();
   homeDocs = docs;
   const inTrash = trash.length;
@@ -486,6 +492,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
         current: folder,
         shared: settings.org ? { folder: settings.org.folder, organisation: settings.org.organisation } : undefined,
         kept: (f) => !!keptIn(f),
+        place: (f) => ((at) => (at ? shortAddress(at.url) || "its own location (no address yet)" : undefined))(locationOf(places, f)),
         counts: (f) => (f === OTHER ? others.length : docs.filter((d) => inFolder(d.id, f)).length),
         choose: (f) => {
           setCurrentFolder(f);
@@ -504,8 +511,17 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
           showMenu(anchor, [
             { label: "Rename folder", run: () => void renameFolder(f, anchor) },
             keptIn(f)
-              ? { label: "Sync again", disabled: keptIn(f) !== `${f}/` ? `The folder “${keptIn(f)!.slice(0, -1)}” it is in is kept on this computer` : false, run: () => void keepHere(f, true, false) }
+              ? { label: UNKEEP, disabled: keptIn(f) !== `${f}/` ? `Cloud sync is disabled for the folder “${keptIn(f)!.slice(0, -1)}” it is in` : false, run: () => void keepHere(f, true, false) }
               : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(f, true, true) },
+            // Its own git location, or the library's.
+            ((at) => ({
+              label: "Sync location…",
+              hint: at ? shortAddress(at.url) || "No address yet" : "The library's",
+              disabled: at && at.folder !== f ? `It syncs with the location of the folder “${at.folder}” it is in` : false,
+              // The tab shows it at the press; the page is drawn again
+              // from the backend once that has answered.
+              run: () => openLocationDialog(f, at?.url ?? "", { pressed: (folder, url) => ((places = withChange(places, folder, url)), drawTabs()), settled: () => void nav.home() }),
+            }))(locationOf(places, f)),
             "sep",
             { label: "Delete folder…", danger: true, run: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length) },
           ]),

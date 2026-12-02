@@ -89,8 +89,18 @@ pub enum Side {
 }
 
 impl Hist {
-    /// The library's, which leaves out the organisation's folder.
+    /// The library's, which leaves out the organisation's folder and the
+    /// folders that sync with a location of their own (places.rs).
     pub fn library(root: &Path) -> Hist {
+        let mut h = Hist::whole(root);
+        for p in crate::places::all(root) {
+            h.exclude.push_str(&format!("/{}/\n", p.folder));
+        }
+        h
+    }
+
+    /// The whole library but the organisation's folder.
+    fn whole(root: &Path) -> Hist {
         let mut exclude = EXCLUDE.to_owned();
         if let Some(f) = org_folder(root) {
             exclude.push_str(&format!("/{f}/\n"));
@@ -98,9 +108,15 @@ impl Hist {
         Hist { work: root.to_path_buf(), git_dir: root.join(DIR).join(GIT_DIR), exclude, root: root.to_path_buf(), prefix: String::new(), side: Side::Synced }
     }
 
-    /// The history of what is kept on this computer: never synced.
+    /// The history of what is kept on this computer, wherever in the
+    /// library it is: never synced.
     pub fn kept(root: &Path) -> Hist {
-        Hist { git_dir: root.join(DIR).join("kept.git"), side: Side::Kept, ..Hist::library(root) }
+        Hist { git_dir: root.join(DIR).join("kept.git"), side: Side::Kept, ..Hist::whole(root) }
+    }
+
+    /// The history of a folder that syncs with a location of its own.
+    pub fn place(root: &Path, p: &crate::places::Place) -> Hist {
+        Hist { work: root.join(&p.folder), git_dir: p.git_dir(root), exclude: EXCLUDE.to_owned(), root: root.to_path_buf(), prefix: format!("{}/", p.folder), side: Side::Synced }
     }
 
     /// The organisation's shared folder's, if the library has one.
@@ -121,6 +137,10 @@ pub fn for_path(root: &Path, path: &str) -> (Hist, String) {
     }
     if crate::kept::doc_is(root, path) {
         return (Hist::kept(root), path.to_owned());
+    }
+    if let Some(p) = crate::places::of(root, path) {
+        let rest = path[p.folder.len() + 1..].to_owned();
+        return (Hist::place(root, &p), rest);
     }
     (Hist::library(root), path.to_owned())
 }
@@ -145,6 +165,16 @@ pub fn open_at(h: &Hist) -> Result<Repository, String> {
         fs::write(&exclude, &h.exclude).map_err(|e| e.to_string())?;
     }
     repo.set_workdir(root, false).map_err(|e| e.to_string())?;
+    // Making the repository leaves a `.git` file in its folder, pointing
+    // here. In a folder with a location of its own (places.rs) it would
+    // make the library's history take the folder for a repository inside
+    // it, once the folder (or a copy of it) is the library's again.
+    if !h.prefix.is_empty() && h.side == Side::Synced {
+        let link = root.join(".git");
+        if link.is_file() {
+            let _ = fs::remove_file(link);
+        }
+    }
     Ok(repo)
 }
 
@@ -185,10 +215,18 @@ pub fn agent_wrote(root: &Path, id: &str) -> bool {
 /// Returns the new commit's id, or None when nothing changed.
 pub fn commit(root: &Path, author: &str) -> Result<Option<String>, String> {
     let library = commit_at(&Hist::library(root), author)?;
+    // Each folder with a location of its own. One that can't be committed
+    // doesn't stop the others.
+    let mut places = None;
+    for p in crate::places::all(root) {
+        if let Ok(Some(id)) = commit_at(&Hist::place(root, &p), author) {
+            places = Some(id);
+        }
+    }
     // What is kept on this computer, once there has been any.
     let kept = Hist::kept(root);
     let here = if kept.git_dir.join("HEAD").exists() || !Kept::of(root).is_empty() { commit_at(&kept, author)? } else { None };
-    Ok(library.or(here))
+    Ok(library.or(places).or(here))
 }
 
 /// A history's files as they are now, staged: everything on its side of
@@ -196,8 +234,12 @@ pub fn commit(root: &Path, author: &str) -> Result<Option<String>, String> {
 /// file that has changed sides).
 pub(crate) fn stage(h: &Hist, repo: &Repository) -> Result<git2::Index, String> {
     let kept = (h.side != Side::All).then(|| Kept::of(&h.root));
+    // (Kept paths are the library's; a history's own start at its folder.)
+    // A folder with a location of its own isn't the library's: left out
+    // by name for new files, and taken out here once it has been in.
+    let places: Vec<String> = if h.prefix.is_empty() && h.side == Side::Synced { crate::places::all(&h.root).into_iter().map(|p| format!("{}/", p.folder)).collect() } else { Vec::new() };
     let mine = |path: &str| match (&kept, h.side) {
-        (Some(k), Side::Synced) => !k.has(path),
+        (Some(k), Side::Synced) => !k.has(&format!("{}{path}", h.prefix)) && !places.iter().any(|f| path.starts_with(f.as_str())),
         (Some(k), Side::Kept) => k.has(path),
         _ => true,
     };
@@ -222,7 +264,7 @@ pub fn commit_at(h: &Hist, author: &str) -> Result<Option<String>, String> {
         let folder = h.prefix.trim_end_matches('/');
         Err(format!("the organisation's folder “{folder}” is missing from the library; put it back to sync it again"))
     };
-    let shared = !h.prefix.is_empty();
+    let shared = h.side == Side::All;
     let had = |repo: &Repository| repo.head().ok().and_then(|c| c.peel_to_tree().ok()).map_or(0, |t| file_count(&t));
     if shared && !h.work.is_dir() && h.git_dir.join("HEAD").exists() && Repository::open_bare(&h.git_dir).is_ok_and(|r| had(&r) > 0) {
         return missing();
@@ -257,8 +299,11 @@ pub fn commit_at(h: &Hist, author: &str) -> Result<Option<String>, String> {
         let line = match d.status() {
             git2::Delta::Added => format!("Created {}", title(root, &new)),
             // Still in the library: it has changed sides (kept.rs).
+            // … or its folder now syncs with a location of its own.
             git2::Delta::Deleted if root.join(&old).is_file() => {
-                format!("{} {}", if h.side == Side::Kept { "Synced again:" } else { "Kept on this computer:" }, title(root, &old))
+                let moved = h.prefix.is_empty() && h.side == Side::Synced && crate::places::of(&h.root, &old).is_some();
+                let what = if moved { "Syncs with its folder's location now:" } else if h.side == Side::Kept { "Cloud sync enabled:" } else { "Cloud sync disabled:" };
+                format!("{what} {}", title(root, &old))
             }
             git2::Delta::Deleted => format!("Deleted {}", old_tree.as_ref().map(|t| old_title(&repo, t, &old)).unwrap_or(old)),
             git2::Delta::Renamed if folder_of(&old) != folder_of(&new) => {
@@ -584,7 +629,7 @@ mod tests {
         assert_eq!(names(&Hist::kept(&root)), ["Private/a.md", "diary.md"]);
         let repo = open_at(&Hist::library(&root)).unwrap();
         let msg = repo.head().unwrap().peel_to_commit().unwrap().message().unwrap().to_owned();
-        assert!(msg.contains("Kept on this computer: A") && msg.contains("Kept on this computer: Diary"), "{msg}");
+        assert!(msg.contains("Cloud sync disabled: A") && msg.contains("Cloud sync disabled: Diary"), "{msg}");
         fs::write(root.join("Private/a.md"), "# A\n\nMore.\n").unwrap();
         fs::write(root.join("Private/new.md"), "# New\n").unwrap();
         assert!(commit(&root, "").unwrap().is_some());

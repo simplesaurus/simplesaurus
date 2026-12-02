@@ -365,7 +365,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   // Kept on this computer (itself, or by its folder): said beside the title
   // for as long as the document is open, so it's never a surprise that it
   // isn't on another computer.
-  const keptEl = h("span", { class: "doc-kept-mark", html: "<span>Not synced</span>", title: "Kept on this computer: never sent to the remote. Change it from the document's menu on the home page." });
+  const keptEl = h("span", { class: "doc-kept-mark", html: "<span>Not synced</span>", title: "Cloud sync is disabled: this document stays on this computer. Change it from the document's menu on the home page." });
   keptEl.hidden = true;
   if (!builtIn && !outside) void invoke<boolean>("doc_kept", { id }).then((kept) => (keptEl.hidden = !kept)).catch(() => {});
 
@@ -1386,6 +1386,19 @@ void listen<{ Ok?: { result: string; changed: string[]; with_suggestions: string
   }
   lastSyncError = "";
   if (r.Ok && (r.Ok.changed.length || r.Ok.with_suggestions.length)) toast(syncSummary(r.Ok));
+});
+// A folder with a sync location of its own (sync-locations.ts): the same,
+// naming the folder.
+const lastPlaceError = new Map<string, string>();
+void listen<{ folder: string; outcome: { Ok?: { result: string; changed: string[]; with_suggestions: string[] }; Err?: string } }>("place-synced", (e) => {
+  const { folder, outcome: r } = e.payload;
+  if (r.Err) {
+    if (r.Err !== lastPlaceError.get(folder)) toast(`Couldn't sync “${folder}”: ${r.Err}`);
+    lastPlaceError.set(folder, r.Err);
+    return;
+  }
+  lastPlaceError.delete(folder);
+  if (r.Ok && (r.Ok.changed.length || r.Ok.with_suggestions.length)) toast(`“${folder}”: ${syncSummary(r.Ok)}`);
 });
 // Version history that has stopped keeping versions: said once per cause
 // (it is tried again each minute while documents change).

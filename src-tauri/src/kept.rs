@@ -208,7 +208,7 @@ pub fn set_folder(root: &Path, folder: &str, on: bool) -> Result<(), String> {
         return Err("That isn't a folder in the library.".into());
     }
     if org_folder(root).is_some_and(|f| folder == f || folder.starts_with(&format!("{f}/"))) {
-        return Err("The organisation's folder is shared with its members: it can't be kept on this computer.".into());
+        return Err("The organisation's folder is shared with its members: cloud sync can't be disabled for it.".into());
     }
     let mark = dir.join(FOLDER_MARK);
     if on {
@@ -216,7 +216,7 @@ pub fn set_folder(root: &Path, folder: &str, on: bool) -> Result<(), String> {
     } else if mark.exists() {
         fs::remove_file(mark).map_err(|e| e.to_string())
     } else if Kept::of(root).has_folder(folder) {
-        Err("This folder is kept here because the folder it is in is: sync that one again.".into())
+        Err("Cloud sync is disabled for the folder this one is in: enable it there.".into())
     } else {
         Ok(())
     }
@@ -225,13 +225,13 @@ pub fn set_folder(root: &Path, folder: &str, on: bool) -> Result<(), String> {
 /// Keep a document here, or sync it again.
 pub fn set_doc(root: &Path, id: &str, on: bool) -> Result<(), String> {
     if org_folder(root).is_some_and(|f| id.starts_with(&format!("{f}/"))) {
-        return Err("Documents in the organisation's folder are shared with its members: they can't be kept on this computer.".into());
+        return Err("Documents in the organisation's folder are shared with its members: cloud sync can't be disabled for them.".into());
     }
     let file = root.join(id);
     let _one = crate::lock(&crate::library::DOC_WRITES);
     let text = read_text(&file).map_err(|e| e.to_string())?;
     if marked(&text) == on {
-        return if !on && doc_is(root, id) { Err("This document is kept here because its folder is: sync the folder again.".into()) } else { Ok(()) };
+        return if !on && doc_is(root, id) { Err("Cloud sync is disabled for this document's folder: enable it there.".into()) } else { Ok(()) };
     }
     crate::library::write_atomic(&file, mark(&text, on))
 }

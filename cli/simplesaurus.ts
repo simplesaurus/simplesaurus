@@ -247,7 +247,7 @@ LONG DOCUMENTS
   simplesaurus layout <doc> [page|full|a4|a4-landscape|a4-book]
                                          Show or set the document's page layout
   simplesaurus sync <doc> [on|off]          Show or set whether the document syncs.
-                                         off keeps it on this computer: it is never
+                                         off disables cloud sync for it: it is never
                                          sent to the library's git remote (with the
                                          images and attachments it shows), and
                                          keeps its versions here
@@ -1477,7 +1477,7 @@ async function main() {
       const want = rest[1];
       if (!want) return console.log(keptHere(md) ? "off" : "on");
       if (want !== "on" && want !== "off") fail("sync: on or off");
-      if (orgFolder(library()) && doc.id.startsWith(`${orgFolder(library())}/`)) fail("documents in the organisation's folder are shared with its members: they can't be kept on this computer");
+      if (orgFolder(library()) && doc.id.startsWith(`${orgFolder(library())}/`)) fail("documents in the organisation's folder are shared with its members: cloud sync can't be disabled for them");
       const id = save(doc, keepHere(md, want === "off"), md);
       return console.log(id);
     }
