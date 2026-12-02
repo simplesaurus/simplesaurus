@@ -13,6 +13,11 @@
 //             format): tables, task lists and code come through; footnotes
 //             and maths don't, and images on this computer aren't uploaded.
 //             Its code font has no box-drawing characters (diagrams/ascii.ts).
+//   Slack     Markdown pasted into a message is formatted (reported from
+//             late October 2026; not typed, only pasted): headings, lists,
+//             links, code blocks (```diff in red and green) and tables as
+//             real tables. No footnotes, maths, task boxes or images in
+//             the text. Its code font shows diagrams' lines as they are.
 //   Obsidian, GitHub, GitLab, VS Code: everything Simplesaurus writes.
 
 import { plainDiagrams } from "../diagrams/ascii";
@@ -42,7 +47,7 @@ export interface Compat {
   noFrontMatter: boolean;
 }
 
-export type Target = "standard" | "obsidian" | "confluence" | "discord" | "pandoc";
+export type Target = "standard" | "obsidian" | "confluence" | "slack" | "discord" | "pandoc";
 
 const NONE: Compat = { pandoc: false, plainDiagrams: false, tablesAsLists: false, footnotesAsList: false, mathsAsCode: false, imagesAsLinks: false, shallowHeadings: false, plainTasks: false, noFrontMatter: false };
 
@@ -50,6 +55,7 @@ export const TARGETS: { id: Target; name: string; hint: string; compat: Compat }
   { id: "standard", name: "Standard Markdown", hint: "GitHub, GitLab, VS Code and most Markdown tools: written as it is.", compat: NONE },
   { id: "obsidian", name: "Obsidian", hint: "Reads everything: footnotes, maths, tables, front matter, wikilinks and callouts.", compat: NONE },
   { id: "confluence", name: "Confluence", hint: "Through sj page-create or pasted: diagrams in plain characters, references as a list, maths as code.", compat: { ...NONE, plainDiagrams: true, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, noFrontMatter: true } },
+  { id: "slack", name: "Slack", hint: "Pasted into a message: tables stay tables; references as a list, tick boxes as ☐ ☑, maths as code, images as links.", compat: { ...NONE, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, plainTasks: true, noFrontMatter: true } },
   { id: "discord", name: "Discord", hint: "No tables, footnotes, images or deep headings; a message holds 2,000 characters.", compat: { ...NONE, plainDiagrams: true, tablesAsLists: true, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, shallowHeadings: true, plainTasks: true, noFrontMatter: true } },
   { id: "pandoc", name: "Pandoc or Quarto", hint: "Figures marked {#fig-id} and referred to as @fig-id, which Quarto numbers.", compat: { ...NONE, pandoc: true } },
 ];

@@ -157,6 +157,7 @@ Simplesaurus has 25 built-in templates in three groups:
 - **Selected text** is marked in yellow, one highlighter stroke per line. This adds nothing to the document.
 - **Highlights from other editors** (`<mark>…</mark>`) are shown and kept unchanged. Simplesaurus has no tool for adding them.
 - **Code blocks** are plain text with syntax colouring; formatting doesn't apply inside them.
+- **A diff** (a code block with the language `diff`) tints the lines starting with `+` green and those starting with `-` red.
 
 ### 4.2 Tables
 
@@ -535,6 +536,7 @@ Markdown settings (at the top of Settings when Markdown is chosen). **For** says
 | Standard Markdown | Nothing: GitHub, GitLab, VS Code and most Markdown tools read it all. |
 | Obsidian | Nothing: Obsidian reads footnotes, maths, tables, front matter, wikilinks and callouts. |
 | Confluence | Diagrams in plain characters, References as a list, Maths as code, Images as links, Leave out the properties. For `sj page-create`, or pasting. |
+| Slack | References as a list, Tick boxes as ☐ and ☑, Maths as code, Images as links, Leave out the properties. For pasting into a message: Slack formats pasted Markdown, and a table becomes a real table. Typing it doesn't; paste it. |
 | Discord | Those, and Tables as lists, Headings to level 3 and Tick boxes as ☐ and ☑: a Discord message shows none of those. The size above the preview says when it's more than one message (2,000 characters). |
 | Pandoc or Quarto | Pandoc or Quarto figures. |
 

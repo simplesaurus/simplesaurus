@@ -96,6 +96,14 @@ describe("Markdown for a target", () => {
     expect(out).toContain("```text\n.--.\n| [^s1] | a | b |\n'--'\n```");
   });
 
+  it("for Slack, keeps tables (a pasted one becomes a real table) and diagrams' lines, and writes what Slack has no form for", () => {
+    const out = forTarget(DOC, compatFor("slack"));
+    expect(out).toBe(forTarget(DOC, { plainTasks: true, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, noFrontMatter: true }));
+    expect(out).toContain("- ☐ to do\n- ☑ done");
+    expect(out.startsWith("# Title")).toBe(true);
+    expect(out).not.toBe(forTarget(DOC, compatFor("discord")));
+  });
+
   it("changes nothing for Standard Markdown or Obsidian", () => {
     expect(forTarget(DOC, compatFor("standard"))).toBe(DOC);
     expect(forTarget(DOC, compatFor("obsidian"))).toBe(DOC);
