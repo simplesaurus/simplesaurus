@@ -384,19 +384,25 @@ export class DocSaves {
     const session = this.session;
     const takenIn = this.takenIn;
     this.asked = content;
-    this.chain = this.chain.then(() => this.saveInTurn(content, session, takenIn).finally(() => {
-      if (session === this.session && this.asked === content) this.asked = null;
-    }));
+    this.chain = this.chain.then(() => this.saveInTurn(content, session, takenIn));
     return this.chain;
   }
 
-  /** The save `flush` asked for, when its turn comes. */
+  /** The save `flush` asked for, when its turn comes. `asked` follows the
+   *  text it is writing, unless a later save has been asked for since:
+   *  that one's text is newer. */
   private async saveInTurn(content: string, session: number, takenIn: number): Promise<void> {
-    {
+    let mine: string | null = content;
+    const now = (text: string | null) => {
+      if (session === this.session && this.asked === mine) this.asked = text;
+      mine = text;
+      return text;
+    };
+    try {
       let text: string | null = content;
       if (takenIn !== this.takenIn && session === this.session) {
         this.hooks.catchUp?.();
-        text = this.take(session) ?? this.hooks.text?.() ?? content;
+        text = now(this.take(session) ?? this.hooks.text?.() ?? content);
       }
       // A save refused because the file changed is merged and saved again
       // (a few times at most: then after a moment).
@@ -423,7 +429,7 @@ export class DocSaves {
             this.writing = null;
             await this.takeIn(id, saved.found);
             this.hooks.catchUp?.();
-            text = this.take(session);
+            text = now(this.take(session));
             continue;
           }
           this.disk = text;
@@ -444,6 +450,8 @@ export class DocSaves {
         }
         text = null;
       }
+    } finally {
+      now(null);
     }
   }
 

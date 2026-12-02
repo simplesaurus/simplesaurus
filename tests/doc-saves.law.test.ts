@@ -159,6 +159,9 @@ describe("the laws of saving the open document", () => {
         w.slow = 0;
         for (let i = 0; i < 6; i++) {
           await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS + RETRY_MS);
+          // (As the folder's watcher does: a save still being written when
+          // its document was closed lands in the file afterwards.)
+          await w.saves.changedOnDisk([id()]).catch(() => {});
           await w.saves.flush();
         }
 
@@ -178,6 +181,10 @@ describe("the laws of saving the open document", () => {
           // A save queued behind a slow one wrote its older text over the
           // merge the slow one made of an outside change.
           [[{ do: "type" }, { do: "slow", ms: 6000 }, { do: "wait", ms: 5001 }, { do: "type" }, { do: "outside" }]],
+          // Left with a change from outside not yet taken in.
+          [[{ do: "slow", ms: 150 }, { do: "type" }, { do: "outside" }, { do: "flush" }, { do: "wait", ms: 0 }, { do: "leave" }]],
+          // Left with a newer save waiting behind the one being written.
+          [[{ do: "type" }, { do: "slow", ms: 150 }, { do: "wait", ms: 101 }, { do: "type" }, { do: "wait", ms: 100 }, { do: "leave" }]],
           // Left while the disk was failing: saved once it works.
           [[{ do: "disk", fails: true }, { do: "type" }, { do: "wait", ms: 101 }, { do: "leave" }, { do: "type" }]],
           // Left with a slow save in flight, and returned to.
