@@ -8,8 +8,8 @@
 // something that's gone reads "Table ?".
 
 import { $prose } from "@milkdown/kit/utils";
-import { Plugin, PluginKey, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
-import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
+import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Mark, Node as PMNode } from "@milkdown/kit/prose/model";
 import { ADD, FIGREF } from "./review/model";
 import { tieFigures } from "./figures";
@@ -240,3 +240,87 @@ export const numberedPlugin = $prose(
       },
     }),
 );
+
+// ------------------------------------------------------------ commands
+
+/** Refer to something numbered at the cursor: "Table 2" that stays in step. */
+export function referToNumbered(view: EditorView, x: { id: string; word: string; number: number }) {
+  const { schema, selection } = view.state;
+  const text = schema.text(`${x.word} ${x.number}`, [schema.marks[FIGREF].create({ id: x.id })]);
+  view.dispatch(view.state.tr.replaceWith(selection.from, selection.to, text).removeStoredMark(schema.marks[FIGREF]).scrollIntoView());
+}
+
+/** The top-level node the cursor is in, and where it starts. */
+function blockAt(state: EditorState): { node: PMNode | null; pos: number } {
+  const $h = state.selection.$head;
+  return $h.depth ? { node: $h.node(1), pos: $h.before(1) } : { node: state.doc.nodeAt($h.pos), pos: $h.pos };
+}
+
+/** A caption over the table the cursor is in ("Table 1. Caption", the word
+ *  selected to type over); `table`: a new table to put under it when the
+ *  cursor isn't in one. */
+export function addTableCaption(view: EditorView, table?: PMNode) {
+  const { state } = view;
+  const { schema } = state;
+  const { node, pos } = blockAt(state);
+  const inTable = node?.type.name === "table";
+  if (!inTable && !table) return;
+  const before = inTable ? state.doc.resolve(pos).nodeBefore : null;
+  if (before && labelOf(before)?.kind === "table") {
+    // It has one: go to it.
+    return void view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos - 1)).scrollIntoView());
+  }
+  const label = schema.text("Table 1.", [schema.marks.emphasis.create()]);
+  const caption = schema.nodes.paragraph.create(null, [label, schema.text(" Caption")]);
+  const empty = !inTable && node?.type.name === "paragraph" && node.content.size === 0;
+  const tr = state.tr;
+  if (inTable) tr.insert(pos, caption);
+  else if (empty) tr.replaceWith(pos, pos + node!.nodeSize, [caption, table!]);
+  else tr.insert(pos + (node?.nodeSize ?? 0), [caption, table!]);
+  const at = inTable || empty ? pos : pos + (node?.nodeSize ?? 0);
+  const from = at + 1 + label.nodeSize + 1;
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from, from + "Caption".length)).scrollIntoView());
+  view.focus();
+}
+
+/** Number the equation the cursor is in (a \tag at its end), or start a
+ *  new numbered one. */
+export function numberEquation(view: EditorView) {
+  const { state } = view;
+  const { node, pos } = blockAt(state);
+  const type = state.schema.nodes[MATH_BLOCK];
+  const tr = state.tr;
+  if (node?.type === type) {
+    if (TAG.test(node.textContent)) return;
+    tr.insertText(`${node.textContent.trim() ? " " : ""}\\tag{1}`, pos + 1 + node.content.size);
+    tr.setSelection(TextSelection.create(tr.doc, state.selection.head));
+  } else {
+    const block = type.create(null, state.schema.text(" \\tag{1}"));
+    const empty = node?.type.name === "paragraph" && node.content.size === 0;
+    const at = empty ? pos : pos + (node?.nodeSize ?? 0);
+    if (empty) tr.replaceWith(pos, pos + node!.nodeSize, block);
+    else tr.insert(at, block);
+    tr.setSelection(TextSelection.create(tr.doc, at + 1));
+  }
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+}
+
+/** A theorem-like paragraph after the cursor's block: "Theorem 1." in
+ *  bold, then its statement. "Proof": "Proof." in italics, ending ∎. */
+export function insertTheorem(view: EditorView, word: string) {
+  const { state } = view;
+  const { schema } = state;
+  const { node, pos } = blockAt(state);
+  const proof = word === "Proof";
+  const label = proof ? schema.text("Proof.", [schema.marks.emphasis.create()]) : schema.text(`${word} 1.`, [schema.marks.strong.create()]);
+  const para = schema.nodes.paragraph.create(null, proof ? [label, schema.text("  ∎")] : [label, schema.text(" ")]);
+  const empty = node?.type.name === "paragraph" && node.content.size === 0;
+  const at = empty ? pos : pos + (node?.nodeSize ?? 0);
+  const tr = state.tr;
+  if (empty) tr.replaceWith(pos, pos + node!.nodeSize, para);
+  else tr.insert(at, para);
+  tr.setSelection(TextSelection.create(tr.doc, at + 1 + label.nodeSize + 1)).removeStoredMark(schema.marks.strong).removeStoredMark(schema.marks.emphasis);
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+}

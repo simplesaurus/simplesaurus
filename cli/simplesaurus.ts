@@ -4,7 +4,7 @@
 //
 // Run `simplesaurus help` for the commands.
 
-import { CONTENTS_MARK, CONTENTS_RE, bare, contentsHeading, headingsIn, isNumbered, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
+import { CONTENTS_MARK, CONTENTS_RE, bare, contentsHeading, headingsIn, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
 import { PREFIX, readNumbered } from "../src/numbered";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -1532,8 +1532,9 @@ async function main() {
       const md = readDoc(doc.file);
       const want = rest[1];
       const hs = headingsIn(md);
-      const first = hs[(hs[0]?.level === 1 ? 1 : 0) + (contentsHeading(md, hs) === (hs[0]?.level === 1 ? 1 : 0) ? 1 : 0)];
-      if (!want) return console.log(isNumbered(first?.text) ? "numbered" : "plain");
+      const own = contentsHeading(md, hs);
+      const first = hs.find((h, i) => !(i === 0 && h.level === 1) && i !== own);
+      if (!want) return console.log(headingOutline(hs, hs[0]?.level === 1, undefined, own).numbers.some(Boolean) ? "numbered" : "plain");
       if (want !== "number" && want !== "plain") fail("simplesaurus headings <doc> [number|plain]");
       if (!first) fail(`${doc.id} has no headings below its title`);
       return console.log(save(doc, renumberHeadings(md, want === "number"), md));

@@ -71,6 +71,14 @@ export function slugs(texts: string[]): string[] {
  *  the title: it starts with 1. */
 export const isNumbered = (firstBelowTitle: string | undefined): boolean => !!firstBelowTitle && numberOf(firstBelowTitle) === "1";
 
+/** Which heading says so, among those below the title (-1: none does). The
+ *  first, or the second when the first has no number at all: a heading
+ *  just added above "1 Introduction" joins the numbering, it doesn't end it. */
+export function saysNumbered(texts: string[]): number {
+  if (isNumbered(texts[0])) return 0;
+  return texts.length > 1 && numberOf(texts[0]) === null && isNumbered(texts[1]) ? 1 : -1;
+}
+
 export interface Outline {
   /** Each heading's text as it should be written (numbered or not). */
   texts: string[];
@@ -94,8 +102,9 @@ export function outline(headings: { level: number; text: string }[], title: bool
   // (The heading over a contents list, `unnumbered`, has no number and
   // isn't the one asked whether the document numbers its headings.)
   const body = headings.slice(title ? 1 : 0).filter((_, i) => i + (title ? 1 : 0) !== unnumbered);
-  const numbered = on ?? isNumbered(body[0]?.text);
-  const dot = numbered && body[0] ? (NUMBER.exec(body[0].text)?.[2] ?? "") : "";
+  const says = saysNumbered(body.slice(0, 2).map((h) => h.text));
+  const numbered = on ?? says >= 0;
+  const dot = says >= 0 ? (NUMBER.exec(body[says].text)?.[2] ?? "") : "";
   const top = Math.min(...body.map((h) => h.level), 6);
   const count: number[] = [];
   const numbers: (string | null)[] = title ? [null] : [];
@@ -109,7 +118,7 @@ export function outline(headings: { level: number; text: string }[], title: bool
     const words = bare(h.text);
     if (!numbered) {
       numbers.push(null);
-      texts.push(isNumbered(body[0]?.text) ? words : h.text);
+      texts.push(says >= 0 ? words : h.text);
       continue;
     }
     const depth = h.level - top;

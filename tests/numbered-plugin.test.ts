@@ -10,12 +10,19 @@ import { gfm } from "@milkdown/kit/preset/gfm";
 import { reviewSchema } from "../src/review/model";
 import { reviewPlugin, fileMarkdown } from "../src/review/plugin";
 import { figurePlugin } from "../src/figure-plugin";
-import { numberedOf, numberedPlugin } from "../src/numbered-plugin";
+import { addTableCaption, insertTheorem, numberEquation, numberedOf, numberedPlugin, referToNumbered } from "../src/numbered-plugin";
+import { TextSelection } from "@milkdown/kit/prose/state";
 import { metaHide } from "../src/meta-blocks";
 import { maths } from "../src/maths";
 import { obsidianStringify } from "../src/obsidian";
 import { forEditor, metaToEnd } from "../src/format/meta";
 import { renumberNumbered } from "../src/numbered";
+
+// (jsdom lays nothing out: scrolling the cursor into view asks for these.)
+const rect = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) };
+Range.prototype.getClientRects = () => [rect] as never;
+Range.prototype.getBoundingClientRect = () => rect as never;
+Element.prototype.getClientRects = () => [rect] as never;
 
 async function app(fileText: string) {
   const root = document.createElement("div");
@@ -110,5 +117,35 @@ describe("numbered things in the editor", () => {
     const md = SAVED.replace("See ", "As [Figure ?](#fig-none) shows. See ");
     const { file } = await app(md);
     expect(file()).toContain("As [Figure ?](#fig-none) shows. See [Table 1](#tbl-latency-cache-size)");
+  });
+
+  it("the menu's commands: a caption for a table, a number for an equation, a theorem, a reference", async () => {
+    const { view, file } = await app("# T\n\nIntro.\n\n| A    | B   |\n| ---- | --- |\n| 1    | 2   |\n\n$$\nx = 1\n$$\n\nEnd.\n");
+    const put = (name: string, inside = 1) => {
+      let pos = 0;
+      view.state.doc.forEach((n, p) => { if (n.type.name === name) pos = p; });
+      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos + inside))));
+    };
+    put("table", 3);
+    addTableCaption(view);
+    expect(view.state.doc.textBetween(view.state.selection.from, view.state.selection.to)).toBe("Caption");
+    view.dispatch(view.state.tr.insertText("Sizes"));
+    put("math_block");
+    numberEquation(view);
+    numberEquation(view);
+    put("paragraph");
+    insertTheorem(view, "Lemma");
+    view.dispatch(view.state.tr.insertText("It holds."));
+    insertTheorem(view, "Proof");
+    const items = numberedOf(view.state.doc);
+    expect(items.map((x) => `${x.word} ${x.number}`)).toEqual(["Table 1", "Equation 1", "Lemma 1"]);
+    referToNumbered(view, items[2]);
+    const out = file();
+    expect(out).toContain("*Table 1.* Sizes\n\n| A");
+    expect(out).toContain("x = 1 \\tag{1}");
+    expect(out).toContain("**Lemma 1.** It holds.");
+    expect(out).toContain("*Proof.* [Lemma 1](#thm-theorem) ∎");
+    expect(out.match(/simplesaurus:(table|equation|theorem)/g)).toHaveLength(3);
+    expect(renumberNumbered(metaToEnd(out))).toBe(out);
   });
 });
