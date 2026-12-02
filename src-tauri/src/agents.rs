@@ -151,6 +151,7 @@ pub fn start_claude_agent(library: String, name: String, prompt: String, resume:
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = claude(&refs, Some(&cwd))?;
     let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    // src/ai-actions.ts matches how this begins, to start a new session instead.
     if text.contains("Workspace not trusted") {
         return Err(format!(
             "Claude Code hasn't been allowed to work in {} yet. Open a terminal there, run claude once and accept, then try again.",

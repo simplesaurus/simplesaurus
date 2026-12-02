@@ -738,6 +738,8 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
             ? "A line chart has no table of its data (under it, or for a figure in the appendix as “Data for Figure N”), so it can't be drawn again."
             : c.kind === "bar"
               ? "A bar chart's drawing has a line that isn't a bar (“Label │███ value”)."
+              : c.kind === "progress"
+                ? "A progress chart's drawing isn't a bar line (“Label │███░░░│”) with its value on the line under it, bar after bar."
               : `A ${c.kind} diagram's drawing was changed by hand so that it can't be read back as one: it is kept as it is, but can't be edited as a diagram. Draw it again with simplesaurus diagram ${c.kind}, or mark the block \`\`\`text to keep it as plain text.`,
       });
     else for (const w of diagramsOk(`${c.kind}\n${c.source}`)) problems.push({ kind: "diagram", detail: w });

@@ -8,7 +8,7 @@
 // Shared by the app's Export window and `simplesaurus export --ascii`.
 
 const PLAIN: Record<string, string> = {
-  "─": "-", "│": "|", "╌": ".",
+  "─": "-", "│": "|", "╌": ".", "┈": ".",
   // Corners rounded: . at the top, ' at the bottom. A line that meets or
   // crosses an upright one leaves it upright, so arrows just touch their
   // lifelines; one that leaves a box's edge downwards (┬) or reaches it from
@@ -18,8 +18,10 @@ const PLAIN: Record<string, string> = {
   // Bar charts: a full block, and part of one (an eighth to seven eighths);
   // under half a block is left out.
   "█": "#", "▉": "#", "▊": "#", "▋": "#", "▌": "#", "▍": " ", "▎": " ", "▏": " ",
+  // Progress bars' track.
+  "░": "-",
   // Line charts' and timelines' markers.
-  "●": "*", "○": "o", "◆": "+", "■": "#", "✕": "x", "◉": "@",
+  "●": "*", "○": "o", "◆": "+", "◇": "o", "■": "#", "✕": "x", "◉": "@",
   // Line charts' lines: light, heavy, double and dashed, with rounded turns.
   "·": ".", "╭": ".", "╮": ".", "╰": "'", "╯": "'", "╎": ":",
   "━": "-", "┃": "|", "┏": ".", "┓": ".", "┗": "'", "┛": "'",

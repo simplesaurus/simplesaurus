@@ -41,6 +41,11 @@ function gen(kind: DiagramKind, r: () => number): string {
     }
     case "layers":
       return Array.from({ length: n(1, 5) }, () => Array.from({ length: n(1, 4) }, () => label()).join(" | ")).join("\n");
+    case "events": {
+      // Sometimes with a now, anywhere on or off the timeline.
+      const tl = gen("timeline", r);
+      return r() < 0.5 ? tl : `${tl}\nnow: ${(r() * 7 - 0.5).toFixed(n(0, 2))}`;
+    }
     case "timeline":
       return Array.from({ length: n(1, 6) }, () => `${pick(["2026-09", "Q1", "Week 3", "v1.0", "Day 1", "Jan 2027"])}: ${label(n(0, 4))}`.replace(/: $/, "")).join("\n");
     case "sequence": {
@@ -58,7 +63,7 @@ function gen(kind: DiagramKind, r: () => number): string {
   }
 }
 
-describe.each(["tree", "layers", "timeline", "sequence"] as DiagramKind[])("a %s drawing", (kind) => {
+describe.each(["tree", "layers", "timeline", "events", "sequence"] as DiagramKind[])("a %s drawing", (kind) => {
   it("is read back into a source that draws it again exactly, for 3,000 random sources", { timeout: 60000 }, () => {
     const r = rng(20261201);
     const failed: string[] = [];
@@ -90,6 +95,10 @@ describe("reading a drawing", () => {
     expect(sourceOfArt("tree", render("tree", "datamasque/\n  agent/\n    masking/\n  docs/"))).toBe("datamasque/\n  agent/\n    masking/\n  docs/");
     expect(sourceOfArt("layers", render("layers", "Browser\nAuth | Masking"))).toBe("Browser\nAuth | Masking");
     expect(sourceOfArt("timeline", render("timeline", "2026-09: Spike\n2026-10: Demo"))).toBe("2026-09: Spike\n2026-10: Demo");
+    // Now to a tenth, as written; finer, to what the drawing shows.
+    const tl = "2026-09: Spike started\n2026-10: Prototype demo\n2026-11: Decision\n2027-01: GA";
+    for (const now of ["1", "2.4", "3", "3.9"]) expect(sourceOfArt("events", render("events", `${tl}\nnow: ${now}`))).toBe(`${tl}\nnow: ${now}`);
+    expect(sourceOfArt("events", render("events", `${tl}\nnow: 1.05`))).toBe(`${tl}\nnow: 1.1`);
     expect(sourceOfArt("sequence", render("sequence", "Browser -> API: POST /mask\nWorker ..> API: done"))).toBe("participant Browser\nparticipant API\nparticipant Worker\nBrowser -> API: POST /mask\nWorker ..> API: done");
   });
 

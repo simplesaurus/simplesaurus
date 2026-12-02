@@ -162,7 +162,7 @@ export function forEditor(md: string): string {
   // Archived copies kept in a hidden block (older files): put in their links (format/archive.ts).
   md = reviewIn(upgradeDecisions(applyArchiveBlock(figuresToEnd(md))));
   // Charts in the old form in the new, drawn from their data (chart-file.ts).
-  if (/^```(?:bar|line)\b|simplesaurus:diagram (?:bar|line|tree|layers|timeline|sequence)\b/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
+  if (/^```(?:bar|line|progress)\b|simplesaurus:diagram (?:bar|line|tree|layers|timeline|sequence)\b/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
   const { front, body } = splitFrontMatter(md);
   if (!front) return md;
   const blank = Math.max(0, (/^(?:\r?\n)*/.exec(body)![0].match(/\n/g)?.length ?? 0) - 1);

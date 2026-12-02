@@ -2,9 +2,9 @@
 // returns box-drawing art that lines up in any monospace font.
 
 import { Canvas, strWidth } from "./canvas";
-import { barChart, barWarnings, lineChart, lineWarnings } from "./charts";
+import { barChart, barWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
 
-export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line";
+export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events";
 
 export interface KindInfo {
   kind: DiagramKind;
@@ -51,6 +51,12 @@ export const KINDS: KindInfo[] = [
     example: "2026-09: Spike started\n2026-10: Prototype demo\n2026-11: Decision\n2027-01: GA",
   },
   {
+    kind: "events",
+    name: "Timeline across",
+    help: "when: what — one event per line, drawn left to right along a line: the when above it, the what under it. Optionally now: 2.4 to show where you are (past the 2nd event, 40% of the way to the 3rd).",
+    example: "2026-09: Spike started\n2026-10: Prototype demo\n2026-11: Decision\n2027-01: GA\nnow: 2.4",
+  },
+  {
     kind: "bar",
     name: "Bar chart",
     help: "Label: value — one bar per line. A unit after the number is shown (Postgres: 120 ms).",
@@ -61,6 +67,12 @@ export const KINDS: KindInfo[] = [
     name: "Line chart",
     help: "x: the x values, comma-separated, spaced evenly in their order whatever their values. Then one series per line — Name: y1, y2, … (one y per x).",
     example: "x: 1, 2, 4, 8, 16\nMeasured: 1, 1.9, 3.4, 5.8, 8.1\nIdeal: 1, 2, 4, 8, 16",
+  },
+  {
+    kind: "progress",
+    name: "Progress",
+    help: "Label: 60% or Label: 3/5 — one bar per line, each out of its own total. Words after the value are shown (Build: 3/5 tasks).",
+    example: "Design: 100%\nBuild: 7/10 tasks\nTest: 25%\nRelease: 0%",
   },
 ];
 
@@ -86,8 +98,10 @@ export function render(kind: DiagramKind, src: string): string {
     case "tree": return tree(src);
     case "layers": return layers(src);
     case "timeline": return timeline(src);
+    case "events": return eventsAcross(src);
     case "bar": return barChart(src);
     case "line": return lineChart(src);
+    case "progress": return progressChart(src);
   }
 }
 
@@ -122,7 +136,15 @@ const ARROW_TYPO = /-->|=>|→|⇒|<-|—>|–>/;
 export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "bar") return barWarnings(src);
   if (kind === "line") return lineWarnings(src);
+  if (kind === "progress") return progressWarnings(src);
   if (kind === "tree") return treeWarnings(src);
+  if (kind === "events") {
+    const w = Math.max(0, ...eventsAcross(src).split("\n").map(strWidth));
+    return lines(src)
+      .flatMap((l, i) => (/:\s/.test(l) || /^now\s*:/i.test(l.trim()) ? [] : [`Line ${i + 1} (“${l.trim()}”) has no “when: what”, so it's drawn as a date with nothing happening.`]))
+      .concat(eventsNowWarnings(src))
+      .concat(w > 80 ? [`The timeline is ${w} characters wide, wider than most windows (80): shorten the labels, or use the up-and-down Timeline (timeline).`] : []);
+  }
   if (kind === "timeline")
     return lines(src).flatMap((l, i) => (/:\s/.test(l) ? [] : [`Line ${i + 1} (“${l.trim()}”) has no “when: what”, so it's drawn as a date with nothing happening.`]));
   if (kind !== "flow" && kind !== "state" && kind !== "sequence") return [];
@@ -1143,4 +1165,92 @@ export function timeline(src: string): string {
     out.push(`${pad(when)}  ${i === events.length - 1 ? "◆" : "●"}  ${what}`.trimEnd());
   });
   return out.join("\n");
+}
+
+// ---------------------------------------------------------- events across
+
+/** Words in lines of at most `max` characters (a longer word on its own). */
+function wrapWords(s: string, max: number): string[] {
+  const out: string[] = [];
+  for (const word of s.split(" ").filter(Boolean)) {
+    const last = out.length ? out[out.length - 1] : null;
+    if (last !== null && strWidth(last) + 1 + strWidth(word) <= max) out[out.length - 1] = `${last} ${word}`;
+    else out.push(word);
+  }
+  return out;
+}
+
+export const EVENT_WRAP = 12;
+
+/** "now: 2.4": past the 2nd event, 0.4 of the way to the 3rd. */
+const NOW = /^now\s*:\s*(-?\d+(?:\.\d+)?)\s*$/i;
+
+/** An event timeline's source: its events, and where "now" is (1 is the
+ *  first event, n the last), if it says. */
+export function parseEvents(src: string): { events: [string, string][]; now: number | null; nowLines: string[] } {
+  const all = lines(src).map((l) => l.trim());
+  const nowLines = all.filter((l) => NOW.test(l));
+  const now = nowLines.length ? Number(NOW.exec(nowLines[nowLines.length - 1])![1]) : null;
+  return { events: all.filter((l) => !NOW.test(l)).map(splitLabel), now, nowLines };
+}
+
+/** A timeline left to right: each event's when above a line, a marker on
+ *  it (◆ for the last), and its what under it, each centred on its marker.
+ *  With "now", the line is solid up to it and dotted after, and events not
+ *  reached yet are hollow. */
+export function eventsAcross(src: string): string {
+  const one = (s: string) => s.replace(/\s+/g, " ").trim();
+  const parsed = parseEvents(src);
+  const events = parsed.events.map(([when, what]) => ({ when: one(when), what: wrapWords(one(what), EVENT_WRAP) }));
+  if (!events.length) return "";
+  const GAP = 3;
+  const cols = events.map((e) => Math.max(5, strWidth(e.when), ...e.what.map(strWidth)));
+  const starts: number[] = [];
+  cols.reduce((x, w) => (starts.push(x), x + w + GAP), 0);
+  const centres = cols.map((w, i) => starts[i] + Math.floor((w - 1) / 2));
+  const rows = Math.max(0, ...events.map((e) => e.what.length));
+  const text = (get: (i: number) => string) => {
+    let line = "";
+    events.forEach((_, i) => {
+      const t = get(i);
+      if (!t) return;
+      const at = centres[i] - Math.floor((strWidth(t) - 1) / 2);
+      line += " ".repeat(Math.max(0, at - strWidth(line))) + t;
+    });
+    return line;
+  };
+  const last = events.length - 1;
+  // Where now is: on the line, a column; past which event.
+  let nowAt: number | null = null;
+  let reached = last;
+  if (parsed.now !== null) {
+    const p = Math.min(last, Math.max(0, parsed.now - 1));
+    reached = Math.floor(p);
+    const frac = p - reached;
+    nowAt = centres[reached];
+    if (frac > 0 && reached < last) {
+      const d = centres[reached + 1] - centres[reached];
+      // Started shows a cell; only all the way reaches the next event.
+      nowAt += Math.min(d - 1, Math.max(1, Math.round(frac * d)));
+    }
+  }
+  let axis = "";
+  centres.forEach((c, i) => {
+    if (i) for (let x = strWidth(axis); x < c; x++) axis += nowAt !== null && x > nowAt ? "┈" : "─";
+    else axis += " ".repeat(c);
+    axis += i <= reached ? (i === last ? "◆" : "●") : i === last ? "◇" : "○";
+  });
+  const out = [text((i) => events[i].when), axis, ...Array.from({ length: rows }, (_, r) => text((i) => events[i].what[r] ?? ""))];
+  return out.join("\n");
+}
+
+function eventsNowWarnings(src: string): string[] {
+  const { events, now, nowLines } = parseEvents(src);
+  const out: string[] = [];
+  const bad = lines(src).map((l) => l.trim()).filter((l) => /^now\s*:/i.test(l) && !NOW.test(l));
+  for (const l of bad) out.push(`“${l}” isn't a place on the timeline, so it is drawn as an event: write “now: 2.4” for 40% of the way from the 2nd event to the 3rd.`);
+  if (nowLines.length > 1) out.push(`There are ${nowLines.length} “now” lines; the last, now: ${now}, is drawn.`);
+  if (now !== null && events.length && (now < 1 || now > events.length))
+    out.push(`now: ${now} is off the timeline, which runs from 1 (the first event) to ${events.length} (the last), so it is drawn at the ${now < 1 ? "first" : "last"}.`);
+  return out;
 }

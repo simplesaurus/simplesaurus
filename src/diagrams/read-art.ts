@@ -142,12 +142,75 @@ function readSequence(art: string): string | null {
   return out.join("\n");
 }
 
+// --------------------------------------------------------- events across
+
+/** Text on a line in runs (words with single spaces between), each with
+ *  the column it is centred on. */
+function runs(line: string): { text: string; centre: number }[] {
+  const out: { text: string; centre: number }[] = [];
+  for (const m of line.matchAll(/\S+(?: \S+)*/g)) {
+    const start = strWidth(line.slice(0, m.index));
+    out.push({ text: m[0], centre: start + Math.floor((strWidth(m[0]) - 1) / 2) });
+  }
+  return out;
+}
+
+function readEvents(art: string): string | null {
+  const lines = art.split("\n");
+  if (lines.length < 2) return null;
+  const marks: number[] = [];
+  for (let from = 0; ; ) {
+    const c = colOf(lines[1], "●◆○◇", from);
+    if (c < 0) break;
+    marks.push(c);
+    from = c + 1;
+  }
+  if (!marks.length) return null;
+  // Each run of text belongs to the marker it is centred nearest.
+  const nearest = (c: number) => marks.reduce((best, m, i) => (Math.abs(m - c) < Math.abs(marks[best] - c) ? i : best), 0);
+  const when = marks.map(() => "");
+  const what = marks.map(() => [] as string[]);
+  for (const r of runs(lines[0])) when[nearest(r.centre)] = r.text;
+  for (const line of lines.slice(2)) for (const r of runs(line)) what[nearest(r.centre)].push(r.text);
+  const out = marks.map((_, i) => `${when[i]}: ${what[i].join(" ")}`.trimEnd());
+  // Now: where the solid line turns dotted, past the last filled marker.
+  // A timeline all done reads as having no now (it draws the same).
+  if (/[○◇┈]/.test(lines[1])) {
+    const reached = marks.filter((m) => /[●◆]/.test(slice(lines[1], m, m + 1))).length - 1;
+    if (reached < 0) return null;
+    let at = marks[reached];
+    while (reached + 1 < marks.length && at + 1 < marks[reached + 1] && slice(lines[1], at + 1, at + 2) === "─") at++;
+    out.push(`now: ${nowOf(marks, at)}`);
+  }
+  return out.join("\n");
+}
+
+/** "now" for column `at` of the line: the event it is past (1 the first),
+ *  and how far to the next, in the fewest decimals that draw it there
+ *  again (the drawing has one column a step, so 2.4 is read as 2.4). */
+function nowOf(marks: number[], at: number): string {
+  let i = marks.length - 1;
+  while (i > 0 && marks[i] > at) i--;
+  if (i === marks.length - 1 || at === marks[i]) return String(i + 1);
+  const d = marks[i + 1] - marks[i];
+  const k = at - marks[i];
+  const cell = (f: number) => Math.min(d - 1, Math.max(1, Math.round(f * d)));
+  for (const places of [1, 2, 3]) {
+    const step = 10 ** places;
+    const fits = Array.from({ length: step - 1 }, (_, j) => (j + 1) / step).filter((f) => cell(f) === k);
+    // The one nearest the cell's own fraction.
+    if (fits.length) return String(Number((i + 1 + fits.reduce((a, b) => (Math.abs(b - k / d) < Math.abs(a - k / d) ? b : a))).toFixed(places)));
+  }
+  return String(i + 1 + Math.round((k / d) * 1000) / 1000);
+}
+
 // ------------------------------------------------------------------ all
 
 const READERS: Partial<Record<DiagramKind, (art: string) => string | null>> = {
   tree: readTree,
   layers: readLayers,
   timeline: readTimeline,
+  events: readEvents,
   sequence: readSequence,
 };
 

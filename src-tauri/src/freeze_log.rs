@@ -140,6 +140,12 @@ pub fn panicked(text: &str) {
     write(&format!("panic: {text}"));
 }
 
+/// The window's web process ended (web_process.rs), in every build: it is
+/// why the window went blank, or came back at the last saved text.
+pub fn web_process_lost(reason: &str, again: bool) {
+    write(&format!("web process lost ({reason}): {}", if again { "page loaded again" } else { "lost too often, left for the system's title bar to close" }));
+}
+
 /// A line from the window's watcher.
 #[tauri::command(async)]
 pub fn freeze_note(text: String) {

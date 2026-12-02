@@ -2,7 +2,7 @@
 // settings file yet: config.rs `first_run`). Three short steps, each with
 // a default and a way out: your name; where your documents live; and how
 // to start (a sample document, blank, a template or an import), with
-// Claude offered when Claude Code is on the computer.
+// the AI agents found on the computer offered to connect.
 
 import { invoke } from "@tauri-apps/api/core";
 import { fromHtml, openOverlay, toast } from "./ui";
@@ -17,7 +17,9 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 export async function openWelcome(open: (id: string) => Promise<void>) {
   const library = await invoke<string>("library_path").catch(() => "");
-  const claude = await invoke<boolean>("claude_code_found").catch(() => false);
+  const agents = (await invoke<{ id: string; name: string; detected: boolean }[]>("list_agents").catch(() => [])).filter((a) => a.detected);
+  const claude = agents.length > 0;
+  const names = agents.length > 1 ? `${agents.slice(0, -1).map((a) => a.name).join(", ")} and ${agents[agents.length - 1].name}` : (agents[0]?.name ?? "");
   let step = 0;
   let start: Start = "sample";
   let connect = claude;
@@ -46,7 +48,7 @@ export async function openWelcome(open: (id: string) => Promise<void>) {
           <button class="welcome-start" data-start="template"><b>A template</b><small>Reports, essays, plans, notes and more</small></button>
           <button class="welcome-start" data-start="import"><b>Bring in my files</b><small>Markdown, text or Word files, or a folder</small></button>
         </div>
-        <label class="check welcome-claude" ${claude ? "" : "hidden"}><input type="checkbox" class="welcome-claude-input" checked><span>Connect Claude Code<small>so Claude can write and edit documents here</small></span></label>
+        <label class="check welcome-claude" ${claude ? "" : "hidden"}><input type="checkbox" class="welcome-claude-input" checked><span>Connect ${esc(names)}<small>so ${agents.length > 1 ? "they" : "it"} can write and edit documents here</small></span></label>
       </section>
       <footer class="dialog-foot">
         <button class="ghost welcome-skip">Skip</button>
@@ -107,15 +109,15 @@ export async function openWelcome(open: (id: string) => Promise<void>) {
     }
     close();
     if (connect) {
-      void invoke<{ command: string; same_library: boolean }>("connect_claude", { library: $(".welcome-folder").textContent ?? library })
-        .then((r) =>
-          toast(
-            r.command === "missing" ? "Claude couldn't be connected: see Settings → Claude"
-            : !r.same_library ? "Claude Code is connected, but to a different library: see Settings → Claude"
-            : "Claude Code is connected",
-          ),
-        )
-        .catch((e) => toast(`Claude couldn't be connected: ${e}`));
+      const folder = $(".welcome-folder").textContent ?? library;
+      void (async () => {
+        const bad: string[] = [];
+        for (const a of agents) {
+          const r = await invoke<{ command: string; same_library: boolean }>("connect_agent", { id: a.id, library: folder }).catch(() => null);
+          if (!r || r.command === "missing" || !r.same_library) bad.push(a.name);
+        }
+        toast(bad.length ? `${bad.join(", ")} couldn't be connected properly: see Settings → Agents` : `${names} ${agents.length > 1 ? "are" : "is"} connected`);
+      })();
     }
     if (start === "sample") {
       const id = await invoke<string>("import_doc", { folder: "", name: "welcome.md", text: sample }).catch(() => null);

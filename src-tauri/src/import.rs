@@ -76,18 +76,20 @@ pub(crate) fn import_doc_in(root: &Path, folder: &str, name: &str, text: &str) -
 }
 
 /// A Markdown file the app was opened with ("Open with Simplesaurus", or a
-/// double click): its id when it's in the library; otherwise copied in, as
-/// documents live in the library. `cwd` resolves a relative path.
+/// double click): its id, and whether it's outside the library. One
+/// outside is opened where it is and put on the list of other files
+/// (outside.rs). `cwd` resolves a relative path.
 pub fn launch_file(args: &[String], cwd: &Path) -> Option<(String, bool)> {
     let root = library_dir().ok()?;
-    launch_file_in(&root, args, cwd)
+    let (id, outside) = launch_file_in(&root, args, cwd)?;
+    if outside {
+        crate::outside::add(Path::new(&id)).ok()?;
+    }
+    Some((id, outside))
 }
 
 pub(crate) fn launch_file_in(root: &Path, args: &[String], cwd: &Path) -> Option<(String, bool)> {
-    let arg = args.iter().skip(1).find(|a| {
-        let p = Path::new(a.as_str());
-        p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
-    })?;
+    let arg = args.iter().skip(1).find(|a| crate::outside::is_markdown(Path::new(a.as_str())))?;
     let file = fs::canonicalize(cwd.join(arg)).ok()?;
     let lib = fs::canonicalize(root).ok()?;
     if let Ok(rel) = file.strip_prefix(&lib) {
@@ -96,13 +98,11 @@ pub(crate) fn launch_file_in(root: &Path, args: &[String], cwd: &Path) -> Option
             return Some((id, false));
         }
     }
-    let text = crate::library::read_text(&file).ok()?;
-    let name = file.file_name()?.to_string_lossy().into_owned();
-    import_doc_in(root, "", &name, &text).ok().map(|id| (id, true))
+    file.is_file().then(|| (file.to_string_lossy().into_owned(), true))
 }
 
 /// What the app was started with, for the window as it starts: the
-/// document's id, and whether it was copied into the library.
+/// document's id, and whether it is outside the library (outside.rs).
 #[tauri::command(async)]
 pub fn take_launch_file() -> Option<(String, bool)> {
     if TAKEN.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -178,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn a_launch_file_in_the_library_opens_and_one_outside_is_copied_in() {
+    fn a_launch_file_in_the_library_opens_by_its_id_and_one_outside_by_its_path() {
         let base = std::env::temp_dir().join(format!("simplesaurus-launch-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let root = base.join("lib");
@@ -187,7 +187,9 @@ mod tests {
         fs::write(base.join("Elsewhere.md"), "# From the desktop\n").unwrap();
         let args = |a: &str| vec!["simplesaurus".to_string(), a.to_string()];
         assert_eq!(launch_file_in(&root, &args("lib/notes/plan.md"), &base), Some(("notes/plan.md".into(), false)));
-        assert_eq!(launch_file_in(&root, &args("Elsewhere.md"), &base), Some(("from-the-desktop.md".into(), true)));
+        let outside = fs::canonicalize(base.join("Elsewhere.md")).unwrap().to_string_lossy().into_owned();
+        assert_eq!(launch_file_in(&root, &args("Elsewhere.md"), &base), Some((outside, true)));
+        assert!(!root.join("from-the-desktop.md").exists(), "not copied in");
         assert_eq!(launch_file_in(&root, &args("missing.md"), &base), None);
         assert_eq!(launch_file_in(&root, &["simplesaurus".to_string()], &base), None);
         fs::remove_dir_all(&base).unwrap();

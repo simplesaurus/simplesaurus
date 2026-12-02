@@ -30,9 +30,11 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | `sequence` | `A -> B: message`, `A ..> B: reply` (dashed), `A -> A: self call`. Columns follow first mention; list `participant Name` lines first to set the order. |
 | `tree` | One item per line; indent children with spaces. `--from-folder DIR` draws a real folder. |
 | `layers` | One layer per line, top to bottom; split a layer into boxes side by side with `\|`. |
-| `timeline` | `when: what`, one event per line. |
+| `timeline` | `when: what`, one event per line, top to bottom. |
+| `events` | `when: what`, one event per line, drawn left to right; keep it to about six events so it stays under 80 columns. `now: 2.4` shows where you are (past event 2, 40% of the way to event 3): solid line done, dotted to come. |
 | `bar` | `Label: value`, one bar per line; a unit after the number is shown (`Postgres: 120 ms`). |
 | `line` | `x: 1, 2, 4`, then one series per line, `Name: y1, y2, y3`. |
+| `progress` | `Label: 60%` or `Label: 3/5 tasks`, one bar per line, each out of its own total; the value is shown under its bar. |
 
 ## Making it read well
 
@@ -45,4 +47,4 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 
 This skill can be switched off, and the user may ask: "stop drawing diagrams", "turn off diagrams in chat". Then run `simplesaurus skill diagrams off` and tell them what it printed. It removes this skill for new Claude Code sessions and keeps it out, so Simplesaurus doesn't put it back. In this session, stop using it from then on. They can turn it on again with `simplesaurus skill diagrams on`, or in Simplesaurus under Settings → Claude → Diagrams in chat. `simplesaurus skill diagrams` alone says whether it's on.
 
-If `simplesaurus` isn't on the PATH, say the diagram needs the Simplesaurus command (Simplesaurus → Settings → Claude → Connect to Claude) and describe it in words instead.
+If `simplesaurus` isn't on the PATH, say the diagram needs the Simplesaurus command (Simplesaurus → Settings → Agents → Connect) and describe it in words instead.
