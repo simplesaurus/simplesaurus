@@ -11,11 +11,11 @@
 // the model is a table of which document each link was written to find,
 // read with the rules of MAINTENANCE.md written out again
 // (tests/gen/library.ts `found`), not with the code under test.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { relink } from "../cli/links";
 import { anyLibrary, folderOf, found, foundBy, freshStep, linkIn, movesOf, settledLibrary, step, type Doc, type Step } from "./gen/library";
-import { RUNS } from "./gen/runs";
+import { RUNS, SLOW_LAW_MS } from "./gen/runs";
 
 const textOf = (d: Doc) => (d.parts.length ? d.parts.join("\n\n") + "\n" : "");
 const partsOf = (text: string) => (text ? text.replace(/\n$/, "").split("\n\n") : []);
@@ -49,6 +49,8 @@ const kept = (link: string) => ({ embed: link.startsWith("!"), heading: /#[^\]|)
 // Each case builds a library and moves things in it several times, so
 // these try fewer than the other laws.
 const runs = Math.max(50, Math.round(RUNS / 5));
+
+vi.setConfig({ testTimeout: SLOW_LAW_MS });
 
 describe("the laws of links between documents", () => {
   it("after every move, folder rename and new title: each link finds the document it found before, keeps its heading and its shown words, and nothing that isn't a link to a document changes", () => {

@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- An export for a target without deep headings no longer loses a deep heading made only of stars when the export is exported again, and leaves out a deep heading with no words.
 - Links between documents keep finding the right document in two more cases: a link to a document at the top of the library that is renamed to a name a nearer document has, and a link written as a path from the library's folder when another document is moved to that same path beside the linking one. Both become relative paths.
 - In a flowchart or state diagram, the label of a box's arrow to itself is no longer drawn over the label of an arrow going back up from the same box. A timeline across with “now” part of the way between two events is always read back from its drawing.
 - An archived link to an address with brackets in it, as many Wikipedia pages have, is recognised as archived. Its address was read cut short at the bracket, so the source showed as not archived.

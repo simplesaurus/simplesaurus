@@ -189,7 +189,10 @@ const shallowHeadings = (md: string) =>
     .flatMap((l) => {
       if (l.code) return [l.text];
       const h = /^ {0,3}#{4,6}[ \t]+(.*?)[ \t#]*$/.exec(l.text);
-      if (h) return [`**${h[1]}**`];
+      // A heading with no words goes; one that is only stars has them
+      // escaped, or the bold would read as a horizontal line ("**" + "*" +
+      // "**") and be taken out by making the export ready a second time.
+      if (h) return h[1] ? [`**${/^\*+$/.test(h[1]) ? h[1].replace(/\*/g, "\\*") : h[1]}**`] : [];
       return /^ {0,3}([-*_])([ \t]*\1){2,}[ \t]*$/.test(l.text) ? [] : [l.text];
     })
     .join("\n")

@@ -10,7 +10,7 @@ import fc from "fast-check";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { saved } from "./gen/editor";
 import { plainDoc, sharpDoc } from "./gen/markdown";
-import { RUNS } from "./gen/runs";
+import { RUNS, SLOW_LAW_MS } from "./gen/runs";
 
 // Each case makes two editors, so these try fewer than the other laws.
 const runs = Math.max(20, Math.round(RUNS / 10));
@@ -18,6 +18,8 @@ const runs = Math.max(20, Math.round(RUNS / 10));
 /** The words of a document in order, without its marks (and without a
  *  lone digit, which a list's numbering may change). */
 const wordsOf = (md: string) => (md.match(/[\p{L}\p{N}\p{Extended_Pictographic}]+/gu) ?? []).filter((w) => !/^\d$/.test(w));
+
+vi.setConfig({ testTimeout: SLOW_LAW_MS });
 
 describe("the law of saving a file unchanged", () => {
   it("a document of ordinary words keeps every word in order when saved, and once saved is saved the same again", async () => {

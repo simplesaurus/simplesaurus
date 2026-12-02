@@ -24,6 +24,8 @@ const special = fc.constantFrom(
   "![On this computer](images/a.png \"title\")",
   "#### A deep heading",
   "###### The deepest ######",
+  "#### *",
+  "#### ",
   "- [ ] to do\n- [x] done\n  1. [X] inside",
   "| Name | Speed | Notes |\n| --- | --- | --- |\n| **Redis** | fast | in memory |\n| Postgres | 2\\|3 | |",
   "A claim.[^a]\n\n[^a]: Smith (2024). *Title*.",

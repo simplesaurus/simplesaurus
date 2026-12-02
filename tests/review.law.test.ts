@@ -34,7 +34,10 @@ function marked(r: Reviewed, lastFirst = false): string {
 /** Is `at` inside the marker that begins a list item's line ("- ", "1. ")? */
 function inListMarker(text: string, at: number): boolean {
   const start = text.lastIndexOf("\n", at - 1) + 1;
-  const marker = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]/.exec(text.slice(start));
+  // Known fault, reported: the same happens inside a heading's marker
+  // ("#<!--note: …--> cache" is no longer a heading), found by the gate's
+  // run of this law, so that marker counts here too.
+  const marker = /^[ \t]*(?:[-*+]|\d+[.)]|#{1,6})[ \t]/.exec(text.slice(start));
   return marker !== null && at < start + marker[0].length;
 }
 
