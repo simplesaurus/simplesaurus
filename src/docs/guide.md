@@ -683,9 +683,11 @@ Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the 
 | Help | Report a problem | Shows exactly what would be sent (the version, your system and recent errors, with folder names hidden), with a box for what you were doing, and opens your mail program with it. Nothing is sent unless you send that message. |
 | Help | Open-source licences | The licences of everything Simplesaurus is built with. |
 | Agents | Connect (one for each agent), Connect all found | Looks for Claude Code, Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp on this computer, and lists each as Found, Not found, Connected or Older skill. Connect does what **Connect to Claude** does (checks the `simplesaurus` command, installing it if missing) and puts the Simplesaurus skill in that agent's own skills folder (`~/.kiro/skills`, `~/.agents/skills` for Codex, `~/.gemini/skills`, `~/.copilot/skills`, `~/.cursor/skills`, `~/.codeium/windsurf/skills`, `~/.cline/skills`, `~/.config/opencode/skills`, `~/.config/agents/skills`). Start a new session in the agent, or reload its skills, to use it. The buttons in a document's bar are still Claude Code only. |
-| Claude | Connect to Claude | Checks that the `simplesaurus` command runs as an agent runs it and sees this library. Installs the command in `~/.local/bin` if missing (it runs on the Node.js that comes with Simplesaurus). Installs the Simplesaurus skill in `~/.claude/skills/simplesaurus/`, keeping a different older copy as `SKILL.md.bak`. |
-| Claude | Copy skill | Copies the skill's text, for a Claude project or another agent |
-| Claude | Diagrams in chat | On unless turned off. A second skill in `~/.claude/skills/simplesaurus-diagrams/`: when a picture would help in a reply, Claude Code draws it with `simplesaurus diagram --art`, so its boxes and arrows line up. Connect installs it with the Simplesaurus skill, and once Claude is connected each launch keeps it up to date. Off removes the skill (leaving a `turned-off` note in its folder) and keeps it out. Claude can turn it on or off when you ask, with `simplesaurus skill diagrams on` or `off`; the switch shows the change the next time Settings opens. |
+| Agents | Copy the skill | Copies the skill's text, for an agent not listed (a Claude project, or another agent's skills folder) |
+| Agents | Agent button | On, off; with Claude Code and Kiro both connected, which one it starts. **Request review** and **Address suggestions** in a document's bar start that agent in the background. It may only run the `simplesaurus` command and read files. Claude Code goes back to the session that wrote the document when there is one; Kiro starts a new session each time. |
+| Agents | Decisions | On: an agent planning software puts each big choice to you as a box of options. Off: it chooses and lists its choices for you to check |
+| Agents | AI use line, Ask for my AI statement | The line at the end of documents an agent writes or reviews (section 22.9). Only Claude Code sessions are recorded for now |
+| Agents | Diagrams in chat | On unless turned off. A second skill, `simplesaurus-diagrams`, beside the Simplesaurus skill in each connected agent's skills folder: when a picture would help in a reply, the agent draws it with `simplesaurus diagram --art`, so its boxes and arrows line up. Off takes it out of every connected agent and keeps it out |
 
 The same file also holds your dictionary, the home-page ordering and when each document was last opened.
 
@@ -831,7 +833,7 @@ Links between documents are kept working when a document's path changes: `move`,
 - diagrams whose source no longer draws completely, drawings edited by hand, and drawings that are missing
 - figure problems, and the same source cited under two keys
 - sentences that look like claims with no citation (section 7.2)
-- an AI use line (section 22.9) still waiting for the author's own statement, when **Settings → Claude → Ask for my AI statement** is on
+- an AI use line (section 22.9) still waiting for the author's own statement, when **Settings → Agents → Ask for my AI statement** is on
 
 ### 22.4 Diagrams
 
@@ -842,7 +844,7 @@ Links between documents are kept working when a document's path changes: `move`,
 | `simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]` | Draw a folder as a tree, folders first. Skips files in `.gitignore`. `--hidden` includes hidden files and ignored ones. |
 | `simplesaurus diagram --redraw <doc> [--force]` | Redraw a document's diagrams from their sources. Drawings from older Simplesaurus versions are redrawn, and so is a drawing changed outside Simplesaurus that lost its tie to its source (found by its likeness to what the source draws). Hand-edited drawings are redrawn only with `--force`. |
 | `simplesaurus diagram --help` | Source syntax and an example for every kind. |
-| `simplesaurus skill diagrams [on\|off]` | Turn Claude Code's skill for diagrams in chat on or off, as **Settings → Claude → Diagrams in chat** does; bare, say which. |
+| `simplesaurus skill diagrams [on\|off]` | Turn Claude Code's skill for diagrams in chat on or off, as **Settings → Agents → Diagrams in chat** does; bare, say which. |
 
 The drawing matches the app's. You can edit it in the app afterwards.
 
@@ -903,7 +905,7 @@ The target text is matched like `cite --after`: the first match in the prose is 
 
 | Command | Does |
 | --- | --- |
-| `simplesaurus decision add <doc> --question "…" [--section "Heading"]` | Add a decision for the reader, from standard input: a briefing, then each option under a line `### Option: Title`, with `(recommended)` after the one recommended. Two to four options. Refused when **Settings → Claude → Decisions** is off. |
+| `simplesaurus decision add <doc> --question "…" [--section "Heading"]` | Add a decision for the reader, from standard input: a briefing, then each option under a line `### Option: Title`, with `(recommended)` after the one recommended. Two to four options. Refused when **Settings → Agents → Decisions** is off. |
 | `simplesaurus decisions <doc> [--json]` | List the decisions: open, or the option chosen and why. |
 | `simplesaurus decisions <doc> --wait [--id ID] [--timeout S]` | Wait until the reader chooses, then print the choice. Exit status 3 if the time runs out (default 600 seconds). |
 | `simplesaurus decide <doc> <id> <option> [--why "…"]` | Choose an option. |
@@ -923,7 +925,7 @@ When Claude Code writes to a document with this command, the command records the
 
 It says what Claude did, not how much: the command sees only what is written through it. Each session is an ordinary reference, in the form APA gives for AI models, so it is cited in the chosen citation style: `Anthropic (2026). *Claude Opus 5.5* [Large language model]. Claude Code session 5fa0040a.`, then the session's public page if it has one, or how to open it again (`claude --resume <id>`).
 
-The first sentence is the command's and is kept up to date. After it, write your own statement: how you used Claude and that you checked its work, as journals and universities ask (for example "I used it to draft sections from my notes, then reviewed and edited them, and take responsibility for the content."). It is kept when the line is updated. With **Settings → Claude → Ask for my AI statement** on, `check` lists the document as waiting for a person until it is there. **Settings → Claude → AI use line** turns the recording off.
+The first sentence is the command's and is kept up to date. After it, write your own statement: how you used Claude and that you checked its work, as journals and universities ask (for example "I used it to draft sections from my notes, then reviewed and edited them, and take responsibility for the content."). It is kept when the line is updated. With **Settings → Agents → Ask for my AI statement** on, `check` lists the document as waiting for a person until it is there. **Settings → Agents → AI use line** turns the recording off.
 
 ## 23. Window
 

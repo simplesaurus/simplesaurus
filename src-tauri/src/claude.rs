@@ -303,11 +303,6 @@ pub fn set_diagram_skill(on: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command(async)]
-pub fn connect_claude(library: String) -> Result<Connection, String> {
-    connect_at(&home()?.join(".claude/skills"), library)
-}
-
 /// Connect an agent whose skills live in `skills` (~/.claude/skills for
 /// Claude Code; agent_targets.rs has the others): the command, as an agent
 /// runs it, then the skill, then the diagram skill unless it's turned off.
@@ -464,7 +459,7 @@ mod live {
     #[ignore]
     fn live_connect() {
         let lib = dirs::home_dir().unwrap().join("Simplesaurus").display().to_string();
-        let r = super::connect_claude(lib).unwrap();
+        let r = super::connect_at(&super::home().unwrap().join(".claude/skills"), lib).unwrap();
         println!("command={} same_library={} skill={} path={} detail={}", r.command, r.same_library, r.skill, r.skill_path, r.detail);
     }
 }

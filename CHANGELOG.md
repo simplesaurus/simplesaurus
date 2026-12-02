@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- The Claude button in a document's bar is now the agent button: it can start Kiro as well as Claude Code to review a document or deal with its notes and suggestions (choose which in **Settings → Agents** when you have both). Kiro runs as a Simplesaurus agent that may only use the simplesaurus command and read files. The Claude section of Settings is folded into **Agents**, and its settings apply to every agent.
+- Settings → Agents no longer lists OpenCode or GitHub Copilot as found when only another tool's files are in their folders: OpenCode is found by its data folder or its command, Copilot by its command or its VS Code extension.
 - **Settings → Agents** connects more than Claude Code: Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp get the Simplesaurus skill in their own skills folder, so they can write documents here with the `simplesaurus` command. Simplesaurus finds the ones on your computer (the welcome offers to connect them), and **Diagrams in chat** and `simplesaurus skill diagrams` cover every agent you've connected. The Request review and Address suggestions buttons still use Claude Code only.
 - On Linux, when the computer runs out of memory and the window goes blank (nothing to see, and no way to close it), Simplesaurus loads the window again. If it can't, the window gets the system's title bar so it can be closed.
 - Claude can cite PDFs: `simplesaurus source add` reads a PDF on this computer or at a web address, page by page (it said PDFs couldn't be read, and took a PDF file for code). A PDF of scanned pages has no text to read, and it says so.

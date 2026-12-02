@@ -1,8 +1,9 @@
-// The Claude button in a document's bar (shown when Claude Code and the
-// Simplesaurus skill are on this computer): "Request review" starts an
-// agent that leaves notes and suggested edits; "Address suggestions" starts
-// one that deals with them, going back to the session that wrote the
-// document when there is one (agents.rs). While an agent works the button
+// The agent button in a document's bar (shown when an agent it can start,
+// Claude Code or Kiro, is on this computer with the Simplesaurus skill; it
+// uses the one chosen in Settings → Agents): "Request review" starts an agent
+// that leaves notes and suggested edits; "Address suggestions" starts one
+// that deals with them, going back to the Claude Code session that wrote the
+// document when there is one (agents.rs, kiro_agent.rs). While an agent works the button
 // says so, with Stop; what it writes appears in the document as any
 // agent's edits do (agent-edits.ts).
 
@@ -10,14 +11,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { addressPrompt, authorSession, reviewPrompt, type DocRef } from "./ai-prompts";
 import { errorText, showMenu, toast, toolButton } from "./ui";
 
-/** How start_claude_agent's error begins when Claude Code won't work in the folder. */
+/** How start_agent's error begins when Claude Code won't work in the folder. */
 const UNTRUSTED = "Claude Code hasn't been allowed to work in";
 import { stripReview } from "./review/format";
 import { settings } from "./settings";
 
 
 type Task = "review" | "address";
+/** The agents the button can start, and what it calls them. */
+const NAMES: Record<string, string> = { claude: "Claude", kiro: "Kiro" };
+export const agentName = (id: string) => NAMES[id] ?? id;
+
 interface Running {
+  agent: string;
   id: string;
   task: Task;
   /** The doc it works on (an agent outlives the screen that started it). */
@@ -26,13 +32,16 @@ interface Running {
 
 /** Agents started from this window, by document id. */
 const running = new Map<string, Running>();
-let ready: Promise<boolean> | null = null;
-const agentsReady = () => (ready ??= invoke<boolean>("claude_agents_ready").catch(() => false));
+let ready: Promise<string[]> | null = null;
+/** The agents on this computer the button can start (agents.rs). */
+export const runnableAgents = () => (ready ??= invoke<string[]>("runnable_agents").catch(() => [] as string[]));
+/** The one the button uses: the one chosen in Settings if it's here, else the first. */
+const chosen = (list: string[]) => (list.includes(settings.docAgent) ? settings.docAgent : (list[0] ?? null));
 
-const WORKING = { review: "Claude is reviewing", address: "Claude is addressing suggestions" };
+const WORKING = { review: (n: string) => `${n} is reviewing`, address: (n: string) => `${n} is addressing suggestions` };
 const DONE = {
-  review: "Claude has finished reviewing: its notes and suggested edits are in the margin.",
-  address: "Claude has finished addressing the notes and suggestions.",
+  review: (n: string) => `${n} has finished reviewing: its notes and suggested edits are in the margin.`,
+  address: (n: string) => `${n} has finished addressing the notes and suggestions.`,
 };
 
 /** Notes and suggested edits in a file, for the menu. */
@@ -50,30 +59,34 @@ export interface AiButtonContext {
   flush: () => Promise<void>;
 }
 
-/** The button, hidden until Claude is found to be set up. */
-export function claudeButton(c: AiButtonContext): HTMLButtonElement {
-  const b = toolButton("", "Claude", "Ask Claude to review this document or to deal with its notes and suggestions", () => open()) as HTMLButtonElement;
+/** The button, hidden until an agent it can start is found. */
+export function agentButton(c: AiButtonContext): HTMLButtonElement {
+  const b = toolButton("", "Agent", "Ask an agent to review this document or to deal with its notes and suggestions", () => open()) as HTMLButtonElement;
   b.classList.add("claude-button");
   b.hidden = true;
-  // Shown when Claude is set up and the button is on (Settings → Claude).
-  let found = false;
+  // Shown when an agent is set up and the button is on (Settings → Agents).
+  let found: string[] = [];
+  let agent: string | null = null;
   const place = () => {
-    b.hidden = !found || !settings.claudeButton;
-    if (!b.isConnected && found) window.removeEventListener("simplesaurus:claude-button", place);
+    if (!b.isConnected && found.length) return window.removeEventListener("simplesaurus:claude-button", place);
+    agent = chosen(found);
+    b.hidden = !agent || !settings.claudeButton;
+    show();
   };
   window.addEventListener("simplesaurus:claude-button", place);
-  void agentsReady().then((ok) => {
-    found = ok;
+  void runnableAgents().then((list) => {
+    found = list;
     place();
-    if (ok) watch();
+    if (list.length) watch();
   });
 
   const label = (text: string) => (b.querySelector("span")!.textContent = text);
   const show = () => {
     const r = current();
+    const name = agentName(r?.agent ?? agent ?? "");
     b.classList.toggle("working", !!r);
-    label(r ? `${WORKING[r.task]}…` : "Claude");
-    b.title = r ? `${WORKING[r.task]}. Its changes appear as it makes them; open the menu to stop it.` : "Ask Claude to review this document or to deal with its notes and suggestions";
+    label(r ? `${WORKING[r.task](name)}…` : name);
+    b.title = r ? `${WORKING[r.task](name)}. Its changes appear as it makes them; open the menu to stop it.` : `Ask ${name} to review this document or to deal with its notes and suggestions`;
   };
   const current = () => {
     const id = c.docId();
@@ -89,11 +102,11 @@ export function claudeButton(c: AiButtonContext): HTMLButtonElement {
     timer = window.setTimeout(async () => {
       if (!b.isConnected) return;
       for (const r of [...running.values()]) {
-        const s = await invoke<{ state: string } | null>("claude_agent_state", { id: r.id }).catch(() => null);
+        const s = await invoke<{ state: string } | null>("agent_state", { agent: r.agent, id: r.id }).catch(() => null);
         if (!s || s.state === "done") {
           running.delete(r.doc);
-          toast(DONE[r.task]);
-        } else if (s.state === "blocked") b.title = `Claude is waiting for an answer. Open it in a terminal with: claude attach ${r.id}`;
+          toast(DONE[r.task](agentName(r.agent)));
+        } else if (s.state === "blocked" && r.agent === "claude") b.title = `Claude is waiting for an answer. Open it in a terminal with: claude attach ${r.id}`;
       }
       watch();
     }, 4000);
@@ -101,14 +114,18 @@ export function claudeButton(c: AiButtonContext): HTMLButtonElement {
 
   const start = async (task: Task) => {
     const docId = c.docId();
-    if (!docId) return;
+    const who = agent;
+    if (!docId || !who) return;
+    const name = agentName(who);
     await c.flush();
     const d: DocRef = { id: c.docId() ?? docId, title: c.title() };
     const md = c.text();
-    const author = task === "address" ? authorSession(md) : null;
+    // Only Claude Code sessions are recorded in a document (the AI use line).
+    const author = task === "address" && who === "claude" ? authorSession(md) : null;
     const library = await c.library();
     const begin = (resume: string | null) =>
-      invoke<{ id: string; copy: boolean; resumed: boolean }>("start_claude_agent", {
+      invoke<{ id: string; copy: boolean; resumed: boolean }>("start_agent", {
+        agent: who,
         library,
         name: `${task === "review" ? "Review" : "Address suggestions"}: ${d.title}`.slice(0, 80),
         prompt: task === "review" ? reviewPrompt(d) : addressPrompt(d, !!resume),
@@ -124,17 +141,17 @@ export function claudeButton(c: AiButtonContext): HTMLButtonElement {
         untrusted = true;
         return begin(null);
       });
-      running.set(d.id, { id: started.id, task, doc: d.id });
+      running.set(d.id, { agent: who, id: started.id, task, doc: d.id });
       toast(
         task === "review"
-          ? "Claude is reviewing this document. Its notes and suggested edits will appear in the margin."
+          ? `${name} is reviewing this document. Its notes and suggested edits will appear in the margin.`
           : started.resumed
             ? started.copy
               ? "The session that wrote this document is busy, so a copy of it is dealing with the notes and suggestions."
               : "The session that wrote this document is dealing with the notes and suggestions."
             : untrusted
               ? "The session that wrote this document was started in a folder Claude Code hasn't been allowed to work in, so a new session is dealing with the notes and suggestions."
-              : "Claude is dealing with the notes and suggestions.",
+              : `${name} is dealing with the notes and suggestions.`,
       );
     } catch (e) {
       toast(errorText(e));
@@ -147,12 +164,12 @@ export function claudeButton(c: AiButtonContext): HTMLButtonElement {
     if (r) {
       showMenu(b, [
         {
-          label: "Stop Claude",
+          label: `Stop ${agentName(r.agent)}`,
           run: () =>
-            void invoke("stop_claude_agent", { id: r.id })
+            void invoke("stop_agent", { agent: r.agent, id: r.id })
               .then(() => {
                 running.delete(r.doc);
-                toast("Stopped. What Claude changed so far stays; undo it in History if you need to.");
+                toast(`Stopped. What ${agentName(r.agent)} changed so far stays; undo it in History if you need to.`);
                 watch();
               })
               .catch((e) => toast(errorText(e))),
@@ -161,11 +178,12 @@ export function claudeButton(c: AiButtonContext): HTMLButtonElement {
       return;
     }
     const pending = hasReview(c.text());
+    const name = agentName(agent ?? "");
     showMenu(b, [
-      { label: "Request review", hint: "Claude leaves notes and suggested edits", run: () => void start("review") },
+      { label: "Request review", hint: `${name} leaves notes and suggested edits`, run: () => void start("review") },
       {
         label: "Address suggestions",
-        hint: authorSession(c.text()) ? "Goes back to the Claude session that wrote it" : "Claude deals with each note and suggestion",
+        hint: agent === "claude" && authorSession(c.text()) ? "Goes back to the Claude session that wrote it" : `${name} deals with each note and suggestion`,
         disabled: pending ? false : "There are no notes or suggested edits to address",
         run: () => void start("address"),
       },

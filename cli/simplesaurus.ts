@@ -131,7 +131,7 @@ DIAGRAMS (box-drawing art, editable in the app)
                                          --force also redraws hand-edited ones
   simplesaurus skill diagrams [on|off]
       Claude Code's skill for diagrams in chat replies (Simplesaurus →
-      Settings → Claude → Diagrams in chat): on unless turned off. Bare, says
+      Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
       which; on or off when the user asks. Off removes the skill and keeps it
       out; sessions already running keep it until they end.
   simplesaurus diagram --help               Source syntax for every kind
@@ -470,7 +470,7 @@ function noteAgentWrite(id: string) {
 }
 
 /** The Claude Code session running this command, when its writes are to
- *  be recorded for the AI use line (Settings → Claude → AI use line). */
+ *  be recorded for the AI use line (Settings → Agents → AI use line). */
 function aiSession(): string | null {
   const id = process.env.CLAUDE_CODE_SESSION_ID;
   return id && /^[0-9a-f-]{8,}$/.test(id) && readConfig().claudeAiUse !== false ? id : null;
@@ -1685,7 +1685,7 @@ async function main() {
       const doc = resolveDoc(ref, true);
       if (what === "add") {
         if (readConfig().claudeDecisions === false)
-          fail("decisions are turned off in Simplesaurus (Settings → Claude → Decisions): make this choice yourself, and list it with why under “What I've assumed” for the user to check");
+          fail("decisions are turned off in Simplesaurus (Settings → Agents → Decisions): make this choice yourself, and list it with why under “What I've assumed” for the user to check");
         const question = flag("question") ?? fail('decision add needs --question "…"');
         const text = input();
         const { briefing, options } = parseOptionsText(text);

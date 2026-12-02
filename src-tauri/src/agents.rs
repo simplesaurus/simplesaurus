@@ -1,5 +1,5 @@
-// Claude agents started from the app: "Request review" and "Address
-// suggestions" (src/ai-actions.ts writes what they are asked). Each runs as
+// Agents started from the app's agent button: "Request review" and "Address
+// suggestions". Claude Code's are here; Kiro's are in kiro_agent.rs. Claude's (src/ai-actions.ts writes what they are asked). Each runs as
 // a Claude Code background session (`claude --bg`), so it appears in
 // `claude agents` and can be opened with `claude attach`. It may only run
 // the simplesaurus command and read files: anything else is refused
@@ -40,9 +40,55 @@ pub struct AgentState {
     pub state: String,
 }
 
-/// Claude Code and the Simplesaurus skill are both there.
+/// The agents the button can start: those on this computer with the
+/// Simplesaurus skill installed, Claude Code first.
 #[tauri::command(async)]
-pub fn claude_agents_ready() -> bool {
+pub fn runnable_agents() -> Vec<String> {
+    let mut out = Vec::new();
+    if claude_ready() {
+        out.push("claude".to_string());
+    }
+    if crate::kiro_agent::ready() {
+        out.push("kiro".to_string());
+    }
+    out
+}
+
+/// Start an agent on a document: Claude Code (going back to `resume`, its
+/// session, when it can) or Kiro (always a new session).
+#[tauri::command(async)]
+pub fn start_agent(agent: String, library: String, name: String, prompt: String, resume: Option<String>) -> Result<Started, String> {
+    match agent.as_str() {
+        "claude" => start_claude_agent(library, name, prompt, resume),
+        "kiro" => crate::kiro_agent::start(&library, &prompt, login_path()),
+        _ => Err(format!("Simplesaurus can't start {agent} from a document yet")),
+    }
+}
+
+/// Where an agent the app started is up to; None once it's gone.
+#[tauri::command(async)]
+pub fn agent_state(agent: String, id: String) -> Option<AgentState> {
+    match agent.as_str() {
+        "claude" => claude_agent_state(id),
+        "kiro" => crate::kiro_agent::state(&id),
+        _ => None,
+    }
+}
+
+#[tauri::command(async)]
+pub fn stop_agent(agent: String, id: String) -> Result<(), String> {
+    if !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("not an agent id".into());
+    }
+    match agent.as_str() {
+        "claude" => stop_claude_agent(id),
+        "kiro" => crate::kiro_agent::stop(&id),
+        _ => Err(format!("unknown agent “{agent}”")),
+    }
+}
+
+/// Claude Code and the Simplesaurus skill are both there.
+fn claude_ready() -> bool {
     claude_program().is_ok() && home().is_ok_and(|h| h.join(".claude/skills/simplesaurus/SKILL.md").is_file())
 }
 
@@ -50,7 +96,7 @@ pub fn claude_agents_ready() -> bool {
 /// simplesaurus command (the app may have been started with less).
 /// Found once: each takes a login shell, and the app asks after a running
 /// agent every few seconds.
-fn login_path() -> Option<String> {
+pub(crate) fn login_path() -> Option<String> {
     static PATH: OnceLock<Option<String>> = OnceLock::new();
     // Interactive first: a login shell alone may lack ~/.zshrc's additions (claude.rs `shell`).
     PATH.get_or_init(|| {
@@ -117,10 +163,9 @@ fn started_id(out: &str) -> Option<String> {
     (id.len() >= 8).then_some(id)
 }
 
-/// Start an agent on a document. `resume`: the session to go back to,
+/// Start Claude Code on a document. `resume`: the session to go back to,
 /// if it can be found on this computer; else a new session in the library.
-#[tauri::command(async)]
-pub fn start_claude_agent(library: String, name: String, prompt: String, resume: Option<String>) -> Result<Started, String> {
+fn start_claude_agent(library: String, name: String, prompt: String, resume: Option<String>) -> Result<Started, String> {
     let lib = PathBuf::from(&library);
     let projects = home()?.join(".claude/projects");
     let back = resume.filter(|s| s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')).and_then(|s| session_folder(&projects, &s).map(|dir| (s, dir)));
@@ -162,20 +207,14 @@ pub fn start_claude_agent(library: String, name: String, prompt: String, resume:
     Ok(Started { id, copy: text.contains("started a copy"), resumed: back.is_some() })
 }
 
-/// Where an agent the app started is up to; None once it's gone.
-#[tauri::command(async)]
-pub fn claude_agent_state(id: String) -> Option<AgentState> {
+fn claude_agent_state(id: String) -> Option<AgentState> {
     sessions()
         .into_iter()
         .find(|s| s.get("id").and_then(Value::as_str) == Some(id.as_str()))
         .map(|s| AgentState { state: s.get("state").and_then(Value::as_str).unwrap_or("working").to_string() })
 }
 
-#[tauri::command(async)]
-pub fn stop_claude_agent(id: String) -> Result<(), String> {
-    if !id.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err("not an agent id".into());
-    }
+fn stop_claude_agent(id: String) -> Result<(), String> {
     let out = claude(&["stop", &id], None)?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }

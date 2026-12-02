@@ -12,8 +12,8 @@
 //! Connecting is what "Connect to Claude" always did (claude.rs `connect_at`):
 //! check the `simplesaurus` command runs as an agent would run it, install it
 //! if it's missing, install the skill, install the diagram skill unless it's
-//! turned off. Starting agents from the app's buttons ("Request review") is
-//! still Claude Code only (agents.rs).
+//! turned off. The agent button ("Request review") can start Claude Code
+//! (agents.rs) and Kiro (kiro_agent.rs).
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -156,7 +156,13 @@ pub fn list_agents() -> Result<Vec<AgentStatus>, String> {
 #[tauri::command(async)]
 pub fn connect_agent(id: String, library: String) -> Result<Connection, String> {
     let t = targets().iter().find(|t| t.id == id).ok_or_else(|| format!("unknown agent “{id}”"))?;
-    connect_at(&skills_dir(&home()?, t), library)
+    let home = home()?;
+    let done = connect_at(&skills_dir(&home, t), library)?;
+    // Kiro's agent button runs as a custom agent that may only use the command.
+    if t.id == "kiro" && done.command != "missing" {
+        crate::kiro_agent::install_agent(&home)?;
+    }
+    Ok(done)
 }
 
 /// The skills folders of agents that have the Simplesaurus skill installed.
