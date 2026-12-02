@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Archive all sources, in the citations list: saves a public copy of every web source on the Internet Archive after you confirm the list once. Sources that don't look public are left out and named. Archived sources show the date of their copy.
+- The citations list and version history can be made wider or narrower by dragging their left edge, as an open source can. The width is remembered.
 - A folder tab's ⋯ opens its menu (rename, delete). Pressing it chose the tab again instead, so nothing happened.
 - Codebase guides: ask Claude for a report or guide to a codebase and it writes one that teaches the code's architecture to someone who has never seen it, and maps where every piece is written, with each claim linked to the exact lines. A new Codebase guide template starts one, and Check lists what a guide still lacks: codemap rows with no code, names a diagram uses before they are explained, and questions with no answer.
 - The simplesaurus command keeps the whole value of a flag written `--quote=…` when the value itself contains “=”, as code usually does (it was cut off at the first one).

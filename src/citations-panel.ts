@@ -17,8 +17,18 @@ import { isChecking, setChecking } from "./claims-check";
 /** "Check all sources for AI": one source after another, in the background, so the
  *  list can be closed and opened again while it runs. */
 const run = { active: false, stop: false, done: 0, total: 0, current: "" as string, failed: new Map<string, string>() };
-import { archivedCopy } from "./archive-store";
+import { archivedCopy, archiveDate, setArchive } from "./archive-store";
+import { archivable, checkAll as checkPublic, confirmArchiveAll } from "./archive-all";
+import { invoke } from "@tauri-apps/api/core";
 import { confirm, el, scrolling } from "./ui";
+
+/** "Archive all sources": checked, confirmed, then one after another in
+ *  the background like the AI check (archive-all.ts). */
+const arch = { active: false, stop: false, done: 0, total: 0, current: "", note: "", failed: new Map<string, string>() };
+/** A source's address is an archived copy, or has one. */
+const copyOf = (view: EditorView, url: string) => (url.includes("web.archive.org/web/") ? url : archivedCopy(view.state.doc, url));
+/** Remembered width, as the source panel's is. */
+const WIDTH_KEY = "simplesaurus.citations.width";
 import { settings } from "./settings";
 
 
@@ -48,7 +58,7 @@ const VERDICT = { human: "Reads human", some: "Some AI-like text", much: "Reads 
 /** Open the list. `newCitation()` opens the citation window. */
 export function openCitations(view: EditorView, newCitation: () => void) {
   const p = el("aside", "source-panel citations-panel");
-  if (!openPanel("right", p, { onClose: () => watchers.delete(draw) })) return;
+  if (!openPanel("right", p, { onClose: () => watchers.delete(draw), width: { key: WIDTH_KEY, min: 300 } })) return;
 
   const head = el("header", "source-head");
   const titles = el("div", "source-titles");
@@ -89,7 +99,52 @@ export function openCitations(view: EditorView, newCitation: () => void) {
   aiShown();
   const onSettings = () => (p.isConnected ? aiShown() : window.removeEventListener("simplesaurus:settings", onSettings));
   window.addEventListener("simplesaurus:settings", onSettings);
-  checkBar.append(checkAll, claims, checkNote);
+  // A public copy of every source on the Internet Archive (archive-all.ts).
+  const archiveAll = el("button", "secondary", "Archive all sources");
+  archiveAll.title = "Save a public copy of every web source on the Internet Archive, so each link keeps working if its page changes or goes. You see the list before anything is sent.";
+  archiveAll.hidden = !view.editable;
+  const archNote = el("span", "citations-check-note");
+  archiveAll.addEventListener("click", async () => {
+    if (arch.active) {
+      arch.stop = true;
+      return;
+    }
+    const sources = [...analyze(view.state.doc).defs.values()].map((d) => entryUrl(d.node));
+    const todo = archivable(sources, (u) => archivedCopy(view.state.doc, u));
+    if (!todo.length) {
+      arch.note = sources.some((u) => u && /^https?:/.test(u)) ? "Every web source has an archived copy." : "No web sources to archive.";
+      return draw();
+    }
+    Object.assign(arch, { active: true, stop: false, done: 0, total: todo.length, current: "", note: `Checking ${todo.length === 1 ? "the link" : `${todo.length} links`}…` });
+    arch.failed.clear();
+    draw();
+    const checked = await checkPublic(todo, (done) => ((arch.note = `Checking link ${Math.min(done + 1, todo.length)} of ${todo.length}…`), draw()), () => arch.stop);
+    const go = !arch.stop && (await confirmArchiveAll(checked));
+    if (!go) {
+      Object.assign(arch, { active: false, total: 0, note: "" });
+      return draw();
+    }
+    Object.assign(arch, { done: 0, total: checked.ok.length });
+    for (const url of checked.ok) {
+      if (arch.stop || view.isDestroyed) break;
+      arch.current = url;
+      arch.note = `Archiving ${arch.done + 1} of ${arch.total}…`;
+      draw();
+      try {
+        const res = await invoke<{ url: string }>("archive_url", { url, consent: false });
+        if (!view.isDestroyed) setArchive(view, url, res.url);
+      } catch (e) {
+        arch.failed.set(url, String(e).replace(/^Error:\s*/, ""));
+      }
+      arch.done++;
+    }
+    const saved = arch.done - arch.failed.size;
+    const left = checked.left.length + (arch.total - arch.done);
+    arch.note = `Archived ${saved} of ${arch.total}${arch.failed.size ? `; ${arch.failed.size} couldn't be` : ""}${left ? `; ${left} left out` : ""}.`;
+    Object.assign(arch, { active: false, current: "" });
+    draw();
+  });
+  checkBar.append(checkAll, claims, archiveAll, checkNote, archNote);
   checkAll.addEventListener("click", async () => {
     if (run.active) {
       run.stop = true;
@@ -143,6 +198,8 @@ export function openCitations(view: EditorView, newCitation: () => void) {
     // The check's progress.
     checkAll.textContent = run.active ? "Stop checking" : "Check all sources for AI";
     checkNote.textContent = run.active ? `Checking ${run.done + 1} of ${run.total}…` : run.total ? `Checked ${run.done - run.failed.size} of ${run.total}${run.failed.size ? `; ${run.failed.size} couldn't be` : ""}.` : "";
+    archiveAll.textContent = arch.active ? "Stop archiving" : "Archive all sources";
+    archNote.textContent = arch.note;
     sub.textContent = `${sources.length} ${sources.length === 1 ? "source" : "sources"}${figs.length ? ` · ${figs.length} ${figs.length === 1 ? "figure" : "figures"}` : ""}`;
     list.replaceChildren();
 
@@ -170,6 +227,18 @@ export function openCitations(view: EditorView, newCitation: () => void) {
       if (ev) {
         const chip = el("span", `citation-ai ${ev.verdict}`, VERDICT[ev.verdict]);
         chip.title = `AI-writing check: score ${ev.score.toFixed(2)} (below 0 is typical of human writing), ${ev.words} words, ${ev.model}. A warning sign, not proof.`;
+        meta.append(chip);
+      }
+      // Its archived copy, or how archiving it is going.
+      const copy = url ? copyOf(view, url) : null;
+      if (copy) {
+        const chip = el("span", "citation-ai archived", archiveDate(copy) ? `Archived ${archiveDate(copy)}` : "Archived");
+        chip.title = `A public copy is kept on the Internet Archive: ${copy}`;
+        meta.append(chip);
+      } else if (url && arch.current === url) meta.append(el("span", "citation-ai checking", "Archiving…"));
+      else if (url && arch.failed.has(url)) {
+        const chip = el("span", "citation-ai failed", "Couldn't archive");
+        chip.title = arch.failed.get(url)!;
         meta.append(chip);
       }
       main.append(text, meta);
