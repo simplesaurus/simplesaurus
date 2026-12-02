@@ -10,5 +10,10 @@ while read -r _local_ref local_sha _remote_ref _remote_sha; do
 done
 [ "$pushes" = 1 ] || exit 0
 cd "$(git rev-parse --show-toplevel)" || exit 1
+# Git runs a hook with GIT_DIR and its like set to this repository. Left
+# set, the tests' own git commands (made in temporary folders) would act on
+# this repository instead: one run wrote a test's name and email into its
+# config.
+unset $(git rev-parse --local-env-vars)
 [ -d node_modules ] || { echo "pre-push: no node_modules here, so the gate can't run: npm install, or git push --no-verify"; exit 1; }
 exec node scripts/gate.mjs </dev/null
