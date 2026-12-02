@@ -639,6 +639,21 @@ A document or a folder can be left out of sync, so it is never sent to the remot
 - **A sync never changes a kept file.** If another computer sends a file with the same path, this computer's file stays as it is.
 - **What it doesn't cover.** Claude reads a document you ask it to work on, and a document you share is sent to the people you share it with. The organisation's shared folder can't be kept: it exists to be shared.
 
+### 16.4 Syncing a folder with a different location
+
+A folder can sync with a git location of its own: a work folder with the company's repository, the rest of the library with your own.
+
+- **Sync location…**, in a folder tab's ⋯ menu, gives the folder an address. **Settings → History & sync** lists every location, with **Sync now** and how its last sync went, and **Add a folder…**.
+- **It syncs there and nowhere else.** The folder and everything in it leave the library's own location at the next sync, and go to the folder's. Earlier versions on the library's location still hold them.
+- **What shows it.** The folder's tab has a cloud, and so have the tabs of folders inside it. Its tooltip gives the address.
+- **On another computer**, use **Add a folder…** with the same address and a folder name that isn't in the library yet: the folder is brought in from its location. The name can differ between computers.
+- **One folder, one location.** A folder inside one that has a location syncs with that one. The organisation's folder syncs with its server.
+- **Versions.** The folder has a history of its own from then on (in `.simplesaurus/places`). Versions from before no longer show in the version list.
+- **It travels with the folder.** The folder holds a hidden file named `.sync-here`. A rename or a move, in Simplesaurus or the file manager, keeps the location.
+- **Disable Cloud Sync** works inside it as anywhere else: what it covers stays on this computer.
+- **Remove location** makes the folder sync with the rest of the library again.
+- **A computer that hasn't been told** still sends the folder to the library's location. Give the folder its location on every computer that has it.
+
 ## 17. Working with your organisation
 
 A **Simplesaurus Server** holds organisations. Each organisation has one **shared folder**. Every member has it in their library, and Simplesaurus keeps it in sync. Documents outside it stay yours.

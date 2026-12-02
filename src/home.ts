@@ -1,6 +1,7 @@
 // The home page: start a document (blank or from a template), folders, and
 // every document, with search and the trash.
 
+import { syncLocations, locationOf, shortAddress, openLocationDialog, type SyncLocation } from "./sync-locations";
 import { invoke } from "@tauri-apps/api/core";
 import { h, iconButton, toast, showMenu, confirm, whenPointerRests, scrolling } from "./ui";
 import { ICON } from "./icons";
@@ -226,6 +227,8 @@ function guideCard(): HTMLElement {
 let homeFolders: string[] = [];
 /** The folders kept on this computer (left out of sync), each ending in "/". */
 let keptFolders: string[] = [];
+/** Where the library syncs: its own location, and each folder's (sync-locations.ts). */
+let places: SyncLocation[] = [];
 /** The kept folder a path is in, if any ("Work/" for "Work/2026"). */
 const keptIn = (path: string) => keptFolders.find((f) => `${path}/`.startsWith(f) || path.startsWith(f));
 
@@ -432,7 +435,7 @@ let homeDocs: DocSummary[] = [];
  *  window's). */
 export async function renderHome(app: HTMLElement, listed?: () => void) {
   // All four asked for at once: none waits for another.
-  const [docs, templates, folders, trash, kept, others] = await Promise.all([
+  const [docs, templates, folders, trash, kept, others, synced] = await Promise.all([
     invoke<DocSummary[]>("list_docs", { templates: false }),
     invoke<DocSummary[]>("list_docs", { templates: true }),
     invoke<string[]>("list_folders").catch(() => [] as string[]),
@@ -440,8 +443,10 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     invoke<string[]>("kept_folders").catch(() => [] as string[]),
     // Files outside the library opened with Simplesaurus (outside.rs).
     invoke<DocSummary[]>("list_other_docs").catch(() => [] as DocSummary[]),
+    syncLocations(),
   ]);
   keptFolders = kept ?? [];
+  places = synced;
   listed?.();
   homeDocs = docs;
   const inTrash = trash.length;
@@ -487,6 +492,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
         current: folder,
         shared: settings.org ? { folder: settings.org.folder, organisation: settings.org.organisation } : undefined,
         kept: (f) => !!keptIn(f),
+        place: (f) => ((at) => (at ? shortAddress(at.url) || "its own location (no address yet)" : undefined))(locationOf(places, f)),
         counts: (f) => (f === OTHER ? others.length : docs.filter((d) => inFolder(d.id, f)).length),
         choose: (f) => {
           setCurrentFolder(f);
@@ -507,6 +513,15 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
             keptIn(f)
               ? { label: UNKEEP, disabled: keptIn(f) !== `${f}/` ? `Cloud sync is disabled for the folder “${keptIn(f)!.slice(0, -1)}” it is in` : false, run: () => void keepHere(f, true, false) }
               : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(f, true, true) },
+            // Its own git location, or the library's.
+            ((at) => ({
+              label: "Sync location…",
+              hint: at ? shortAddress(at.url) || "No address yet" : "The library's",
+              disabled: at && at.folder !== f ? `It syncs with the location of the folder “${at.folder}” it is in` : false,
+              run: async () => {
+                if (await openLocationDialog(f, at?.url ?? "")) void nav.home();
+              },
+            }))(locationOf(places, f)),
             "sep",
             { label: "Delete folder…", danger: true, run: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length) },
           ]),

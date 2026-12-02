@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- A folder can sync with a git location of its own: **Sync location…** in the folder tab's ⋯ menu, or **Add a folder…** in Settings → History & sync, which now lists every location with its own **Sync now** and status. The folder syncs there and nowhere else, keeps its location when renamed or moved, and its tab shows a cloud.
 - **Keep on this computer** is now called **Disable Cloud Sync**, and **Sync again** is **Enable Cloud Sync**: the old name didn't say what it turned off. Messages, tooltips and version names say the same.
 - What is kept on this computer is marked wherever you see it: a cloud with a line through it on a kept folder's tab (and the folders inside it), and **Not synced** on a kept document's card and beside its title while it is open.
 - **Settings → Agents** connects more than Claude Code: Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp get the Simplesaurus skill in their own skills folder, so they can write documents here with the `simplesaurus` command. Simplesaurus finds the ones on your computer (the welcome offers to connect them), and **Diagrams in chat** and `simplesaurus skill diagrams` cover every agent you've connected. The Request review and Address suggestions buttons still use Claude Code only.

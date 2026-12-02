@@ -2364,6 +2364,23 @@ body.has-overlay .trash-bin { display: none; }
 .doc-kept-mark[hidden] { display: none; }
 /* A narrow window: the mark alone (its tooltip says what it is). */
 @media (max-width: 1150px) { .doc-kept-mark { padding: 2px 5px; } .doc-kept-mark span { display: none; } }
+/* A folder that syncs with a git location of its own: a cloud. */
+.folder-tab-place { display: inline-block; flex: none; width: 15px; height: 15px; margin-right: 5px; vertical-align: -2px; background: var(--muted); -webkit-mask: var(--sync-icon) center / contain no-repeat; mask: var(--sync-icon) center / contain no-repeat; }
+:root { --sync-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 18.5a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.6 1.4 3.8 3.8 0 0 1-.2 7.5z'/%3E%3C/svg%3E"); }
+/* Settings: the library's sync location, and each folder's own. */
+.sync-places { display: grid; gap: 14px; width: min(420px, 100%); }
+.sync-place { display: grid; gap: 5px; }
+.sync-place + .sync-place { padding-top: 12px; border-top: 1px solid var(--border); }
+.sync-place-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.sync-place-name { font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-place-what { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sync-place-add { justify-self: start; }
+.sync-dialog { width: min(480px, 100%); }
+.sync-dialog h2 { margin: 16px 18px 0; font-size: 16px; font-weight: 600; }
+.sync-field { display: grid; gap: 4px; margin: 8px 18px 0; font-size: 12.5px; color: var(--muted); }
+.sync-field input { font: inherit; font-size: 13px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); }
+.sync-field input[aria-label="Git address"] { font-family: var(--font-mono); }
+.sync-dialog .dialog-note { margin: 0 18px; }
 .folder-tab.shared .folder-tab-name::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; background: currentColor; -webkit-mask: var(--people-icon) center / contain no-repeat; mask: var(--people-icon) center / contain no-repeat; }
 :root { --no-sync-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 18.5a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.6 1.4 3.8 3.8 0 0 1-.2 7.5z'/%3E%3Cpath d='M4 3.5l16 17'/%3E%3C/svg%3E"); }
 :root { --people-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8.5' r='3'/%3E%3Cpath d='M3.5 19c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8'/%3E%3Ccircle cx='16.5' cy='9.5' r='2.5'/%3E%3Cpath d='M15.5 14.3c2.5-.2 4.4 1.4 5 4.2'/%3E%3C/svg%3E"); }

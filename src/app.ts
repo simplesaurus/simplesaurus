@@ -1387,6 +1387,19 @@ void listen<{ Ok?: { result: string; changed: string[]; with_suggestions: string
   lastSyncError = "";
   if (r.Ok && (r.Ok.changed.length || r.Ok.with_suggestions.length)) toast(syncSummary(r.Ok));
 });
+// A folder with a sync location of its own (sync-locations.ts): the same,
+// naming the folder.
+const lastPlaceError = new Map<string, string>();
+void listen<{ folder: string; outcome: { Ok?: { result: string; changed: string[]; with_suggestions: string[] }; Err?: string } }>("place-synced", (e) => {
+  const { folder, outcome: r } = e.payload;
+  if (r.Err) {
+    if (r.Err !== lastPlaceError.get(folder)) toast(`Couldn't sync “${folder}”: ${r.Err}`);
+    lastPlaceError.set(folder, r.Err);
+    return;
+  }
+  lastPlaceError.delete(folder);
+  if (r.Ok && (r.Ok.changed.length || r.Ok.with_suggestions.length)) toast(`“${folder}”: ${syncSummary(r.Ok)}`);
+});
 // Version history that has stopped keeping versions: said once per cause
 // (it is tried again each minute while documents change).
 let lastHistoryError = "";

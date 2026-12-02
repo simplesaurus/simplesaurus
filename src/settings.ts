@@ -1,5 +1,6 @@
 // Preferences, stored by the backend in ~/.config/simplesaurus/config.json.
 
+import { locationsBox } from "./sync-locations";
 import { inOrder } from "./in-order";
 import { moveAttachmentFlags, movedKeys } from "./doc-moves";
 import { confirm, el, onPress, openOverlay, placeholder, toast } from "./ui";
@@ -312,65 +313,6 @@ function orgBox(redraw: () => void): HTMLElement {
     status,
     actions,
   );
-  return box;
-}
-
-/** The history's remote: its address, Sync now, and how the last sync went. */
-function syncBox(): HTMLElement {
-  const box = document.createElement("div");
-  box.className = "sync-box";
-  const url = document.createElement("input");
-  url.placeholder = "git@github.com:you/notes.git";
-  url.setAttribute("aria-label", "Git remote");
-  url.value = settings.historyRemote;
-  url.spellcheck = false;
-  const now = document.createElement("button");
-  now.className = "text-button";
-  now.textContent = "Sync now";
-  const status = document.createElement("div");
-  status.className = "sync-status";
-  const save = async () => {
-    const v = url.value.trim();
-    if (v === settings.historyRemote) return;
-    try {
-      await invoke("history_set_remote", { url: v });
-      await update({ historyRemote: v });
-      status.textContent = v ? "Saved. It syncs a minute after changes, and every five minutes." : "Not syncing.";
-    } catch (e) {
-      status.textContent = String(e);
-    }
-  };
-  url.addEventListener("change", () => void save());
-  now.addEventListener("click", async () => {
-    await save();
-    if (!settings.historyRemote) return void (status.textContent = "Add a remote first.");
-    now.disabled = true;
-    status.textContent = "Syncing…";
-    try {
-      const r = await invoke<{ result: string; changed: string[]; with_suggestions: string[] }>("history_sync");
-      status.textContent = syncSummary(r);
-    } catch (e) {
-      status.textContent = String(e);
-    }
-    now.disabled = false;
-  });
-  const line = document.createElement("div");
-  line.className = "sync-line";
-  line.append(url, now);
-  box.append(line, status);
-  // With a sharing server, it can be the remote too: backup and the same
-  // library on every computer, signed in with the server's access key.
-  if (settings.serverUrl && settings.serverKey) {
-    const use = document.createElement("button");
-    use.className = "text-button";
-    use.textContent = "Use the server";
-    use.title = `Back up and sync the library on ${settings.serverUrl}`;
-    use.addEventListener("click", () => {
-      url.value = `${settings.serverUrl}/git/library.git`;
-      now.click();
-    });
-    box.insertBefore(use, status);
-  }
   return box;
 }
 
@@ -826,7 +768,7 @@ function buildSettings(section?: string) {
       intro: "Earlier versions of every document, and keeping the library backed up and the same on every computer.",
       rows: () => [
         row("Keep version history", "Saves a version of each document a minute after you stop typing and when you close it, on this computer (in the library's hidden .simplesaurus folder). See them with Version history in a document's ⋮ menu.", toggle("history")),
-        row("Sync with", "A git remote: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. Backs up the library and keeps it the same on every computer that syncs with it. Changes made offline are merged when back online. Where two computers changed the same lines, you get suggestions to accept or reject. Uses this computer's git sign-in (an SSH key, or gh auth login).", syncBox()),
+        row("Sync with", "Git locations: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. The library is backed up there and kept the same on every computer that syncs with it. A folder can have a location of its own (a work folder with the company's repository): it then syncs there and nowhere else. Uses this computer's git sign-in (an SSH key, or gh auth login).", locationsBox()),
       ],
     },
     {

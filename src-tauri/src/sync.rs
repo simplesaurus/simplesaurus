@@ -134,7 +134,7 @@ pub fn set_remote(root: &Path, url: &str) -> Result<(), String> {
 /// Point a history at `url` (empty: stop syncing).
 pub fn set_remote_at(h: &Hist, url: &str) -> Result<(), String> {
     let repo = history::open_at(h)?;
-    let url = url.trim();
+    let url = crate::places::checked(url)?;
     if url.is_empty() {
         let _ = repo.remote_delete("origin");
         return Ok(());
@@ -305,12 +305,15 @@ fn sync_steps(h: &Hist, author: &str, key: Option<&str>, me: &Member, between: &
     // What is kept on this computer is never the remote's to write or
     // delete, whatever the remote holds at its path (kept.rs).
     let kept = (h.side == history::Side::Synced).then(|| crate::kept::Kept::of(&h.root));
-    let kept_here = |path: &str| kept.as_ref().is_some_and(|k| k.has(path));
+    // Nor is a folder that syncs with a location of its own this history's
+    // (places.rs): a computer that hasn't heard yet may still send its files.
+    let places: Vec<String> = if h.prefix.is_empty() && h.side == history::Side::Synced { crate::places::all(&h.root).into_iter().map(|p| format!("{}/", p.folder)).collect() } else { Vec::new() };
+    let kept_here = |path: &str| kept.as_ref().is_some_and(|k| k.has(&format!("{}{path}", h.prefix))) || places.iter().any(|f| path.starts_with(f.as_str()));
     let push = || git(h, key, &["push", "--quiet", "origin", &format!("HEAD:{BRANCH}")]);
     history::commit_at(h, author)?;
     let repo = history::open_at(h)?;
     if repo.find_remote("origin").is_err() {
-        return Err("No remote to sync with: add one in Settings → History.".into());
+        return Err("No sync location yet: add one in Settings → History.".into());
     }
     git(h, key, &["fetch", "--quiet", "origin"])?;
     let local = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
@@ -1106,6 +1109,84 @@ Filled in by mistake.
         assert_eq!(sync(&a, "A", Some(&key)).unwrap().result, "pulled");
         assert_eq!(fs::read_to_string(a.join("trip.md")).unwrap(), "# Trip\n\nFriday, early.\n");
         for d in [a, b] {
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_folder_with_a_location_of_its_own_syncs_there_and_nowhere_else() {
+        let (remote, a, b) = computers("places");
+        let work = dir("places-work");
+        assert!(Command::new("git").args(["init", "--bare", "-q", "-b", "main"]).arg(&work).status().unwrap().success());
+        let work_url = work.to_string_lossy().into_owned();
+        let on = |remote: &PathBuf| {
+            let out = Command::new("git").arg("--git-dir").arg(remote).args(["ls-tree", "-r", "--name-only", "main"]).output().unwrap();
+            String::from_utf8(out.stdout).unwrap().lines().map(str::to_owned).collect::<Vec<_>>()
+        };
+        let sync_work = |root: &PathBuf, who: &str| {
+            let place = crate::places::at(root, "Work").unwrap();
+            sync_at(&Hist::place(root, &place), who, None).unwrap()
+        };
+
+        // Everything synced with the library's remote, to begin with.
+        put(&a, "notes.md", b"# Notes\n");
+        put(&a, "Work/plan.md", b"# Plan\n\nA's plan.\n");
+        put(&a, "Work/2026/q1.md", b"# Q1\n");
+        put(&a, "Work/secret.md", b"# Secret\n\n<!-- simplesaurus:sync off -->\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(on(&remote), ["Work/2026/q1.md", "Work/plan.md", "notes.md"]);
+
+        // Work gets a location of its own: it leaves the library's remote
+        // and goes to its own, without the document that isn't synced.
+        crate::places::set(&a, "Work", &work_url).unwrap();
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(on(&remote), ["notes.md"]);
+        assert_eq!(sync_work(&a, "A").result, "pushed");
+        assert_eq!(on(&work), ["2026/q1.md", "plan.md"]);
+        assert!(a.join("Work/plan.md").exists() && a.join("Work/secret.md").exists());
+        // Each document's versions are in its own history.
+        let (h, inner) = history::for_path(&a, "Work/plan.md");
+        assert_eq!((h.prefix.as_str(), inner.as_str()), ("Work/", "plan.md"));
+        assert_eq!(history::versions(&h, &inner, 10).unwrap().len(), 1);
+        assert_eq!(history::for_path(&a, "Work/secret.md").0.side, history::Side::Kept);
+
+        // Another computer brings the folder in from its location, under a
+        // name of its own choosing, and changes a document in it.
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pulled");
+        assert!(!b.join("Work").exists());
+        crate::places::set(&b, "Job", &work_url).unwrap();
+        let place = crate::places::at(&b, "Job").unwrap();
+        let got = sync_at(&Hist::place(&b, &place), "B", None).unwrap();
+        assert_eq!((got.result.as_str(), got.changed.len()), ("pulled", 2), "{got:?}");
+        put(&b, "Job/plan.md", b"# Plan\n\nB's plan.\n");
+        put(&b, "Job/new.md", b"# New\n");
+        assert_eq!(sync_at(&Hist::place(&b, &place), "B", None).unwrap().result, "pushed");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "up to date");
+        assert_eq!(on(&remote), ["notes.md"]);
+
+        // The first computer takes the changes from the folder's location.
+        let back = sync_work(&a, "A");
+        assert_eq!(back.result, "pulled");
+        assert_eq!(fs::read_to_string(a.join("Work/plan.md")).unwrap(), "# Plan\n\nB's plan.\n");
+        assert!(a.join("Work/new.md").exists() && a.join("Work/secret.md").exists());
+
+        // A computer that hasn't heard sends the folder's files to the
+        // library's remote: they are never written here from it, and the
+        // next sync takes them off it again.
+        put(&b, "Work/plan.md", b"# Stale\n");
+        assert_eq!(sync(&b, "B", None).unwrap().result, "pushed");
+        assert_eq!(on(&remote), ["Work/plan.md", "notes.md"]);
+        let stale = sync(&a, "A", None).unwrap();
+        assert_eq!((stale.result.as_str(), stale.changed.len()), ("pulled", 0), "{stale:?}");
+        assert_eq!(fs::read_to_string(a.join("Work/plan.md")).unwrap(), "# Plan\n\nB's plan.\n");
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(on(&remote), ["notes.md"]);
+
+        // No location of its own any more: it syncs with the library again.
+        crate::places::remove(&a, "Work").unwrap();
+        assert_eq!(sync(&a, "A", None).unwrap().result, "pushed");
+        assert_eq!(on(&remote), ["Work/2026/q1.md", "Work/new.md", "Work/plan.md", "notes.md"]);
+        for d in [remote, work, a, b] {
             fs::remove_dir_all(d).unwrap();
         }
     }
