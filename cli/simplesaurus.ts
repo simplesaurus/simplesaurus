@@ -30,7 +30,7 @@ import { strWidth } from "../src/diagrams/canvas";
 import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
-import { LAYOUTS, isLayout, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
+import { LAYOUTS, isLayout, keepHere, keptHere, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
 import { sessionUrl } from "../src/format/ai-use";
 import { writingModel } from "./ai-session";
@@ -227,6 +227,11 @@ LONG DOCUMENTS
                                          to make several edits: no shell quoting
   simplesaurus layout <doc> [page|full|a4|a4-landscape|a4-book]
                                          Show or set the document's page layout
+  simplesaurus sync <doc> [on|off]          Show or set whether the document syncs.
+                                         off keeps it on this computer: it is never
+                                         sent to the library's git remote (with the
+                                         images and attachments it shows), and
+                                         keeps its versions here
   simplesaurus pages <doc> [--json]         Where each page starts, as the app lays
                                          the document out on screen (the file line,
                                          the block, and pages that end early). The
@@ -1365,6 +1370,17 @@ async function main() {
       }
       const id = save(doc, r!.md, md);
       process.stderr.write(`Replaced “${old}”${has("all") ? ` in ${r!.count} place${r!.count === 1 ? "" : "s"}` : ""} in ${id}\n`);
+      return console.log(id);
+    }
+
+    case "sync": {
+      const doc = resolveDoc(rest[0], true);
+      const md = readDoc(doc.file);
+      const want = rest[1];
+      if (!want) return console.log(keptHere(md) ? "off" : "on");
+      if (want !== "on" && want !== "off") fail("sync: on or off");
+      if (orgFolder(library()) && doc.id.startsWith(`${orgFolder(library())}/`)) fail("documents in the organisation's folder are shared with its members: they can't be kept on this computer");
+      const id = save(doc, keepHere(md, want === "off"), md);
       return console.log(id);
     }
 

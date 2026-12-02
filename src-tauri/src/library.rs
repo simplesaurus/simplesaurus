@@ -25,6 +25,8 @@ pub struct DocSummary {
     /// When the file was created (its modified time where the filesystem
     /// doesn't record creation).
     created: u64,
+    /// Kept on this computer: left out of sync (kept.rs).
+    kept: bool,
     #[serde(skip)]
     text: String,
 }
@@ -311,6 +313,7 @@ fn collect_docs(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DocSummary
             head: without_front_matter(&text).chars().take(1500).collect(),
             modified: modified_ms(&path),
             created: created_ms(&path),
+            kept: false,
             text,
         });
     }
@@ -764,8 +767,31 @@ pub fn list_docs(templates: bool) -> Result<Vec<DocSummary>, String> {
     } else {
         collect_docs(&root, "", 0, &mut docs);
     }
+    let kept = crate::kept::Kept::of(&root);
+    for d in &mut docs {
+        d.kept = kept.has(&d.id);
+    }
     docs.sort_by_key(|d| std::cmp::Reverse(d.modified));
     Ok(docs)
+}
+
+/// Keep a document or a folder on this computer (left out of sync), or
+/// sync it again (kept.rs).
+#[tauri::command(async)]
+pub fn keep_here(path: String, folder: bool, on: bool) -> Result<(), String> {
+    let root = library_dir()?;
+    if folder {
+        return crate::kept::set_folder(&root, &path, on);
+    }
+    doc_path(&path)?;
+    crate::kept::set_doc(&root, &path, on)
+}
+
+/// The folders kept on this computer, each ending in "/": everything in
+/// one is kept with it.
+#[tauri::command(async)]
+pub fn kept_folders() -> Result<Vec<String>, String> {
+    Ok(crate::kept::Kept::of(&library_dir()?).folders)
 }
 
 /// A document's text, without the byte-order mark many Windows programs

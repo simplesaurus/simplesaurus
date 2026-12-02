@@ -19,11 +19,16 @@
 //! of its own, `.simplesaurus/org.git` with that folder as its working
 //! folder, which all the organisation's members sync with; the library's
 //! history leaves the folder out. [`Hist`] says which one.
+//!
+//! Documents and folders kept on this computer (kept.rs) are left out of
+//! the library's history too, since a sync sends all of it. Their versions
+//! go in a third history, `.simplesaurus/kept.git`, which has no remote.
 
 use git2::{DiffFindOptions, DiffOptions, IndexAddOption, Oid, Repository, RepositoryInitOptions, Signature, Sort};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use crate::kept::Kept;
 use crate::lock;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -68,6 +73,19 @@ pub struct Hist {
     /// it there ("" for the library's own; "Acme/" for the organisation's).
     pub root: PathBuf,
     pub prefix: String,
+    /// Which of the files in `work` it holds.
+    pub side: Side,
+}
+
+/// The files a history holds, of those in its folder.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Side {
+    /// All of them (the organisation's folder).
+    All,
+    /// Those that sync: not the ones kept on this computer.
+    Synced,
+    /// Only the ones kept on this computer.
+    Kept,
 }
 
 impl Hist {
@@ -77,23 +95,32 @@ impl Hist {
         if let Some(f) = org_folder(root) {
             exclude.push_str(&format!("/{f}/\n"));
         }
-        Hist { work: root.to_path_buf(), git_dir: root.join(DIR).join(GIT_DIR), exclude, root: root.to_path_buf(), prefix: String::new() }
+        Hist { work: root.to_path_buf(), git_dir: root.join(DIR).join(GIT_DIR), exclude, root: root.to_path_buf(), prefix: String::new(), side: Side::Synced }
+    }
+
+    /// The history of what is kept on this computer: never synced.
+    pub fn kept(root: &Path) -> Hist {
+        Hist { git_dir: root.join(DIR).join("kept.git"), side: Side::Kept, ..Hist::library(root) }
     }
 
     /// The organisation's shared folder's, if the library has one.
     pub fn org(root: &Path) -> Option<Hist> {
         let f = org_folder(root)?;
-        Some(Hist { work: root.join(&f), git_dir: root.join(DIR).join("org.git"), exclude: EXCLUDE.to_owned(), root: root.to_path_buf(), prefix: format!("{f}/") })
+        Some(Hist { work: root.join(&f), git_dir: root.join(DIR).join("org.git"), exclude: EXCLUDE.to_owned(), root: root.to_path_buf(), prefix: format!("{f}/"), side: Side::All })
     }
 }
 
 /// The history a library path belongs to, and the path within it: a
-/// document in the organisation's folder is in that folder's history.
+/// document in the organisation's folder is in that folder's history, and
+/// one kept on this computer in the history of those.
 pub fn for_path(root: &Path, path: &str) -> (Hist, String) {
     if let (Some(f), Some(org)) = (org_folder(root), Hist::org(root)) {
         if let Some(rest) = path.strip_prefix(&format!("{f}/")) {
             return (org, rest.to_owned());
         }
+    }
+    if crate::kept::doc_is(root, path) {
+        return (Hist::kept(root), path.to_owned());
     }
     (Hist::library(root), path.to_owned())
 }
@@ -157,7 +184,33 @@ pub fn agent_wrote(root: &Path, id: &str) -> bool {
 /// Commit whatever has changed in the library since the last commit.
 /// Returns the new commit's id, or None when nothing changed.
 pub fn commit(root: &Path, author: &str) -> Result<Option<String>, String> {
-    commit_at(&Hist::library(root), author)
+    let library = commit_at(&Hist::library(root), author)?;
+    // What is kept on this computer, once there has been any.
+    let kept = Hist::kept(root);
+    let here = if kept.git_dir.join("HEAD").exists() || !Kept::of(root).is_empty() { commit_at(&kept, author)? } else { None };
+    Ok(library.or(here))
+}
+
+/// A history's files as they are now, staged: everything on its side of
+/// what is kept on this computer (deleted files drop out, and so does a
+/// file that has changed sides).
+pub(crate) fn stage(h: &Hist, repo: &Repository) -> Result<git2::Index, String> {
+    let kept = (h.side != Side::All).then(|| Kept::of(&h.root));
+    let mine = |path: &str| match (&kept, h.side) {
+        (Some(k), Side::Synced) => !k.has(path),
+        (Some(k), Side::Kept) => k.has(path),
+        _ => true,
+    };
+    let mut index = repo.index().map_err(|e| e.to_string())?;
+    let mut take = |path: &Path, _: &[u8]| if mine(&path.to_string_lossy().replace('\\', "/")) { 0 } else { 1 };
+    index.add_all(["*"].iter(), IndexAddOption::DEFAULT, Some(&mut take)).map_err(|e| e.to_string())?;
+    index.update_all(["*"].iter(), Some(&mut take)).map_err(|e| e.to_string())?;
+    let other: Vec<PathBuf> = index.iter().filter_map(|e| String::from_utf8(e.path).ok()).filter(|p| !mine(p)).map(PathBuf::from).collect();
+    for path in other {
+        index.remove_path(&path).map_err(|e| e.to_string())?;
+    }
+    index.write().map_err(|e| e.to_string())?;
+    Ok(index)
 }
 
 /// Commit whatever has changed in a history's files since its last commit.
@@ -176,11 +229,7 @@ pub fn commit_at(h: &Hist, author: &str) -> Result<Option<String>, String> {
     }
     let repo = open_at(h)?;
     let root = h.work.as_path();
-    let mut index = repo.index().map_err(|e| e.to_string())?;
-    // Everything in the library, as it is now (deleted files drop out).
-    index.add_all(["*"].iter(), IndexAddOption::DEFAULT, None).map_err(|e| e.to_string())?;
-    index.update_all(["*"].iter(), None).map_err(|e| e.to_string())?;
-    index.write().map_err(|e| e.to_string())?;
+    let mut index = stage(h, &repo)?;
     let tree_id = index.write_tree().map_err(|e| e.to_string())?;
     let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
     let parent = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
@@ -207,6 +256,10 @@ pub fn commit_at(h: &Hist, author: &str) -> Result<Option<String>, String> {
         let old = d.old_file().path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let line = match d.status() {
             git2::Delta::Added => format!("Created {}", title(root, &new)),
+            // Still in the library: it has changed sides (kept.rs).
+            git2::Delta::Deleted if root.join(&old).is_file() => {
+                format!("{} {}", if h.side == Side::Kept { "Synced again:" } else { "Kept on this computer:" }, title(root, &old))
+            }
             git2::Delta::Deleted => format!("Deleted {}", old_tree.as_ref().map(|t| old_title(&repo, t, &old)).unwrap_or(old)),
             git2::Delta::Renamed if folder_of(&old) != folder_of(&new) => {
                 let to = folder_of(&new);
@@ -492,5 +545,60 @@ mod tests {
         assert!(tree.get_path(Path::new(".scratch/x.md")).is_err());
         assert!(tree.get_path(Path::new("essay.md")).is_ok());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_is_kept_on_this_computer_has_a_history_of_its_own() {
+        let root = lib("kept");
+        fs::create_dir_all(root.join("Private")).unwrap();
+        fs::write(root.join("open.md"), "# Open
+").unwrap();
+        fs::write(root.join("diary.md"), "# Diary
+").unwrap();
+        fs::write(root.join("Private/a.md"), "# A
+").unwrap();
+        commit(&root, "").unwrap();
+        let names = |h: &Hist| -> Vec<String> {
+            let repo = open_at(h).unwrap();
+            let Ok(head) = repo.head() else { return Vec::new() };
+            let tree = head.peel_to_tree().unwrap();
+            let mut out = Vec::new();
+            tree.walk(git2::TreeWalkMode::PreOrder, |dir, e| {
+                if e.kind() == Some(git2::ObjectType::Blob) {
+                    out.push(format!("{dir}{}", e.name().unwrap()));
+                }
+                git2::TreeWalkResult::Ok
+            })
+            .unwrap();
+            out
+        };
+        assert_eq!(names(&Hist::library(&root)), ["Private/a.md", "diary.md", "open.md"]);
+        assert!(!Hist::kept(&root).git_dir.exists(), "no second history until something is kept");
+
+        // Kept: out of the library's history (a sync sends all of that),
+        // into the other, with versions from then on.
+        crate::kept::set_folder(&root, "Private", true).unwrap();
+        crate::kept::set_doc(&root, "diary.md", true).unwrap();
+        commit(&root, "").unwrap();
+        assert_eq!(names(&Hist::library(&root)), ["open.md"]);
+        assert_eq!(names(&Hist::kept(&root)), ["Private/a.md", "diary.md"]);
+        let repo = open_at(&Hist::library(&root)).unwrap();
+        let msg = repo.head().unwrap().peel_to_commit().unwrap().message().unwrap().to_owned();
+        assert!(msg.contains("Kept on this computer: A") && msg.contains("Kept on this computer: Diary"), "{msg}");
+        fs::write(root.join("Private/a.md"), "# A\n\nMore.\n").unwrap();
+        fs::write(root.join("Private/new.md"), "# New\n").unwrap();
+        assert!(commit(&root, "").unwrap().is_some());
+        assert_eq!(names(&Hist::library(&root)), ["open.md"]);
+        let (h, inner) = for_path(&root, "Private/a.md");
+        assert_eq!(h.side, Side::Kept);
+        assert_eq!(versions(&h, &inner, 10).unwrap().len(), 2);
+        assert_eq!(for_path(&root, "open.md").0.side, Side::Synced);
+
+        // Synced again: back in the library's history.
+        crate::kept::set_folder(&root, "Private", false).unwrap();
+        commit(&root, "").unwrap();
+        assert_eq!(names(&Hist::library(&root)), ["Private/a.md", "Private/new.md", "open.md"]);
+        assert_eq!(names(&Hist::kept(&root)), ["diary.md"]);
+        fs::remove_dir_all(root).unwrap();
     }
 }

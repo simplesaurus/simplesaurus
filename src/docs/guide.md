@@ -619,6 +619,19 @@ Simplesaurus keeps a history of the library. It saves a version a minute after y
 - **Sign-in.** Syncing runs this computer's `git` program, which must be installed. It uses the sign-in git already has for the remote: an SSH key, or `gh auth login` for GitHub. Simplesaurus never asks for or stores a password.
 - Simplesaurus tells you when documents arrive from another computer and when overlapping edits become suggestions. If a sync fails, it says so once.
 
+### 16.3 Keeping documents and folders on this computer
+
+A document or a folder can be left out of sync, so it is never sent to the remote.
+
+- **Keep on this computer**, in a document's ⋮ menu on the home page or in a folder tab's ⋯ menu, leaves it out. **Sync again** puts it back. A kept document's card says **Not synced**.
+- **A kept folder** keeps everything in it, its folders too. A document in one can't be synced by itself.
+- **A kept document's images and attachments** are kept with it, even when a synced document shows them too.
+- **Versions.** Kept documents still have version history. It is in `.simplesaurus/kept.git`, which has no remote.
+- **It travels with the file.** A kept document holds the hidden line `<!-- simplesaurus:sync off -->`, and a kept folder holds an empty file named `.keep-here`. A new title, a move or a rename, in Simplesaurus or in a file manager, doesn't put either back into sync. Deleting that line or file does.
+- **Already synced?** Keeping something takes it out of the remote's newest version at the next sync. Earlier versions on the remote still hold it, and other computers that sync with the remote remove their copy. To remove it from the remote's history, rewrite that history with git.
+- **A sync never changes a kept file.** If another computer sends a file with the same path, this computer's file stays as it is.
+- **What it doesn't cover.** Claude reads a document you ask it to work on, and a document you share is sent to the people you share it with. The organisation's shared folder can't be kept: it exists to be shared.
+
 ## 17. Working with your organisation
 
 A **Simplesaurus Server** holds organisations. Each organisation has one **shared folder**. Every member has it in their library, and Simplesaurus keeps it in sync. Documents outside it stay yours.
@@ -778,6 +791,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
 | `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds Pandoc or Quarto figures and `--ascii` diagrams in plain characters to any of them. |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
+| `simplesaurus sync <doc> [on\|off]` | Print or set whether the document syncs. `off` keeps it on this computer (section 16.3). New text from `write` never puts a kept document back into sync. |
 
 Links between documents are kept working when a document's path changes: `move`, `folder rename`, and any command whose new title renames the file (section 4.3). The documents whose links changed are listed on standard error.
 

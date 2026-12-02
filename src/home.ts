@@ -21,6 +21,8 @@ export interface DocSummary {
   head: string;
   modified: number;
   created: number;
+  /** Kept on this computer: left out of sync. */
+  kept: boolean;
 }
 
 /** Where the home page can go (main.ts until app.ts is in, then app.ts). */
@@ -221,6 +223,25 @@ function guideCard(): HTMLElement {
 
 /** The library's folders, as last listed by the home page. */
 let homeFolders: string[] = [];
+/** The folders kept on this computer (left out of sync), each ending in "/". */
+let keptFolders: string[] = [];
+/** The kept folder a path is in, if any ("Work/" for "Work/2026"). */
+const keptIn = (path: string) => keptFolders.find((f) => `${path}/`.startsWith(f) || path.startsWith(f));
+
+/** Keep a document or folder on this computer, or sync it again. */
+async function keepHere(path: string, folder: boolean, on: boolean) {
+  try {
+    await invoke("keep_here", { path, folder, on });
+    const what = folder ? "Folder" : "Document";
+    toast(on ? `${what} kept on this computer: it won't be synced` : `${what} will sync again`);
+  } catch (e) {
+    toast(String(e));
+  }
+  void nav.home();
+}
+const KEEP = "Keep on this computer";
+const KEEP_HINT = "Never synced";
+
 
 async function renameFolder(folder: string, anchor: HTMLElement) {
   const to = await renameInPlace(anchor, folderName(folder));
@@ -302,6 +323,10 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
             ...homeFolders.map((f) => ({ label: `${"\u2003".repeat(f.split("/").length - 1)}${f.split("/").pop()}`, disabled: f === here, run: () => void moveTo(d.id, f) })),
           ]),
       },
+      // Out of sync, or back in. One kept by its folder is the folder's to change.
+      d.kept
+        ? { label: "Sync again", disabled: keptIn(d.id) ? `Its folder “${keptIn(d.id)!.slice(0, -1)}” is kept on this computer` : false, run: () => void keepHere(d.id, false, false) }
+        : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(d.id, false, true) },
       "sep",
       { label: "Save as template", run: async () => {
         await invoke("create_doc", { template: d.id, asTemplate: true, today: localDate() });
@@ -321,6 +346,8 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
     menu({ x: e.clientX, y: e.clientY });
   });
   card.append(
+    // Kept on this computer: said in the corner of its page.
+    ...(d.kept ? [h("span", { class: "doc-kept", textContent: "Not synced", title: "Kept on this computer: never sent to the remote" })] : []),
     thumbnail(d.head),
     h(
       "div",
@@ -352,12 +379,14 @@ let homeDocs: DocSummary[] = [];
  *  window's). */
 export async function renderHome(app: HTMLElement, listed?: () => void) {
   // All four asked for at once: none waits for another.
-  const [docs, templates, folders, trash] = await Promise.all([
+  const [docs, templates, folders, trash, kept] = await Promise.all([
     invoke<DocSummary[]>("list_docs", { templates: false }),
     invoke<DocSummary[]>("list_docs", { templates: true }),
     invoke<string[]>("list_folders").catch(() => [] as string[]),
     invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[]),
+    invoke<string[]>("kept_folders").catch(() => [] as string[]),
   ]);
+  keptFolders = kept ?? [];
   listed?.();
   homeDocs = docs;
   const inTrash = trash.length;
@@ -418,6 +447,9 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
         menu: (f, anchor) =>
           showMenu(anchor, [
             { label: "Rename folder", run: () => void renameFolder(f, anchor) },
+            keptIn(f)
+              ? { label: "Sync again", disabled: keptIn(f) !== `${f}/` ? `The folder “${keptIn(f)!.slice(0, -1)}” it is in is kept on this computer` : false, run: () => void keepHere(f, true, false) }
+              : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(f, true, true) },
             "sep",
             { label: "Delete folder…", danger: true, run: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length) },
           ]),
