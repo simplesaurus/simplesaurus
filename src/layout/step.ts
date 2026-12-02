@@ -230,6 +230,16 @@ function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTo
   }
 }
 
+/** May `w` take the place of the windows open now? Not of a question or
+ *  the closing notice, which wait for their answer, nor of the welcome,
+ *  which has no way out but its own buttons; not of a window of its own
+ *  kind, which is already what was asked for; and a question never does,
+ *  since it is asked from the window under it. */
+function takesTheirPlace(open: readonly Window[], w: Window): boolean {
+  if (open.length === 0 || w.kind === "confirm") return false;
+  return open.every((o) => o.kind !== "confirm" && o.kind !== "peoplePresent" && o.kind !== "unsaved" && o.kind !== "closing" && o.kind !== "welcome" && o.kind !== w.kind);
+}
+
 /** May window `w` open on this screen, with `top` the window on top now? */
 function mayOpen(screen: LibraryScreen, top: Window | null, w: Openable): boolean {
   switch (w.kind) {
@@ -368,7 +378,11 @@ function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
       return screen.right !== null ? { ...l, menu: null, screen: { ...screen, right: null } } : l;
     }
     case "openWindow":
-      return mayOpen(screen, top, e.which) ? { ...l, windows: [...l.windows, e.which], menu: null } : l;
+      if (mayOpen(screen, top, e.which)) return { ...l, windows: [...l.windows, e.which], menu: null };
+      // A window that opens by itself, asked for by its shortcut while
+      // others are open: they close and it opens, so two never sit one
+      // on the other.
+      return takesTheirPlace(l.windows, e.which) && mayOpen(screen, null, e.which) ? { ...l, windows: [e.which], menu: null } : l;
     case "closeWindow":
       return top === null ? l : dismissed(l, top);
     case "escape":
@@ -572,7 +586,10 @@ function stepGuest(l: GuestLayout, e: LayoutEvent): Layout {
       return { ...l, menu: null, screen: { ...screen, right: null } };
     case "openWindow": {
       const w = guestWindow(e.which);
-      return w !== null && guestMayOpen(screen, top, w) ? { ...l, windows: [...l.windows, w], menu: null } : l;
+      if (w === null) return l;
+      if (guestMayOpen(screen, top, w)) return { ...l, windows: [...l.windows, w], menu: null };
+      // As in the app's own window: it takes the place of the open ones.
+      return takesTheirPlace(l.windows, w) && guestMayOpen(screen, null, w) ? { ...l, windows: [w], menu: null } : l;
     }
     case "closeWindow":
       return top === null ? l : guestWithoutTop(l);

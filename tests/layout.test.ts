@@ -709,6 +709,31 @@ describe("the flows, one at a time", () => {
     expect(after(stacked, { kind: "escape" }, { kind: "escape" })).toEqual(homePage);
   });
 
+  it("closes the open window and opens the next when another is asked for, so two never sit one on the other", () => {
+    const exporting = after(homePage, open, { kind: "openWindow", which: { kind: "export" } });
+    // Settings by its shortcut, over Export: Export closes, Settings opens.
+    expect(after(exporting, { kind: "openWindow", which: { kind: "settings", section: HELP } }).windows).toEqual([{ kind: "settings", section: HELP }]);
+    expect(after(exporting, { kind: "openWindow", which: { kind: "wordCount" } }).windows).toEqual([{ kind: "wordCount" }]);
+    // Over Settings with the licences on it, both go.
+    const stacked = after(homePage, open, { kind: "openWindow", which: { kind: "settings", section: HELP } }, { kind: "openWindow", which: { kind: "licences" } });
+    expect(after(stacked, { kind: "openWindow", which: { kind: "export" } }).windows).toEqual([{ kind: "export" }]);
+    // The same window asked for again is left as it is, and so is one
+    // this screen has no way to open.
+    expect(step(exporting, { kind: "openWindow", which: { kind: "export" } })).toBe(exporting);
+    expect(step(exporting, { kind: "openWindow", which: { kind: "templates" } })).toBe(exporting);
+  });
+
+  it("opens nothing in place of a question, the closing notice or the welcome", () => {
+    const settings: LayoutEvent = { kind: "openWindow", which: { kind: "settings", section: HELP } };
+    const welcome = after(homePage, { kind: "openWindow", which: { kind: "welcome" } });
+    expect(step(welcome, settings)).toBe(welcome);
+    const closing = after(homePage, open, { kind: "closeRequested" });
+    expect(step(closing, settings)).toBe(closing);
+    const asked = after(homePage, { kind: "openWindow", which: { kind: "settings", section: HELP } }, { kind: "openWindow", which: { kind: "confirm", about: "deleteModel" } });
+    expect(asked.windows.at(-1)).toEqual({ kind: "confirm", about: "deleteModel" });
+    expect(step(asked, { kind: "openWindow", which: { kind: "templates" } })).toBe(asked);
+  });
+
   it("changes the section of Settings in place", () => {
     const settings = after(homePage, { kind: "openWindow", which: { kind: "settings", section: GENERAL } });
     expect(after(settings, { kind: "showSettingsSection", section: HELP }).windows).toEqual([{ kind: "settings", section: HELP }]);
