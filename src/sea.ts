@@ -7,10 +7,12 @@
 // (.sea, on <body>: above the app, under dialogs and menus), each moved by
 // a CSS animation of its transform or opacity alone. Nothing in a document
 // is moved or resized, so pages break where they did. SCENES says what each
-// level has; a level has at least what the one below it has.
+// level has; a level has at least what the one below it has. Until the
+// last level the open document is left clear (COVERS): the layer is cut
+// away where the page is.
 //
-// It keeps moving while a document is typed in, and from Deep sea on each
-// key lets a bubble go. That costs typing some speed where the computer
+// It keeps moving while a document is typed in, and at the last level each
+// key lets bubbles go. That costs typing some speed where the computer
 // draws without a graphics card (measured 2026-12-04: about a third slower
 // at the top level in Chromium drawn that way), which was chosen over a
 // sea that holds still: the setting is off unless asked for.
@@ -33,13 +35,32 @@ export const SCENES: Scene[] = [
 ];
 
 /** The level from which: a press lets bubbles go, typing does, seaweed
- *  grows right across the bottom, the depth is shown, and a plesiosaur
- *  follows the pointer. */
+ *  grows right across the bottom, the depth is shown, a plesiosaur follows
+ *  the pointer, and the sea is drawn over the open document. Below COVERS
+ *  the document is left clear: the sea is beside it, never on it. */
 const POPS = 3;
-const TYPING = 4;
+const TYPING = 5;
 const WIDE = 4;
 const GAUGE = 4;
 const FOLLOWER = 5;
+const COVERS = 5;
+
+/** A part of the window the sea isn't drawn in (px from the layer's corner). */
+export interface Hole {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** The layer's clip-path with `holes` cut out of it ("" for none): the
+ *  whole layer one way round, each hole the other. */
+export function clipAround(holes: Hole[]): string {
+  if (!holes.length) return "";
+  const px = (n: number) => `${Math.round(n)}px`;
+  const cut = holes.map((h) => `${px(h.left)} ${px(h.top)}, ${px(h.left)} ${px(h.bottom)}, ${px(h.right)} ${px(h.bottom)}, ${px(h.right)} ${px(h.top)}, ${px(h.left)} ${px(h.top)}, 0 0`);
+  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${cut.join(", ")})`;
+}
 
 const svg = (box: string, body: string) => `<svg viewBox="${box}" aria-hidden="true">${body}</svg>`;
 
@@ -190,6 +211,47 @@ export function setSea(to: number) {
   const measure = () => (corner = sea.getBoundingClientRect());
   window.addEventListener("resize", measure);
   undo.push(() => window.removeEventListener("resize", measure));
+
+  // Below The abyss the open document is left clear: its column (the
+  // page's width, the height of the part that scrolls) is cut out of the
+  // layer, and cut again when the page moves or changes size: the window
+  // resized, a panel opened beside it, another page layout, another screen.
+  if (to < COVERS) {
+    const PAGES = ".editor-root .ProseMirror, .doc-placeholder";
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => clear());
+    let watched: Element[] = [];
+    const clear = () => {
+      measure();
+      const pages = [...document.querySelectorAll(PAGES)].filter((p) => !p.closest(".parked"));
+      const scrollers = pages.map((p) => p.closest(".editor-root"));
+      const now = [...pages, ...scrollers.filter((r): r is Element => !!r)];
+      if (sizes && (now.length !== watched.length || now.some((e, i) => e !== watched[i]))) {
+        sizes.disconnect();
+        for (const e of (watched = now)) sizes.observe(e);
+      }
+      const holes = pages.flatMap((p, i) => {
+        const page = p.getBoundingClientRect();
+        const within = scrollers[i]?.getBoundingClientRect();
+        if (!page.width) return [];
+        return [{ left: page.left - corner.left, right: page.right - corner.left, top: (within?.top ?? page.top) - corner.top, bottom: (within?.bottom ?? corner.bottom) - corner.top }];
+      });
+      sea.style.clipPath = clipAround(holes);
+    };
+    clear();
+    // A screen arrives in steps (its frame, then the document): look again
+    // as it does.
+    let looks: number[] = [];
+    const lookAgain = () => {
+      looks.forEach(clearTimeout);
+      looks = [0, 100, 300, 1000, 3000].map((ms) => window.setTimeout(clear, ms));
+    };
+    const app = document.getElementById("app");
+    const screens = app && typeof MutationObserver !== "undefined" ? new MutationObserver(lookAgain) : null;
+    if (app) screens?.observe(app, { childList: true });
+    window.addEventListener("resize", clear);
+    window.addEventListener("simplesaurus:settings", lookAgain);
+    undo.push(() => (sizes?.disconnect(), screens?.disconnect(), looks.forEach(clearTimeout), window.removeEventListener("resize", clear), window.removeEventListener("simplesaurus:settings", lookAgain)));
+  }
 
   /** Let `n` small bubbles go from a point of the window. */
   let live = 0;

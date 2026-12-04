@@ -139,8 +139,10 @@ Its rules:
   from screen readers. Nothing in a document is moved or resized, and the
   page stays `--page`: the water's colour is behind it (`--canvas`).
 - A level has everything the level below has (`SCENES` in sea.ts;
-  `tests/sea.test.ts` checks it). Up to Open sea, decorations stay light
-  enough to read through; the last level is meant to be too much.
+  `tests/sea.test.ts` checks it).
+- Until the last level nothing is drawn over the open document: the
+  layer is cut away where the page is (`COVERS`, `clipAround`). The last
+  level is meant to be too much, and covers it.
 - Only `transform`, `translate`, `rotate` and `opacity` are animated, and
   with reduced motion nothing moves at all. It keeps moving while a
   document is typed in: some typing speed at the higher levels was chosen
