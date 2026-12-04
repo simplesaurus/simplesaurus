@@ -8,8 +8,8 @@
 // a CSS animation of its transform or opacity alone. Nothing in a document
 // is moved or resized, so pages break where they did. SCENES says what each
 // level has; a level has at least what the one below it has. Until the
-// last level the open document is left clear (COVERS): the layer is cut
-// away where the page is.
+// last level documents are left clear (COVERS): the layer is cut away
+// where the open document's page is, and over the home page's thumbnails.
 //
 // It keeps moving while a document is typed in, and at the last level each
 // key lets bubbles go. That costs typing some speed where the computer
@@ -212,10 +212,11 @@ export function setSea(to: number) {
   window.addEventListener("resize", measure);
   undo.push(() => window.removeEventListener("resize", measure));
 
-  // Below The abyss the open document is left clear: its column (the
-  // page's width, the height of the part that scrolls) is cut out of the
-  // layer, and cut again when the page moves or changes size: the window
-  // resized, a panel opened beside it, another page layout, another screen.
+  // Below The abyss documents are left clear: the open one's column (the
+  // page's width, the height of the part that scrolls) and each thumbnail
+  // on the home page are cut out of the layer, and cut again when they
+  // move or change size: the window resized, a panel opened beside the
+  // page, another page layout, another screen, the home page scrolled.
   if (to < COVERS) {
     const PAGES = ".editor-root .ProseMirror, .doc-placeholder";
     const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => clear());
@@ -235,8 +236,34 @@ export function setSea(to: number) {
         if (!page.width) return [];
         return [{ left: page.left - corner.left, right: page.right - corner.left, top: (within?.top ?? page.top) - corner.top, bottom: (within?.bottom ?? corner.bottom) - corner.top }];
       });
+      // The home page's thumbnails are documents too: each one that shows,
+      // as much of it as shows in the part that scrolls (and, for a
+      // template, in its strip).
+      const home = [...document.querySelectorAll(".home")].find((h) => !h.matches(".parked, .launch-frame")) ?? null;
+      const frame = home?.querySelector(".home-scroll")?.getBoundingClientRect();
+      if (home && frame) {
+        for (const t of home.querySelectorAll(".thumb")) {
+          const r = t.getBoundingClientRect();
+          const strip = t.closest(".template-strip")?.getBoundingClientRect();
+          const hole = { left: Math.max(r.left, strip?.left ?? r.left) - corner.left, right: Math.min(r.right, strip?.right ?? r.right) - corner.left, top: Math.max(r.top, frame.top) - corner.top, bottom: Math.min(r.bottom, frame.bottom) - corner.top };
+          if (hole.right > hole.left && hole.bottom > hole.top) holes.push(hole);
+        }
+      }
+      // Its cards come and go (documents listed, another folder's tab).
+      if (home !== listed) {
+        cards?.disconnect();
+        if ((listed = home)) cards?.observe(home, { childList: true, subtree: true });
+      }
       sea.style.clipPath = clipAround(holes);
     };
+    // Once a frame, however often it is asked for (scrolling, cards drawn).
+    let asked = 0;
+    const soon = () => (asked ||= requestAnimationFrame(() => ((asked = 0), clear())));
+    let listed: Element | null = null;
+    const cards = typeof MutationObserver === "undefined" ? null : new MutationObserver(soon);
+    // The thumbnails move as the home page scrolls, down or along a strip.
+    on("scroll", (e) => e.target instanceof Element && e.target.closest(".home") && soon());
+    undo.push(() => (cards?.disconnect(), cancelAnimationFrame(asked)));
     clear();
     // A screen arrives in steps (its frame, then the document): look again
     // as it does.

@@ -120,6 +120,33 @@ describe("the sea on screen", () => {
     expect(document.querySelector<HTMLElement>(".sea")!.style.clipPath).toBe("");
   });
 
+  it("leaves the home page's thumbnails clear until The abyss, as much of each as shows", () => {
+    const home = document.createElement("div");
+    home.className = "home";
+    home.innerHTML = `<div class="home-scroll"><div class="thumb" id="shown"></div><div class="thumb" id="half"></div><div class="thumb" id="below"></div></div>`;
+    document.body.append(home);
+    const at = (sel: string, left: number, top: number, right: number, bottom: number) => (home.querySelector(sel)!.getBoundingClientRect = () => ({ left, top, right, bottom, width: right - left, height: bottom - top }) as DOMRect);
+    at(".home-scroll", 0, 60, 1280, 880);
+    at("#shown", 200, 500, 400, 720);
+    at("#half", 420, 20, 620, 240);
+    at("#below", 200, 900, 400, 1120);
+    setSea(4);
+    // One whole, one from where the scroller starts, and not the one scrolled out of sight.
+    expect(document.querySelector<HTMLElement>(".sea")!.style.clipPath).toBe(
+      clipAround([
+        { left: 200, top: 500, right: 400, bottom: 720 },
+        { left: 420, top: 60, right: 620, bottom: 240 },
+      ]),
+    );
+    setSea(5);
+    expect(document.querySelector<HTMLElement>(".sea")!.style.clipPath).toBe("");
+    // Behind an open document the home page is parked: its thumbnails cut nothing.
+    home.classList.add("parked");
+    setSea(4);
+    expect(document.querySelector<HTMLElement>(".sea")!.style.clipPath).toBe("");
+    home.remove();
+  });
+
   it("cuts each hole out of the whole layer", () => {
     expect(clipAround([])).toBe("");
     expect(clipAround([{ left: 10, top: 20, right: 30, bottom: 40 }])).toBe("polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 10px 20px, 10px 40px, 30px 40px, 30px 20px, 10px 20px, 0 0)");
