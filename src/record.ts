@@ -7,8 +7,15 @@
 //   press button.tool-button "Export" · queued 4 ms · screen answered in 212 ms
 //   command read_doc took 840 ms
 //   stall 460 ms
+//   task 412 ms: timer measure · set up by schedule < paginate < update
 //   screen: editor-page
 //   opened: dialog "Settings"
+// "task" is one piece of the window's own work that ran for 50 ms or more
+// without giving the thread back: a timer, a frame, an event's handler or
+// an observer, by its function's name and the functions that set it up
+// (names are real in a build made with SIMPLESAURUS_UNMINIFIED). A stall
+// with no task beside it is work that came back from a promise (a
+// command's answer, a worker's), which this can't see.
 // "queued" is how long the input waited before the window got to it;
 // "screen answered" is from then to the next frame drawn. What is typed
 // into a document is never recorded: a character is "a character".
@@ -72,6 +79,76 @@ function screen(): string {
   return shown.map((c) => (typeof c.className === "string" ? c.className.trim().split(/\s+/)[0] : c.tagName.toLowerCase())).join(" + ") || "nothing";
 }
 
+/** A piece of work this long is worth a line. */
+const SLOW_TASK = 50;
+
+/** The functions that asked for something to run later, nearest first:
+ *  "schedule < paginate < update". (Ours, named rec…, are left out.) */
+function recWhere(): string {
+  const names = (new Error().stack ?? "")
+    .split("\n")
+    .map((l) => /^\s*(?:at )?([\w$.<>]+)(?:@| \()/.exec(l)?.[1] ?? "")
+    .filter((n) => n && n !== "Error" && !/^rec[A-Z]|\.rec[A-Z]|^global code|^module code/.test(n));
+  return names.slice(0, 3).join(" < ") || "the page";
+}
+
+let inside = 0;
+type Fn = (this: unknown, ...a: unknown[]) => unknown;
+
+/** `f`, timed each time it runs: a line when it takes SLOW_TASK or more. */
+function recTimed(kind: string, f: Fn): Fn {
+  const from = recWhere();
+  return function recRun(this: unknown, ...a: unknown[]) {
+    const at = performance.now();
+    inside++;
+    try {
+      return f.apply(this, a);
+    } finally {
+      inside--;
+      const ms = performance.now() - at;
+      if (ms >= SLOW_TASK) say(`task ${Math.round(ms)} ms${inside ? " (inside another)" : ""}: ${kind} ${f.name || "(no name)"} · set up by ${from}`);
+    }
+  };
+}
+
+/** Time the window's own work from here on: timers, frames, idle turns,
+ *  events' handlers and observers. */
+function recTasks() {
+  const w = window as unknown as Record<string, unknown>;
+  for (const name of ["setTimeout", "setInterval", "requestAnimationFrame", "requestIdleCallback"]) {
+    const real = w[name] as ((f: unknown, ...rest: unknown[]) => unknown) | undefined;
+    if (!real) continue;
+    const kind = name === "requestAnimationFrame" ? "frame" : name === "requestIdleCallback" ? "idle turn" : "timer";
+    w[name] = function recLater(f: unknown, ...rest: unknown[]) {
+      return real.call(window, typeof f === "function" ? recTimed(kind, f as Fn) : f, ...rest);
+    };
+  }
+  for (const name of ["MutationObserver", "ResizeObserver", "IntersectionObserver"]) {
+    const Real = w[name] as (new (f: Fn, ...rest: unknown[]) => object) | undefined;
+    if (!Real) continue;
+    const kind = name.replace("Observer", " observer").toLowerCase();
+    w[name] = class extends Real {
+      constructor(f: Fn, ...rest: unknown[]) {
+        super(recTimed(kind, f), ...rest);
+      }
+    };
+  }
+  // A handler is timed under one stand-in for as long as it is listened
+  // with, so that taking it off again finds it.
+  const stand = new WeakMap<object, Fn>();
+  const add = EventTarget.prototype.addEventListener;
+  const remove = EventTarget.prototype.removeEventListener;
+  EventTarget.prototype.addEventListener = function recListen(this: EventTarget, type: string, f: EventListenerOrEventListenerObject | null, o?: boolean | AddEventListenerOptions) {
+    if (typeof f !== "function") return add.call(this, type, f, o);
+    let timed = stand.get(f);
+    if (!timed) stand.set(f, (timed = recTimed(`event ${type}`, f as unknown as Fn)));
+    return add.call(this, type, timed as unknown as EventListener, o);
+  };
+  EventTarget.prototype.removeEventListener = function recUnlisten(this: EventTarget, type: string, f: EventListenerOrEventListenerObject | null, o?: boolean | EventListenerOptions) {
+    return remove.call(this, type, (typeof f === "function" ? (stand.get(f) as unknown as EventListener | undefined) : undefined) ?? f, o);
+  };
+}
+
 /** Start recording. */
 export function record() {
   say(`recording: window ${innerWidth}×${innerHeight}, ${navigator.hardwareConcurrency} processors seen, ${navigator.userAgent}`);
@@ -113,4 +190,7 @@ export function record() {
       c.removedNodes.forEach((n) => over(n) && say(`closed: ${named(over(n)!)}`));
     }
   }).observe(document.body, { childList: true });
+
+  // Last, so that the recorder's own timers and listeners aren't timed.
+  recTasks();
 }
