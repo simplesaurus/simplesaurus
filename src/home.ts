@@ -10,11 +10,13 @@ import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
 import { makeDraggable } from "./card-drag";
 import { showTrash, BIN_ICON, type TrashItem } from "./trash-view";
-import { folderTabs, currentFolder, setCurrentFolder, inFolder, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
+import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
 import { windowControls } from "./window";
 import { importFiles, importSummary, pickForImport, droppedForImport, type Picked } from "./import";
+import { layoutNow, send } from "./layout-driver";
+import { docId, folderPath } from "./layout/kinds";
 
 export interface DocSummary {
   id: string;
@@ -125,6 +127,7 @@ let search = "";
 export async function newDocument(template: string | null, asTemplate = false) {
   if (template && !asTemplate) noteTemplateUse(template);
   // Its screen at once; the document once its file is made.
+  send({ kind: "newDocument", template: asTemplate });
   nav.opening?.(asTemplate ? "New template" : "Untitled document", asTemplate);
   // A new document goes in the folder chosen on the home page.
   let id: string;
@@ -132,6 +135,7 @@ export async function newDocument(template: string | null, asTemplate = false) {
     id = await invoke<string>("create_doc", { template, asTemplate, today: localDate(), folder: asTemplate || currentFolder() === NEW ? null : currentFolder() || null });
   } catch (e) {
     toast(`Couldn't make the document: ${e}`);
+    send({ kind: "createFailed", tab: homeTab() });
     return nav.home();
   }
   await nav.open(id);
@@ -170,7 +174,7 @@ function templateCard(t: DocSummary | null): HTMLElement {
   if (t) {
     const more = iconButton(ICON.more, "Template options", (e) => {
       e.stopPropagation();
-      showMenu(more, [
+      showMenu({ kind: "templateCard", doc: docId(t.id) }, more, [
         { label: "Use template", run: () => newDocument(t.id) },
         { label: "Edit template", run: () => nav.open(t.id) },
         "sep",
@@ -193,6 +197,7 @@ function sortMenu(): HTMLElement {
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     showMenu(
+      { kind: "sort" },
       b,
       (Object.keys(SORTS) as (keyof typeof SORTS)[]).map((k) => ({
         label: `${k === settings.sortBy ? "✓ " : "\u2003"}${SORTS[k]}`,
@@ -258,8 +263,7 @@ async function renameFolder(folder: string, anchor: HTMLElement) {
     const path = await invoke<string>("rename_folder", { path: folder, name: to });
     void docMoved(folder, path);
     // The chosen folder (or one inside it) follows the rename.
-    const cur = currentFolder();
-    if (cur === folder || cur.startsWith(`${folder}/`)) setCurrentFolder(path + cur.slice(folder.length));
+    send({ kind: "folderRenamed", from: folderPath(folder), to: folderPath(path) });
   } catch (e) {
     toast(String(e));
   }
@@ -271,12 +275,13 @@ async function deleteFolder(folder: string, count: number) {
   // In the organisation's folder it leaves everyone's: asked as such.
   const ok = inShared(folder)
     ? await everyoneAgrees("trash", folderName(folder))
-    : await confirm({ title: `Delete ${folderName(folder)}?`, body: [`${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder" });
+    : await confirm({ title: `Delete ${folderName(folder)}?`, body: [`${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder", about: "deleteFolder" });
   if (!ok) return;
   try {
     await invoke("delete_folder", { path: folder });
     void docMoved(folder, null);
-    if (currentFolder() === folder || currentFolder().startsWith(`${folder}/`)) setCurrentFolder(folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "");
+    // The chosen folder went with it: the folder it was in shows.
+    send({ kind: "folderGone", path: folderPath(folder) });
     toast(`${folderName(folder)} moved to the trash`);
   } catch (e) {
     toast(String(e));
@@ -295,7 +300,7 @@ async function everyoneAgrees(action: "into" | "out" | "trash", title: string): 
     out: { title: `Take “${title}” out of ${org.organisation}'s folder?`, body: `It stays with you, but leaves everyone else's “${org.folder}” folder.`, ok: "Take it out" },
     trash: { title: `Move “${title}” to the trash for everyone?`, body: `It leaves everyone's “${org.folder}” folder. It stays in the folder's history.`, ok: "Move to trash" },
   }[action];
-  return confirm({ title: say.title, body: [say.body], ok: say.ok });
+  return confirm({ title: say.title, body: [say.body], ok: say.ok, about: "changeForEveryone" });
 }
 
 const inShared = (path: string) => !!settings.org && (path === settings.org.folder || path.startsWith(`${settings.org.folder}/`));
@@ -319,13 +324,13 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
   const here = d.id.includes("/") ? d.id.slice(0, d.id.lastIndexOf("/")) : "";
   // The card's menu: from its ⋮ button, or a right-click on the card.
   const menu = (at: HTMLElement | { x: number; y: number }) =>
-    showMenu(at, [
+    showMenu({ kind: "documentCard", doc: docId(d.id) }, at, [
       { label: "Open", run: () => nav.open(d.id) },
       {
         label: "Move to…",
         // Where it can go: New (no folder), then every folder; not where it is.
         run: () =>
-          showMenu(at, [
+          showMenu({ kind: "moveTo", doc: docId(d.id) }, at, [
             { label: "New (no folder)", disabled: here === "", run: () => void moveTo(d.id, "") },
             ...(homeFolders.length ? (["sep"] as const) : []),
             ...homeFolders.map((f) => ({ label: `${"\u2003".repeat(f.split("/").length - 1)}${f.split("/").pop()}`, disabled: f === here, run: () => void moveTo(d.id, f) })),
@@ -385,7 +390,7 @@ function otherCard(d: DocSummary): HTMLElement {
   const card = h("article", { class: "doc-card", tabIndex: 0, title: d.id });
   const dir = d.id.slice(0, Math.max(d.id.lastIndexOf("/"), d.id.lastIndexOf("\\")));
   const menu = (at: HTMLElement | { x: number; y: number }) =>
-    showMenu(at, [
+    showMenu({ kind: "documentCard", doc: docId(d.id) }, at, [
       { label: "Open", run: () => nav.open(d.id) },
       { label: "Show in folder", run: () => void revealItemInDir(d.id).catch((e) => toast(String(e))) },
       "sep",
@@ -454,8 +459,8 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   homeDocs = docs;
   const inTrash = trash.length;
   // The chosen folder, unless it has gone (renamed or removed outside).
-  if (currentFolder() && currentFolder() !== NEW && currentFolder() !== OTHER && !folders.includes(currentFolder())) setCurrentFolder("");
-  if (currentFolder() === OTHER && !others.length) setCurrentFolder("");
+  for (let f = currentFolder(); f && f !== NEW && f !== OTHER && !folders.includes(f); f = currentFolder()) send({ kind: "folderGone", path: folderPath(f) });
+  if (currentFolder() === OTHER && !others.length) send({ kind: "otherFilesEmptied" });
   homeFolders = folders;
   keepCards(docs);
   // Nothing changed since it was drawn, and it's what's on screen: kept as it is.
@@ -511,7 +516,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
           drawTabs();
         },
         menu: (f, anchor) =>
-          showMenu(anchor, [
+          showMenu({ kind: "folder", path: folderPath(f) }, anchor, [
             { label: "Rename folder", run: () => void renameFolder(f, anchor) },
             keptIn(f)
               ? { label: UNKEEP, disabled: keptIn(f) !== `${f}/` ? `Cloud sync is disabled for the folder “${keptIn(f)!.slice(0, -1)}” it is in` : false, run: () => void keepHere(f, true, false) }
@@ -544,9 +549,19 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   const recent = h("section", { class: "recent" });
   // The trash: out of the way at the bottom, not one of the folders.
   const bin = h("button", { class: "trash-bin", title: inTrash ? `Trash: ${inTrash} item${inTrash === 1 ? "" : "s"}` : "Trash (empty)", html: `${BIN_ICON}<span>Trash</span>${inTrash ? `<span class="trash-count">${inTrash}</span>` : ""}` });
-  bin.addEventListener("click", () => {
+  // The trash in place of the documents, while the layout says so.
+  const drawTrash = () => {
     bin.hidden = true;
-    void showTrash(recent, () => void nav.home()).then(() => recent.scrollIntoView({ behavior: scrolling(), block: "start" }));
+    // (What is drawn is no longer the list: the next visit draws it again.)
+    lastShown = "";
+    return showTrash(recent, () => {
+      send({ kind: "showDocuments" });
+      void nav.home();
+    });
+  };
+  bin.addEventListener("click", () => {
+    send({ kind: "showTrash" });
+    if (showingTrash()) void drawTrash().then(() => recent.scrollIntoView({ behavior: scrolling(), block: "start" }));
   });
   const tabsSlot = h("div", { class: "folder-tabs-slot" });
   searchBox.addEventListener("input", () => {
@@ -562,7 +577,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   const importBtn = h("button", { class: "text-button", textContent: "Import…", title: "Bring in Markdown, text and Word files, or a folder of them" });
   importBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    showMenu(importBtn, [
+    showMenu({ kind: "import" }, importBtn, [
       { label: "Files…", run: () => void pickForImport(false).then(bringIn) },
       { label: "A folder…", run: () => void pickForImport(true).then(bringIn) },
     ]);
@@ -616,7 +631,16 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     void droppedForImport(e.dataTransfer!.files).then((files) => (files.length ? bringIn(files) : toast("Only Markdown, text and Word (.docx) files can be imported.")));
   });
   app.replaceChildren(lastHome);
+  // Drawn again while the trash was showing (the library changed): the
+  // trash still shows.
+  if (showingTrash()) {
+    recent.replaceChildren();
+    void drawTrash();
+  }
 }
+
+/** Is the home page showing the trash in place of the documents? */
+const showingTrash = () => ((s) => s.kind === "home" && s.showing === "trash")(layoutNow().screen);
 
 /** Every template, to start a document from one (the welcome's "A template"). */
 export async function openAllTemplates() {

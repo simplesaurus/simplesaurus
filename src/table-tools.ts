@@ -104,7 +104,7 @@ export const tableTools = $prose(
             f();
             view.focus();
           };
-          showMenu({ x: e.clientX, y: e.clientY }, [
+          showMenu({ kind: "context" }, { x: e.clientX, y: e.clientY }, [
             ...reviewItems(view),
             "sep",
             { label: "Insert row above", run: run(() => call(addRowBeforeCommand.key)), disabled: header ? "The header row stays at the top" : undefined },

@@ -89,7 +89,7 @@ export function openConflictEditor(rec: ConflictRecord, o: { text: () => Promise
   head.append(el("h2", undefined, `${who(rec)}'s changes and yours`), closeBtn);
   const list = el("div", "conflict-list");
   dialog.append(head, el("p", "admin-note", `You both changed ${places(rec.clashes.length)}. For each, keep yours, theirs, both, or write what it should say.`), list);
-  const close = openOverlay(dialog);
+  const close = openOverlay(dialog, { window: { kind: "conflicts" } });
   onPress(closeBtn, () => close());
 
   let left = rec.clashes.length;
@@ -135,7 +135,7 @@ export function openConflictEditor(rec: ConflictRecord, o: { text: () => Promise
       area.rows = Math.min(12, Math.max(3, clash.ours.split("\n").length + 1));
       const use = el("button", "primary", "Use this");
       onPress(use, async () => {
-        if (!area.value.trim() && !(await confirm({ title: "Remove this part?", body: ["The text there will be empty."], ok: "Remove it" }))) return;
+        if (!area.value.trim() && !(await confirm({ title: "Remove this part?", body: ["The text there will be empty."], ok: "Remove it", about: "removeConflictPart" }))) return;
         await settle(area.value, "used your edit");
       });
       actions.replaceChildren(use);

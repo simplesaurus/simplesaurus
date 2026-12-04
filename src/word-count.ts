@@ -158,7 +158,7 @@ function openBreakdown(view: EditorView, changed: () => void) {
   const done = el("button", "primary", "Done");
   actions.append(done);
   dialog.append(el("h2", undefined, "Word count"), total, table, switches, actions);
-  const close = openOverlay(dialog, { onClose: () => view.focus() });
+  const close = openOverlay(dialog, { window: { kind: "wordCount" }, onClose: () => view.focus() });
   done.addEventListener("click", close);
   done.focus();
 }

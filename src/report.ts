@@ -54,7 +54,7 @@ export async function openReportDialog(o: { crash?: string } = {}) {
   const show = () => (pre.textContent = body());
   said.addEventListener("input", show);
   show();
-  const close = openOverlay(dialog);
+  const close = openOverlay(dialog, { window: { kind: "report" } });
   $(".cancel").addEventListener("click", () => close());
   $(".copy").addEventListener("click", async () => {
     // The whole report: no mail link to fit.

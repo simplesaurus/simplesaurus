@@ -36,7 +36,7 @@ export async function openLicences() {
   const close = el("button", "primary", "Close");
   foot.append(spacer, close);
   dialog.append(head, intro, body, foot);
-  const shut = openOverlay(dialog);
+  const shut = openOverlay(dialog, { window: { kind: "licences" } });
   close.addEventListener("click", () => shut());
   close.focus();
 

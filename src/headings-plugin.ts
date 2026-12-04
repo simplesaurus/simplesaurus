@@ -245,7 +245,7 @@ export const headingsPlugin = $prose(
           if (!view.editable || !(event.target as Element | null)?.closest?.(".typed-fence")) return false;
           const n = numberPrompt(view.state.doc);
           if (n && pos >= n.from && pos <= n.to) {
-            showMenu({ x: event.clientX, y: event.clientY }, [
+            showMenu({ kind: "context" }, { x: event.clientX, y: event.clientY }, [
               { label: "Number all headings", hint: "1, 1.1, 2: kept in step", run: () => (setHeadingNumbers(view, true), view.focus()) },
               ...(n.many ? [{ label: "Remove heading numbers", run: () => (setHeadingNumbers(view, false), view.focus()) }] : []),
             ]);
@@ -253,7 +253,7 @@ export const headingsPlugin = $prose(
           }
           const p = contentsPrompts(view.state.doc).find((x) => pos >= x.from && pos <= x.to);
           if (!p) return false;
-          showMenu({ x: event.clientX, y: event.clientY }, [
+          showMenu({ kind: "context" }, { x: event.clientX, y: event.clientY }, [
             {
               label: "Add a contents list here",
               hint: "kept in step with the headings",

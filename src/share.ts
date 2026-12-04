@@ -9,7 +9,8 @@ import { prosemirrorToYDoc } from "y-prosemirror";
 import * as Y from "yjs";
 import { ShareConnection, colourFor, type Control, type Person, type Role } from "./collab";
 import { settings, update } from "./settings";
-import { el, confirm, openOverlay, closeAllOverlays, toast, errorText, onPress } from "./ui";
+import { el, confirm, openOverlay, closeAllOverlays, toast, errorText, onPress, type LeavingQuestion } from "./ui";
+import { send } from "./layout-driver";
 
 type Links = { address?: string; port?: number; host: string; view: string; suggest: string; edit: string; host_socket?: string; kept?: boolean };
 
@@ -197,7 +198,7 @@ export function openShareDialog(opts: {
 }) {
   closeAllOverlays("share-dialog-overlay");
   const dialog = el("div", "dialog share-dialog");
-  const close = openOverlay(dialog, { cls: "share-dialog-overlay", onClose: () => unsubscribe?.() });
+  const close = openOverlay(dialog, { window: { kind: "share" }, cls: "share-dialog-overlay", onClose: () => unsubscribe?.() });
   let unsubscribe: (() => void) | null = null;
 
   const draw = (share: HostShare | null) => {
@@ -350,6 +351,7 @@ export function joinScreen(app: HTMLElement, token: string, open: (s: GuestSessi
     .then((r) => (r.ok ? r.json() : Promise.reject()))
     .then((info: { title: string; role: Exclude<Role, "host"> }) => {
       document.title = `${info.title} · Simplesaurus`;
+      send({ kind: "joinInfoLoaded" });
       card.replaceChildren();
       card.append(el("div", "join-brand", "Simplesaurus"), el("h1", undefined, info.title), el("p", "join-role", `You've been invited to ${ROLE_VERB[info.role]}.`));
       const label = el("label", "join-name");
@@ -371,6 +373,7 @@ export function joinScreen(app: HTMLElement, token: string, open: (s: GuestSessi
         } catch {
           /* no storage */
         }
+        send({ kind: "submitName" });
         message("Connecting…", "");
         const proto = location.protocol === "https:" ? "wss:" : "ws:";
         let opened = false;
@@ -391,10 +394,12 @@ export function joinScreen(app: HTMLElement, token: string, open: (s: GuestSessi
             } catch {
               /* no storage */
             }
+            send({ kind: "admitted", role: c.role as GuestSession["role"] });
             conn.awareness.setLocalStateField("user", { name: n, color: colourFor(conn.doc.clientID), role: c.role });
             void conn.whenSynced().then(() => open({ conn, role: c.role as GuestSession["role"], title: c.title }));
           }
           if (c.type === "waiting") {
+            send({ kind: "codeIssued" });
             card.replaceChildren(
               el("div", "join-brand", "Simplesaurus"),
               el("h1", undefined, "Your code"),
@@ -403,9 +408,16 @@ export function joinScreen(app: HTMLElement, token: string, open: (s: GuestSessi
               el("div", "join-spinner"),
             );
           }
-          if (c.type === "removed") ended("The host removed you from this document.");
-          if (c.type === "full") message("This document is full", "Too many people are in it right now. Try again later.");
+          if (c.type === "removed") {
+            send({ kind: "removedFromDocument" });
+            ended("The host removed you from this document.");
+          }
+          if (c.type === "full") {
+            send({ kind: "joinRefused", why: "full" });
+            message("This document is full", "Too many people are in it right now. Try again later.");
+          }
           if (c.type === "ended") {
+            send({ kind: "sharingEnded" });
             if (opened) ended("The host stopped sharing this document.");
             else message("This document isn't shared any more", "Ask the host for a new link.");
           }
@@ -416,12 +428,15 @@ export function joinScreen(app: HTMLElement, token: string, open: (s: GuestSessi
       card.append(label, join);
       name.focus();
     })
-    .catch(() => message("This link doesn't work any more", "The document isn't being shared. Ask the host for a new link."));
+    .catch(() => {
+      send({ kind: "joinRefused", why: "linkDead" });
+      message("This link doesn't work any more", "The document isn't being shared. Ask the host for a new link.");
+    });
 }
 
 /** Before something that ends sharing while people are in the document:
  *  "Sam and Kim are still here…". Resolves true to go ahead. */
-export function confirmEndSharing(people: Person[], action: string): Promise<boolean> {
+export function confirmEndSharing(people: Person[], action: string, about: LeavingQuestion): Promise<boolean> {
   const names = people.map((p) => p.name);
   const who =
     names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.slice(0, 2).join(", ")} and ${names.length - 2} other${names.length > 3 ? "s" : ""}`;
@@ -432,5 +447,6 @@ export function confirmEndSharing(people: Person[], action: string): Promise<boo
     body: [list, `${action === "stop sharing" ? "If you stop sharing," : `If you ${action}, sharing stops and`} ${names.length === 1 ? "they" : "everyone"} will be disconnected. Their changes so far are saved.`],
     ok: "Stop sharing",
     cancel: "Keep sharing",
+    about,
   });
 }

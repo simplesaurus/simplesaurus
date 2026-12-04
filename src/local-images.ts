@@ -141,7 +141,7 @@ export function describeImage(view: EditorView, pos: number) {
   const actions = el("div", "dialog-actions");
   actions.append(save);
   dialog.append(el("h2", undefined, "Describe image"), el("p", undefined, "What the image shows, for screen readers and anyone who can't see it."), input, actions);
-  const close = openOverlay(dialog, { onClose: () => view.focus() });
+  const close = openOverlay(dialog, { window: { kind: "image" }, onClose: () => view.focus() });
   const done = () => {
     const now = imageAt(view, pos);
     if (now) view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...now.attrs, alt: input.value.trim() }));

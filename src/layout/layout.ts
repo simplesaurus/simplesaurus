@@ -106,7 +106,29 @@ export type ClosesApp = { kind: "closeApp" };
 export type EndsSharing = Destination | ClosesApp | { kind: "trashDocument"; tab: FolderTab } | { kind: "stopSharing" };
 
 /** A yes-or-no question with nothing to remember but its subject. */
-export type ConfirmTopic = "deleteFolder" | "emptyTrash" | "deleteForGood" | "removeSource" | "removeAttachment" | "disconnectOrganisation" | "deleteModel";
+export type ConfirmTopic =
+  | "deleteFolder"
+  | "emptyTrash"
+  | "deleteForGood"
+  /** Moving or trashing something in the organisation's folder, which
+   *  changes it for everyone there. */
+  | "changeForEveryone"
+  | "removeSource"
+  | "removeAttachment"
+  /** Sending a public copy of a link, or of every source, to the Internet Archive. */
+  | "archiveLink"
+  | "archiveAll"
+  /** Leaving a part empty while resolving a clash. */
+  | "removeConflictPart"
+  | "disconnectOrganisation"
+  | "deleteModel"
+  /** Restarting to update while something still isn't saved. */
+  | "restartUnsaved"
+  /** The server's administration: a member's new key, a member removed,
+   *  a live document closed for everyone. */
+  | "newMemberKey"
+  | "removeMember"
+  | "closeForEveryone";
 
 /** A window on top of the screen. Three of them are questions.
  *  "peoplePresent" is "people are still in this document": it remembers
@@ -123,6 +145,11 @@ export type Window =
   | { kind: "licences" }
   | { kind: "report" }
   | { kind: "admin" }
+  /** A member's access key, shown once from the administration. Like the
+   *  welcome it has no way out but its own button. */
+  | { kind: "memberKey" }
+  /** Where a folder syncs: from its tab's menu, or from Settings. */
+  | { kind: "syncLocation" }
   | { kind: "templates" }
   | { kind: "welcome" }
   | { kind: "export" }
@@ -133,6 +160,8 @@ export type Window =
   | { kind: "diagram" }
   | { kind: "image" }
   | { kind: "conflicts" }
+  /** "Choose this option?" for a decision in the document. */
+  | { kind: "decision" }
   | { kind: "attachmentName" }
   | { kind: "confirm"; about: ConfirmTopic }
   | { kind: "peoplePresent"; then: EndsSharing }
@@ -141,11 +170,12 @@ export type Window =
 
 /** The windows a guest can have. A guest has no Settings and no library,
  *  and is never asked about leaving. */
-export type GuestWindow = Extract<Window, { kind: "export" | "cite" | "wordCount" | "figure" | "diagram" | "image" | "confirm" }>;
+export type GuestWindow = Extract<Window, { kind: "export" | "cite" | "wordCount" | "figure" | "diagram" | "image" | "decision" | "confirm" }>;
 
 // ------------------------------------------------------------------- menus
 
-/** An open menu. Only one is open at a time. */
+/** An open menu. Only one is open at a time. Each belongs to the screen,
+ *  but for "member", which is a member's menu in the administration window. */
 export type Menu =
   | { kind: "sort" }
   | { kind: "import" }
@@ -158,7 +188,8 @@ export type Menu =
   | { kind: "pageLayout" }
   | { kind: "claude" }
   | { kind: "attachment" }
-  | { kind: "context" };
+  | { kind: "context" }
+  | { kind: "member" };
 
 /** The menus a guest can open: the ones in a document's bar and its text. */
 export type GuestMenu = Extract<Menu, { kind: "more" | "mode" | "pageLayout" | "context" }>;

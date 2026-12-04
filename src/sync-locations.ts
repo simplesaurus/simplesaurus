@@ -86,7 +86,7 @@ export function openLocationDialog(folder: string, current: string, on: Location
   const foot = el("footer", "dialog-foot");
   const cancel = el("button", "ghost", "Cancel");
   const save = el("button", "primary", current ? "Save and sync" : "Sync here");
-  const close = openOverlay(dialog);
+  const close = openOverlay(dialog, { window: { kind: "syncLocation" } });
   const said = (e: unknown) => String(e).replace(/^Error:\s*/, "");
   cancel.addEventListener("click", close);
   save.addEventListener("click", () => {

@@ -26,7 +26,8 @@
 // lists each place that has to decide what it means.
 //
 // Rules this file keeps, which the test checks on every layout it can reach:
-//   - A menu is open only while no window is on top.
+//   - A menu is open only while no window is on top, but for a member's
+//     menu, which belongs to the window of the administration.
 //   - A question about leaving, and the closing notice, take the place of
 //     any other window on the screen.
 //   - A window opens when nothing is on top, or from inside the window it
@@ -163,7 +164,7 @@ function closing(l: LibraryLayout): LibraryLayout {
  *  closing takes the closing notice away with it: the person is staying. */
 function dismissed(l: LibraryLayout, top: Window): LibraryLayout {
   const staysOpen = top.kind === "unsaved" && top.then.kind === "closeApp";
-  return { ...l, windows: l.windows.slice(0, staysOpen ? -2 : -1) };
+  return { ...l, menu: null, windows: l.windows.slice(0, staysOpen ? -2 : -1) };
 }
 
 /** The layout while the closing notice is on top. It covers the app, so
@@ -218,13 +219,28 @@ function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTo
     case "emptyTrash":
     case "deleteForGood":
       return top === null && screen.kind === "home" && screen.showing === "trash";
+    case "changeForEveryone":
+      return top === null && screen.kind === "home" && screen.showing === "documents";
     case "removeSource":
+    case "archiveAll":
       return top === null && citationsOpen(screen);
+    case "archiveLink":
+      // From a link in the text, or from the figure window's source.
+      return screen.kind === "document" && (top === null || top.kind === "figure");
+    case "removeConflictPart":
+      return top?.kind === "conflicts";
+    case "newMemberKey":
+    case "removeMember":
+    case "closeForEveryone":
+      return top?.kind === "admin";
     case "removeAttachment":
       return top === null && attachmentsOpen(screen);
     case "disconnectOrganisation":
     case "deleteModel":
       return top?.kind === "settings";
+    case "restartUnsaved":
+      // The update is started from Settings, or from its notice.
+      return top === null || top.kind === "settings";
     default: {
       const never: never = about;
       return never;
@@ -233,13 +249,13 @@ function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTo
 }
 
 /** May `w` take the place of the windows open now? Not of a question or
- *  the closing notice, which wait for their answer, nor of the welcome,
- *  which has no way out but its own buttons; not of a window of its own
+ *  the closing notice, which wait for their answer, nor of the welcome or
+ *  a member's key, which have no way out but their own buttons; not of a window of its own
  *  kind, which is already what was asked for; and a question never does,
  *  since it is asked from the window under it. */
 function takesTheirPlace(open: readonly Window[], w: Window): boolean {
   if (open.length === 0 || w.kind === "confirm") return false;
-  return open.every((o) => o.kind !== "confirm" && o.kind !== "peoplePresent" && o.kind !== "unsaved" && o.kind !== "closing" && o.kind !== "welcome" && o.kind !== w.kind);
+  return open.every((o) => o.kind !== "confirm" && o.kind !== "peoplePresent" && o.kind !== "unsaved" && o.kind !== "closing" && o.kind !== "welcome" && o.kind !== "memberKey" && o.kind !== w.kind);
 }
 
 /** May window `w` open on this screen, with `top` the window on top now? */
@@ -251,8 +267,13 @@ function mayOpen(screen: LibraryScreen, top: Window | null, w: Openable): boolea
     case "admin":
       return top?.kind === "settings";
     case "report":
-      // From Settings, or by itself on the home page after a crash.
-      return top?.kind === "settings" || (top === null && screen.kind === "home");
+      // From Settings, or by itself after a crash, over whatever the app
+      // opened with.
+      return top?.kind === "settings" || top === null;
+    case "memberKey":
+      return top?.kind === "admin";
+    case "syncLocation":
+      return top?.kind === "settings" || (top === null && screen.kind === "home" && screen.showing === "documents");
     case "templates":
     case "welcome":
       return top === null && screen.kind === "home";
@@ -266,6 +287,7 @@ function mayOpen(screen: LibraryScreen, top: Window | null, w: Openable): boolea
     case "diagram":
     case "image":
     case "conflicts":
+    case "decision":
       return top === null && screen.kind === "document";
     case "attachmentName":
       return top === null && attachmentsOpen(screen);
@@ -278,8 +300,10 @@ function mayOpen(screen: LibraryScreen, top: Window | null, w: Openable): boolea
   }
 }
 
-/** Is `menu` one of this screen's menus? */
-function menuFits(screen: LibraryScreen, menu: Menu): boolean {
+/** Is `menu` one of this screen's menus, with `top` the window on top? */
+function menuFits(screen: LibraryScreen, top: Window | null, menu: Menu): boolean {
+  if (menu.kind === "member") return top?.kind === "admin";
+  if (top !== null) return false;
   switch (menu.kind) {
     case "sort":
     case "documentCard":
@@ -305,6 +329,9 @@ function menuFits(screen: LibraryScreen, menu: Menu): boolean {
     }
   }
 }
+
+/** The windows with no way out but their own buttons: Escape leaves them. */
+const staysOnEscape = (w: Window) => w.kind === "welcome" || w.kind === "memberKey";
 
 /** Open `panel` beside the document, in place of any panel on its side. */
 function openPanel(l: LibraryLayout, panel: LeftPanel | RightPanel): LibraryLayout {
@@ -391,10 +418,10 @@ function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
       // The menu first, then the window on top. The welcome has no way out
       // but its own buttons.
       if (l.menu !== null) return { ...l, menu: null };
-      return top === null || top.kind === "welcome" ? l : dismissed(l, top);
+      return top === null || staysOnEscape(top) ? l : dismissed(l, top);
     case "answer":
       if (top === null) return l;
-      if (top.kind === "confirm") return withoutTop(l);
+      if (top.kind === "confirm") return { ...withoutTop(l), menu: null };
       if (top.kind === "unsaved") {
         if (!e.yes) return dismissed(l, top);
         // Closing anyway: the notice shows again until the rest is done.
@@ -407,7 +434,7 @@ function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
       return { ...l, windows: [...l.windows.slice(0, -1), { kind: "settings", section: e.section }] };
     case "openMenu":
       // A menu opened while another is open takes its place.
-      return top === null && menuFits(screen, e.menu) ? { ...l, menu: e.menu } : l;
+      return menuFits(screen, top, e.menu) ? { ...l, menu: e.menu } : l;
     case "closeMenu":
       return l.menu === null ? l : { ...l, menu: null };
     case "trashDocument":
@@ -438,10 +465,13 @@ function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
       return screen.kind === "document" && screen.saves !== "fileGone" ? { ...l, screen: { ...screen, saves: "fileGone" } } : l;
     case "fileKeptHere":
       return screen.kind === "document" && screen.saves === "fileGone" ? { ...l, screen: { ...screen, saves: "saved" } } : l;
-    case "folderGone":
-      // The chosen folder went: the home page falls back to all files.
+    case "folderGone": {
+      // The chosen folder went (or a folder it was in): the home page
+      // shows the folder that one was in, or all files if it was in none.
       if (screen.kind !== "home" || screen.tab.kind !== "folder" || !isWithin(screen.tab.path, e.path)) return l;
-      return { ...l, screen: { ...screen, tab: { kind: "all" } } };
+      const cut = e.path.lastIndexOf("/");
+      return { ...l, screen: { ...screen, tab: cut < 0 ? { kind: "all" } : { kind: "folder", path: folderPath(e.path.slice(0, cut)) } } };
+    }
     case "folderRenamed": {
       // The chosen folder, or one inside it, follows the new name.
       if (screen.kind !== "home" || screen.tab.kind !== "folder" || !isWithin(screen.tab.path, e.from) || e.from === e.to) return l;
@@ -476,12 +506,15 @@ function guestWindow(w: Openable): GuestWindow | null {
     case "figure":
     case "diagram":
     case "image":
+    case "decision":
     case "confirm":
       return w;
     case "settings":
     case "licences":
     case "report":
     case "admin":
+    case "memberKey":
+    case "syncLocation":
     case "templates":
     case "welcome":
     case "share":
@@ -511,6 +544,7 @@ function guestMenu(menu: Menu): GuestMenu | null {
     case "folder":
     case "claude":
     case "attachment":
+    case "member":
       return null;
     default: {
       const never: never = menu;
@@ -522,8 +556,11 @@ function guestMenu(menu: Menu): GuestMenu | null {
 /** May a guest open window `w` here? A guest who can only view, or whose
  *  document has ended, gets the windows that change nothing. */
 function guestMayOpen(screen: GuestScreen, top: GuestWindow | null, w: GuestWindow): boolean {
-  if (screen.kind !== "guestDocument" || top !== null) return false;
+  if (screen.kind !== "guestDocument") return false;
   const writes = screen.role !== "view" && !screen.ended;
+  // A link can be archived from the figure window too; the rest open alone.
+  if (w.kind === "confirm" && w.about === "archiveLink") return writes && (top === null || top.kind === "figure");
+  if (top !== null) return false;
   switch (w.kind) {
     case "export":
     case "wordCount":
@@ -532,9 +569,10 @@ function guestMayOpen(screen: GuestScreen, top: GuestWindow | null, w: GuestWind
     case "figure":
     case "diagram":
     case "image":
+    case "decision":
       return writes;
     case "confirm":
-      return writes && w.about === "removeSource" && citationsOpen(screen);
+      return writes && (w.about === "removeSource" || w.about === "archiveAll") && citationsOpen(screen);
     default: {
       const never: never = w;
       return never;

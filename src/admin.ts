@@ -107,7 +107,7 @@ async function showKey(name: string, key: string) {
     code,
     actions,
   );
-  const close = openOverlay(dialog, { modal: true });
+  const close = openOverlay(dialog, { window: { kind: "memberKey" }, modal: true });
   onPress(done, () => close());
 }
 
@@ -122,7 +122,7 @@ export async function openAdmin() {
   const tabs = el("nav", "admin-tabs");
   const pane = el("div", "admin-pane");
   dialog.append(head, tabs, pane);
-  const close = openOverlay(dialog);
+  const close = openOverlay(dialog, { window: { kind: "admin" } });
   onPress(closeBtn, () => close());
 
   let overview: Overview | null = null;
@@ -233,12 +233,12 @@ export async function openAdmin() {
       more.title = `More for ${m.name}`;
       more.setAttribute("aria-label", more.title);
       onPress(more, () =>
-        showMenu(more, [
+        showMenu({ kind: "member" }, more, [
           {
             label: "New access key…",
             run: () =>
               void (async () => {
-                if (!(await confirm({ title: `A new key for ${m.name}?`, body: ["Their current key stops working at once; they'll need the new one to connect."], ok: "Make a new key" }))) return;
+                if (!(await confirm({ title: `A new key for ${m.name}?`, body: ["Their current key stops working at once; they'll need the new one to connect."], ok: "Make a new key", about: "newMemberKey" }))) return;
                 const r = await ask<{ key: string }>("POST", `members/${encodeURIComponent(m.name)}/key`).catch((e) => void toast(errorText(e)));
                 if (r) await showKey(m.name, r.key);
               })(),
@@ -251,7 +251,7 @@ export async function openAdmin() {
             danger: true,
             run: () =>
               void (async () => {
-                if (!(await confirm({ title: `Remove ${m.name}?`, body: ["Their key stops working. The organisation's documents stay; their own library's backup stays on the server until removed from its data folder."], ok: "Remove", cls: "danger" }))) return;
+                if (!(await confirm({ title: `Remove ${m.name}?`, body: ["Their key stops working. The organisation's documents stay; their own library's backup stays on the server until removed from its data folder."], ok: "Remove", cls: "danger", about: "removeMember" }))) return;
                 await ask("DELETE", `members/${encodeURIComponent(m.name)}`).then(redraw, (e) => toast(errorText(e)));
               })(),
           },
@@ -319,7 +319,7 @@ export async function openAdmin() {
       const tr = el("tr");
       const end = el("button", "ghost", "Close");
       onPress(end, async () => {
-        if (!(await confirm({ title: "Close this document for everyone?", body: ["The people in it are told it closed; their copies keep everything they wrote."], ok: "Close it" }))) return;
+        if (!(await confirm({ title: "Close this document for everyone?", body: ["The people in it are told it closed; their copies keep everything they wrote."], ok: "Close it", about: "closeForEveryone" }))) return;
         await ask("DELETE", `live/${r.id}`).then(redraw, (e) => toast(errorText(e)));
       });
       const action = el("td");

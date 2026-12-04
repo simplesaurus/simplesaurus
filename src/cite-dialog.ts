@@ -410,7 +410,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   // Settings → Local AI → Source evaluator: is this source AI-written?
   const evaluator = !document.documentElement.classList.contains("guest") ? [evaluatorBox(() => (/^10\./.test(f.url.value.trim()) ? `https://doi.org/${f.url.value.trim()}` : f.url.value))] : [];
   dialog.append(head, ...(editing ? [] : [sourceBox]), details, preview, ...evaluator, foot);
-  close = openOverlay(dialog, { cls: "cite-dialog-overlay", onClose: () => view.focus() });
+  close = openOverlay(dialog, { window: { kind: "cite" }, cls: "cite-dialog-overlay", onClose: () => view.focus() });
 
   if (editing) {
     f.key.value = opts.label!;

@@ -82,7 +82,7 @@ export function confirmArchiveAll(c: Checked): Promise<boolean> {
       foot.append(go);
     }
     dialog.append(foot);
-    const close = openOverlay(dialog, { onClose: () => resolve(answer) });
+    const close = openOverlay(dialog, { window: { kind: "confirm", about: "archiveAll" }, onClose: () => resolve(answer) });
     cancel.addEventListener("click", close);
     cancel.focus();
   });

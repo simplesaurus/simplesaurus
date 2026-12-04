@@ -194,7 +194,7 @@ function chooseDialog(view: EditorView, d: DecisionInDoc, o: OptionInDoc) {
   const actions = el("div", "dialog-actions");
   actions.append(cancel, go);
   dialog.append(label, actions);
-  const close = openOverlay(dialog);
+  const close = openOverlay(dialog, { window: { kind: "decision" } });
   const done = () => {
     setChoice(view, d.id, o.key, input.value);
     close();

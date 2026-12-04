@@ -69,7 +69,7 @@ export function openTemplateGallery(all: TemplateDoc[], use: (id: string) => voi
   const dialog = el("div", "dialog template-gallery");
   dialog.setAttribute("role", "dialog");
   dialog.setAttribute("aria-label", "Templates");
-  const close = openOverlay(dialog, { cls: "gallery-overlay" });
+  const close = openOverlay(dialog, { window: { kind: "templates" }, cls: "gallery-overlay" });
 
   const head = el("div", "gallery-head");
   const title = el("h2", undefined, "Templates");

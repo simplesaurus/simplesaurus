@@ -2,6 +2,9 @@
 // the toast, menus and dialogs. One copy of each, so they look and behave
 // the same everywhere (see STYLE.md).
 
+import { layoutNow, onLayout, refused, send } from "./layout-driver";
+import type { ConfirmTopic, Menu, Window } from "./layout/layout";
+
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -163,22 +166,31 @@ export async function attempt<T>(what: string, run: () => Promise<T>): Promise<T
 export const scrolling = (): ScrollBehavior => (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 // ------------------------------------------------------------------- menus
+// Which menu is open, and which windows, is the layout's to say
+// (layout-driver.ts): opening one asks the machine, and what is drawn here
+// follows the layout. So a menu or window goes whenever the layout says it
+// has gone (the screen changed, another took its place), with nothing here
+// having to remember to close it.
 
 /** `disabled` as text says why, as the item's tooltip. */
 export type MenuItem = { label: string; run: () => void; danger?: boolean; disabled?: boolean | string; hint?: string } | "sep";
 
-let closeOpenMenu: (() => void) | null = null;
-export const closeMenu = () => closeOpenMenu?.();
+/** The menu drawn now: the layout's, and how to take its drawing away. */
+let shownMenu: { menu: Menu; remove: () => void } | null = null;
+/** Close the open menu, if there is one. */
+export const closeMenu = () => void (layoutNow().menu !== null && send({ kind: "closeMenu" }));
 
-/** A menu under a button, or at a point (where the mouse was right-clicked).
- *  Clicking an item doesn't take focus from the editor. */
-export function showMenu(at: HTMLElement | { x: number; y: number }, items: MenuItem[], cls = "") {
-  closeMenu();
-  const menu = el("div", `menu ${cls}`.trim());
-  menu.setAttribute("role", "menu");
+/** Menu `menu` under a button, or at a point (where the mouse was
+ *  right-clicked). Clicking an item doesn't take focus from the editor. */
+export function showMenu(menu: Menu, at: HTMLElement | { x: number; y: number }, items: MenuItem[], cls = "") {
+  send({ kind: "openMenu", menu });
+  if (layoutNow().menu !== menu) return refused(`menu ${menu.kind}`);
+  const box = el("div", `menu ${cls}`.trim());
+  box.setAttribute("role", "menu");
+  const close = () => void (layoutNow().menu === menu && send({ kind: "closeMenu" }));
   for (const it of items) {
     if (it === "sep") {
-      menu.append(el("div", "menu-sep"));
+      box.append(el("div", "menu-sep"));
       continue;
     }
     const b = el("button", `menu-item${it.danger ? " danger" : ""}`);
@@ -195,43 +207,41 @@ export function showMenu(at: HTMLElement | { x: number; y: number }, items: Menu
       close();
       it.run();
     });
-    menu.append(b);
+    box.append(b);
   }
-  const outside = (e: MouseEvent) => !menu.contains(e.target as Node) && close();
+  const outside = (e: MouseEvent) => !box.contains(e.target as Node) && close();
   const anchored = at instanceof HTMLElement;
-  // Escape closes it; the arrow keys, Home and End move through its items
-  // (Tab still does, too).
-  const esc = (e: KeyboardEvent) => {
-    if (e.key === "Escape") return close();
+  // The arrow keys, Home and End move through its items (Tab still does,
+  // too). Escape is the layout's: see the end of this file.
+  const keys = (e: KeyboardEvent) => {
     const move = { ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 }[e.key];
-    if (move === undefined || !menu.contains(document.activeElement)) return;
-    const all = [...menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+    if (move === undefined || !box.contains(document.activeElement)) return;
+    const all = [...box.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
     const now = all.indexOf(document.activeElement as HTMLButtonElement);
     const next = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : (now + move + all.length) % all.length;
     e.preventDefault();
     all[next]?.focus();
   };
-  const close = () => {
+  const remove = () => {
     // The keyboard goes back to the button the menu opened from (only if
     // it was in the menu: one opened by the mouse leaves focus where it is).
-    const back = anchored && menu.contains(document.activeElement);
-    menu.remove();
+    const back = anchored && box.contains(document.activeElement);
+    box.remove();
     if (back && at.isConnected) at.focus();
     document.removeEventListener("mousedown", outside, true);
-    document.removeEventListener("keydown", esc, true);
-    if (closeOpenMenu === close) closeOpenMenu = null;
+    document.removeEventListener("keydown", keys, true);
   };
-  closeOpenMenu = close;
+  shownMenu = { menu, remove };
   document.addEventListener("mousedown", outside, true);
-  document.addEventListener("keydown", esc, true);
-  document.body.append(menu);
+  document.addEventListener("keydown", keys, true);
+  document.body.append(box);
   const r = anchored ? at.getBoundingClientRect() : { top: at.y, bottom: at.y, left: at.x };
-  const below = r.bottom + 4 + menu.offsetHeight <= window.innerHeight;
-  const top = below ? r.bottom + (anchored ? 4 : 0) : r.top - menu.offsetHeight - (anchored ? 4 : 0);
-  menu.style.top = `${Math.max(8, top)}px`;
-  menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  const below = r.bottom + 4 + box.offsetHeight <= window.innerHeight;
+  const top = below ? r.bottom + (anchored ? 4 : 0) : r.top - box.offsetHeight - (anchored ? 4 : 0);
+  box.style.top = `${Math.max(8, top)}px`;
+  box.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - box.offsetWidth - 8))}px`;
   // From a button, the keyboard carries on into the menu.
-  if (anchored) menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  if (anchored) box.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
 }
 
 // ------------------------------------------------------------ loading
@@ -272,17 +282,48 @@ export const nextPaint = () => new Promise<void>((done) => requestAnimationFrame
 
 // ----------------------------------------------------------------- dialogs
 
-/** Show `dialog` over the app. Escape or a click outside it closes it
- *  (unless `modal`); `onClose` runs however it closes. Returns `close`. */
-export function openOverlay(dialog: HTMLElement, opts: { onClose?: () => void; modal?: boolean; cls?: string } = {}) {
+/** A window that can be drawn: one a press opens, or one of the two
+ *  questions about leaving, which only the machine puts up. (The closing
+ *  notice is drawn where closing is run: app.ts.) */
+export type Drawable = Exclude<Window, { kind: "closing" }>;
+
+/** The windows drawn now, by kind (the layout never has two of one kind),
+ *  each with how to take its drawing away. */
+const shownWindows = new Map<Window["kind"], () => void>();
+const isUp = (kind: Window["kind"]) => layoutNow().windows.some((w) => w.kind === kind);
+
+/** Close the window of `kind`, and any that were opened from it. */
+function closeWindow(kind: Window["kind"]) {
+  for (let n = layoutNow().windows.length; n > 0 && isUp(kind); n--) {
+    if (send({ kind: "closeWindow" }).windows.length >= n) return;
+  }
+}
+
+/** Show `dialog` over the app as the layout's window `window`. It opens if
+ *  the layout has a place for it (step.ts decides: not over a question,
+ *  say), taking the place of other windows where the machine says so.
+ *  Escape or a click outside it closes it (a click doesn't, if `modal`);
+ *  `onClose` runs however it closes, and also if it never opened.
+ *  Returns `close`. */
+export function openOverlay(dialog: HTMLElement, opts: { window: Drawable; onClose?: () => void; modal?: boolean; cls?: string }) {
+  const kind = opts.window.kind;
+  // A question about leaving is already in the layout when it is drawn;
+  // anything else is asked for here.
+  if (opts.window.kind !== "peoplePresent" && opts.window.kind !== "unsaved" && !shownWindows.has(kind)) send({ kind: "openWindow", which: opts.window });
+  if (!isUp(kind) || shownWindows.has(kind)) {
+    refused(`window ${kind}`);
+    // (Not at once: the caller may not have finished setting itself up.)
+    queueMicrotask(() => opts.onClose?.());
+    return () => {};
+  }
   const overlay = el("div", `dialog-overlay ${opts.cls ?? ""}`.trim());
   // What had the keyboard when it opened: it gets it back on closing,
   // unless closing moved it somewhere on purpose (back to the editor).
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  let open = true;
-  const close = () => {
-    if (!open) return;
-    open = false;
+  const close = () => closeWindow(kind);
+  /** The layout no longer has it: its drawing goes. */
+  const remove = () => {
+    shownWindows.delete(kind);
     const held = overlay.contains(document.activeElement) || document.activeElement === document.body;
     overlay.remove();
     markOverlays();
@@ -294,27 +335,22 @@ export function openOverlay(dialog: HTMLElement, opts: { onClose?: () => void; m
   const onKey = (e: KeyboardEvent) => {
     // Tab stays inside the topmost dialog: past its last control it comes
     // round to its first (the page behind is dimmed and not for pressing).
-    if (e.key === "Tab" && topmost()) {
-      const all = focusable(dialog);
-      if (!all.length) return e.preventDefault();
-      const [first, last] = [all[0], all[all.length - 1]];
-      const at = document.activeElement;
-      if (!dialog.contains(at)) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      } else if (!e.shiftKey && at === last) {
-        e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && at === first) {
-        e.preventDefault();
-        last.focus();
-      }
-      return;
+    // (Escape is the layout's: see the end of this file.)
+    if (e.key !== "Tab" || !topmost()) return;
+    const all = focusable(dialog);
+    if (!all.length) return e.preventDefault();
+    const [first, last] = [all[0], all[all.length - 1]];
+    const at = document.activeElement;
+    if (!dialog.contains(at)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    } else if (!e.shiftKey && at === last) {
+      e.preventDefault();
+      first.focus();
+    } else if (e.shiftKey && at === first) {
+      e.preventDefault();
+      last.focus();
     }
-    // Only the topmost dialog answers Escape.
-    if (e.key !== "Escape" || opts.modal || !topmost()) return;
-    e.stopPropagation();
-    close();
   };
   // Said to a screen reader as a dialog, named by its heading.
   if (!dialog.hasAttribute("role")) dialog.setAttribute("role", "dialog");
@@ -329,6 +365,7 @@ export function openOverlay(dialog: HTMLElement, opts: { onClose?: () => void; m
   (overlay as HTMLElement & { closeOverlay?: () => void }).closeOverlay = close;
   overlay.append(dialog);
   document.body.append(overlay);
+  shownWindows.set(kind, remove);
   markOverlays();
   return close;
 }
@@ -355,11 +392,12 @@ export function closeAllOverlays(cls = "") {
   markOverlays();
 }
 
-/** Ask for a line of text ("Name"), in the app's own dialog: resolves to
- *  what was typed, trimmed, or null when cancelled or left empty. (The
- *  browser's own `prompt` isn't themed, stops the window's script while it
- *  is up, and not every system's webview shows one.) */
-export function ask(o: { title: string; value?: string; ok: string }): Promise<string | null> {
+/** Ask for a line of text ("Name"), in the app's own dialog, as the
+ *  layout's window `window`: resolves to what was typed, trimmed, or null
+ *  when cancelled or left empty. (The browser's own `prompt` isn't themed,
+ *  stops the window's script while it is up, and not every system's
+ *  webview shows one.) */
+export function ask(o: { title: string; value?: string; ok: string; window: Drawable }): Promise<string | null> {
   return new Promise((resolve) => {
     let answer: string | null = null;
     const dialog = el("div", "dialog confirm-dialog");
@@ -371,7 +409,7 @@ export function ask(o: { title: string; value?: string; ok: string }): Promise<s
     const actions = el("div", "dialog-actions");
     actions.append(cancel, go);
     dialog.append(el("h2", undefined, o.title), input, actions);
-    const close = openOverlay(dialog, { onClose: () => resolve(answer) });
+    const close = openOverlay(dialog, { window: o.window, onClose: () => resolve(answer) });
     const done = () => {
       answer = input.value.trim() || null;
       close();
@@ -384,11 +422,18 @@ export function ask(o: { title: string; value?: string; ok: string }): Promise<s
   });
 }
 
+/** One of the two questions about leaving, as the layout has it on top. */
+export type LeavingQuestion = Extract<Window, { kind: "peoplePresent" | "unsaved" }>;
+
 /** "Delete 2026 and its 4 documents?": resolves true to go ahead. The safe
- *  choice is the highlighted one, so Enter never destroys anything. */
-export function confirm(o: { title: string; body?: (Node | string)[]; ok: string; cancel?: string; cls?: string }): Promise<boolean> {
+ *  choice is the highlighted one, so Enter never destroys anything.
+ *  `about` is what is asked, as the layout knows it: a topic, or the
+ *  question about leaving that the machine has put on top. Yes is sent to
+ *  the machine as the answer, and the question goes when the layout says. */
+export function confirm(o: { title: string; body?: (Node | string)[]; ok: string; cancel?: string; cls?: string; about: ConfirmTopic | LeavingQuestion }): Promise<boolean> {
   return new Promise((resolve) => {
     let answer = false;
+    const asked: Drawable = typeof o.about === "string" ? { kind: "confirm", about: o.about } : o.about;
     const dialog = el("div", `dialog confirm-dialog ${o.cls ?? ""}`.trim());
     dialog.setAttribute("role", "alertdialog");
     const cancel = el("button", "primary", o.cancel ?? "Cancel");
@@ -396,12 +441,40 @@ export function confirm(o: { title: string; body?: (Node | string)[]; ok: string
     const actions = el("div", "dialog-actions");
     actions.append(go, cancel);
     dialog.append(el("h2", undefined, o.title), ...(o.body ?? []).map((b) => (typeof b === "string" ? el("p", "confirm-text", b) : b)), actions);
-    const close = openOverlay(dialog, { onClose: () => resolve(answer) });
+    const close = openOverlay(dialog, { window: asked, onClose: () => resolve(answer) });
     cancel.addEventListener("click", close);
     go.addEventListener("click", () => {
+      if (layoutNow().windows.at(-1)?.kind !== asked.kind) return;
       answer = true;
-      close();
+      send({ kind: "answer", yes: true });
     });
     cancel.focus();
   });
+}
+
+// --------------------------------------------- the frame follows the layout
+
+if (typeof document !== "undefined") {
+  // Whatever changed the layout, the menu and windows drawn are the ones it
+  // has: the rest go (each running its own clean-up), the top one first.
+  onLayout((now) => {
+    if (shownMenu && now.menu !== shownMenu.menu) {
+      const { remove } = shownMenu;
+      shownMenu = null;
+      remove();
+    }
+    for (const [kind, remove] of [...shownWindows].reverse()) if (!now.windows.some((w) => w.kind === kind)) remove();
+  });
+  // Escape closes the menu, or else the window on top: the machine says
+  // which, and which windows it leaves (the welcome, say).
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      const was = layoutNow();
+      if (e.key !== "Escape" || (was.menu === null && was.windows.length === 0)) return;
+      e.stopPropagation();
+      send({ kind: "escape" });
+    },
+    true,
+  );
 }

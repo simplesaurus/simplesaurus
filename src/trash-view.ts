@@ -43,7 +43,7 @@ export async function showTrash(box: HTMLElement, back: () => void) {
   const empty = el("button", "text-button danger-text", "Empty trash");
   empty.hidden = !items.length;
   empty.addEventListener("click", async () => {
-    const ok = await confirm({ title: "Empty the trash?", body: [`The ${items.length === 1 ? "item" : `${items.length} items`} in the trash will be deleted for good. This can't be undone.`], ok: "Delete for good" });
+    const ok = await confirm({ title: "Empty the trash?", body: [`The ${items.length === 1 ? "item" : `${items.length} items`} in the trash will be deleted for good. This can't be undone.`], ok: "Delete for good", about: "emptyTrash" });
     if (!ok) return;
     try {
       await invoke("empty_trash");
@@ -78,7 +78,7 @@ export async function showTrash(box: HTMLElement, back: () => void) {
     });
     const purge = el("button", "text-button danger-text", "Delete for good");
     purge.addEventListener("click", async () => {
-      const ok = await confirm({ title: `Delete ${i.title} for good?`, body: [i.folder && i.documents ? `The folder and the ${i.documents === 1 ? "document" : `${i.documents} documents`} in it will be gone. This can't be undone.` : "It will be gone. This can't be undone."], ok: "Delete for good" });
+      const ok = await confirm({ title: `Delete ${i.title} for good?`, body: [i.folder && i.documents ? `The folder and the ${i.documents === 1 ? "document" : `${i.documents} documents`} in it will be gone. This can't be undone.` : "It will be gone. This can't be undone."], ok: "Delete for good", about: "deleteForGood" });
       if (!ok) return;
       await invoke("purge_trash", { name: i.name }).catch((e) => toast(`Couldn't delete it: ${errorText(e)}`));
       void showTrash(box, back);

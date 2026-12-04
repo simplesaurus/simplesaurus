@@ -5,7 +5,7 @@ import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
 import { DocSaves, inTime, pauseBeforeSaving, whileUnchanged } from "./doc-saves";
 import { wordCounter } from "./word-count";
-import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, closeAllOverlays, attempt, errorText, confirm, type MenuItem } from "./ui";
+import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, attempt, errorText, confirm, type LeavingQuestion, type MenuItem } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON, MATHS_ICON } from "./icons";
 import { localImages, imageUploads, setImageDocument, insertImageFromComputer } from "./local-images";
 import { renderHome, parkHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
@@ -40,7 +40,7 @@ import { splitForOpening } from "./format/opening";
 import { fillIn } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
-import { isOutside } from "./folder-tabs";
+import { homeTab, isOutside } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
 import { baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
@@ -82,11 +82,12 @@ import type { CitationStyle } from "./citestyle";
 import { openExportDialog } from "./export";
 import { onBeforeRestart } from "./updates";
 import { layoutNow, onLayout, putLayout, send } from "./layout-driver";
+import { initialGuestLayout } from "./layout/layout";
 import type { LayoutEvent } from "./layout/events";
 import { docId } from "./layout/kinds";
-import type { EndsSharing, FolderTab, LibraryScreen, Place } from "./layout/layout";
+import type { EndsSharing, Place, Window } from "./layout/layout";
 import { openHistoryPanel } from "./history-panel";
-import { closeAllPanels, onPanelsChange } from "./side-panel";
+import { onPanelsChange } from "./side-panel";
 
 import { markExit } from "./mark-exit";
 import { agentEdits, changeTo, showAgentEdit, agentPeople, onAgentPresence } from "./agent-edits";
@@ -110,26 +111,36 @@ const app = document.getElementById("app")!;
 // first, so there is never more than one editor.
 // A request made while another is unfinished (Back while a long document is
 // still filling in) makes that one stop at its next step: it doesn't wait
-// for it to finish. `now` runs at once, at the request: what can change on
-// screen before then.
+// for it to finish.
+// The layout moves at the press (`pressed`): the machine is asked for the
+// next screen, and says at once whether to go, to ask something first, or
+// that nothing happens (a question about leaving is already up). What can
+// be drawn before the work is drawn then too; the work comes in turn.
 let navigating: Promise<unknown> = Promise.resolve();
 let navSeq = 0;
 /** Whether navigation `seq` has been overtaken by a newer request. */
 const superseded = (seq: number) => seq !== navSeq;
-function queued<A extends unknown[]>(run: (...a: A) => Promise<void>, now?: (...a: A) => void) {
+function queued<A extends unknown[]>(pressed: (...a: A) => Asked, run: (asked: Asked, ...a: A) => Promise<void>) {
   return (...a: A): Promise<void> => {
+    const asked = pressed(...a);
+    if (asked === "no") return Promise.resolve();
     navSeq++;
-    now?.(...a);
-    const next = navigating.then(() => run(...a));
+    const next = navigating.then(() => run(asked, ...a));
     navigating = next.catch(() => {});
     return next;
   };
 }
-// The home page as it was, at the press (unless people are in a shared
-// document: that asks first).
-// (Or its file has gone: that asks too.)
-const showHome = queued(showHomeNow, () => void (crepe && !asksBeforeLeaving() && showLastHome(app)));
-export const openEditor = queued(openEditorNow);
+// The home page as it was, at the press (unless a question comes first:
+// people are in a shared document, or its file has gone).
+const showHome = queued(() => {
+  const asked = request({ kind: "back", tab: homeTab() });
+  if (asked === "go" && crepe) showLastHome(app);
+  return asked;
+}, showHomeNow);
+export const openEditor = queued(
+  (id: string, builtIn?: { markdown: string }, _joined?: GuestSession) => request(builtIn ? { kind: "openGuide" } : { kind: "openDocument", doc: docId(id), place: placeOf(id) }),
+  openEditorNow,
+);
 setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide(), prepare, opening: showOpening });
 onLibraryMoved(() => void showHome());
 /** The open document's Export window (Ctrl+Shift+E). */
@@ -137,16 +148,10 @@ let openExportNow: (() => void) | null = null;
 /** The open document's word count breakdown (Ctrl+Shift+C). */
 let openWordCount: (() => void) | null = null;
 
-/** Leave the open document (asking first if people are in it) for the home page. */
-async function showHomeNow() {
-  if (!(await mayGo({ kind: "back", tab: HOME_TAB }))) {
-    // Staying: the document's screen back, if the home page took its place.
-    if (screenPage && !screenPage.isConnected) {
-      parkHome(app);
-      app.append(screenPage);
-    }
-    return;
-  }
+/** Leave the open document for the home page, once any question about
+ *  leaving it has been answered yes. */
+async function showHomeNow(asked: Asked) {
+  if (asked === "ask" && !(await answerQuestions())) return;
   prepared = null;
   // The home page as it was, at once (drawn before the editor is taken
   // down, which takes a moment); then as the library is now.
@@ -168,8 +173,6 @@ let guest: GuestSession | null = null;
 let catchUp: (() => void) | null = null;
 let statusEl: HTMLElement | null = null;
 let titleEl: HTMLElement | null = null;
-/** The open document's screen. */
-let screenPage: HTMLElement | null = null;
 
 function setStatus(text: string, failed = false) {
   if (!statusEl) return;
@@ -199,10 +202,12 @@ const saves = new DocSaves({
   },
   status: (text, failed) => {
     setStatus(text, failed);
+    tellFacts();
     // Kept for a problem report (problems.rs): what failed, not the text.
     if (failed) void invoke("problem_note", { text: `save: ${text}` }).catch(() => {});
   },
   renamed: (id, before) => {
+    if (((screen) => screen.kind === "document" && screen.doc === before)(layoutNow().screen)) send({ kind: "documentRenamed", to: docId(id) });
     void recordOpened(id, before);
     // A live document's room follows it to its new name.
     if (orgLive && settings.org) void followRename(settings.org.folder, before, id).catch(() => {});
@@ -212,7 +217,7 @@ const saves = new DocSaves({
   failed: (why) => toast(`Couldn't save this document: ${why}. Simplesaurus keeps trying; leave it open until it says Saved.`),
   read: (id) => invoke<string>("read_doc", { id }).catch(() => null),
   outside: (id, text, base) => tookOutsideChange(id, text, base),
-  gone: () => showGoneBar(),
+  gone: () => (tellFacts(), showGoneBar()),
   mergeLeft: async (base, mine, theirs) => (await invoke<{ text: string; conflicts: number }>("merge_text", { base: base ?? "", ours: mine, theirs, path: "", from: "Outside Simplesaurus" })).text,
   leftUnsaved: (id, why, stopped) => toast(stopped ? `The last changes to ${named(id)} couldn't be saved: ${why}.` : `${named(id)} isn't saved yet: ${why}. Simplesaurus keeps trying.`),
   leftSaved: (id) => toast(`${named(id)} is saved now.`),
@@ -236,6 +241,7 @@ function showGoneBar() {
   keep.title = "Save this document under its old name, beside wherever its file went";
   onPress(keep, async () => {
     await saves.keepHere();
+    tellFacts();
     if (!saves.failed) bar.remove();
   });
   bar.append(el("span", undefined, "This document's file was renamed, moved or deleted outside Simplesaurus, so your changes aren't being saved. Look for it on the home page, or save it here again."), keep);
@@ -245,47 +251,74 @@ function showGoneBar() {
 const flush = () => saves.flush();
 
 // ------------------------------------------------- the layout machine
-// Leaving a document and closing the app are decided by the layout machine
-// (src/layout/): it is told what is on screen and what was asked for, and
-// says whether a question comes first. A document is always saved when it
-// is left: its saving carries on behind the next screen (doc-saves.ts
-// `leave`), so leaving never waits and never asks, unless people are in
-// it or its file has gone.
-
-/** The home page's tab, for events that can end there. The home page
- *  remembers the tab chosen itself (folder-tabs.ts), so any will do. */
-const HOME_TAB: FolderTab = { kind: "all" };
+// What is on screen is the layout's to say (src/layout/, layout-driver.ts):
+// the screen, its panels, the windows and the menu. Whatever a person asks
+// for is sent to the machine as an event, and what is drawn follows the
+// layout it gives. The facts that decide what leaving a document asks
+// (whether its saves are reaching its file, who it is shared with) are
+// sent as they change (tellFacts).
+// A document is always saved when it is left: its saving carries on behind
+// the next screen (doc-saves.ts `leave`), so leaving never waits and never
+// asks, unless people are in it or its file has gone.
 
 const placeOf = (id: string): Place => (isOutside(id) ? "outside" : id.startsWith("Templates/") ? "template" : "library");
 
-/** The screen the app is showing, as the machine describes one. */
-function screenNow(): LibraryScreen {
-  if (!crepe) return { kind: "home", tab: HOME_TAB, showing: "documents" };
-  const id = saves.id;
-  if (id === null) return { kind: "guide" };
-  const doc = docId(id);
-  const place = placeOf(id);
-  const state = saves.gone ? "fileGone" : saves.failed !== null ? "failed" : "saved";
-  if (place === "outside") return { kind: "document", place, doc, saves: state, right: null };
-  if (place === "template") return { kind: "document", place, doc, saves: state, left: null, right: null };
-  const sharing = hosting ? ({ kind: "hosting", people: hosting.people.length > 0, kept: hosting.kept } as const) : ({ kind: "private" } as const);
-  return { kind: "document", place, doc, saves: state, sharing, left: null, right: null };
+/** One of the two questions about leaving. */
+const asksAboutLeaving = (w: Window | undefined): w is LeavingQuestion => w?.kind === "peoplePresent" || w?.kind === "unsaved";
+
+/** What the machine made of a request to leave the screen: go ahead, ask
+ *  the question it has put on top first, or nothing (it changed nothing:
+ *  another question about leaving is waiting, or the app is closing). */
+type Asked = "go" | "ask" | "no";
+
+/** The person asked for `event`, which leaves the screen. */
+function request(event: Extract<LayoutEvent, { kind: "openDocument" | "openGuide" | "back" | "trashDocument" }>): Asked {
+  // A guest in a browser has one document and is never asked.
+  if (guestToken) return "go";
+  if (isClosing() || asksAboutLeaving(layoutNow().windows.at(-1))) return "no";
+  const now = send(event);
+  if (asksAboutLeaving(now.windows.at(-1))) return "ask";
+  return arrived(event) ? "go" : "no";
 }
 
-/** Tell the machine what is on screen now. (It doesn't yet hear of every
- *  panel, window and menu as they open, so before it decides anything it
- *  is given the screen as it is.) */
-function tellScreen() {
-  putLayout({ kind: "library", screen: screenNow(), windows: [], menu: null });
+/** Is the layout on the screen `event` asked for? */
+function arrived(event: Extract<LayoutEvent, { kind: "openDocument" | "openGuide" | "back" | "trashDocument" }>): boolean {
+  const screen = layoutNow().screen;
+  switch (event.kind) {
+    case "openDocument":
+      return screen.kind === "document" && screen.doc === event.doc;
+    case "openGuide":
+      return screen.kind === "guide";
+    case "back":
+    case "trashDocument":
+      return screen.kind === "home";
+  }
 }
 
-/** Would leaving the open document ask something first? */
-function asksBeforeLeaving(): boolean {
-  if (guestToken || isClosing()) return false;
-  tellScreen();
-  const after = send({ kind: "back", tab: HOME_TAB });
-  tellScreen();
-  return after.windows.length > 0;
+/** Tell the machine the facts about the open document that it doesn't
+ *  have yet: whether its changes are reaching its file, and whether it is
+ *  shared, with people in it. Called whenever one may have changed. (While
+ *  another document is on its way to the screen, the facts here are about
+ *  the one being left, and nothing is said.) */
+function tellFacts() {
+  const doc = () => {
+    const screen = layoutNow().screen;
+    return screen.kind === "document" && screen.doc === saves.id ? screen : null;
+  };
+  if (guestToken || !doc()) return;
+  const saved = saves.gone ? "fileGone" : saves.failed !== null ? "failed" : "saved";
+  if (saved === "fileGone") send({ kind: "fileGone" });
+  else {
+    if (doc()?.saves === "fileGone") send({ kind: "fileKeptHere" });
+    send({ kind: saved === "failed" ? "saveFailed" : "saveSucceeded" });
+  }
+  const screen = doc();
+  if (screen?.place !== "library") return;
+  if (!hosting) return void send({ kind: "sharingEnded" });
+  // (Kept or not is settled when sharing starts.)
+  if (screen.sharing.kind === "hosting" && screen.sharing.kept !== hosting.kept) send({ kind: "sharingEnded" });
+  send({ kind: "sharingStarted", kept: hosting.kept });
+  send({ kind: "peopleChanged", present: hosting.people.length > 0 });
 }
 
 /** What the person asked for, in the question about people still here. */
@@ -307,8 +340,10 @@ function saidFor(then: EndsSharing): string {
 
 /** The question about changes that can't be saved: the open document's,
  *  or those of documents left earlier whose saving hasn't worked yet. True
- *  to go ahead without them, which drops them. */
-async function askUnsaved(closing: boolean): Promise<boolean> {
+ *  to go ahead without them, which drops them. `about` is the question as
+ *  the layout has it, or the same asked before the app restarts to update. */
+async function askUnsaved(about: Extract<LeavingQuestion, { kind: "unsaved" }> | "restartUnsaved"): Promise<boolean> {
+  const closing = about === "restartUnsaved" || about.then.kind === "closeApp";
   const left = saves.failed === null ? saves.leftUnsaved : [];
   const yes = await confirm({
     title: left.length ? (left.length === 1 ? "A document isn't saved" : `${left.length} documents aren't saved`) : "This document isn't saved",
@@ -319,6 +354,7 @@ async function askUnsaved(closing: boolean): Promise<boolean> {
     ],
     ok: closing ? "Close without saving" : "Leave without saving",
     cancel: closing ? "Keep Simplesaurus open" : "Keep editing",
+    about,
   });
   if (yes) {
     if (left.length) saves.dropLeft();
@@ -333,28 +369,17 @@ const isClosing = () => layoutNow().windows.some((w) => w.kind === "closing");
 
 /** Ask the questions the machine has put on top, one after another: about
  *  the people in a shared document, then about a document that can't be
- *  saved. True when every answer was to go ahead. */
+ *  saved. Each answer goes to the machine from the question itself (ui.ts
+ *  `confirm`). True when every answer was to go ahead. */
 async function answerQuestions(): Promise<boolean> {
   for (;;) {
     const top = layoutNow().windows.at(-1);
-    let yes: boolean;
-    if (top?.kind === "peoplePresent") yes = await confirmEndSharing(hosting?.people ?? [], saidFor(top.then));
-    else if (top?.kind === "unsaved") yes = await askUnsaved(top.then.kind === "closeApp");
-    else return true;
-    send({ kind: "answer", yes });
+    if (!asksAboutLeaving(top)) return true;
+    const yes = top.kind === "peoplePresent" ? await confirmEndSharing(hosting?.people ?? [], saidFor(top.then), top) : await askUnsaved(top);
+    // (A question that couldn't be drawn is taken as no, and taken away.)
+    if (layoutNow().windows.at(-1) === top) send({ kind: "answer", yes: false });
     if (!yes) return false;
   }
-}
-
-/** The person asked for `event`, which leaves the open document: true to
- *  go ahead, once any question the machine asks has been answered yes. */
-async function mayGo(event: LayoutEvent): Promise<boolean> {
-  // A guest in a browser has one document and is never asked.
-  if (guestToken) return true;
-  if (isClosing()) return false;
-  tellScreen();
-  send(event);
-  return answerQuestions();
 }
 
 /** Before the app restarts to update: everything saved, the open document
@@ -362,7 +387,7 @@ async function mayGo(event: LayoutEvent): Promise<boolean> {
 async function savedBeforeRestart(): Promise<boolean> {
   await flush();
   const left = await saves.settleLeft();
-  return saves.failed === null && !left.length ? true : askUnsaved(true);
+  return saves.failed === null && !left.length ? true : askUnsaved("restartUnsaved");
 }
 
 /** What to stop when the open document closes (watchers that would
@@ -436,12 +461,10 @@ async function closeEditor() {
   }
   if (crepe) await crepe.destroy();
   crepe = null;
-  screenPage = null;
   statusEl = null;
   titleEl = null;
   document.querySelectorAll(".suggest-popup").forEach((p) => p.remove());
-  closeAllOverlays();
-  closeAllPanels();
+  // (Its windows and panels went when the layout left it: ui.ts, side-panel.ts.)
 }
 
 function editorView() {
@@ -526,12 +549,18 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         bindCollab(hosting.conn);
         showPresence(hosting.conn);
         shareBtn.classList.add("on");
+        whileOpen.push(hosting.onChange(tellFacts));
+        tellFacts();
         return hosting;
       },
       stop: async () => {
-        if (hosting?.people.length && !(await confirmEndSharing(hosting.people, "stop sharing"))) return false;
+        // The machine asks first if people are in it (over the Share window).
+        tellFacts();
+        send({ kind: "stopSharing" });
+        if (!(await answerQuestions())) return false;
         const h = hosting;
         hosting = null;
+        tellFacts();
         if (!h) return;
         if (saves.id) setKept(saves.id, null);
         crepe?.editor.action((ctx) => ctx.get(collabServiceCtx).disconnect());
@@ -588,7 +617,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   };
   modeBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    showMenu(modeBtn, [
+    showMenu({ kind: "mode" }, modeBtn, [
       { label: "Editing: change the document directly", run: () => { setSuggesting(editorView(), false); showMode(); } },
       { label: "Suggesting: edits become suggestions", run: () => { setSuggesting(editorView(), true); showMode(); } },
     ]);
@@ -599,7 +628,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   const layoutBtn = iconButton(ICON.layout, "Page layout", (e) => {
     e.stopPropagation();
     const now = layoutOf(editorView().state.doc).layout;
-    showMenu(layoutBtn, LAYOUTS.map((l) => ({ label: `${l.id === now ? "✓ " : "\u2003"}${l.name} — ${l.hint}`, run: () => setLayout(editorView(), l.id) })));
+    showMenu({ kind: "pageLayout" }, layoutBtn, LAYOUTS.map((l) => ({ label: `${l.id === now ? "✓ " : "\u2003"}${l.name} — ${l.hint}`, run: () => setLayout(editorView(), l.id) })));
   });
 
   const copyMarkdown = async () => {
@@ -688,7 +717,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         toast("Saved as a template");
       }) },
       owns && !outside && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
-        if (!(await mayGo({ kind: "trashDocument", tab: HOME_TAB }))) return;
+        const asked = request({ kind: "trashDocument", tab: homeTab() });
+        if (asked === "no" || (asked === "ask" && !(await answerQuestions()))) return;
         await flush();
         const target = saves.id!;
         saves.discard();
@@ -696,7 +726,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         await trash(target, isTemplate ? "Template" : "Document");
       } },
     ];
-    showMenu(more, items.filter((i): i is MenuItem => !!i));
+    showMenu({ kind: "more" }, more, items.filter((i): i is MenuItem => !!i));
   });
 
   // Corner buttons: attachments (the brief, a rubric…) on the left, the
@@ -787,9 +817,9 @@ export function showOpening(title: string, template = false) {
   app.append(prepared.screen.page);
 }
 
-async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
+async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
   const seq = navSeq;
-  if (!(await mayGo(builtIn ? { kind: "openGuide" } : { kind: "openDocument", doc: docId(id), place: placeOf(id) }))) return;
+  if (asked === "ask" && !(await answerQuestions())) return;
   await closeEditor();
   if (superseded(seq)) return;
   guest = joined ?? null;
@@ -812,7 +842,6 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
   openExportNow = openExport;
   parkHome(app);
   app.append(screen.page);
-  screenPage = screen.page;
   // A guest's document arrives from the host (through the shared document).
   let markdown: string;
   // Left with changes that aren't saved yet: opened as it was left.
@@ -827,6 +856,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     }
   } catch (e) {
     toast(`Couldn't open it: ${errorText(e)}`);
+    send({ kind: "openFailed", tab: homeTab() });
     void showHome();
     return;
   }
@@ -837,6 +867,7 @@ async function openEditorNow(id: string, builtIn?: { markdown: string }, joined?
     saves.edit(left.text);
   }
   setImageDocument(saves.id);
+  tellFacts();
   if (!builtIn && !guest) void recordOpened(id);
   if (!guest) titleEl!.textContent = titleOf(markdown);
 
@@ -1303,6 +1334,8 @@ async function rejoinKept(id: string, fileText: string, left: string) {
   }
   if (saves.id !== id) return h.leave();
   hosting = h;
+  whileOpen.push(h.onChange(tellFacts));
+  tellFacts();
   crepe!.editor.action((ctx) => ctx.get(collabServiceCtx).bindDoc(h.conn.doc).setAwareness(h.conn.awareness).connect());
   await new Promise((r) => setTimeout(r, 50));
   document.querySelector<HTMLElement>(".share-button")?.classList.add("on");
@@ -1432,7 +1465,7 @@ void getCurrentWindow().onCloseRequested(async (event) => {
   // A second click on close while the first is still saving: the first
   // closes the window when it's done.
   if (isClosing()) return event.preventDefault();
-  tellScreen();
+  tellFacts();
   send({ kind: "closeRequested" });
   /** Staying after all: the notice goes, and the window stays open. */
   const stay = () => {
@@ -1496,7 +1529,7 @@ async function onLibraryChanged(ids: string[]) {
     // Home page: refresh the lists (debounced: one change is often several events).
     clearTimeout(homeRefresh);
     homeRefresh = window.setTimeout(() => {
-      if (!crepe && !document.querySelector(".dialog-overlay, .menu")) void showHome();
+      if (!crepe && !layoutNow().windows.length && !layoutNow().menu) void showHome();
     }, 250);
     return;
   }
@@ -1597,6 +1630,7 @@ void listen<string>("open-doc", (e) => void openEditor(e.payload));
 
 if (guestToken) {
   // A browser that opened a share link: join, then the shared document.
+  putLayout(initialGuestLayout());
   void loadSettings().then(() =>
     joinScreen(
       app,

@@ -3,6 +3,7 @@
 // Each format's own settings come first in Settings, so nobody has to scroll to
 // find them; Pandoc or Quarto is a Markdown setting, not a format of its own.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { onDocument } from "./on-screen";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { openExportDialog, type ExportOptions } from "../src/export";
 
@@ -17,6 +18,7 @@ const DIAGRAM = "# T\n\nIntro\n\n```text\n┌──┐\n│A │\n└──┘\n
 const open = (remembered?: Partial<ExportOptions> | Record<string, unknown>) => {
   if (remembered) localStorage.setItem("simplesaurus:export", JSON.stringify(remembered));
   const seen: ExportOptions[] = [];
+  onDocument();
   openExportDialog(
     { title: "T", paged: false, layout: "page", markdown: (o) => (seen.push({ ...o }), o.pandoc ? `${DIAGRAM}\nPANDOC\n` : DIAGRAM), file: () => DIAGRAM },
     { style: "apa" },

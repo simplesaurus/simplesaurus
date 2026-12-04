@@ -29,7 +29,7 @@ export async function confirmArchive(url: string): Promise<{ consent: boolean } 
     const cancel = el("button", "ghost", check.verdict === "blocked" ? "OK" : "Cancel");
     foot.append(el("span", "spacer"), cancel);
     dialog.append(el("h2", undefined, title), el("p", "dialog-help", lead), el("code", "archive-url", url), el("p", "archive-reason", check.reason), foot);
-    const close = openOverlay(dialog, { onClose: () => resolve(answer) });
+    const close = openOverlay(dialog, { window: { kind: "confirm", about: "archiveLink" }, onClose: () => resolve(answer) });
     cancel.addEventListener("click", close);
     if (check.verdict !== "blocked") {
       const go = el("button", check.verdict === "confirm" ? "primary danger" : "primary", check.verdict === "confirm" ? "Archive publicly anyway" : "Archive publicly");

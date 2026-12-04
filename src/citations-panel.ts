@@ -59,7 +59,7 @@ const VERDICT = { human: "Reads human", some: "Some AI-like text", much: "Reads 
 /** Open the list. `newCitation()` opens the citation window. */
 export function openCitations(view: EditorView, newCitation: () => void) {
   const p = el("aside", "source-panel citations-panel");
-  if (!openPanel("right", p, { onClose: () => watchers.delete(draw), width: { key: WIDTH_KEY, min: 300 } })) return;
+  if (!openPanel("right", p, { kind: "citations" }, { onClose: () => watchers.delete(draw), width: { key: WIDTH_KEY, min: 300 } })) return;
 
   const head = el("header", "source-head");
   const titles = el("div", "source-titles");
@@ -261,7 +261,7 @@ export function openCitations(view: EditorView, newCitation: () => void) {
         void openSourcePanel({ url: url!, title: d.text.slice(0, 140), archived: archivedCopy(view.state.doc, url!), label, back: { label: "Citations", run: () => openCitations(view, newCitation) } }), !!url);
       btn("Remove", "Remove this source and its citations", () => {
         const body = used ? `It's cited ${used} ${used === 1 ? "time" : "times"}; those citations go too (Ctrl+Z brings them back).` : "Nothing cites it.";
-        void confirm({ title: "Remove this source?", body: [`“${d.text.slice(0, 80)}”`, body], ok: "Remove" }).then((yes) => yes && removeCitation(view, label));
+        void confirm({ title: "Remove this source?", body: [`“${d.text.slice(0, 80)}”`, body], ok: "Remove", about: "removeSource" }).then((yes) => yes && removeCitation(view, label));
       }, view.editable);
       // A click opens its details to edit (read-only: shows it in the references).
       main.addEventListener("click", () => (view.editable ? void import("./cite-dialog").then((m) => m.openCiteDialog(view, { label })) : flash(view, d.pos)));

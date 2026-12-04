@@ -156,6 +156,9 @@ function windowNeeds(w: Window): ContentKey[] {
       return [{ kind: "templateList" }];
     // These are made from what is already on screen, or ask for nothing.
     case "welcome":
+    case "memberKey":
+    case "syncLocation":
+    case "decision":
     case "export":
     case "share":
     case "cite":

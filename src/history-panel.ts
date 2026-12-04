@@ -71,7 +71,7 @@ export function closeHistoryPanel() {
  *  once that's done). */
 export async function openHistoryPanel(id: string, current: () => string, restore: (text: string, label: string) => void, save: () => Promise<void>) {
   const p = el("aside", "source-panel history-panel");
-  if (!openPanel("right", p, { onClose: () => (panel = null), width: { key: "simplesaurus.history.width", min: 300 } })) return;
+  if (!openPanel("right", p, { kind: "history" }, { onClose: () => (panel = null), width: { key: "simplesaurus.history.width", min: 300 } })) return;
   panel = p;
 
   const head = el("header", "source-head");

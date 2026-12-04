@@ -160,7 +160,7 @@ export function openFigureDialog(view: EditorView, link = "", at = view.state.se
     insertFigure(view, at, { image: image.url, archived, caption, source, page, pageTitle, adapted: adapted.checked });
   });
 
-  close = openOverlay(dialog);
+  close = openOverlay(dialog, { window: { kind: "figure" } });
   if (link) {
     linkIn.value = link;
     void find();

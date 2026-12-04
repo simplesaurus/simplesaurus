@@ -85,7 +85,7 @@ function modelControl(id: string, usedBy: string[], onChange: () => void): HTMLE
       line.append(el("span", "ai-model-state ok", "Downloaded"));
       button("Delete", "ghost", async () => {
         const also = usedBy.length ? [`It is also used by ${usedBy.join(" and ")}, which will stop working too.`] : [];
-        if (!(await confirm({ title: `Delete ${m.name} from this computer?`, body: ["It can be downloaded again.", ...also], ok: "Delete" }))) return;
+        if (!(await confirm({ title: `Delete ${m.name} from this computer?`, body: ["It can be downloaded again.", ...also], ok: "Delete", about: "deleteModel" }))) return;
         await invoke("ai_delete", { id });
         await refreshModels();
         onChange();

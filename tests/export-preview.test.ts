@@ -3,6 +3,7 @@
 // access to the window: the page prints and scales itself when asked
 // (src/print.ts), and the window only sends it messages.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { onDocument } from "./on-screen";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { openExportDialog } from "../src/export";
 import { buildDocument } from "../src/print";
@@ -17,6 +18,7 @@ afterEach(() => {
 describe("the Export window's PDF preview", () => {
   const open = () => {
     localStorage.setItem("simplesaurus:export", JSON.stringify({ format: "pdf" }));
+    onDocument();
     openExportDialog({ title: "T", paged: true, layout: "a4", markdown: () => "# T\n\nHi\n", file: () => "# T\n\nHi\n" }, { style: "apa" });
     return document.querySelector<HTMLIFrameElement>(".export-frame")!;
   };

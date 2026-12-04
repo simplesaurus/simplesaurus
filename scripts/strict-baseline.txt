@@ -74,7 +74,7 @@
 12 src/review/margin.ts
 38 src/review/model.ts
 22 src/review/plugin.ts
-8 src/settings.ts
+1 src/settings.ts
 3 src/share.ts
 1 src/side-panel.ts
 4 src/source-panel.ts

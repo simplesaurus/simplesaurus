@@ -557,7 +557,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   });
 
   $(".cancel").addEventListener("click", () => close());
-  close = openOverlay(dialog);
+  close = openOverlay(dialog, { window: { kind: "export" } });
   refresh();
   if (src.doc && linked.length) {
     reading = readImages(src.doc, linked).then((r) => {

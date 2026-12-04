@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- A window asked for while another is open takes its place: Settings by its shortcut (Ctrl+,) over Export closes Export and opens Settings, where before one sat on the other. A question, the welcome and a window opened from another (the licences from Settings) are left as they are.
+- Going back to your documents, or opening another, closes whatever was open over the document at the press: a window opened in the moment before the home page was ready is no longer closed with it.
 - After cloud sync is enabled again for a folder, its documents' cards no longer go on saying “Not synced”.
 - Leaving a document never waits and never asks about saving: the home page or the next document comes at once, and the document you left is saved behind it, tried again until it works (a message says so if a save fails, and when it is saved at last). A document left unsaved opens again as you left it. You are still asked before leaving a document whose file has gone, and before closing Simplesaurus while something still isn't saved.
 - An export for a target without deep headings no longer loses a deep heading made only of stars when the export is exported again, and leaves out a deep heading with no words.

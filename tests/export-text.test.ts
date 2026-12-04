@@ -3,6 +3,7 @@
 // size, line spacing and margins over any style, for PDF, HTML and Word,
 // and says in words what the export will have.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { onDocument } from "./on-screen";
 import { unzipSync, strFromU8 } from "fflate";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { openExportDialog } from "../src/export";
@@ -81,6 +82,7 @@ describe("text settings in Word", () => {
 describe("the Export window's Text settings", () => {
   const open = (remembered?: object) => {
     if (remembered) localStorage.setItem("simplesaurus:export", JSON.stringify(remembered));
+    onDocument();
     openExportDialog({ title: "T", paged: true, layout: "a4", markdown: () => MD, file: () => MD }, { style: "apa" });
     const q = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
     const choose = (format: string) => {

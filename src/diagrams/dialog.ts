@@ -180,7 +180,7 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
   $(".cancel").addEventListener("click", () => close());
   apply.addEventListener("click", commit);
 
-  close = openOverlay(dialog, { onClose: () => view.focus() });
+  close = openOverlay(dialog, { window: { kind: "diagram" }, onClose: () => view.focus() });
   selectKind(kind);
   if (mode === "text") {
     src.focus();

@@ -17,6 +17,7 @@ import { setOpenSource } from "./references";
 import { evaluatorBox } from "./source-evaluator";
 import { settings } from "./settings";
 import { el } from "./ui";
+import { sourceId } from "./layout/kinds";
 import { closePanel, openPanel, panelOn } from "./side-panel";
 
 type Page = { url: string; content_type: string; html: string };
@@ -96,7 +97,7 @@ export function closeSourcePanel() {
 /** Open `url` beside the document (replacing what that side showed). */
 export async function openSourcePanel(opts: { url: string; title?: string; archived?: string | null; label?: string; back?: { label: string; run: () => void } }) {
   const p = el("aside", "source-panel");
-  const shown = openPanel("right", p, {
+  const shown = openPanel("right", p, { kind: "source", source: sourceId(opts.url) }, {
     width: { key: WIDTH_KEY, min: 300 },
     onClose: () => {
       setOpenSource(null);

@@ -28,6 +28,21 @@ export function send(event: LayoutEvent): Layout {
   return next;
 }
 
+/** The layout `event` would give, without it happening: for asking what
+ *  a press will do before doing it. */
+export const would = (event: LayoutEvent): Layout => step(layout, event);
+
+/** What was asked for and not shown, because the layout has no place for
+ *  it: a window on a screen that can't open it, say. The machine and the
+ *  app disagree there, which is a fault in one of them, so it is kept
+ *  (scripts/layout-check.mjs fails on any) and said in the console. */
+export const refusals: string[] = [];
+export function refused(what: string) {
+  refusals.push(`${what} in ${JSON.stringify(layout)}`);
+  if (refusals.length > 50) refusals.shift();
+  console.warn(`Not shown, the layout has no place for it: ${what}`, layout);
+}
+
 /** Hear of every change of layout. Returns the way to stop. */
 export function onLayout(hear: Heard): () => void {
   hearers.push(hear);
@@ -40,3 +55,6 @@ export function onLayout(hear: Heard): () => void {
 export function putLayout(to: Layout) {
   layout = to;
 }
+
+// For the browser checks (scripts/): the layout now, and what was refused.
+if (typeof window !== "undefined") Object.assign(window, { __simplesaurusLayout: { now: layoutNow, refusals } });

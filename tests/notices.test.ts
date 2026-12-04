@@ -2,6 +2,7 @@
 // The open-source licences list (scripts/notices-lib.ts, made by
 // scripts/notices.mjs) and its window (src/licences.ts).
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { inSettings } from "./on-screen";
 import { licenceFiles, noticesText, normalise, wrap, type Notice } from "../scripts/notices-lib";
 import { loadLicences, openLicences } from "../src/licences";
 
@@ -66,6 +67,7 @@ describe("the licences window", () => {
 
   it("shows the list", async () => {
     serve(200, "Simplesaurus 0.1.0\n\nyjs 13.6.0: MIT");
+    inSettings();
     await openLicences();
     expect(document.querySelector(".licences-text")?.textContent).toContain("yjs 13.6.0: MIT");
   });
@@ -75,6 +77,7 @@ describe("the licences window", () => {
     expect(await loadLicences()).toBeNull();
     serve(200, "<!doctype html><html>");
     expect(await loadLicences()).toBeNull();
+    inSettings();
     await openLicences();
     expect(document.querySelector(".licences-missing")?.textContent).toContain("built for release");
   });

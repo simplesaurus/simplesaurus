@@ -156,7 +156,7 @@ export const typedFences = $prose(
           const f = findTypedFences(view.state.doc).find((x) => pos >= x.from && pos <= x.to);
           if (!f) return false;
           const lines = f.code.split("\n").length;
-          showMenu({ x: event.clientX, y: event.clientY }, [
+          showMenu({ kind: "context" }, { x: event.clientX, y: event.clientY }, [
             {
               label: f.language ? `Make this a ${f.language} code block` : "Make this a code block",
               hint: `${lines} line${lines === 1 ? "" : "s"}`,

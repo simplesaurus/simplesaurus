@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
+import { onDocument } from "./on-screen";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { invoke } from "@tauri-apps/api/core";
 import { diffLines, openHistoryPanel } from "../src/history-panel";
@@ -28,6 +29,7 @@ describe("a version that can't be read", () => {
       return null;
     });
     const restore = vi.fn();
+    onDocument();
     await openHistoryPanel("notes.md", () => "# Notes\n\nNow.\n", restore, async () => {});
     await vi.waitFor(() => expect(document.querySelector(".history-view")?.textContent).toContain("That version doesn't have this document."));
     expect(document.querySelector(".history-restore")).toBeNull();

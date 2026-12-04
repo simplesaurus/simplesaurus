@@ -133,7 +133,7 @@ export const contextMenu = $prose(
             };
             // On an underlined word: its fixes, Add to dictionary, Ignore.
             const spelling = spellingMenu(target);
-            showMenu({ x: e.clientX, y: e.clientY }, [
+            showMenu({ kind: "context" }, { x: e.clientX, y: e.clientY }, [
               ...(spelling?.length ? [...spelling, "sep" as const] : []),
               { label: "Cut", hint: "Ctrl+X", run: exec("cut"), disabled: hasSelection ? undefined : "Nothing selected" },
               { label: "Copy", hint: "Ctrl+C", run: exec("copy"), disabled: hasSelection ? undefined : "Nothing selected" },

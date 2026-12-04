@@ -44,7 +44,23 @@ const OPENED: { doc: typeof A; place: Place }[] = [
 ];
 const ROLES: GuestRole[] = ["edit", "suggest", "view"];
 const REFUSALS: JoinRefusal[] = ["linkDead", "notShared", "full"];
-const TOPICS: ConfirmTopic[] = ["deleteFolder", "emptyTrash", "deleteForGood", "removeSource", "removeAttachment", "disconnectOrganisation", "deleteModel"];
+const TOPICS: ConfirmTopic[] = [
+  "deleteFolder",
+  "emptyTrash",
+  "deleteForGood",
+  "changeForEveryone",
+  "removeSource",
+  "removeAttachment",
+  "archiveLink",
+  "archiveAll",
+  "removeConflictPart",
+  "disconnectOrganisation",
+  "deleteModel",
+  "restartUnsaved",
+  "newMemberKey",
+  "removeMember",
+  "closeForEveryone",
+];
 
 const OPENABLE: Openable[] = [
   { kind: "settings", section: GENERAL },
@@ -52,6 +68,8 @@ const OPENABLE: Openable[] = [
   { kind: "licences" },
   { kind: "report" },
   { kind: "admin" },
+  { kind: "memberKey" },
+  { kind: "syncLocation" },
   { kind: "templates" },
   { kind: "welcome" },
   { kind: "export" },
@@ -62,6 +80,7 @@ const OPENABLE: Openable[] = [
   { kind: "diagram" },
   { kind: "image" },
   { kind: "conflicts" },
+  { kind: "decision" },
   { kind: "attachmentName" },
   ...TOPICS.map((about): Openable => ({ kind: "confirm", about })),
 ];
@@ -81,6 +100,7 @@ const MENUS: Menu[] = [
   { kind: "claude" },
   { kind: "attachment" },
   { kind: "context" },
+  { kind: "member" },
 ];
 
 /** Every event, with every stand-in it can carry. */
@@ -272,7 +292,7 @@ function reaching(goal: (layout: Layout) => boolean): Set<number> {
   return reaches;
 }
 /** `layout` with its top window closed. */
-const withoutTop = (layout: Layout): Layout => (layout.kind === "library" ? { ...layout, windows: layout.windows.slice(0, -1) } : { ...layout, windows: layout.windows.slice(0, -1) });
+const withoutTop = (layout: Layout): Layout => (layout.kind === "library" ? { ...layout, menu: null, windows: layout.windows.slice(0, -1) } : { ...layout, windows: layout.windows.slice(0, -1) });
 const isHome = (layout: Layout) => layout.kind === "library" && layout.screen.kind === "home" && layout.windows.length === 0 && layout.menu === null;
 const asksAboutLeaving = (w: Window | undefined) => w?.kind === "peoplePresent" || w?.kind === "unsaved";
 /** The layouts that break a rule, as text, so a failure shows which. */
@@ -282,7 +302,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(9856);
+    expect(layouts.length).toBe(13872);
   });
 
   it("never makes step throw, whatever the event", () => {
@@ -294,10 +314,11 @@ describe("every layout the machine can reach", () => {
       breaking((layout) => {
         const after = step(layout, { kind: "escape" });
         const top = layout.windows.at(-1);
-        // The welcome has no way out but its own buttons, and the closing
-        // notice has none at all.
-        if (top?.kind === "closing" || top?.kind === "welcome") return after === layout;
+        // The closing notice has no way out at all.
+        if (top?.kind === "closing") return after === layout;
         if (layout.menu !== null) return same(after, { ...layout, menu: null });
+        // The welcome and a member's key have none but their own buttons.
+        if (top?.kind === "welcome" || top?.kind === "memberKey") return after === layout;
         return top === undefined ? after === layout : same(after, dismissed(layout));
       }),
     ).toEqual([]);
@@ -386,8 +407,8 @@ describe("every layout the machine can reach", () => {
     expect(breaking((layout, i) => (found.moves[i]!.length === 0) === (isClosed(layout) || layout.screen.kind === "joinClosed"))).toEqual([]);
   });
 
-  it("has a menu open only while no window is on top", () => {
-    expect(breaking((layout) => layout.menu === null || layout.windows.length === 0)).toEqual([]);
+  it("has a menu open only while no window is on top, but for a member's menu, which is open only on the administration window", () => {
+    expect(breaking((layout) => layout.menu === null || (layout.menu.kind === "member" ? layout.windows.at(-1)?.kind === "admin" : layout.windows.length === 0))).toEqual([]);
   });
 
   it("has at most three windows on top, no two of one kind", () => {
@@ -441,7 +462,7 @@ describe("every layout the machine can reach", () => {
   });
 
   it("has each window only on a screen that has a way to open it", () => {
-    const document: Window["kind"][] = ["export", "wordCount", "cite", "figure", "diagram", "image", "conflicts", "share", "attachmentName", "peoplePresent", "unsaved"];
+    const document: Window["kind"][] = ["export", "wordCount", "cite", "figure", "diagram", "image", "conflicts", "decision", "share", "attachmentName", "peoplePresent", "unsaved"];
     const homeOnly: Window["kind"][] = ["templates", "welcome"];
     const underSettings: Window["kind"][] = ["licences", "admin"];
     expect(
@@ -450,6 +471,8 @@ describe("every layout the machine can reach", () => {
           const screen = layout.screen.kind;
           if (homeOnly.includes(w.kind)) return screen === "home";
           if (underSettings.includes(w.kind)) return windowsOf(layout)[i - 1]?.kind === "settings";
+          if (w.kind === "memberKey") return windowsOf(layout)[i - 1]?.kind === "admin";
+          if (w.kind === "syncLocation") return windowsOf(layout)[i - 1]?.kind === "settings" || (i === 0 && screen === "home");
           if (w.kind === "share") return layout.screen.kind === "document" && layout.screen.place === "library";
           if (w.kind === "attachmentName") return layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.left !== null;
           if (w.kind === "unsaved" && w.then.kind === "closeApp") return true;
@@ -741,6 +764,39 @@ describe("the flows, one at a time", () => {
     expect(needs(settings).map(keyOf)).toContain("settingsSection:general");
   });
 
+  it("opens a member's menu only on the administration, and shows a member's key that only its own button closes", () => {
+    const admin = after(homePage, { kind: "openWindow", which: { kind: "settings", section: HELP } }, { kind: "openWindow", which: { kind: "admin" } });
+    const menu = after(admin, { kind: "openMenu", menu: { kind: "member" } });
+    expect(menu.menu).toEqual({ kind: "member" });
+    expect(step(homePage, { kind: "openMenu", menu: { kind: "member" } })).toBe(homePage);
+    // Another menu has no place over a window.
+    expect(step(admin, { kind: "openMenu", menu: { kind: "sort" } })).toBe(admin);
+    // Closing the window takes its menu with it.
+    expect(after(menu, { kind: "closeWindow" }).menu).toBeNull();
+    const key = after(admin, { kind: "openWindow", which: { kind: "memberKey" } });
+    expect(key.windows.map((w) => w.kind)).toEqual(["settings", "admin", "memberKey"]);
+    expect(step(key, { kind: "escape" })).toBe(key);
+    expect(step(key, { kind: "openWindow", which: { kind: "templates" } })).toBe(key);
+    expect(after(key, { kind: "closeWindow" })).toEqual(admin);
+  });
+
+  it("opens a folder's sync location from its tab or from Settings, and the crash report over any screen", () => {
+    const where: LayoutEvent = { kind: "openWindow", which: { kind: "syncLocation" } };
+    expect(after(homePage, where).windows).toEqual([{ kind: "syncLocation" }]);
+    expect(after(homePage, { kind: "openWindow", which: { kind: "settings", section: HELP } }, where).windows.map((w) => w.kind)).toEqual(["settings", "syncLocation"]);
+    const doc = after(homePage, open);
+    expect(step(doc, where)).toBe(doc);
+    expect(after(doc, { kind: "openWindow", which: { kind: "report" } }).windows).toEqual([{ kind: "report" }]);
+  });
+
+  it("asks about archiving a link from the text or from the figure window, and nowhere else", () => {
+    const ask: LayoutEvent = { kind: "openWindow", which: { kind: "confirm", about: "archiveLink" } };
+    const doc = after(homePage, open);
+    expect(after(doc, ask).windows).toEqual([{ kind: "confirm", about: "archiveLink" }]);
+    expect(after(doc, { kind: "openWindow", which: { kind: "figure" } }, ask).windows.map((w) => w.kind)).toEqual(["figure", "confirm"]);
+    expect(step(homePage, ask)).toBe(homePage);
+  });
+
   it("does not let Escape close the welcome", () => {
     const welcome = after(homePage, { kind: "openWindow", which: { kind: "welcome" } });
     expect(step(welcome, { kind: "escape" })).toBe(welcome);
@@ -766,6 +822,8 @@ describe("the flows, one at a time", () => {
     const inside = initialLayout({ kind: "folder", path: folderPath("2026/jan") });
     expect(after(inside, { kind: "folderRenamed", from: F1, to: folderPath("2027") }).screen).toMatchObject({ tab: { kind: "folder", path: "2027/jan" } });
     expect(after(inside, { kind: "folderGone", path: F1 }).screen).toMatchObject({ tab: { kind: "all" } });
+    // A folder inside another goes: the one it was in shows.
+    expect(after(inside, { kind: "folderGone", path: folderPath("2026/jan") }).screen).toMatchObject({ tab: { kind: "folder", path: "2026" } });
     expect(step(inside, { kind: "folderGone", path: folderPath("20") })).toBe(inside);
   });
 

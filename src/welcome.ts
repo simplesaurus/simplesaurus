@@ -76,7 +76,7 @@ export async function openWelcome(open: (id: string) => Promise<void>) {
   // Saved as it goes: a skip keeps what was given (and writes the settings
   // file, so the welcome doesn't come back).
   const saveName = () => (name.value.trim() !== settings.shareName ? update({ shareName: name.value.trim() }) : update({}));
-  const close = openOverlay(dialog, { modal: true, onClose: () => void saveName() });
+  const close = openOverlay(dialog, { window: { kind: "welcome" }, modal: true, onClose: () => void saveName() });
 
   $(".welcome-change").addEventListener("click", async () => {
     const { open: pick } = await import("@tauri-apps/plugin-dialog");

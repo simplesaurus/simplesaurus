@@ -143,7 +143,7 @@ export async function addFiles(view: EditorView, paths: string[]): Promise<strin
 /** Open the panel for the document in `view` (with `docId` for remembering). */
 export async function openAttachments(view: EditorView, docId: string, show?: string) {
   const p = el("aside", "attach-panel");
-  if (!openPanel("left", p, { onClose: () => (panel = null), width: { key: WIDTH_KEY, min: 260, onResized: () => void drawCurrent() } })) return;
+  if (!openPanel("left", p, { kind: "attachments" }, { onClose: () => (panel = null), width: { key: WIDTH_KEY, min: 260, onResized: () => void drawCurrent() } })) return;
   panel = p;
   remember(docId, true);
 
@@ -311,7 +311,7 @@ export async function openAttachments(view: EditorView, docId: string, show?: st
       items.push({
         label: "Rename…",
         run: () =>
-          void ask({ title: "Name", value: a.label, ok: "Rename" }).then((name) => {
+          void ask({ title: "Name", value: a.label, ok: "Rename", window: { kind: "attachmentName" } }).then((name) => {
             if (name) setAttachments(view, list().map((x) => (x.path === a.path ? { ...x, label: name } : x)));
           }),
       });
@@ -320,13 +320,13 @@ export async function openAttachments(view: EditorView, docId: string, show?: st
         label: "Remove from this document",
         danger: true,
         run: () =>
-          void confirm({ title: `Remove “${a.label}” from this document?`, body: ["The file stays in the library's attachments, in case another document uses it."], ok: "Remove" }).then((yes) => {
+          void confirm({ title: `Remove “${a.label}” from this document?`, body: ["The file stays in the library's attachments, in case another document uses it."], ok: "Remove", about: "removeAttachment" }).then((yes) => {
             if (yes) setAttachments(view, list().filter((x) => x.path !== a.path));
           }),
       });
     }
     // The app's own menu: its items take the keyboard, Escape closes it.
-    showMenu(more, items, "attach-menu");
+    showMenu({ kind: "attachment" }, more, items, "attach-menu");
   });
 
   // Files dropped on the panel are attached (the app sees their paths).

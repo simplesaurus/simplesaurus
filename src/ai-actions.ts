@@ -162,7 +162,7 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
   const open = () => {
     const r = current();
     if (r) {
-      showMenu(b, [
+      showMenu({ kind: "claude" }, b, [
         {
           label: `Stop ${agentName(r.agent)}`,
           run: () =>
@@ -179,7 +179,7 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
     }
     const pending = hasReview(c.text());
     const name = agentName(agent ?? "");
-    showMenu(b, [
+    showMenu({ kind: "claude" }, b, [
       { label: "Request review", hint: `${name} leaves notes and suggested edits`, run: () => void start("review") },
       {
         label: "Address suggestions",

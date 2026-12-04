@@ -1,5 +1,9 @@
 import { dropTargets } from "./card-drag";
 import { el } from "./ui";
+import { guestToken } from "./guest-shim";
+import { layoutNow, onLayout, putLayout, send } from "./layout-driver";
+import { folderPath } from "./layout/kinds";
+import { initialLayout, type FolderTab } from "./layout/layout";
 
 // Folders on the home page, as tabs along the top of the document list, the
 // way tabs stick up from folders in a filing cabinet:
@@ -11,16 +15,18 @@ import { el } from "./ui";
 // folders inside it. Choosing a folder adds a row for the folders inside it;
 // "+" at the end of the last row makes a new folder there.
 
-/** The folder chosen on the home page ("" = all files), kept for next time. */
+// The folder chosen on the home page is the layout's tab (layout/layout.ts)
+// while the home page is showing. It is kept for next time, and for coming
+// back from a document, whose layout has no tab in it.
 const KEY = "simplesaurus-folder";
-export function currentFolder(): string {
+function kept(): string {
   try {
     return localStorage.getItem(KEY) ?? "";
   } catch {
     return "";
   }
 }
-export function setCurrentFolder(folder: string) {
+function keep(folder: string) {
   try {
     localStorage.setItem(KEY, folder);
   } catch {
@@ -36,6 +42,32 @@ export const NEW = ":new";
  *  opened with Simplesaurus (a double click, Open with), where they are.
  *  Not a folder either: the list is kept on this computer (outside.rs). */
 export const OTHER = ":other";
+
+/** A folder as written here ("" = all files, NEW, OTHER, or a path), as
+ *  the layout's tab, and back. */
+export const tabOf = (folder: string): FolderTab =>
+  folder === "" ? { kind: "all" } : folder === NEW ? { kind: "new" } : folder === OTHER ? { kind: "other" } : { kind: "folder", path: folderPath(folder) };
+export const folderOf = (tab: FolderTab): string => (tab.kind === "all" ? "" : tab.kind === "new" ? NEW : tab.kind === "other" ? OTHER : tab.path);
+
+/** The tab the home page shows, or will when it is come back to: what an
+ *  event that can end on the home page carries (layout/events.ts). */
+export const homeTab = (): FolderTab => {
+  const screen = layoutNow().screen;
+  return screen.kind === "home" ? screen.tab : tabOf(kept());
+};
+/** The folder chosen on the home page ("" = all files). */
+export const currentFolder = (): string => folderOf(homeTab());
+/** Choose `folder` on the home page. */
+export function setCurrentFolder(folder: string) {
+  send({ kind: "chooseTab", tab: tabOf(folder) });
+}
+
+// The app's own window starts on the home page, on the tab chosen last
+// time; whatever tab the home page moves to is kept.
+if (!guestToken) putLayout(initialLayout(tabOf(kept())));
+onLayout((now) => {
+  if (now.screen.kind === "home") keep(folderOf(now.screen.tab));
+});
 
 /** Is this document a file outside the library? Its id is then its full
  *  path ("/home/ann/notes.md", "C:\\Users\\ann\\notes.md"); a library

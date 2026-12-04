@@ -3,9 +3,17 @@
 // opening one closes what was there (running its own clean-up). The corner
 // buttons follow along through onPanelsChange.
 
-export type Side = "left" | "right";
+import { layoutNow, onLayout, refused, send } from "./layout-driver";
+import type { LeftPanel, RightPanel } from "./layout/layout";
 
-const open: Record<Side, { el: HTMLElement; onClose?: () => void } | null> = { left: null, right: null };
+export type Side = "left" | "right";
+type Panel = LeftPanel | RightPanel;
+
+// Which panel is on each side is the layout's to say (layout-driver.ts):
+// opening and closing one asks the machine, and the panels drawn follow
+// the layout. So a panel goes when the layout says it has (the document
+// was left, another took its side) with nothing here told to close it.
+const open: Record<Side, { el: HTMLElement; panel: Panel; onClose?: () => void } | null> = { left: null, right: null };
 const watchers = new Set<() => void>();
 const changed = () => watchers.forEach((f) => f());
 
@@ -18,7 +26,26 @@ export const panelOn = (side: Side, cls?: string) => {
   return el && (!cls || el.classList.contains(cls)) ? el : null;
 };
 
+/** The panel the layout has on `side` now. */
+function panelNow(side: Side): Panel | null {
+  const screen = layoutNow().screen;
+  if (screen.kind === "guestDocument") return side === "right" ? screen.right : null;
+  if (screen.kind !== "document") return null;
+  if (side === "right") return screen.right;
+  return screen.place === "outside" ? null : screen.left;
+}
+
 export function closePanel(side: Side) {
+  if (open[side]) send({ kind: "closePanel", side });
+}
+
+export function closeAllPanels() {
+  closePanel("left");
+  closePanel("right");
+}
+
+/** The layout no longer has the panel drawn on `side`: its drawing goes. */
+function remove(side: Side) {
   const o = open[side];
   if (!o) return;
   open[side] = null;
@@ -27,23 +54,31 @@ export function closePanel(side: Side) {
   o.onClose?.();
   changed();
 }
+onLayout(() => {
+  for (const side of ["left", "right"] as const) if (open[side] && open[side].panel !== panelNow(side)) remove(side);
+});
 
-export function closeAllPanels() {
-  closePanel("left");
-  closePanel("right");
-}
-
-/** Show `el` on `side` of the document. With `width`, it remembers its
- *  width (under `width.key`) and gets a grip on its inner edge to drag. */
+/** Show `el` on `side` of the document, as the layout's panel `panel`,
+ *  in place of what that side showed. False if the layout has no place
+ *  for it (no document is open, or a window is on top). With `width`, it
+ *  remembers its width (under `width.key`) and gets a grip on its inner
+ *  edge to drag. */
 export function openPanel(
   side: Side,
   el: HTMLElement,
+  panel: Panel,
   opts: { onClose?: () => void; width?: { key: string; min: number; onResized?: () => void } } = {},
 ): boolean {
   const body = document.querySelector<HTMLElement>(".editor-body");
   if (!body) return false;
+  // (Closed first, so the same panel asked for again is drawn again.)
   closePanel(side);
-  open[side] = { el, onClose: opts.onClose };
+  send({ kind: "openPanel", panel });
+  if (panelNow(side) !== panel || open[side]) {
+    refused(`panel ${panel.kind}`);
+    return false;
+  }
+  open[side] = { el, panel, onClose: opts.onClose };
   if (side === "left") body.prepend(el);
   else {
     body.append(el);

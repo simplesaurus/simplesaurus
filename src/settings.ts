@@ -9,6 +9,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
 import { open } from "@tauri-apps/plugin-dialog";
 import { STYLES, type CitationStyle } from "./citestyle";
+import { layoutNow, send } from "./layout-driver";
+import { settingsSection } from "./layout/kinds";
 import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
 
 export interface Settings {
@@ -297,6 +299,7 @@ function orgBox(redraw: () => void): HTMLElement {
       title: `Disconnect from ${org.organisation}?`,
       body: [`Its documents stay in “${org.folder}” as your own, but stop syncing with everyone else's.`],
       ok: "Disconnect",
+      about: "disconnectOrganisation",
     });
     if (!ok) return;
     await invoke("org_leave");
@@ -831,8 +834,15 @@ function buildSettings(section?: string) {
   const pane = document.createElement("div");
   pane.className = "settings-pane";
   const made = new Map<string, HTMLElement[]>();
+  /** The section showing. */
+  let shown = "";
   const show = (id: string) => {
     const sec = sections.find((x) => x.id === id) ?? sections[0];
+    if (!sec) return;
+    shown = sec.id;
+    // The layout's Settings window follows (nothing, while this is only
+    // being made ahead).
+    send({ kind: "showSettingsSection", section: settingsSection(sec.id) });
     nav.querySelectorAll("button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.id === sec.id)));
     const title = document.createElement("h3");
     title.className = "settings-pane-title";
@@ -869,7 +879,7 @@ function buildSettings(section?: string) {
   body.append(nav, pane);
 
   dialog.append(head, body);
-  return { dialog, closeBtn, show };
+  return { dialog, closeBtn, show, section: () => shown };
 }
 
 /** Settings made ahead (prepareSettings), until shown or a setting changes. */
@@ -886,11 +896,11 @@ export function prepareSettings() {
 }
 
 export async function openSettings(section?: string) {
-  if (document.querySelector(".settings-dialog")) return;
+  if (layoutNow().windows.some((w) => w.kind === "settings")) return;
   const s = ready ?? buildSettings(section);
   ready = null;
   if (section) s.show(section);
-  const close = openOverlay(s.dialog);
+  const close = openOverlay(s.dialog, { window: { kind: "settings", section: settingsSection(s.section()) } });
   s.closeBtn.addEventListener("click", close);
   s.closeBtn.focus();
 }
