@@ -230,11 +230,12 @@ Maths is written in TeX between dollar signs, as in Obsidian and Pandoc, and dra
 
 ### 4.8 The minimap
 
-**⋮ → Show minimap**, or **Settings → General → Show a minimap**, shows a small picture of the whole document in a strip at the right of the window, beside the scrollbar. It is off until you turn it on, and stays on for every document until **⋮ → Hide minimap**.
+**⋮ → Show minimap**, or **Settings → Editor → Minimap → Show a minimap**, shows a small picture of the whole document in a strip at the right of the window, beside the scrollbar. It is off until you turn it on, and stays on for every document until **⋮ → Hide minimap**.
 
 - **What it shows:** headings in dark type (their words where there is room), text as grey lines, code as grey boxes, figures, images and diagrams as blue boxes, and tables as outlined grids. A shaded box marks the part on screen.
-- **Marks** along its right edge: sentences flagged by **Check for uncited claims** while the check is on (red), notes (yellow), suggestions (green) and find results (blue).
+- **Marks** along its outer edge: sentences flagged by **Check for uncited claims** while the check is on (red), notes (yellow), suggestions (green) and find results (blue).
 - **Moving:** click a point to go there, drag the box, or turn the mouse wheel over it.
+- **Settings → Editor → Minimap** puts it on the left or the right of the window, makes it narrower or wider, turns the headings' words and the marks off, and can fade it out until the pointer is over it or the document scrolls.
 - **When it's hidden:** in a window too narrow to fit it beside the page (and the notes beside the page), in the book layout, and on a phone.
 - It is redrawn a moment after you stop typing, so it never slows typing. Screen readers skip it: it shows what the scrollbar does.
 
@@ -700,18 +701,31 @@ A **Simplesaurus Server** holds organisations. Each organisation has one **share
 
 Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the platform's configuration folder elsewhere.
 
+The sections are listed at the left of the Settings window. A section with several groups of settings (Editor, Writing, Agents) lists them under its name when it is open: press one to go to it. **Search settings**, at the top, finds a setting by any words of its name or description, whichever section it is in, and says where each one found is.
+
 | Section | Setting | Values |
 | --- | --- | --- |
 | General | Documents folder | Any folder |
 | General | Theme | System, Light, Dark |
 | General | Sea theme | A slider: Off, Shallows, Reef, Open sea, Deep sea, The abyss. Off is Simplesaurus as it is. Each step puts more of the plesiosaur's sea around your documents: the colour of water behind the pages, bubbles and seaweed, then fish, then plesiosaurs; the last step is too much. Pages, exports and printing don't change. The higher steps can make typing a little slower on a computer without a graphics card |
-| General | Document font | Sans, Serif |
-| General | Text size | Small (0.875×), Default, Large (1.125×), Larger (1.25×) |
-| General | Show a minimap | Off, on: a small picture of the whole document beside it (section 4.8). Also **⋮ → Show minimap** |
-| Writing | Check spelling and grammar | On, off |
-| Writing | Complete words as you type | On, off (section 11) |
-| Writing | English | British, American, Australian, Canadian |
-| Writing | Dictionary | Words never marked as misspelt |
+| Editor → Text | Document font | Sans, Serif |
+| Editor → Text | Text size | Small (0.875×), Default, Large (1.125×), Larger (1.25×) |
+| Editor → Text | Line spacing | Compact, Default, Relaxed: the room between lines on screen. Exports have their own (section 14) |
+| Editor → Text | Line width | Narrow, Default, Wide: how far a line runs in the full-width layout |
+| Editor → Minimap | Show a minimap | Off, on: a small picture of the whole document beside it (section 4.8). Also **⋮ → Show minimap** |
+| Editor → Minimap | Side | Left, Right |
+| Editor → Minimap | Width | Narrow, Default, Wide |
+| Editor → Minimap | Show section titles | On, off: the main headings' words in the picture |
+| Editor → Minimap | Show marks | On, off: notes, suggestions, find results and flagged sentences along its edge |
+| Editor → Minimap | Fade when not in use | Off, on: out of sight until the pointer is over it or the document scrolls |
+| Editor → Code blocks | Number lines | Off, on. Diagrams have no numbers |
+| Editor → Code blocks | Wrap long lines | Off, on: off, a long line scrolls sideways. Diagrams never wrap |
+| Editor → Previews | Preview figures | On, off: resting the pointer on “Figure 2” shows the figure |
+| Writing → Spelling and grammar | Check spelling and grammar | On, off |
+| Writing → Spelling and grammar | English | British, American, Australian, Canadian |
+| Writing → Spelling and grammar | Dictionary | Words never marked as misspelt |
+| Writing → Completion | Complete words as you type | On, off (section 11) |
+| Writing → Word count | Count in-text citations, Count the reference list | On, off. Also under the word count in a document's bar |
 | Citations | Citation style | See section 7 |
 | Citations | Look up URLs with Citoid | On, off |
 | History & sync | Keep version history | On, off (section 16) |
