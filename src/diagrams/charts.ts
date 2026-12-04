@@ -6,6 +6,8 @@
 //   line:  "x: 1, 2, 4, 8" for the x values, then one series per line,
 //          "Name: y1, y2, y3, y4". Several series share the axes; each has its
 //          own marker, listed under the chart.
+//   heatmap: the line chart's source, drawn as a grid: a row for each
+//          series, a column for each x value, and a shade for each number.
 
 import { strWidth } from "./canvas";
 
@@ -293,6 +295,49 @@ export function lineWarnings(src: string): string[] {
     if (s.ys.filter((y) => y === null).length > s.empty) out.push(`“${s.name}” has a value that isn't a number, drawn as a gap.`);
   }
   if (series.length > 4) out.push(`${series.length} series are hard to tell apart in text, and their lines tangle: four at most reads well, so consider splitting the chart.`);
+  return out;
+}
+
+// ----------------------------------------------------------------- heatmap
+
+/** Lightest to darkest: the range of the values in four equal parts. */
+const SHADES = ["░", "▒", "▓", "█"];
+/** Where a row has no number. */
+const HOLE = "·";
+/** Wider than this reads badly in a document and in a terminal. */
+const HEAT_MAX_WIDTH = 80;
+
+/** A heatmap's cells are as wide as its longest column label and a space. */
+const heatCell = (xs: string[]) => Math.max(2, ...xs.map((x) => strWidth(x) + 1));
+
+export function heatChart(src: string): string {
+  const { xs, series } = parseLine(src);
+  const all = series.flatMap((s) => s.ys.slice(0, xs.length).filter((y): y is number => y !== null));
+  if (!series.length || !xs.length || !all.length) return "";
+  const [min, max] = [Math.min(...all), Math.max(...all)];
+  const part = (max - min) / SHADES.length;
+  const shade = (y: number) => SHADES[max === min ? SHADES.length - 1 : Math.min(SHADES.length - 1, Math.floor((y - min) / part))] ?? HOLE;
+  const cw = heatCell(xs);
+  const labelW = Math.max(...series.map((s) => strWidth(s.name)));
+  const out = series.map((s) => `${pad(s.name, labelW)} │${xs.map((_, i) => (typeof s.ys[i] === "number" ? shade(s.ys[i] as number) : HOLE).repeat(cw)).join("")}`);
+  out.push(`${" ".repeat(labelW)} └${"─".repeat(cw * xs.length)}`);
+  out.push(`${" ".repeat(labelW + 2)}${xs.map((x) => pad(x, cw)).join("")}`.trimEnd());
+  // What each shade stands for: where its part of the range starts.
+  const key = max === min ? `${SHADES[SHADES.length - 1]} ${fmt(min)}` : SHADES.map((c, i) => `${c} from ${fmt(min + part * i)}`).join("   ") + ` to ${fmt(max)}`;
+  out.push("", `${" ".repeat(labelW + 2)}${key}`);
+  return out.join("\n");
+}
+
+export function heatWarnings(src: string): string[] {
+  const { xs, series } = parseLine(src);
+  const out: string[] = [];
+  if (!series.length) out.push("No rows: add a line like “Monday: 3, 8, 12”, with “x: 9am, 12pm, 3pm” above it for the columns.");
+  for (const s of series) {
+    if (s.ys.length !== xs.length) out.push(`“${s.name}” has ${s.ys.length} values for ${xs.length} columns.`);
+    if (s.ys.filter((y) => y === null).length > s.empty) out.push(`“${s.name}” has a value that isn't a number, drawn as ${HOLE}.`);
+  }
+  const width = series.length && xs.length ? Math.max(...series.map((s) => strWidth(s.name))) + 2 + heatCell(xs) * xs.length : 0;
+  if (width > HEAT_MAX_WIDTH) out.push(`The heatmap is ${width} characters wide, more than ${HEAT_MAX_WIDTH}: shorten the column labels, or make the columns the rows.`);
   return out;
 }
 

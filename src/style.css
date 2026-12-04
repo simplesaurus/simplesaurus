@@ -669,6 +669,20 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 .tree-tools select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; }
 .tree-tools label { display: inline-flex; align-items: center; gap: 6px; }
 .tree-status { color: var(--danger); }
+/* Importing a chart's data (diagrams/dialog.ts): a file, or a link. */
+.import-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 18px 10px; font-size: 13px; color: var(--muted); }
+.import-tools[hidden], .import-from[hidden] { display: none; }
+.import-tools .ghost { color: var(--accent); padding: 4px 10px; }
+.import-tools .ghost:hover { background: var(--accent-soft); }
+.import-from { flex: 1 1 380px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.import-tools input:not([type="file"]) { font: inherit; color: var(--text); background: var(--page); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; min-width: 0; }
+.import-tools input:focus { outline: none; border-color: var(--accent); }
+.import-link { flex: 1; }
+.import-range { flex: 0 1 140px; }
+.import-tools .secondary { padding: 5px 14px; font-size: 13px; }
+.import-status { flex-basis: 100%; }
+.import-status:empty { display: none; }
+.import-status.bad { color: var(--danger); }
 
 /* Settings */
 .settings-dialog { width: min(960px, 100%); height: min(680px, 100%); }

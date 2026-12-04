@@ -23,9 +23,34 @@ import { KINDS, render, type DiagramKind } from "./render";
 import { captionKey, figureComment, figureId } from "../figures";
 import { figureIdsOf, figuresOf, plainOf } from "../figure-plugin";
 import { RENDERER, hash, makeComment, parseComment, type Source } from "./format";
-import { drawnChartSource, isPlainKind, lineTable, plainOk, tableCells, tableSource } from "./chart-file";
+import { chartTable, chartTableSource, drawnChartSource, hasTable, isPlainKind, plainOk, tableCells } from "./chart-file";
 import { sourceOfArt } from "./read-art";
 import { isRemote } from "../collab";
+import { NARRATIVE } from "../review/model";
+
+/** A citation in the text (references.ts `REF`, named here so this file
+ *  doesn't load the references to draw a diagram). */
+const CITATION = "footnote_reference";
+
+/** How a chart credits the link its data was imported from (credit.ts). */
+export const CREDIT_LEAD = "Data from ";
+
+/** "Data from Smith (2024)." for the source with the key `key`. */
+export function creditNodes(schema: EditorState["schema"], key: string): PMNode[] {
+  return [schema.text(CREDIT_LEAD), schema.nodes[CITATION]!.create({ label: key }, null, [schema.marks[NARRATIVE]!.create()]), schema.text(".")];
+}
+
+/** The source a caption credits its chart's data to, if it does. */
+function creditOf(caption: PMNode): string | null {
+  let key: string | null = null;
+  caption.forEach((c) => {
+    if (!key && c.type.name === CITATION) key = String(c.attrs.label);
+  });
+  return key;
+}
+
+/** A caption's own words: without the credit that follows them. */
+export const captionWords = (caption: string) => caption.replace(new RegExp(`\\.?\\s*${CREDIT_LEAD.trim()}\\s*\\.?\\s*$`), "").replace(/\.$/, "");
 export { hash, makeComment };
 
 function commentOf(node: PMNode | null | undefined): Source | null {
@@ -38,7 +63,7 @@ export interface Link {
   block: number;
   /** Its hidden source; -1 for a chart, which has none (chart-file.ts). */
   comment: number;
-  /** A line chart's table of data, if it has one. */
+  /** A line chart's or heatmap's table of data, if it has one. */
   table?: number;
   kind: DiagramKind;
   source: string;
@@ -88,8 +113,8 @@ function cellsOf(table: PMNode): string[][] {
 }
 
 /** Charts (chart-file.ts): a ```bar block is its own source; a ```line
- *  block's is its table, under it or (for a figure) in the appendix under
- *  "Data for Figure N". */
+ *  or ```heatmap block's is its table, under it or (for a figure) in the
+ *  appendix under "Data for Figure N". */
 function chartLinks(doc: PMNode): Link[] {
   const tops: { node: PMNode; pos: number }[] = [];
   doc.forEach((node, pos) => tops.push({ node, pos }));
@@ -102,7 +127,7 @@ function chartLinks(doc: PMNode): Link[] {
     let source = "";
     let table: number | undefined;
     if (kind === "bar" || kind === "progress") source = drawnChartSource(kind, art) ?? "";
-    else if (kind !== "line") source = sourceOfArt(kind, art) ?? "";
+    else if (!hasTable(kind)) source = sourceOfArt(kind, art) ?? "";
     else {
       const fig = figs.find((f) => f.imagePos === pos);
       // For a figure: the table after the paragraph "Data for Figure N" linking to it.
@@ -110,11 +135,11 @@ function chartLinks(doc: PMNode): Link[] {
       const after = data >= 0 ? data + 1 : i + (fig && tops[i + 1]?.pos === fig.captionPos ? 2 : 1);
       if (tops[after]?.node.type.name === "table") {
         table = tops[after].pos;
-        source = tableSource(cellsOf(tops[after].node));
+        source = chartTableSource(kind, cellsOf(tops[after].node));
       }
     }
     // A diagram whose drawing no longer reads back was changed by hand.
-    out.push({ block: pos, comment: -1, table, kind, source, handEdited: source ? render(kind, source) !== art : kind !== "line" });
+    out.push({ block: pos, comment: -1, table, kind, source, handEdited: source ? render(kind, source) !== art : !hasTable(kind) });
   });
   return out;
 }
@@ -126,9 +151,9 @@ function refersTo(para: PMNode, id: string): boolean {
   return yes;
 }
 
-/** A table node for a line chart's source. */
-function tableNode(schema: EditorState["schema"], source: string): PMNode {
-  const [head, ...rows] = tableCells(lineTable(source));
+/** A table node for a line chart's or heatmap's source. */
+function tableNode(schema: EditorState["schema"], kind: "line" | "heatmap", source: string): PMNode {
+  const [head, ...rows] = tableCells(chartTable(kind, source));
   const n = schema.nodes;
   const cell = (type: typeof n.table_cell, text: string) => type.create(null, n.paragraph.create(null, text ? schema.text(text) : null));
   return n.table.create(null, [n.table_header_row.create(null, head.map((h) => cell(n.table_header, h))), ...rows.map((r) => n.table_row.create(null, r.map((c) => cell(n.table_cell, c))))]);
@@ -157,8 +182,8 @@ export function insertDiagram(view: EditorView, kind: DiagramKind, source: strin
     at = topNode ? top + topNode.nodeSize : $from.pos;
     tr = tr.insert(at, block);
   }
-  // A chart keeps no hidden source: a line chart's data is a table under it.
-  if (kind === "line") tr = tr.insert(at + block.nodeSize, tableNode(schema, source));
+  // A chart keeps no hidden source: a line chart's or heatmap's data is a table under it.
+  if (hasTable(kind)) tr = tr.insert(at + block.nodeSize, tableNode(schema, kind, source));
   else if (!chart) tr = tr.insert(tr.doc.content.size, comment);
   view.dispatch(tr.scrollIntoView());
   return at;
@@ -171,13 +196,16 @@ export function diagramFigure(doc: PMNode, blockPos: number) {
 
 /** Give a diagram a caption (making it a numbered figure), change it, or
  *  with an empty caption, remove it. The caption goes under the drawing;
- *  its details (figures.ts) at the end of the document. */
-export function setDiagramCaption(view: EditorView, blockPos: number, caption: string) {
+ *  its details (figures.ts) at the end of the document. `credit`: the key
+ *  of the source its data was imported from, said after the caption
+ *  ("Data from …"); left out, a caption keeps the credit it has. */
+export function setDiagramCaption(view: EditorView, blockPos: number, caption: string, credit?: string) {
   const { state } = view;
   const { schema } = state;
   const fig = diagramFigure(state.doc, blockPos);
   const text = caption.trim().replace(/\.$/, "");
-  const para = schema.nodes.paragraph.create(null, [schema.text("Figure 0.", [schema.marks.emphasis.create()]), schema.text(` ${text}.`)]);
+  const key = credit ?? (fig ? creditOf(state.doc.nodeAt(fig.captionPos)!) : null);
+  const para = schema.nodes.paragraph.create(null, [schema.text("Figure 0.", [schema.marks.emphasis.create()]), schema.text(` ${text}.${key ? " " : ""}`), ...(key ? creditNodes(schema, key) : [])]);
   const tr = state.tr;
   if (fig) {
     const cap = state.doc.nodeAt(fig.captionPos)!;
@@ -214,13 +242,13 @@ export function updateDiagram(view: EditorView, link: Link, kind: DiagramKind, s
   if (link.table !== undefined) {
     const tpos = tr.mapping.map(link.table);
     const tnode = tr.doc.nodeAt(tpos)!;
-    if (kind === "line") tr = tr.replaceWith(tpos, tpos + tnode.nodeSize, tableNode(schema, source));
+    if (hasTable(kind)) tr = tr.replaceWith(tpos, tpos + tnode.nodeSize, tableNode(schema, kind, source));
     else tr = tr.delete(tpos, tpos + tnode.nodeSize);
-  } else if (kind === "line") {
+  } else if (hasTable(kind)) {
     const after = tr.mapping.map(link.block) + tr.doc.nodeAt(tr.mapping.map(link.block))!.nodeSize;
     const cap = diagramFigure(tr.doc, tr.mapping.map(link.block));
     const at = cap ? cap.captionPos + tr.doc.nodeAt(cap.captionPos)!.nodeSize : after;
-    tr = tr.insert(at, tableNode(schema, source));
+    tr = tr.insert(at, tableNode(schema, kind, source));
   }
   if (link.comment >= 0) {
     const cpos = tr.mapping.map(link.comment);
@@ -258,7 +286,7 @@ function sync(trs: readonly Transaction[], oldState: EditorState, newState: Edit
   // Charts: deleting a line chart deletes its table; editing the table
   // draws the chart again from it.
   const before = findLinks(oldState.doc).filter((l) => l.comment < 0);
-  for (const link of findLinks(newState.doc).filter((l) => l.comment < 0 && l.kind === "line" && l.source)) {
+  for (const link of findLinks(newState.doc).filter((l) => l.comment < 0 && hasTable(l.kind) && l.source)) {
     const was = before.find((o) => o.table !== undefined && mapping.map(o.block) === link.block);
     if (!was || was.source === link.source) continue;
     const art = render(link.kind, link.source);

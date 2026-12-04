@@ -116,7 +116,7 @@ DOCUMENTS
 
 DIAGRAMS (box-drawing art, editable in the app)
   simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading" | --after "text"]] [--art [--ascii]]
-      kinds: ${KINDS.map((k) => k.kind).join(", ")} (bar, line and progress are charts).
+      kinds: ${KINDS.map((k) => k.kind).join(", ")} (bar, line, heatmap and progress are charts).
       Source from stdin or --file. --caption makes it a numbered figure,
       referred to in text as [[fig:<id>]].
       Prints the Markdown to paste; with --into, appends it to the document
