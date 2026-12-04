@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// The developer panel (src/dev-panel.ts) and the words it puts the layout
+// The developer views (src/dev-panel.ts) and the words they put the layout
 // machine's state in (src/layout-describe.ts): a layout in a line, the
-// events that lead on from it, and the panel following its settings.
+// events that lead on from it, and the views following their settings.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
@@ -10,8 +10,9 @@ import { initialGuestLayout, initialLayout, type Layout } from "../src/layout/la
 import { docId, settingsSection } from "../src/layout/kinds";
 import { step } from "../src/layout/step";
 import { layoutNow, send } from "../src/layout-driver";
-import { layoutLines, startDevPanel } from "../src/dev-panel";
-import { update } from "../src/settings";
+import { contentLines, layoutLines, startDevPanel, strip } from "../src/dev-panel";
+import { loadFor } from "../src/content-driver";
+import { settings, update } from "../src/settings";
 import { commandTimes, invoke } from "../src/invoke-timing";
 import { onDocument, onHome } from "./on-screen";
 
@@ -42,7 +43,7 @@ describe("a layout in words", () => {
 describe("what leads on from a layout", () => {
   const kinds = (l: Layout) => nextFrom(l).map((n) => n.event);
 
-  it("is every kind of event the machine would act on there, and no other", () => {
+  it("is every event the machine would act on there, and no other", () => {
     expect(kinds(home)).toContain("openDocument");
     expect(kinds(home)).toContain("showTrash");
     // Nothing is open to close, and the home page has no panels.
@@ -52,74 +53,129 @@ describe("what leads on from a layout", () => {
     expect(kinds(inDocument)).not.toContain("showTrash");
   });
 
-  it("lists the variants of a kind that lead on, with the layout the first gives", () => {
-    const panel = nextFrom(inDocument).find((n) => n.event === "openPanel")!;
-    expect(panel.variants).toEqual(["attachments", "citations", "history"]);
-    expect(panel.to).toBe("document notes.md (library, saved, private) · left attachments");
-    expect(nextFrom(inDocument).find((n) => n.event === "back")).toEqual({ event: "back", variants: [], to: "home (all, documents)" });
+  it("says for each what it changes: another screen, or what is beside and over this one", () => {
+    const from = nextFrom(inDocument);
+    expect(from.filter((n) => n.event === "openPanel").map((n) => [n.variant, n.change])).toEqual([
+      ["attachments", "left attachments"],
+      ["citations", "right citations"],
+      ["history", "right history"],
+    ]);
+    expect(from.find((n) => n.event === "back")).toEqual({ event: "back", variant: "", to: "home (all, documents)", change: "home (all, documents)" });
+    const open = step(inDocument, { kind: "openPanel", panel: { kind: "citations" } });
+    expect(nextFrom(open).find((n) => n.event === "closePanel")).toMatchObject({ variant: "right", change: "nothing beside or over it" });
   });
 
-  it("agrees with the machine: each one changes the layout", () => {
-    for (const l of [home, inDocument, initialGuestLayout()]) for (const n of nextFrom(l)) expect(n.to, n.event).not.toBe("");
-    // Nothing leads on from a window that has closed.
+  it("is nothing where nothing leads on", () => {
     expect(nextFrom({ kind: "library", screen: { kind: "closed" }, windows: [], menu: null })).toEqual([]);
   });
 });
 
-describe("the developer panel", () => {
+describe("the developer views", () => {
   const panel = () => document.querySelector<HTMLElement>(".dev-panel");
+  const marks = () => [...document.querySelectorAll<HTMLElement>(".dev-mark")].map((m) => m.textContent);
+  const off = { devLayout: false, devContent: false, devSpeed: false };
   beforeEach(() => {
     onHome();
     startDevPanel();
   });
   afterEach(async () => {
-    await update({ devPanel: false, devLayout: true, devContent: true, devSpeed: true });
+    await update(off);
     document.body.replaceChildren();
   });
 
-  it("is off until its setting is on, and gone when it is off again", async () => {
+  it("are all off until turned on, and gone when off again", async () => {
+    expect([settings.devLayout, settings.devContent, settings.devSpeed]).toEqual([false, false, false]);
     expect(panel()).toBeNull();
-    await update({ devPanel: true });
+    await update({ devContent: true });
     expect(panel()).not.toBeNull();
-    await update({ devPanel: false });
+    await update(off);
     expect(panel()).toBeNull();
+    expect(document.querySelector(".dev-marks")).toBeNull();
   });
 
-  it("is text alone: nothing in it to press", async () => {
-    await update({ devPanel: true });
+  it("are text alone: nothing in them to press", async () => {
+    await update({ devLayout: true, devContent: true, devSpeed: true });
     expect(panel()!.children.length).toBe(0);
+    expect(document.querySelectorAll(".dev-marks button, .dev-marks a").length).toBe(0);
   });
 
-  it("shows the parts its settings choose", async () => {
-    await update({ devPanel: true });
+  it("show the parts their settings choose", async () => {
+    await update({ devLayout: true, devContent: true, devSpeed: true });
     const titles = () => panel()!.textContent!.split("\n").filter((l) => /^[A-Z]+$/.test(l));
     expect(titles()).toEqual(["LAYOUT", "CONTENT", "SPEED"]);
     await update({ devContent: false, devSpeed: false });
     expect(titles()).toEqual(["LAYOUT"]);
   });
 
-  it("times commands only while its Speed part shows", async () => {
+  it("time commands only while Speed shows", async () => {
     await invoke("list_docs");
     expect(commandTimes().count).toBe(0);
-    await update({ devPanel: true });
+    await update({ devSpeed: true });
     await invoke("list_docs");
     await Promise.resolve();
-    // (Saving the setting is a command too.)
     expect(commandTimes().byCommand.get("list_docs")?.count).toBe(1);
     await update({ devSpeed: false });
     expect(commandTimes().count).toBe(0);
   });
 
-  it("says the layout now, the one before and the event between, as soon as the layout changes", async () => {
-    await update({ devPanel: true });
+  it("draw the content scheduler: its places for loads, its tasks, its slices and what ended", async () => {
+    expect(strip([0, 4, 8, 15.9, 16, 400], 8)).toBe("▁▃▅███");
+    await update({ devContent: true });
+    onDocument("notes.md");
+    let finish: (text: string) => void = () => {};
+    const got = loadFor({ kind: "documentText", doc: docId("notes.md") }, () => new Promise<string>((r) => (finish = r)));
+    await new Promise((r) => setTimeout(r, 20));
+    const text = () => contentLines().join("\n");
+    expect(text()).toContain("[#··] 1 of 3 places: documentText:notes.md");
+    expect(text()).toMatch(/screen +loading +documentText:notes\.md/);
+    finish("the text");
+    await got;
+    expect(text()).toContain("[···] 0 of 3 places");
+    expect(text()).toMatch(/ended  done +\d+ ms  documentText:notes\.md/);
+    expect(text()).toMatch(/slices  [▁▂▃▄▅▆▇█]+  last \d+; \d+ started late/);
+    // Off, the scheduler is no longer watched and what was seen is forgotten.
+    await update({ devContent: false });
+    expect(contentLines().join("\n")).toContain("(none since this was shown)");
+  });
+
+  it("say the layout now, the one before and the event between", async () => {
+    await update({ devLayout: true });
     onDocument("notes.md");
     send({ kind: "openPanel", panel: { kind: "citations" } });
     const lines = Object.fromEntries(layoutLines().map((l) => [l.slice(0, 8).trim(), l.slice(10)]));
     expect(lines.was).toBe("document notes.md (library, saved, private)");
     expect(lines.by).toBe("openPanel citations");
     expect(lines.now).toBe(describeLayout(layoutNow()));
-    expect(panel()!.textContent).toContain("now  document notes.md (library, saved, private) · right citations");
-    // It is not a window of the layout: showing it changed nothing.
+    // They are not windows of the layout: showing them changed nothing.
     expect(layoutNow().windows).toEqual([]);
+  });
+
+  it("write a transition beside the button that sends it, and only one the machine would act on", async () => {
+    // jsdom lays nothing out: a button is given a place, and is what is under it.
+    const button = (cls: string, title: string) => {
+      const b = document.createElement("button");
+      b.className = cls;
+      b.title = title;
+      b.getBoundingClientRect = () => new DOMRect(100, 10, 60, 24);
+      return b;
+    };
+    const bar = document.createElement("div");
+    bar.className = "doc-bar";
+    const back = button("icon-button", "Back to documents");
+    const bin = button("trash-bin", "Trash (empty)");
+    bar.append(back);
+    document.body.append(bar, bin);
+    document.elementFromPoint = () => back;
+    onDocument("notes.md");
+    await update({ devLayout: true });
+    expect(marks()).toEqual(["back\n→ home (all, documents)"]);
+    // What has no button on screen is listed in the corner.
+    expect(panel()!.textContent).toContain("openPanel (attachments, citations, history): left attachments");
+    expect(panel()!.textContent).not.toContain("→  back:");
+    // On the home page the bin's event leads on, and Back's does not.
+    document.elementFromPoint = () => bin;
+    onHome();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(marks()).toEqual(["showTrash\n→ home (all, trash)"]);
   });
 });

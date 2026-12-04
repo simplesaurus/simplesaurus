@@ -88,7 +88,7 @@ const WINDOWS: Openable[] = [
   { kind: "confirm", about: "emptyTrash" },
   ...(["licences", "report", "admin", "memberKey", "syncLocation", "templates", "welcome", "export", "share", "cite", "wordCount", "figure", "diagram", "image", "conflicts", "decision", "attachmentName"] as const).map((kind) => ({ kind })),
 ];
-const MENUS: Menu[] = (["sort", "import", "more", "mode", "pageLayout", "claude", "attachment", "context", "member"] as const).map((kind) => ({ kind }));
+const MENUS: Menu[] = [...(["sort", "import", "more", "mode", "pageLayout", "claude", "attachment", "context", "member"] as const).map((kind) => ({ kind })), { kind: "documentCard", doc: DOC }];
 
 /** One of each kind of event, and of each variant of a kind that the
  *  machine tells apart: [the variant's name, the event]. */
@@ -140,19 +140,21 @@ const TRIED: [string, LayoutEvent][] = [
   ["", { kind: "removedFromDocument" }],
 ];
 
-/** A kind of event that leads on from a layout. */
+/** An event that leads on from a layout. */
 export interface Next {
   /** The event's kind. */
   event: string;
-  /** Its variants that lead on ("citations", "history"); none for a kind
-   *  with only one. */
-  variants: string[];
-  /** The layout it gives; for several variants, the first one's. */
+  /** Which of its kind ("citations" for openPanel); "" for a kind with one. */
+  variant: string;
+  /** The layout it gives. */
   to: string;
+  /** What it changes: the new screen, or on the same screen what is then
+   *  beside and on top of it. */
+  change: string;
 }
 
-/** Every kind of event that would change `l`, in the order events.ts
- *  lists them: what a person does, then what comes from outside. */
+/** Every event that would change `l`, in the order events.ts lists them:
+ *  what a person does, then what comes from outside. */
 export function nextFrom(l: Layout): Next[] {
   const out: Next[] = [];
   for (const [variant, event] of TRIED) {
@@ -163,9 +165,8 @@ export function nextFrom(l: Layout): Next[] {
       continue;
     }
     if (to === l) continue;
-    const last = out[out.length - 1];
-    if (last?.event === event.kind) last.variants.push(variant);
-    else out.push({ event: event.kind, variants: variant ? [variant] : [], to: describeLayout(to) });
+    const same = screenWords(to) === screenWords(l);
+    out.push({ event: event.kind, variant, to: describeLayout(to), change: same ? overWords(to) || "nothing beside or over it" : describeLayout(to) });
   }
   return out;
 }

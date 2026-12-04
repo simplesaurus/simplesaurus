@@ -8,7 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
-- **Settings → Developers**, for people working on Simplesaurus itself: plain text in the corner of the window that shows the layout the app is in, the one before and the event that changed it, the events that would lead on, what is being loaded, and how fast the app is drawing and its commands are answering.
+- **Settings → Developers**, for people working on Simplesaurus itself, all off unless turned on: beside each button, the layout event it sends and what that would change; and in the corner of the window the layout the app is in, the one before and the event between, what is being loaded, and how fast the app is drawing and its commands are answering.
 - **Settings → General → Sea theme** is a slider that puts the plesiosaur's sea around your documents. It starts at Off, which leaves Simplesaurus as it is. Each step adds more: the colour of water behind the pages, bubbles and seaweed, then light from the surface and fish, then plesiosaurs swimming past and bubbles where you click. The last step is too much. Your pages, exports and printing don't change.
 - A window asked for while another is open takes its place: Settings by its shortcut (Ctrl+,) over Export closes Export and opens Settings, where before one sat on the other. A question, the welcome and a window opened from another (the licences from Settings) are left as they are.
 - Going back to your documents, or opening another, closes whatever was open over the document at the press: a window opened in the moment before the home page was ready is no longer closed with it.

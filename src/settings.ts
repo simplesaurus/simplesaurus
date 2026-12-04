@@ -65,8 +65,7 @@ export interface Settings {
   minimapMarks: boolean;
   /** The minimap fades out until the pointer is over it or the document scrolls. */
   minimapFade: boolean;
-  /** The developer panel (dev-panel.ts): shown, and which parts of it. */
-  devPanel: boolean;
+  /** What the developer views show on screen (dev-panel.ts). */
   devLayout: boolean;
   devContent: boolean;
   devSpeed: boolean;
@@ -105,7 +104,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, seaTheme: 0, devPanel: false, devLayout: true, devContent: true, devSpeed: true };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 export let settings: Settings = { ...DEFAULTS };
 
@@ -205,7 +204,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devPanel", "devLayout", "devContent", "devSpeed"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed"]);
 
 export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
@@ -1021,22 +1020,13 @@ function buildSettings(section?: string) {
       id: "developers",
       name: "Developers",
       gap: true,
-      intro: "For people working on Simplesaurus itself: what the app is doing inside, shown on screen while you use it.",
+      intro: "For people working on Simplesaurus itself: what the app is doing inside, written over the window while you use it. All off unless you turn them on. None of it can be pressed, and nothing is measured while it is off.",
       groups: [
-        {
-          id: "panel",
-          name: "Developer panel",
-          rows: () => [row("Show the developer panel", "Plain text in the corner of the window, kept up to date as you use the app. It can't be pressed: clicks go through it. Nothing is measured while it is off.", toggle("devPanel"))],
-        },
-        {
-          id: "shows",
-          name: "What it shows",
-          rows: () => [
-            row("Layout", "The layout machine's state: the layout before, the event that changed it, the layout now, every kind of event that would lead on from here with the layout it gives, and what was asked for and refused.", toggle("devLayout")),
-            row("Content", "What the layout on screen needs loaded, and what the scheduler has done: loads under way, work waiting and dropped, and its longest slice.", toggle("devContent")),
-            row("Speed", "Frames drawn each second and the longest gap between two, the size of the page, memory, and the slowest commands to the Native app.", toggle("devSpeed")),
-          ],
-        },
+        only(() => [
+          row("Layout transitions", "Beside each button, the layout event it sends and what that would change, for every event the layout machine would act on now. In the corner: the layout before, the event that changed it, the layout now, and the events with no button of their own.", toggle("devLayout")),
+          row("Content scheduler", "In the corner: what the layout on screen needs loaded, and the scheduler at work: its places for loads, each task and where it has got to, its last slices as a strip of bars, and the tasks that ended last, with how long each took.", toggle("devContent")),
+          row("Speed", "In the corner: frames drawn each second and the longest gap between two, the size of the page, memory, and the slowest commands to the Native app.", toggle("devSpeed")),
+        ]),
       ],
     },
   ];

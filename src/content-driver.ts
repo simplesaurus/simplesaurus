@@ -14,7 +14,7 @@
 // (doc-saves.ts).
 
 import { Content, type Keep, type Loaded } from "./content/content";
-import { Scheduler, type Load, type Priority, type Steps } from "./content/scheduler";
+import { Scheduler, type Load, type Priority, type Seen, type Steps } from "./content/scheduler";
 import { layoutNow, onLayout } from "./layout-driver";
 import { keyOf, needs, type ContentKey } from "./layout/needs";
 
@@ -69,6 +69,11 @@ export const work = <T>(name: string, steps: () => Steps<T>, o: { priority?: Pri
 
 /** The value loaded, or `fallback` if it failed. Null if it was dropped. */
 export const orElse = <T>(got: Loaded<T>, fallback: T): T | null => (got.is === "ready" ? got.value : got.is === "failed" ? fallback : null);
+
+/** The scheduler as it is now, and a way to be told what it does (null
+ *  stops it): for the developer view that draws it (dev-panel.ts). */
+export const contentPicture = () => scheduler.picture();
+export const watchContent = (hear: ((s: Seen) => void) | null) => scheduler.watch(hear);
 
 /** What the scheduler has done, for the browser checks (scripts/). */
 export const contentStats = () => ({ ...scheduler.stats(), asked: content.waiting });

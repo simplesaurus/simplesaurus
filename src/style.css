@@ -752,9 +752,12 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 .segmented button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 /* A slider (the sea theme's): the browser's own, in the accent, with the
    name of where it is under it. */
-/* The developer panel (dev-panel.ts): plain text in a corner, over the
-   screen and under every window. It can't be pressed. */
-.dev-panel { position: fixed; left: 8px; bottom: 56px; z-index: 290; margin: 0; width: 460px; max-width: calc(100vw - 16px); max-height: calc(100vh - 120px); overflow: hidden; padding: 6px 8px; font: 10px/1.35 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); background: var(--page); border: 1px solid var(--border); opacity: 0.9; pointer-events: none; user-select: none; }
+/* The developer views (dev-panel.ts): text written over the window, with
+   no background of its own, that can't be pressed. */
+.dev-panel, .dev-marks { position: fixed; z-index: 2000; margin: 0; font: 10px/1.35 var(--font-mono); color: var(--text); pointer-events: none; user-select: none; text-shadow: 0 0 2px var(--page), 0 0 2px var(--page), 0 0 3px var(--page), 0 0 3px var(--page); }
+.dev-panel { left: 8px; bottom: 56px; width: 460px; max-width: calc(100vw - 16px); max-height: calc(100vh - 120px); overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dev-marks { inset: 0; overflow: hidden; }
+.dev-mark { position: absolute; white-space: pre; color: var(--accent); font-weight: 600; }
 .sea-slider { flex: none; width: 220px; }
 .sea-slider input { display: block; width: 100%; margin: 4px 0; accent-color: var(--accent); cursor: pointer; }
 .sea-slider-name { font-size: 12.5px; color: var(--muted); text-align: center; }
