@@ -1,6 +1,7 @@
 // Version history, beside the document: the versions Simplesaurus committed
 // (history.rs), what changed since each, and Restore.
 
+import { takeAhead } from "./ahead";
 import { invoke } from "@tauri-apps/api/core";
 import { closePanel, openPanel, panelOn } from "./side-panel";
 import { el, errorText, placeholder } from "./ui";
@@ -92,8 +93,12 @@ export async function openHistoryPanel(id: string, current: () => string, restor
 
   // Anything not yet in history goes in first, so the list is current.
   await save();
-  await invoke("history_commit").catch(() => null);
-  const got = await loadFor({ kind: "history", doc: docId(id) }, () => invoke<Version[]>("history_versions", { id }));
+  const kept = await invoke<string | null>("history_commit").catch(() => "unknown");
+  // The list read when the pointer rested on the menu (ahead.ts) is the
+  // list still, unless a version was kept just now.
+  const read = () => invoke<Version[]>("history_versions", { id });
+  const ahead = takeAhead("history", id, read);
+  const got = await loadFor({ kind: "history", doc: docId(id) }, () => (kept === null ? ahead : null) ?? read());
   // The panel closed, or the document was left, before the list arrived.
   if (got.is === "dropped" || panel !== p) return;
   if (got.is === "failed") view.textContent = String(got.error);

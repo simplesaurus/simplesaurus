@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { h, iconButton, toast, showMenu, confirm, whenPointerRests, scrolling } from "./ui";
 import { ICON } from "./icons";
 import { docMoved, openSettings, prepareSettings, setSortBy, settings } from "./settings";
+import { forgetAhead, loadAhead } from "./ahead";
 import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
 import { makeDraggable } from "./card-drag";
@@ -212,8 +213,24 @@ function sortMenu(): HTMLElement {
   return b;
 }
 
-/** Resting the pointer on a card makes its document's screen ahead. */
-const readyOnHover = (card: HTMLElement, id: string, title: string, builtIn = false) => whenPointerRests(card, () => nav.prepare?.(id, title, builtIn));
+/** Resting the pointer on a card makes its document's screen ahead, and
+ *  starts reading its text (ahead.ts): by the press both are on their way.
+ *  The text is forgotten when the pointer leaves without pressing. */
+function readyOnHover(card: HTMLElement, id: string, title: string, builtIn = false) {
+  whenPointerRests(card, () => {
+    nav.prepare?.(id, title, builtIn);
+    if (!builtIn) loadAhead("text", id, () => invoke<string>("read_doc", { id }));
+  });
+  if (builtIn) return;
+  // (A press hides the home page, which the pointer then "leaves": what
+  // was read for the press is kept.)
+  let pressed = false;
+  card.addEventListener("pointerdown", () => (pressed = true));
+  card.addEventListener("pointerleave", () => {
+    if (!pressed) forgetAhead("text", id);
+    pressed = false;
+  });
+}
 
 function guideCard(): HTMLElement {
   const card = h("article", { class: "doc-card guide-card", tabIndex: 0, title: "Simplesaurus documentation (read only)" });

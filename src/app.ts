@@ -5,7 +5,7 @@ import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
 import { DocSaves, inTime, pauseBeforeSaving, whileUnchanged } from "./doc-saves";
 import { wordCounter } from "./word-count";
-import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, attempt, errorText, confirm, type LeavingQuestion, type MenuItem } from "./ui";
+import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, attempt, errorText, confirm, type LeavingQuestion, type MenuItem, whenPointerRests } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON, MATHS_ICON } from "./icons";
 import { localImages, imageUploads, setImageDocument, insertImageFromComputer } from "./local-images";
 import { renderHome, parkHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
@@ -31,7 +31,7 @@ import { handCitations } from "./hand-citations";
 import { typedFences } from "./typed-fences";
 import { attachmentsMeta, onAttachmentsChange, readAttachments } from "./attachments";
 import { metaHide, markInternal } from "./meta-blocks";
-import { closeAttachments, isAttachmentsOpen, openAttachments, wasOpen } from "./attachments-panel";
+import { closeAttachments, isAttachmentsOpen, openAttachments, warmAttachments, wasOpen } from "./attachments-panel";
 import { closeCitations, docWatch, isCitationsOpen, onDocChange, openCitations } from "./citations-panel";
 import { diagrams } from "./diagrams/plugin";
 import { cleanMarkdown, forEditor, metaToEnd, withoutFrontMatter } from "./format/meta";
@@ -88,6 +88,7 @@ import type { LayoutEvent } from "./layout/events";
 import { docId } from "./layout/kinds";
 import type { EndsSharing, Place, Window } from "./layout/layout";
 import { openHistoryPanel } from "./history-panel";
+import { forgetAhead, loadAhead, takeAhead } from "./ahead";
 import { onPanelsChange } from "./side-panel";
 
 import { markExit } from "./mark-exit";
@@ -729,6 +730,12 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     ];
     showMenu({ kind: "more" }, more, items.filter((i): i is MenuItem => !!i));
   });
+  // Its menu has Version history: resting on it reads the list of versions
+  // ahead (history-panel.ts uses it if nothing new needed keeping).
+  whenPointerRests(more, () => {
+    const id = saves.id;
+    if (id && !readOnly && role !== "suggest" && !guest && !outside) loadAhead("history", id, () => invoke("history_versions", { id }));
+  });
 
   // Corner buttons: attachments (the brief, a rubric…) on the left, the
   // citations list on the right; each opens its panel on that side.
@@ -738,6 +745,9 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     attachBtn.classList.toggle("on", isAttachmentsOpen());
   });
   attachBtn.classList.add("corner-button", "corner-left", "attach-button");
+  // Resting on it fetches what shows a PDF or a Word file, if this document
+  // has one attached: the panel then opens with the file, not a wait.
+  whenPointerRests(attachBtn, () => crepe && warmAttachments(editorView()));
   const citesBtn = iconButton(ICON.citations, "Citations: every source and figure", () => {
     if (isCitationsOpen()) closeCitations();
     else openCitations(editorView(), () => openCiteDialog(editorView()));
@@ -853,7 +863,9 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     else {
       // The document's text, as the content of the layout's screen: if the
       // screen has been left by the time it arrives, it is dropped.
-      const got = await loadFor({ kind: "documentText", doc: docId(id) }, () => invoke<string>("read_doc", { id }));
+      // (Already read, or being read, if the pointer rested on its card: ahead.ts.)
+      const read = () => invoke<string>("read_doc", { id });
+      const got = await loadFor({ kind: "documentText", doc: docId(id) }, () => takeAhead("text", id, read) ?? read());
       if (got.is === "dropped") return;
       if (got.is === "failed") throw got.error;
       markdown = got.value;
@@ -1535,6 +1547,9 @@ function noteProblem(text: string, error: unknown) {
 // library folder; the backend watches it.
 let homeRefresh = 0;
 async function onLibraryChanged(ids: string[]) {
+  // A file changed: what was read ahead of opening one may be the old text.
+  forgetAhead("text");
+  forgetAhead("history");
   if (!crepe) {
     // Home page: refresh the lists (debounced: one change is often several events).
     clearTimeout(homeRefresh);
