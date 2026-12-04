@@ -3,6 +3,7 @@
 // the same everywhere (see STYLE.md).
 
 import { layoutNow, onLayout, refused, send } from "./layout-driver";
+import { work } from "./content-driver";
 import type { ConfirmTopic, Menu, Window } from "./layout/layout";
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -265,9 +266,14 @@ export function placeholder(cls: string, widths: number[]): HTMLElement {
  *  (STYLE.md: Loading). `ready` must be cheap enough not to be noticed. */
 export function whenPointerRests(el: HTMLElement, ready: () => void) {
   let timer = 0;
+  // Resting is only a hint that it may be pressed: the making is the
+  // scheduler's (content-driver.ts), which holds hints back while the
+  // computer is busy and runs them after the screen's own work. A press
+  // makes it at once, below.
+  const hint = () => void work("warm-up", function* () { ready(); }, { priority: "hint", keep: "always" });
   el.addEventListener("pointerenter", () => {
     clearTimeout(timer);
-    timer = window.setTimeout(ready, 80);
+    timer = window.setTimeout(hint, 80);
   });
   el.addEventListener("pointerleave", () => clearTimeout(timer));
   el.addEventListener("pointerdown", () => {

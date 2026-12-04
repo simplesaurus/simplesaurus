@@ -533,7 +533,7 @@ describe("every layout the machine can reach", () => {
   });
 
   it("needs the library's lists only on the home page, apart from the templates window", () => {
-    const lists = ["documentList", "folderList", "keptFolders", "otherFiles", "trashList", "templateList"];
+    const lists = ["documentList", "folderList", "keptFolders", "otherFiles", "trashList", "syncLocations", "templateList"];
     expect(breaking((layout) => layout.screen.kind === "home" || needs(layout).every((k) => !lists.includes(k.kind)))).toEqual([]);
   });
 });
@@ -840,7 +840,7 @@ describe("the flows, one at a time", () => {
 
   it("needs the list of templates once when the templates window is over the home page", () => {
     const gallery = after(homePage, { kind: "openWindow", which: { kind: "templates" } });
-    expect(needs(gallery).map(keyOf)).toEqual(["documentList", "templateList", "folderList", "keptFolders", "otherFiles", "trashList"]);
+    expect(needs(gallery).map(keyOf)).toEqual(["documentList", "templateList", "folderList", "keptFolders", "otherFiles", "trashList", "syncLocations"]);
   });
 
   it("takes a guest from the link to the document: name, code, let in", () => {

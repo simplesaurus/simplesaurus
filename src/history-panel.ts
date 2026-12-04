@@ -4,6 +4,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { closePanel, openPanel, panelOn } from "./side-panel";
 import { el, errorText, placeholder } from "./ui";
+import { loadFor } from "./content-driver";
+import { docId } from "./layout/kinds";
 
 export interface Version {
   id: string;
@@ -91,11 +93,11 @@ export async function openHistoryPanel(id: string, current: () => string, restor
   // Anything not yet in history goes in first, so the list is current.
   await save();
   await invoke("history_commit").catch(() => null);
-  const versions = await invoke<Version[]>("history_versions", { id }).catch((e) => {
-    view.textContent = String(e);
-    return [] as Version[];
-  });
-  if (panel !== p) return;
+  const got = await loadFor({ kind: "history", doc: docId(id) }, () => invoke<Version[]>("history_versions", { id }));
+  // The panel closed, or the document was left, before the list arrived.
+  if (got.is === "dropped" || panel !== p) return;
+  if (got.is === "failed") view.textContent = String(got.error);
+  const versions = got.is === "ready" ? got.value : [];
   loading.remove();
   if (!versions.length) {
     list.append(el("p", "history-empty", "No versions yet. Simplesaurus saves one a minute after you stop typing, and when you close the document."));

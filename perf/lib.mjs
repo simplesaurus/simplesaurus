@@ -35,6 +35,8 @@ export async function appPage(browser, url, { docs = [], open = "", settings = {
         : cmd === "read_doc" ? open
         : cmd === "get_settings" ? settings
         : cmd === "save_doc" ? { id: args.id, found: null }
+        // The system's folders (the home page asks for the home folder).
+        : cmd.startsWith("plugin:path|") ? "/home/you"
         : ["list_folders", "list_trash", "library_words", "ai_models", "kept_folders", "list_other_docs", "sync_locations", "runnable_agents"].includes(cmd) ? []
         : null;
       window.__TAURI_INTERNALS__ = {

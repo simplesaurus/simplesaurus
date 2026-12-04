@@ -11,7 +11,8 @@ import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { mathHtml, mathSyntax } from "./format/maths";
 import { stripMeta, withoutFrontMatter } from "./format/meta";
 import { stripReview } from "./review/format";
-import { whenIdle, type Deadline } from "./idle";
+import { work } from "./content-driver";
+import { load, type Steps } from "./content/scheduler";
 
 /** More than a miniature page shows. */
 const SHOWN = 1500;
@@ -43,25 +44,26 @@ function html(text: string): string {
 
 // Thumbnails waiting to be drawn, in the order they were made.
 const queue: { inner: HTMLElement; text: string; tries: number }[] = [];
-let scheduled = false;
 
-function drawSome(deadline: Deadline) {
-  scheduled = false;
-  const notYet: typeof queue = [];
-  while (queue.length && deadline.timeRemaining() > 2) {
-    const t = queue.shift()!;
-    if (t.inner.isConnected) t.inner.innerHTML = html(t.text);
-    // Not on the page yet: try again shortly; still not: it's gone.
-    else if (++t.tries < 5) notYet.push(t);
+/** Draw what is waiting, one thumbnail a step: the scheduler
+ *  (content-driver.ts) runs steps in slices and gives the thread back
+ *  between them, so a long list never holds the window up. */
+function* drawAll(): Steps<void> {
+  while (queue.length) {
+    const notYet: typeof queue = [];
+    while (queue.length) {
+      const t = queue.shift()!;
+      if (t.inner.isConnected) t.inner.innerHTML = html(t.text);
+      // Not on the page yet: try again shortly; still not: it's gone.
+      else if (++t.tries < 5) notYet.push(t);
+      yield;
+    }
+    if (!notYet.length) return;
+    queue.push(...notYet);
+    yield* load(() => new Promise((later) => setTimeout(later, 30)));
   }
-  queue.push(...notYet);
-  if (queue.length) schedule();
 }
-function schedule() {
-  if (scheduled) return;
-  scheduled = true;
-  whenIdle(drawSome, { timeout: 300, wait: 16 });
-}
+const schedule = () => void work("thumbnails", drawAll, { keep: "always" });
 
 export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
   const page = document.createElement("div");

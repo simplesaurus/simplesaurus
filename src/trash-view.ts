@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { thumbnail } from "./thumb";
 import { el, confirm, toast, errorText } from "./ui";
+import { loadFor, orElse } from "./content-driver";
 
 export interface TrashItem {
   name: string;
@@ -35,7 +36,9 @@ const whereFrom = (i: TrashItem) => {
 
 /** Draw the trash into `box`; `back` returns to the documents, `toast` says what happened. */
 export async function showTrash(box: HTMLElement, back: () => void) {
-  const items = await invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[]);
+  const items = orElse(await loadFor({ kind: "trashList" }, () => invoke<TrashItem[]>("list_trash")), [] as TrashItem[]);
+  // The home page was left before the list arrived: nothing to draw.
+  if (!items) return;
   const head = el("div", "recent-head trash-head");
   const backBtn = el("button", "text-button", "← Documents");
   backBtn.addEventListener("click", back);

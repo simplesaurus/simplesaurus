@@ -32,7 +32,7 @@
 // Nothing here touches the page: the clock, the way to give the thread
 // back and the timers are passed in, so tests drive it with a made-up
 // clock (tests/content-scheduler.law.test.ts) and it runs in plain Node.
-// It is not used by the app yet.
+// The app has one of these: src/content-driver.ts.
 
 /** What a task is for. Work for the screen always runs before a hint. */
 export type Priority = "screen" | "hint";

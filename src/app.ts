@@ -82,6 +82,7 @@ import type { CitationStyle } from "./citestyle";
 import { openExportDialog } from "./export";
 import { onBeforeRestart } from "./updates";
 import { layoutNow, onLayout, putLayout, send } from "./layout-driver";
+import { loadFor } from "./content-driver";
 import { initialGuestLayout } from "./layout/layout";
 import type { LayoutEvent } from "./layout/events";
 import { docId } from "./layout/kinds";
@@ -847,7 +848,16 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // Left with changes that aren't saved yet: opened as it was left.
   let left: { text: string; base: string | null } | null = null;
   try {
-    markdown = builtIn ? builtIn.markdown : guest ? "" : await invoke<string>("read_doc", { id });
+    if (builtIn) markdown = builtIn.markdown;
+    else if (guest) markdown = "";
+    else {
+      // The document's text, as the content of the layout's screen: if the
+      // screen has been left by the time it arrives, it is dropped.
+      const got = await loadFor({ kind: "documentText", doc: docId(id) }, () => invoke<string>("read_doc", { id }));
+      if (got.is === "dropped") return;
+      if (got.is === "failed") throw got.error;
+      markdown = got.value;
+    }
     if (!builtIn && !guest) left = await saves.resume(id);
     if (superseded(seq)) {
       // Not opened after all: its saving carries on behind again.

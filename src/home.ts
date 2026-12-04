@@ -16,6 +16,7 @@ import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } fr
 import { windowControls } from "./window";
 import { importFiles, importSummary, pickForImport, droppedForImport, type Picked } from "./import";
 import { layoutNow, send } from "./layout-driver";
+import { loadFor, orElse } from "./content-driver";
 import { docId, folderPath } from "./layout/kinds";
 
 export interface DocSummary {
@@ -442,17 +443,28 @@ let homeDocs: DocSummary[] = [];
  *  library (the launch log's mark between the backend's work and the
  *  window's). */
 export async function renderHome(app: HTMLElement, listed?: () => void) {
-  // All four asked for at once: none waits for another.
-  const [docs, templates, folders, trash, kept, others, synced] = await Promise.all([
-    invoke<DocSummary[]>("list_docs", { templates: false }),
-    invoke<DocSummary[]>("list_docs", { templates: true }),
-    invoke<string[]>("list_folders").catch(() => [] as string[]),
-    invoke<TrashItem[]>("list_trash").catch(() => [] as TrashItem[]),
-    invoke<string[]>("kept_folders").catch(() => [] as string[]),
+  // All asked for at once, as the home page's content (content-driver.ts):
+  // a few are under way at a time, the documents first, and none of it
+  // arrives if the home page has been left meanwhile.
+  const [gotDocs, gotTemplates, gotFolders, gotTrash, gotKept, gotOthers, gotSynced] = await Promise.all([
+    loadFor({ kind: "documentList" }, () => invoke<DocSummary[]>("list_docs", { templates: false })),
+    loadFor({ kind: "templateList" }, () => invoke<DocSummary[]>("list_docs", { templates: true })),
+    loadFor({ kind: "folderList" }, () => invoke<string[]>("list_folders")),
+    loadFor({ kind: "trashList" }, () => invoke<TrashItem[]>("list_trash")),
+    loadFor({ kind: "keptFolders" }, () => invoke<string[]>("kept_folders")),
     // Files outside the library opened with Simplesaurus (outside.rs).
-    invoke<DocSummary[]>("list_other_docs").catch(() => [] as DocSummary[]),
-    syncLocations(),
+    loadFor({ kind: "otherFiles" }, () => invoke<DocSummary[]>("list_other_docs")),
+    loadFor({ kind: "syncLocations" }, syncLocations),
   ]);
+  // The documents and templates are the page: without them there is
+  // nothing to draw, and why is said by whoever asked for the page.
+  if (gotDocs.is === "failed") throw gotDocs.error;
+  if (gotTemplates.is === "failed") throw gotTemplates.error;
+  const [folders, trash, kept, others, synced] = [orElse(gotFolders, []), orElse(gotTrash, []), orElse(gotKept, []), orElse(gotOthers, []), orElse(gotSynced, [])];
+  // Left before it arrived (or the trash is showing in its place): the
+  // home page stays as it was drawn.
+  if (gotDocs.is === "dropped" || gotTemplates.is === "dropped" || !folders || !trash || !kept || !others || !synced) return;
+  const [docs, templates] = [gotDocs.value, gotTemplates.value];
   keptFolders = kept ?? [];
   places = synced;
   listed?.();
@@ -631,12 +643,6 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     void droppedForImport(e.dataTransfer!.files).then((files) => (files.length ? bringIn(files) : toast("Only Markdown, text and Word (.docx) files can be imported.")));
   });
   app.replaceChildren(lastHome);
-  // Drawn again while the trash was showing (the library changed): the
-  // trash still shows.
-  if (showingTrash()) {
-    recent.replaceChildren();
-    void drawTrash();
-  }
 }
 
 /** Is the home page showing the trash in place of the documents? */

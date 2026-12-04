@@ -23,6 +23,8 @@ export type ContentKey =
   /** The files outside the library that were opened with the app. */
   | { kind: "otherFiles" }
   | { kind: "trashList" }
+  /** Where the library and each folder sync: the tabs show a cloud. */
+  | { kind: "syncLocations" }
   | { kind: "documentText"; doc: DocId }
   /** Whether this document is kept on this computer ("Not synced"). */
   | { kind: "keptMark"; doc: DocId }
@@ -49,6 +51,7 @@ export function keyOf(k: ContentKey): string {
     case "keptFolders":
     case "otherFiles":
     case "trashList":
+    case "syncLocations":
     case "guideText":
     case "sharedDocument":
     case "joinInfo":
@@ -108,7 +111,7 @@ function screenNeeds(layout: LibraryLayout): ContentKey[] {
       // The trash takes the place of the list of documents; the strip of
       // templates above it stays.
       if (screen.showing === "trash") return [{ kind: "templateList" }, { kind: "trashList" }];
-      return [{ kind: "documentList" }, { kind: "templateList" }, { kind: "folderList" }, { kind: "keptFolders" }, { kind: "otherFiles" }, { kind: "trashList" }];
+      return [{ kind: "documentList" }, { kind: "templateList" }, { kind: "folderList" }, { kind: "keptFolders" }, { kind: "otherFiles" }, { kind: "trashList" }, { kind: "syncLocations" }];
     case "creating":
       // Its file doesn't exist yet, so there is nothing to ask for.
       return [];

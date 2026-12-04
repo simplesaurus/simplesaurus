@@ -38,14 +38,12 @@ describe("idle work without requestIdleCallback", () => {
 });
 
 describe("a document's thumbnail on the home page", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
-
-  it("shows its text and never fetches an image from the web", () => {
+  it("shows its text a moment later, drawn by the scheduler, and never fetches an image from the web", async () => {
     const t = thumbnail("# Notes\n\n![chart](https://tracker.example/pixel.png) Some words.\n");
     document.body.append(t);
-    vi.runAllTimers();
-    expect(t.textContent).toContain("Some words.");
+    // The sheet is there at once; its text is the scheduler's work.
+    expect(t.textContent).toBe("");
+    await vi.waitFor(() => expect(t.textContent).toContain("Some words."));
     expect(t.querySelector("img")).toBeNull();
     expect(t.innerHTML).not.toContain("tracker.example");
   });
