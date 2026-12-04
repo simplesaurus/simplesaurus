@@ -704,6 +704,7 @@ Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the 
 | --- | --- | --- |
 | General | Documents folder | Any folder |
 | General | Theme | System, Light, Dark |
+| General | Sea theme | A slider: Off, Shallows, Reef, Open sea, Deep sea, The abyss. Off is Simplesaurus as it is. Each step puts more of the plesiosaur's sea around your documents: the colour of water behind the pages, bubbles and seaweed, then fish, then plesiosaurs; the last step is too much. Pages, exports and printing don't change. The higher steps can make typing a little slower on a computer without a graphics card |
 | General | Document font | Sans, Serif |
 | General | Text size | Small (0.875×), Default, Large (1.125×), Larger (1.25×) |
 | General | Show a minimap | Off, on: a small picture of the whole document beside it (section 4.8). Also **⋮ → Show minimap** |

@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Settings → General → Sea theme** is a slider that puts the plesiosaur's sea around your documents. It starts at Off, which leaves Simplesaurus as it is. Each step adds more: the colour of water behind the pages, bubbles and seaweed, then light from the surface and fish, then plesiosaurs swimming past and bubbles where you click. The last step is too much. Your pages, exports and printing don't change.
 - A window asked for while another is open takes its place: Settings by its shortcut (Ctrl+,) over Export closes Export and opens Settings, where before one sat on the other. A question, the welcome and a window opened from another (the licences from Settings) are left as they are.
 - Going back to your documents, or opening another, closes whatever was open over the document at the press: a window opened in the moment before the home page was ready is no longer closed with it.
 - After cloud sync is enabled again for a folder, its documents' cards no longer go on saying “Not synced”.

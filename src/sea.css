@@ -1,0 +1,200 @@
+/* The sea theme (sea.ts; Settings → General → Sea theme). Loaded with
+   sea.ts, only when the level is above 0. Every rule hangs on
+   :root[data-sea] (the level, 1 to 5) or on the .sea layer, so with the
+   theme off nothing here applies.
+
+   Only transform, translate, rotate and opacity are animated: nothing is
+   laid out again, and a document's pages break where they did. */
+
+/* ------------------------------------------------------------------ water */
+
+/* The water's own colours. --sea-base and --sea-band-base are --canvas and
+   --band as style.css has them (a token can't be mixed into itself);
+   --sea-water tints them, --sea-ink draws the decorations, and --sea-floor
+   is what the window darkens towards at the bottom. */
+:root[data-sea] {
+  --sea-base: #f4f8f7;
+  --sea-band-base: #eef4f3;
+  --sea-water: #5fb3b3;
+  --sea-ink: #0f4c5c;
+  --sea-floor: #0f4c5c;
+  --sea-glow: #f2c94c;
+  --sea-mix: 10%;
+  --sea-deep: 4%;
+  --sea-show: 0.3;
+}
+/* Dark, as in style.css: the two blocks the same. */
+@media (prefers-color-scheme: dark) {
+  :root[data-sea]:not([data-theme="light"]) {
+    --sea-base: #17181a;
+    --sea-band-base: #232428;
+    --sea-water: #0f4c5c;
+    --sea-ink: #5fb3b3;
+    --sea-floor: #020d10;
+    --sea-glow: #f7dc85;
+  }
+}
+:root[data-sea][data-theme="dark"] {
+  --sea-base: #17181a;
+  --sea-band-base: #232428;
+  --sea-water: #0f4c5c;
+  --sea-ink: #5fb3b3;
+  --sea-floor: #020d10;
+  --sea-glow: #f7dc85;
+}
+/* Deeper with each level: how much water is in the colour behind the
+   pages, how dark the bottom of the window gets, and how strongly the
+   decorations are drawn. */
+:root[data-sea="2"] { --sea-mix: 18%; --sea-deep: 7%; --sea-show: 0.36; }
+:root[data-sea="3"] { --sea-mix: 26%; --sea-deep: 10%; --sea-show: 0.42; }
+:root[data-sea="4"] { --sea-mix: 36%; --sea-deep: 15%; --sea-show: 0.5; }
+:root[data-sea="5"] { --sea-mix: 50%; --sea-deep: 22%; --sea-show: 0.6; }
+
+@media screen {
+  /* Behind the pages and in the home page's band. The pages stay --page:
+     a document reads as it did. */
+  :root[data-sea] {
+    --canvas: color-mix(in srgb, var(--sea-water) var(--sea-mix), var(--sea-base));
+    --band: color-mix(in srgb, var(--sea-water) calc(var(--sea-mix) * 0.6), var(--sea-band-base));
+  }
+  :root:is([data-sea="2"], [data-sea="3"], [data-sea="4"], [data-sea="5"]) {
+    --scrollbar: color-mix(in srgb, var(--sea-ink) 45%, transparent);
+    --scrollbar-hover: color-mix(in srgb, var(--sea-ink) 70%, transparent);
+  }
+}
+
+/* ------------------------------------------------------------- the layer */
+
+/* Over the window, inside its frame (as .dialog-overlay is); under dialogs
+   and menus. It takes no clicks and nothing in it can be selected. */
+.sea {
+  position: fixed;
+  inset: var(--frame);
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 12px;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  contain: strict;
+  color: var(--sea-ink);
+}
+:root[data-maximized="true"] .sea { border-radius: 0; }
+@media print { .sea { display: none; } }
+/* Darker towards the bottom. */
+.sea::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 25%, color-mix(in srgb, var(--sea-floor) var(--sea-deep), transparent)); }
+.sea > * { position: absolute; display: block; }
+.sea svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.sea .lagoon { color: var(--lagoon); }
+
+/* ---------------------------------------------------------- what's in it */
+
+/* Light from the surface. */
+.sea-ray { top: -10%; left: var(--x); width: var(--w); height: 85%; transform-origin: 50% 0; transform: rotate(var(--tilt)); background: linear-gradient(to bottom, color-mix(in srgb, var(--lagoon) 26%, transparent), transparent); animation: sea-glimmer var(--dur) ease-in-out var(--delay) infinite alternate; }
+@keyframes sea-glimmer { from { opacity: 0.15; } to { opacity: 0.75; } }
+
+.sea-bubble { left: var(--x); bottom: -24px; width: var(--size); height: var(--size); border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--sea-ink) 55%, transparent); background: radial-gradient(circle at 32% 30%, color-mix(in srgb, var(--surface) 80%, transparent) 0 18%, color-mix(in srgb, var(--lagoon) 16%, transparent) 30%); opacity: 0; animation: sea-rise var(--dur) linear var(--delay) infinite; }
+@keyframes sea-rise {
+  0% { transform: translate3d(0, 0, 0); opacity: 0; }
+  6% { opacity: var(--sea-show); }
+  50% { transform: translate3d(var(--sway), -52vh, 0); }
+  80% { opacity: var(--sea-show); }
+  100% { transform: translate3d(0, -104vh, 0); opacity: 0; }
+}
+
+/* A press or a key's own bubbles (sea.ts pop). */
+.sea-pop { width: var(--size); height: var(--size); margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2); border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--sea-ink) 70%, transparent); background: color-mix(in srgb, var(--lagoon) 20%, transparent); animation: sea-pop 0.9s ease-out forwards; }
+@keyframes sea-pop {
+  from { transform: translate3d(0, 0, 0) scale(0.4); opacity: 0.9; }
+  to { transform: translate3d(var(--dx), calc(-1 * var(--rise)), 0) scale(1.15); opacity: 0; }
+}
+
+.sea-weed { left: var(--x); bottom: -4px; width: calc(var(--h) * 0.26); height: var(--h); opacity: var(--sea-show); transform-origin: 50% 100%; animation: sea-sway var(--dur) ease-in-out var(--delay) infinite alternate; }
+@keyframes sea-sway { from { transform: rotate(-7deg) skewX(4deg); } to { transform: rotate(7deg) skewX(-4deg); } }
+.sea-coral { left: var(--x); bottom: -2px; width: var(--h); height: var(--h); opacity: calc(var(--sea-show) * 0.9); }
+
+/* Swimming across: over in a little more than half the time, then out of
+   sight for the rest. .sea-back swims left, its drawing turned round. */
+.sea-cross { left: 0; top: var(--y); width: var(--w); opacity: calc(var(--sea-show) * 0.62); transform: translate3d(-130vw, 0, 0); animation: sea-cross var(--dur) linear var(--delay) infinite; }
+.sea-cross.sea-back { animation-name: sea-cross-back; }
+.sea-back > .sea-bob { scale: -1 1; }
+@keyframes sea-cross {
+  0% { transform: translate3d(calc(-1 * var(--w) - 4vw), 0, 0); }
+  58%, 100% { transform: translate3d(104vw, 0, 0); }
+}
+@keyframes sea-cross-back {
+  0% { transform: translate3d(104vw, 0, 0); }
+  58%, 100% { transform: translate3d(calc(-1 * var(--w) - 4vw), 0, 0); }
+}
+.sea-bob { display: block; animation: sea-bob 3.4s ease-in-out infinite alternate; }
+@keyframes sea-bob { from { translate: 0 -5px; rotate: -1.5deg; } to { translate: 0 5px; rotate: 1.5deg; } }
+
+/* The plesiosaur, in the logo's colours; its flippers row. */
+.sea-plesiosaur svg { aspect-ratio: 244 / 108; height: auto; }
+.sea-body { fill: var(--logo); }
+.sea-flipper { fill: var(--lagoon); transform-box: fill-box; transform-origin: 40% 0; animation: sea-row 1.9s ease-in-out infinite alternate; }
+.sea-flipper.far { opacity: 0.6; animation-delay: -0.95s; }
+@keyframes sea-row { from { transform: rotate(-20deg); } to { transform: rotate(24deg); } }
+.sea-eye { fill: var(--page); }
+/* The big one, a long way off. */
+.sea-giant { opacity: calc(var(--sea-show) * 0.22); }
+
+.sea-school .sea-bob { position: relative; height: 70px; }
+.sea-fish { position: absolute; left: var(--dx); top: var(--dy); width: var(--size); height: calc(var(--size) / 2); animation: sea-wag 0.7s ease-in-out var(--delay) infinite alternate; }
+@keyframes sea-wag { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+
+.sea-ammonite { left: var(--x); top: var(--y); width: var(--w); height: var(--w); opacity: calc(var(--sea-show) * 0.7); animation: sea-tumble var(--dur) ease-in-out var(--delay) infinite alternate; }
+@keyframes sea-tumble { from { transform: translate3d(-30px, -18px, 0) rotate(-40deg); } to { transform: translate3d(34px, 22px, 0) rotate(60deg); } }
+
+.sea-jellyfish { left: var(--x); bottom: -90px; width: var(--w); height: calc(var(--w) * 1.5); opacity: 0; animation: sea-float var(--dur) linear var(--delay) infinite; }
+.sea-jellyfish svg { animation: sea-pulse 2.6s ease-in-out infinite alternate; transform-origin: 50% 30%; }
+@keyframes sea-float {
+  0% { transform: translate3d(0, 0, 0); opacity: 0; }
+  8%, 86% { opacity: calc(var(--sea-show) * 0.8); }
+  50% { transform: translate3d(var(--sway), -58vh, 0); }
+  100% { transform: translate3d(0, -118vh, 0); opacity: 0; }
+}
+@keyframes sea-pulse { from { transform: scale(1.08, 0.9); } to { transform: scale(0.9, 1.08); } }
+
+.sea-angler svg { aspect-ratio: 70 / 46; height: auto; }
+.sea-lure { fill: var(--sea-glow); animation: sea-glimmer 1.3s ease-in-out infinite alternate; }
+
+/* Sideways along the bottom and back. */
+.sea-crab { left: var(--x); bottom: 0; width: 44px; height: 30px; opacity: calc(var(--sea-show) * 1.2); animation: sea-scuttle var(--dur) ease-in-out infinite alternate; }
+.sea-crab svg { animation: sea-wag 0.3s linear infinite alternate; }
+@keyframes sea-scuttle { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(22vw, 0, 0); } }
+.sea-crab.sea-back { animation-direction: alternate-reverse; }
+
+/* The one that follows the pointer (sea.ts moves it). */
+.sea-follower { left: 0; top: 0; width: 96px; margin: -20px 0 0 -48px; opacity: 0.85; will-change: transform; }
+.sea-follower .sea-plesiosaur { transition: scale 0.25s; }
+.sea-follower.sea-back .sea-plesiosaur { scale: -1 1; }
+
+/* How deep the document is scrolled (sea.ts depthText). */
+.sea-gauge { left: 16px; bottom: 58px; padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--muted); font: 12px/1.5 var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 600px) { .sea-gauge { display: none; } }
+
+/* ------------------------------------------------- the app itself, afloat */
+
+@media screen {
+  /* The logo bobs (the `translate` and `rotate` properties, so a button's
+     own press, a `transform`, still shows). */
+  :root:is([data-sea="4"], [data-sea="5"]) .brand svg { animation: sea-bob 3s ease-in-out infinite alternate; }
+  /* Too much: the bars' buttons and the home page's cards drift, and
+     headings get a wave under them. */
+  :root[data-sea="5"] :is(.app-bar .icon-button, .doc-bar .tool-button, .doc-bar .icon-button, .template-card) { animation: sea-drift 4.2s ease-in-out infinite alternate; }
+  :root[data-sea="5"] .doc-card { animation: sea-drift 5.4s ease-in-out infinite alternate; }
+  :root[data-sea="5"] :is(.doc-card, .template-card, .tool-button, .icon-button):nth-child(3n + 1) { animation-delay: -1.7s; }
+  :root[data-sea="5"] :is(.doc-card, .template-card, .tool-button, .icon-button):nth-child(3n + 2) { animation-delay: -3.3s; }
+  :root[data-sea="5"] .milkdown .ProseMirror :is(h1, h2, h3) { text-decoration: underline wavy color-mix(in srgb, var(--lagoon) 75%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 0.22em; }
+}
+@keyframes sea-drift { from { translate: 0 -3px; rotate: -0.8deg; } to { translate: 0 3px; rotate: 0.8deg; } }
+
+/* Less motion asked for: the water's colour and what stands on the bottom
+   stay, and nothing swims, rises or drifts. */
+@media (prefers-reduced-motion: reduce) {
+  .sea *, .sea *::before { animation: none !important; }
+  .sea-ray { opacity: 0.4; }
+  .sea-follower, .sea-pop { display: none; }
+  :root[data-sea] :is(.brand svg, .icon-button, .tool-button, .doc-card, .template-card) { animation: none; }
+}
