@@ -36,6 +36,8 @@
 #              done, timed) and "freeze-log:" (freezes over 300 ms)
 #   stats.log  each second: memory used and swapped, processor time used and
 #              time spent held back by the limit, times memory ran short
+#   threads    the processor time each of the app's processes and threads
+#              had used by the end (process / thread, seconds)
 #   limits     what the computer was
 set -u
 REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -119,6 +121,13 @@ echo "The record: $SESSION"
     held=$(($(awk '/^throttled_usec/{print $2}' "$cg/cpu.stat" 2>/dev/null || echo 0) / 1000))
     ev=$(awk '/^high /{h=$2} /^max /{m=$2} /^oom_kill /{k=$2} END{print h+0, m+0, k+0}' "$cg/memory.events" 2>/dev/null)
     echo "$(date +%H:%M:%S) $mem $swap $used $held $ev" >>"$SESSION/stats.log"
+    # Which of its processes and threads the processor time went to, so
+    # far (seconds; the newest count replaces the last, as they end with it).
+    for pid in $(cat "$cg/cgroup.procs" 2>/dev/null); do
+      for t in /proc/"$pid"/task/*/stat; do
+        [ -r "$t" ] && echo "$(cat "/proc/$pid/comm" 2>/dev/null) $(sed 's/^[0-9]* (\(.*\)) . \(.*\)$/\1\t\2/' "$t" 2>/dev/null | awk -F'\t' '{split($2, f, " "); gsub(/ /, "_", $1); print $1, f[11] + f[12]}')"
+      done
+    done 2>/dev/null | awk -v hz="$(getconf CLK_TCK)" '{t[$1 " / " $2] += $3} END{for (k in t) if (t[k] / hz >= 0.2) printf "%8.1f s  %s\n", t[k] / hz, k}' | sort -rn >"$SESSION/threads.new" && [ -s "$SESSION/threads.new" ] && mv -f "$SESSION/threads.new" "$SESSION/threads"
     sleep 1
   done
 ) &
