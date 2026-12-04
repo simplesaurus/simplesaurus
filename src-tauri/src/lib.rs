@@ -628,6 +628,8 @@ pub fn run() {
             launch_log::launch_mark,
             freeze_log::freeze_watch,
             freeze_log::freeze_note,
+            freeze_log::record_watch,
+            freeze_log::record_note,
             updates::update_status,
             updates::update_check,
             updates::update_install,

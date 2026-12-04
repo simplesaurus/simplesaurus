@@ -9,9 +9,19 @@ export * from "@tauri-apps/api/core";
 type Run = (cmd: string, args?: core.InvokeArgs, options?: core.InvokeOptions) => Promise<unknown>;
 let around: ((cmd: string, args: core.InvokeArgs | undefined, run: () => Promise<unknown>) => Promise<unknown>) | null = null;
 
+/** Told of every command as it answers (record.ts): how long it took, and whether it failed. */
+const heard: ((cmd: string, ms: number, failed: boolean) => void)[] = [];
+export const onInvoke = (f: (typeof heard)[number]) => void heard.push(f);
+
 export function invoke<T>(cmd: string, args?: core.InvokeArgs, options?: core.InvokeOptions): Promise<T> {
   const run = () => (core.invoke as Run)(cmd, args, options);
-  return (around ? around(cmd, args, run) : run()) as Promise<T>;
+  const answer = (around ? around(cmd, args, run) : run()) as Promise<T>;
+  if (heard.length) {
+    const at = performance.now();
+    const tell = (failed: boolean) => () => heard.forEach((f) => f(cmd, performance.now() - at, failed));
+    answer.then(tell(false), tell(true));
+  }
+  return answer;
 }
 
 /** Run every command through `f` from now on. */

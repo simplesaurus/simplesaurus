@@ -146,6 +146,27 @@ pub fn web_process_lost(reason: &str, again: bool) {
     write(&format!("web process lost ({reason}): {}", if again { "page loaded again" } else { "lost too often, left for the system's title bar to close" }));
 }
 
+/// Whether this run records a session (`SIMPLESAURUS_RECORD` is set, as
+/// scripts/slow-pc.sh sets it): the window then notes everything done in
+/// it and how long the screen took to answer (record.ts). In any build,
+/// since it is asked for.
+#[tauri::command(async)]
+pub fn record_watch() -> bool {
+    std::env::var_os("SIMPLESAURUS_RECORD").is_some_and(|v| !v.is_empty())
+}
+
+/// Lines of a recorded session, from the window: written to the standard
+/// error stream and nowhere else, so that recording a session on a slow
+/// disk (scripts/slow-pc.sh) isn't itself slowed by it, nor adds to it.
+#[tauri::command(async)]
+pub fn record_note(lines: Vec<String>) {
+    use std::io::Write;
+    let mut out = std::io::stderr().lock();
+    for line in lines {
+        let _ = writeln!(out, "record: {}", line.replace('\n', " "));
+    }
+}
+
 /// A line from the window's watcher.
 #[tauri::command(async)]
 pub fn freeze_note(text: String) {

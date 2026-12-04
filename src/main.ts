@@ -43,6 +43,12 @@ const launchStep = (name: string, last = false) => void invoke("launch_mark", { 
 launchStep("page-code");
 // In builds made on this computer: freezes logged to freeze.log.
 if (!guestToken) void watchForFreezes();
+// A session being recorded (scripts/slow-pc.sh): everything done, timed.
+if (!guestToken)
+  void invoke<boolean>("record_watch").then(
+    (on) => void (on && import("./record").then((r) => r.record())),
+    () => {},
+  );
 
 const page = document.getElementById("app")!;
 installWindowFrame();

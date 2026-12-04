@@ -65,6 +65,18 @@ it caught the old version's AppImage runtime staying alive after a restart
   `invokeTiming` plugin in `vite.config.ts` puts in place of
   `@tauri-apps/api/core` (not in tests). When someone says the window
   freezes, ask for that file.
+- **A very bad computer, and a record of a session on it:**
+  `scripts/slow-pc.sh` (Linux with systemd) runs the app with a part of one
+  processor, little memory, a slow disk (`scripts/slow-disk.c`) and no
+  graphics card, in a home folder of its own with a library of sample
+  documents. `SIMPLESAURUS_RECORD`, which it sets, has the window note
+  everything done and how long the screen took to answer (`src/record.ts`:
+  presses, keys, commands, stalls over 100 ms, screens and dialogs; never
+  what is typed). The session's folder
+  (`~/.cache/simplesaurus-dev/slow-pc/sessions/`) has those lines, the
+  freeze log's, and the app's memory and processor use each second. Use it
+  to look for what to make faster, and after a change that could cost
+  people with slow computers.
 - **Commands that write to disk are async** (`#[tauri::command(async)]`):
   a command that isn't runs on the main thread, and an `fsync` on a busy
   disk froze the window for seconds (November 2026). Make new writing
