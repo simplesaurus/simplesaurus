@@ -9,9 +9,37 @@ export * from "@tauri-apps/api/core";
 type Run = (cmd: string, args?: core.InvokeArgs, options?: core.InvokeOptions) => Promise<unknown>;
 let around: ((cmd: string, args: core.InvokeArgs | undefined, run: () => Promise<unknown>) => Promise<unknown>) | null = null;
 
+/** How often each command was sent and the longest it took, while the
+ *  developer panel is showing its Speed part (dev-panel.ts). Not counted
+ *  otherwise: a command then goes straight through. */
+const times = new Map<string, { count: number; slowest: number }>();
+let counted = false;
+let sent = 0;
+let waiting = 0;
+export const commandTimes = () => ({ count: sent, waiting, byCommand: times });
+export function countCommands(on: boolean) {
+  if (on === counted) return;
+  counted = on;
+  times.clear();
+  sent = 0;
+  waiting = 0;
+}
+
 export function invoke<T>(cmd: string, args?: core.InvokeArgs, options?: core.InvokeOptions): Promise<T> {
   const run = () => (core.invoke as Run)(cmd, args, options);
-  return (around ? around(cmd, args, run) : run()) as Promise<T>;
+  const answer = (around ? around(cmd, args, run) : run()) as Promise<T>;
+  if (!counted) return answer;
+  const began = performance.now();
+  sent++;
+  waiting++;
+  const done = () => {
+    if (!counted) return;
+    waiting = Math.max(0, waiting - 1);
+    const t = times.get(cmd) ?? { count: 0, slowest: 0 };
+    times.set(cmd, { count: t.count + 1, slowest: Math.max(t.slowest, performance.now() - began) });
+  };
+  answer.then(done, done);
+  return answer;
 }
 
 /** Run every command through `f` from now on. */
