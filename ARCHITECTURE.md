@@ -252,6 +252,7 @@ src/
 ├── settings.ts: preferences and the Settings window
 ├── side-panel.ts: one panel each side
 ├── minimap.ts: a small picture of the document
+├── sea.ts: the sea theme, loaded only when it's on
 ├── pagination.ts: A4 and book pages
 ├── print.ts: HTML and PDF export
 └── ui.ts: toasts, menus, dialogs

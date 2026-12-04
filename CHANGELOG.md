@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Settings → General → Sea theme** is a slider that puts the plesiosaur's sea around your documents. It starts at Off, which leaves Simplesaurus as it is. Each step adds more: the colour of water behind the pages, bubbles and seaweed, then light from the surface and fish, then plesiosaurs swimming past and bubbles where you click. The last step is too much. Your pages, exports and printing don't change.
 - What is kept on this computer is marked wherever you see it: a cloud with a line through it on a kept folder's tab (and the folders inside it), and **Not synced** on a kept document's card and beside its title while it is open.
 - **Settings → Agents** connects more than Claude Code: Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp get the Simplesaurus skill in their own skills folder, so they can write documents here with the `simplesaurus` command. Simplesaurus finds the ones on your computer (the welcome offers to connect them), and **Diagrams in chat** and `simplesaurus skill diagrams` cover every agent you've connected. The Request review and Address suggestions buttons still use Claude Code only.
 - On Linux, when the computer runs out of memory and the window goes blank (nothing to see, and no way to close it), Simplesaurus loads the window again. If it can't, the window gets the system's title bar so it can be closed.

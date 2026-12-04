@@ -66,9 +66,19 @@ export interface Settings {
   /** `simplesaurus check` asks for the author's own statement after the
    *  AI use line's sentence (format/ai-use.ts). */
   claudeAiStatement: boolean;
+  /** How much of the plesiosaur's sea is around the documents (sea.ts):
+   *  0, none, to 5, too much. */
+  seaTheme: number;
 }
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, figurePreview: true, claudeButton: true, claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false };
+/** The sea theme's levels, by name: a level is its place in the list. */
+export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "The abyss"];
+
+/** A sea level from whatever the settings file holds: a whole number the
+ *  list has, or 0. */
+export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
+
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, figurePreview: true, claudeButton: true, claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, seaTheme: 0 };
 
 export let settings: Settings = { ...DEFAULTS };
 
@@ -167,7 +177,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "figurePreview", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "figurePreview", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme"]);
 
 export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
@@ -195,6 +205,9 @@ function applySettings(tell = true) {
   }
   root.dataset.docFont = settings.docFont;
   document.documentElement.style.setProperty("--font-scale", String(settings.fontScale));
+  // The sea theme's code and styles come in only when it's on, or to take
+  // it away again; the level is read once they're in (the newest wins).
+  if (seaLevel(settings.seaTheme) || root.dataset.sea) void import("./sea").then((s) => s.setSea(seaLevel(settings.seaTheme)));
   // Open documents redraw their citations.
   if (tell) window.dispatchEvent(new CustomEvent("simplesaurus:settings"));
 }
@@ -425,6 +438,31 @@ function choice<K extends keyof Settings>(key: K, options: [Settings[K], string]
     group.append(b);
   }
   return group;
+}
+
+/** The sea theme's slider: a step for each of SEA_LEVELS, the level's name
+ *  under it. The sea changes as it's dragged. */
+function seaSlider(): HTMLElement {
+  const box = el("div", "sea-slider");
+  const range = el("input");
+  range.type = "range";
+  range.min = "0";
+  range.max = String(SEA_LEVELS.length - 1);
+  range.step = "1";
+  const name = el("div", "sea-slider-name");
+  const show = (level: number) => {
+    name.textContent = SEA_LEVELS[level];
+    range.setAttribute("aria-valuetext", SEA_LEVELS[level]);
+  };
+  range.value = String(seaLevel(settings.seaTheme));
+  show(seaLevel(settings.seaTheme));
+  range.addEventListener("input", () => {
+    const level = seaLevel(range.value);
+    show(level);
+    if (level !== settings.seaTheme) void update({ seaTheme: level });
+  });
+  box.append(range, name);
+  return box;
 }
 
 /** Settings → Help: Open-source licences (licences.ts). */
@@ -793,6 +831,7 @@ function buildSettings(section?: string) {
       rows: () => [
         row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
         row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
+        row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
         row("Document font", null, choice("docFont", [["sans", "Sans"], ["serif", "Serif"]])),
         row("Text size", "For every document. Page layout is set per document, from its top bar.", choice("fontScale", [[0.875, "Small"], [1, "Default"], [1.125, "Large"], [1.25, "Larger"]])),
         row("Show a minimap", "A small picture of the whole document at the right of the window, with headings, figures, tables and notes marked. Click or drag it to move through the document. Also in a document's ⋮ menu.", toggle("minimap")),

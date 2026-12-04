@@ -30,7 +30,7 @@ has a dark-mode value, so a token-only rule works in both themes.
 | `--border` | Dividers, input fields, cards. Not buttons. |
 | `--danger` | Destructive actions and errors only. |
 | `--suggest`, `--suggest-del`, `--note-bg` | Suggestion and comment marks in the document; `--suggest` also says "good" (Connected, reads like human writing). A soft fill of one is `color-mix(in srgb, var(--suggest) 12%, transparent)`, never the light value written out: that fill doesn't change with the theme. |
-| `--logo`, `--lagoon` | The logo only (`ICON.logo`): its body and its flippers. |
+| `--logo`, `--lagoon` | The logo (`ICON.logo`): its body and its flippers. The sea theme's plesiosaurs are drawn in them too. |
 | `--agent` | An agent editing the open document: its cursor, badge and the highlight on what it just added. |
 | `--warning` | Something to look at again, not an error: a sentence that may need a source, a source not cited yet, a source that reads partly like AI writing. |
 
@@ -127,6 +127,30 @@ always there and the page doesn't shift when the content stops scrolling;
 sideways (tabs, a toolbar, a strip of cards) goes in `SIDE_BARS` in ui.ts:
 over it the wheel scrolls the bar and never the page, even at its end.
 Tables and code in a document are not bars: the page keeps scrolling there.
+
+## The sea theme
+
+Settings → General → Sea theme (`src/sea.ts`, `src/sea.css`) is the one
+place the app is allowed to be loud, and only when asked: at Off, the
+default, none of its code or styles is loaded and everything above holds.
+Its rules:
+
+- Decorations go in the `.sea` layer, which takes no clicks and is hidden
+  from screen readers. Nothing in a document is moved or resized, and the
+  page stays `--page`: the water's colour is behind it (`--canvas`).
+- A level has everything the level below has (`SCENES` in sea.ts;
+  `tests/sea.test.ts` checks it). Up to Open sea, decorations stay light
+  enough to read through; the last level is meant to be too much.
+- Only `transform`, `translate`, `rotate` and `opacity` are animated, and
+  with reduced motion nothing moves at all. It keeps moving while a
+  document is typed in: some typing speed at the higher levels was chosen
+  over a sea that holds still.
+- Its colours are tokens in sea.css (`--sea-water`, `--sea-ink`), with
+  dark values, mixed from the brand's colours.
+
+A setting that is an amount, like this one, is a slider (`.sea-slider`):
+the browser's own range input in `--accent`, with the name of the step it
+is on under it.
 
 ## Progress and state
 
