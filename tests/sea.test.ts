@@ -15,12 +15,12 @@ describe("the sea theme's levels", () => {
   it("has a scene for every name on the slider, and nothing at Off", () => {
     expect(SCENES).toHaveLength(SEA_LEVELS.length);
     expect(scene(0)).toEqual([]);
-    expect(Object.values(SCENES[0]).every((n) => n === 0)).toBe(true);
+    expect(Object.values(SCENES[0]!).every((n) => n === 0)).toBe(true);
   });
 
   it("has at least as much of everything at each level as at the one below", () => {
     for (let level = 1; level < SCENES.length; level++) {
-      for (const kind of Object.keys(SCENES[level]) as Kind[]) expect(SCENES[level][kind], `${kind} at ${level}`).toBeGreaterThanOrEqual(SCENES[level - 1][kind]);
+      for (const kind of Object.keys(SCENES[level]!) as Kind[]) expect(SCENES[level]![kind], `${kind} at ${level}`).toBeGreaterThanOrEqual(SCENES[level - 1]![kind]);
       expect(scene(level).length, `level ${level}`).toBeGreaterThan(scene(level - 1).length);
     }
   });
@@ -46,9 +46,9 @@ describe("the sea on screen", () => {
   it("is one layer that a screen reader skips, marked with its level", () => {
     setSea(3);
     expect(layers()).toHaveLength(1);
-    expect(layers()[0].getAttribute("aria-hidden")).toBe("true");
+    expect(layers()[0]!.getAttribute("aria-hidden")).toBe("true");
     expect(document.documentElement.dataset.sea).toBe("3");
-    expect(document.querySelectorAll(".sea .sea-plesiosaur")).toHaveLength(SCENES[3].plesiosaurs);
+    expect(document.querySelectorAll(".sea .sea-plesiosaur")).toHaveLength(SCENES[3]!.plesiosaurs);
     // Another level replaces it.
     setSea(5);
     expect(layers()).toHaveLength(1);

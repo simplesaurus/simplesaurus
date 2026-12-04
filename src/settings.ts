@@ -399,8 +399,9 @@ function seaSlider(): HTMLElement {
   range.step = "1";
   const name = el("div", "sea-slider-name");
   const show = (level: number) => {
-    name.textContent = SEA_LEVELS[level];
-    range.setAttribute("aria-valuetext", SEA_LEVELS[level]);
+    const called = SEA_LEVELS[level] ?? "";
+    name.textContent = called;
+    range.setAttribute("aria-valuetext", called);
   };
   range.value = String(seaLevel(settings.seaTheme));
   show(seaLevel(settings.seaTheme));
