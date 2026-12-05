@@ -1,6 +1,13 @@
 // Diagrams in the document.
 //
-// On disk a diagram is two things:
+// On disk a diagram is one code block in its kind's language: its drawing
+// alone when that can be read back (a chart, a tree: chart-file.ts), or its
+// drawing and, under a "── source ──" line, its source (source-line.ts).
+// In the editor the second shows as its drawing; Edit changes the source
+// and draws it again. Nothing is hidden.
+//
+// Files from before December 2026 kept a diagram as two things (written in
+// the form above when opened: chart-file.ts `upgradeCharts`):
 //   1. its art, in an ordinary ```text code block, where it was placed;
 //   2. its source, in an HTML comment that is moved to the end of the file on
 //      save, so the raw file reads cleanly from top to bottom:
@@ -24,6 +31,7 @@ import { captionKey, figureComment, figureId } from "../figures";
 import { figureIdsOf, figuresOf, plainOf } from "../figure-plugin";
 import { RENDERER, hash, makeComment, parseComment, type Source } from "./format";
 import { chartTable, chartTableSource, drawnChartSource, hasTable, isPlainKind, plainOk, tableCells } from "./chart-file";
+import { blockText, hasSourceLine, splitBlock } from "./source-line";
 import { sourceOfArt } from "./read-art";
 import { isRemote } from "../collab";
 import { NARRATIVE } from "../review/model";
@@ -61,6 +69,8 @@ function commentOf(node: PMNode | null | undefined): Source | null {
 
 export interface Link {
   block: number;
+  /** Its source is in view under its drawing, in the block. */
+  sourced?: boolean;
   /** Its hidden source; -1 for a chart, which has none (chart-file.ts). */
   comment: number;
   /** A line chart's or heatmap's table of data, if it has one. */
@@ -121,7 +131,15 @@ function chartLinks(doc: PMNode): Link[] {
   const figs = figuresOf(doc);
   const out: Link[] = [];
   tops.forEach(({ node, pos }, i) => {
-    const kind = node.type.name === "code_block" ? String(node.attrs.language ?? "") : "";
+    const language = node.type.name === "code_block" ? String(node.attrs.language ?? "") : "";
+    const sourced = KINDS.some((k) => k.kind === language) && hasSourceLine(node.textContent);
+    if (sourced) {
+      const kind = language as DiagramKind;
+      const split = splitBlock(node.textContent);
+      out.push({ block: pos, comment: -1, kind, source: split.source, sourced: true, handEdited: render(kind, split.source) !== split.art });
+      return;
+    }
+    const kind = language;
     if (!isPlainKind(kind)) return;
     const art = node.textContent;
     let source = "";
@@ -167,8 +185,9 @@ export function insertDiagram(view: EditorView, kind: DiagramKind, source: strin
   const { schema } = state;
   const art = render(kind, source);
   const chart = plainOk(kind, art);
-  const block = schema.nodes.code_block.create({ language: chart ? kind : "text" }, art ? schema.text(art) : null);
-  const comment = schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: makeComment(kind, art, source) }));
+  // Its drawing, and its source under it when the drawing can't be read back.
+  const text = chart ? art : blockText(art, source);
+  const block = schema.nodes.code_block.create({ language: kind }, text ? schema.text(text) : null);
 
   const $from = state.selection.$from;
   const top = $from.depth >= 1 ? $from.before(1) : 0;
@@ -184,7 +203,6 @@ export function insertDiagram(view: EditorView, kind: DiagramKind, source: strin
   }
   // A chart keeps no hidden source: a line chart's or heatmap's data is a table under it.
   if (hasTable(kind)) tr = tr.insert(at + block.nodeSize, tableNode(schema, kind, source));
-  else if (!chart) tr = tr.insert(tr.doc.content.size, comment);
   view.dispatch(tr.scrollIntoView());
   return at;
 }
@@ -234,9 +252,10 @@ export function updateDiagram(view: EditorView, link: Link, kind: DiagramKind, s
   const art = render(kind, source);
   const block = view.state.doc.nodeAt(link.block)!;
   const chart = plainOk(kind, art);
-  let tr = view.state.tr.replaceWith(link.block + 1, link.block + block.nodeSize - 1, art ? schema.text(art) : []);
+  const text = chart ? art : blockText(art, source);
+  let tr = view.state.tr.replaceWith(link.block + 1, link.block + block.nodeSize - 1, text ? schema.text(text) : []);
   // Only when it changes: a node's markup replaced counts as deleted where it starts (sync).
-  const language = chart ? kind : "text";
+  const language = kind;
   if (block.attrs.language !== language) tr = tr.setNodeMarkup(link.block, null, { ...block.attrs, language });
   // Where the source is kept: a hidden block, a table, or the drawing itself.
   if (link.table !== undefined) {
@@ -250,20 +269,26 @@ export function updateDiagram(view: EditorView, link: Link, kind: DiagramKind, s
     const at = cap ? cap.captionPos + tr.doc.nodeAt(cap.captionPos)!.nodeSize : after;
     tr = tr.insert(at, tableNode(schema, kind, source));
   }
+  // An older file's hidden source goes: the source is in the block now.
   if (link.comment >= 0) {
     const cpos = tr.mapping.map(link.comment);
-    if (chart) tr = tr.delete(cpos, cpos + tr.doc.nodeAt(cpos)!.nodeSize);
-    else tr = tr.setNodeMarkup(cpos + 1, null, { value: makeComment(kind, art, source) });
-  } else if (!chart) tr = tr.insert(tr.doc.content.size, schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: makeComment(kind, art, source) })));
+    tr = tr.delete(cpos, cpos + tr.doc.nodeAt(cpos)!.nodeSize);
+  }
   view.dispatch(tr);
 }
 
 /** Turn a diagram into a plain code block by dropping its source. */
 export function detachDiagram(view: EditorView, link: Link) {
-  // A chart: a plain code block (a line chart's table stays, as a table).
+  // A chart: a plain code block (a line chart's table stays, as a table);
+  // one with its source in view keeps only its drawing.
   if (link.comment < 0) {
     const b = view.state.doc.nodeAt(link.block)!;
-    view.dispatch(view.state.tr.setNodeMarkup(link.block, null, { ...b.attrs, language: "text" }));
+    let tr = view.state.tr;
+    if (link.sourced) {
+      const art = splitBlock(b.textContent).art ?? "";
+      tr = tr.replaceWith(link.block + 1, link.block + b.nodeSize - 1, art ? view.state.schema.text(art) : []);
+    }
+    view.dispatch(tr.setNodeMarkup(link.block, null, { ...b.attrs, language: "text" }));
     return;
   }
   const c = view.state.doc.nodeAt(link.comment)!;
@@ -346,7 +371,9 @@ export function diagrams(openEditor: OpenEditor) {
             const decos: Decoration[] = [];
             for (const link of KEY.getState(state) ?? []) {
               const block = state.doc.nodeAt(link.block)!;
-              decos.push(Decoration.node(link.block, link.block + block.nodeSize, { class: "diagram-block" }));
+              // With its source in view, it shows as its drawing (the
+              // block, drawing and source, is in the file).
+              decos.push(Decoration.node(link.block, link.block + block.nodeSize, { class: link.sourced ? "diagram-block diagram-sourced" : "diagram-block" }));
               const name = KINDS.find((k) => k.kind === link.kind)!.name;
               decos.push(
                 Decoration.widget(
@@ -356,8 +383,8 @@ export function diagrams(openEditor: OpenEditor) {
                     bar.className = "diagram-bar";
                     bar.contentEditable = "false";
                     const label = document.createElement("span");
-                    label.textContent = `◇ ${/chart/i.test(name) ? name : `${name} diagram`}${link.handEdited ? " · edited by hand" : ""}`;
-                    if (link.handEdited) label.title = "Editing it again will regenerate it from its source.";
+                    label.textContent = `◇ ${/chart/i.test(name) ? name : `${name} diagram`}${link.handEdited ? (link.sourced ? " · its drawing differs from its source" : " · edited by hand") : ""}`;
+                    if (link.handEdited) label.title = link.sourced ? "Edit draws it again from its source." : "Editing it again will regenerate it from its source.";
                     const edit = document.createElement("button");
                     edit.textContent = "Edit";
                     const detach = document.createElement("button");
@@ -381,9 +408,22 @@ export function diagrams(openEditor: OpenEditor) {
                     // A drawing kept as itself that can't be read back has no source to edit.
                     if (link.comment < 0 && !link.source) label.textContent = `◇ ${name}${/chart/i.test(name) ? "" : " diagram"} · changed by hand, can't be edited as one`;
                     bar.append(...(link.comment < 0 && !link.source ? [label, detach] : [label, edit, detach]));
-                    return bar;
+                    if (!link.sourced) return bar;
+                    const box = document.createElement("div");
+                    box.className = "diagram-sourced-view";
+                    box.contentEditable = "false";
+                    const pre = document.createElement("pre");
+                    pre.className = "diagram-sourced-art";
+                    pre.textContent = splitBlock(view.state.doc.nodeAt(link.block)?.textContent ?? "").art ?? "";
+                    pre.title = "Double-click to edit";
+                    pre.addEventListener("dblclick", () => {
+                      const l = current();
+                      if (l) openEditor(view, l);
+                    });
+                    box.append(bar, pre);
+                    return box;
                   },
-                  { side: -1, key: `diagram-${link.kind}-${hash(link.source)}-${link.handEdited}`, ignoreSelection: true },
+                  { side: -1, key: `diagram-${link.kind}-${hash(link.source)}-${link.handEdited}-${link.sourced ? hash(block.textContent) : ""}`, ignoreSelection: true },
                 ),
               );
             }

@@ -12,7 +12,7 @@ import { numberedProblems, pandocNumbered, renumberNumbered, tieNumbered } from 
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { applyArchiveBlock, archiveLinks, archivedLinks } from "../src/format/archive";
-import { chartBlock, chartTable, chartsIn, hasTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
+import { chartBlock, chartTable, chartsIn, diagramFence, hasTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { forTarget, type Compat } from "../src/format/targets";
 import { guideProblems } from "./guide-check";
 import { cleanMarkdown, keepHere, keptHere, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
@@ -310,6 +310,17 @@ export function redrawDiagrams(md: string, force = false): { md: string; redrawn
     out = out.replace(best.block, "```text\n" + want + "\n```").replace(d.comment, makeComment(d.kind, want, d.source));
     redrawn++;
   }
+  // With the source in view: a drawing that differs from it is drawn again
+  // only with `force` (it may have been changed by hand).
+  for (const c of chartsIn(out).filter((x) => x.sourced).reverse()) {
+    if (render(c.kind, c.source) === c.art) continue;
+    if (!force) {
+      skipped++;
+      continue;
+    }
+    out = out.slice(0, c.start) + diagramFence(c.kind, c.source) + out.slice(c.end);
+    redrawn++;
+  }
   for (const d of diagramsIn(out).filter((x) => all.some((y) => y.comment === x.comment && y.block))) {
     if (!d.block || !(d.outdated || (d.handEdited && force))) {
       if (d.handEdited) skipped++;
@@ -347,7 +358,8 @@ export function diagramBlock(kind: DiagramKind, source: string): { art: string; 
   // heatmap its drawing and a table of its data (chart-file.ts).
   // So is a diagram whose drawing reads back exactly (read-art.ts).
   if (plainOk(kind, art)) return { art, markdown: chartBlock(kind, source) + (hasTable(kind) ? `\n\n${chartTable(kind, source)}` : "") };
-  return { art, markdown: "```text\n" + art + "\n```\n\n" + makeComment(kind, art, source) };
+  // Any other: its drawing, and its source in view under it (source-line.ts).
+  return { art, markdown: diagramFence(kind, source) };
 }
 
 /** Insert a block after the paragraph that contains `anchor`. */
@@ -441,6 +453,13 @@ export function replaceAll(md: string, old: string, next: string): { md: string;
   // are in its table, prose replaced above): renamed there, and drawn again
   // on save.
   for (const c of chartsIn(out).reverse()) {
+    // With its source in view: renamed in its source, and drawn again.
+    if (c.sourced) {
+      if (!c.source.includes(old)) continue;
+      out = out.slice(0, c.start) + diagramFence(c.kind, c.source.split(old).join(next)) + out.slice(c.end);
+      count++;
+      continue;
+    }
     if (hasTable(c.kind) || !c.art.includes(old)) continue;
     // A diagram read from its drawing: renamed in its source and drawn again.
     const art = c.kind === "bar" ? c.art.split(old).join(next) : c.source ? render(c.kind, c.source.split(old).join(next)) : null;
@@ -762,7 +781,11 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
                 ? "A progress chart's drawing isn't a bar line (“Label │███░░░│”) with its value on the line under it, bar after bar."
               : `A ${c.kind} diagram's drawing was changed by hand so that it can't be read back as one: it is kept as it is, but can't be edited as a diagram. Draw it again with simplesaurus diagram ${c.kind}, or mark the block \`\`\`text to keep it as plain text.`,
       });
-    else for (const w of diagramsOk(`${c.kind}\n${c.source}`)) problems.push({ kind: "diagram", detail: w });
+    else {
+      for (const w of diagramsOk(`${c.kind}\n${c.source}`)) problems.push({ kind: "diagram", detail: w });
+      if (c.sourced && render(c.kind, c.source) !== c.art)
+        problems.push({ kind: "diagram", detail: `A ${c.kind} diagram's drawing differs from its source under it (one of them was changed by hand). Draw it again from its source with simplesaurus diagram --redraw <doc> --force, or Edit in the app.` });
+    }
   }
   // Sources no drawing in the file has, or looks like (dropOrphanSources).
   const kept = dropOrphanSources(md).md;

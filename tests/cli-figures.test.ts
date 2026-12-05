@@ -45,6 +45,8 @@ const OLD = `${BODY}\n\n<!-- simplesaurus:figure fig-a source=valkey original=ht
 // Saved, references to figures are links.
 const NEW = `${BODY}\n\n## End\n\nDone.\n\n${REFS}\n\n${DETAILS()}\n`.replace(/Figure (\d+|\?)<!--fig: ([a-z0-9-]+)-->/g, "[Figure $1](#$2)");
 const ART = "```text\n┌───┐\n│ A │\n└─┬─┘\n  │\n  ▼\n┌───┐\n│ B │\n└───┘\n```";
+// In the file: the drawing, and its source under it (diagrams/source-line.ts).
+const FILE_ART = "```flow\n┌───┐\n│ A │\n└─┬─┘\n  │\n  ▼\n┌───┐\n│ B │\n└───┘\n── source ──\nA -> B\n```";
 
 describe("figures from the command line", () => {
   it("an old file is listed as before and saved in the new form by any write", () => {
@@ -60,7 +62,7 @@ describe("figures from the command line", () => {
     const r = run("A -> B", "diagram", "flow", "--caption", "The steps", "--into", "report", "--section", "Results");
     expect(r.code).toBe(0);
     const md = read("report.md");
-    expect(md).toContain(`*Figure 1.* ${CAP}\n\n${ART}\n\n*Figure 2.* The steps.\n\n## End`);
+    expect(md).toContain(`*Figure 1.* ${CAP}\n\n${FILE_ART}\n\n*Figure 2.* The steps.\n\n## End`);
     expect(md.endsWith(`${DETAILS()}\n\n<!-- simplesaurus:figure fig-the-steps ${key("The steps.")} diagram -->\n`)).toBe(true);
     expect(run("", "figure", "list", "report").out).toBe("Figure 1\tfig-a\t[^valkey]\thttps://example.com/a.png\nFigure 2\tfig-the-steps\tdiagram or chart\n");
     expect(run("", "check", "report").out).toBe("OK: report.md has no problems.\n");

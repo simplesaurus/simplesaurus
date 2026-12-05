@@ -108,7 +108,7 @@ async function editor(markdown: string) {
 }
 
 describe("diagrams in the editor", () => {
-  it("insert -> save -> reload keeps the art in place and the source at the end", async () => {
+  it("insert -> save -> reload keeps the art in place with its source under it, nothing hidden", async () => {
     const a = await editor("# Doc\n\nBefore.\n\nAfter.");
     const { view } = a;
     // cursor at end of "Before."
@@ -118,13 +118,13 @@ describe("diagrams in the editor", () => {
     const art = flowchart("A -> B");
     expect(saved.indexOf("Before.")).toBeLessThan(saved.indexOf(art));
     expect(saved.indexOf(art)).toBeLessThan(saved.indexOf("After."));
-    expect(saved.trimEnd().endsWith("A -> B\n-->")).toBe(true);
-    expect(saved).toContain("```text\n" + art + "\n```");
+    expect(saved).not.toContain("<!--");
+    expect(saved).toContain("```flow\n" + art + "\n── source ──\nA -> B\n```");
 
     const b = await editor(saved);
     const links = findLinks(b.view.state.doc);
     expect(links).toHaveLength(1);
-    expect(links[0]).toMatchObject({ kind: "flow", source: "A -> B", handEdited: false });
+    expect(links[0]).toMatchObject({ kind: "flow", source: "A -> B", handEdited: false, sourced: true });
     expect(b.md()).toBe(saved); // stable
     expect(b.view.dom.querySelector(".diagram-bar")).not.toBeNull();
   });
@@ -145,8 +145,7 @@ describe("diagrams in the editor", () => {
     const a = await editor("");
     insertDiagram(a.view, "flow", "A -> B");
     updateDiagram(a.view, findLinks(a.view.state.doc)[0], "state", "A -> B: go");
-    expect(a.md()).toContain("simplesaurus:diagram state");
-    expect(a.md()).not.toContain("simplesaurus:diagram flow");
+    expect(a.md()).toBe("```state\n" + render("state", "A -> B: go") + "\n── source ──\nA -> B: go\n```\n");
   });
 
   it("a diagram whose drawing reads back is kept as itself, no hidden source", async () => {
@@ -157,10 +156,10 @@ describe("diagrams in the editor", () => {
     const link = findLinks(a.view.state.doc)[0];
     a.view.dispatch(a.view.state.tr.insertText("!", link.block + 2));
     expect(findLinks(a.view.state.doc)[0]).toMatchObject({ kind: "tree", source: "r!oot\n  kid", handEdited: false });
-    // Changed to a kind that keeps a hidden source, it gets one.
+    // Changed to a kind whose drawing can't be read back, its source goes under it.
     updateDiagram(a.view, findLinks(a.view.state.doc)[0], "flow", "A -> B");
-    expect(a.md()).toContain("simplesaurus:diagram flow");
-    expect(a.md()).toContain("```text\n");
+    expect(a.md()).toContain("```flow\n" + flowchart("A -> B") + "\n── source ──\nA -> B\n```");
+    expect(a.md()).not.toContain("<!--");
   });
 
   it("deleting the art deletes its source", async () => {

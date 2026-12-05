@@ -1,8 +1,10 @@
 // Edits an agent makes through the command instead of on the file
 // (cli/core.ts): renaming everywhere, many edits at once, and diagrams
-// whose drawing was changed outside Simplesaurus.
+// whose source was changed outside Simplesaurus.
 import { describe, expect, it } from "vitest";
-import { diagramBlock, diagramsIn, findHeading, normalise, redrawDiagrams, replaceAll, replaceMany } from "../cli/core";
+import { diagramBlock, findHeading, normalise, redrawDiagrams, replaceAll, replaceMany } from "../cli/core";
+import { chartsIn } from "../src/diagrams/chart-file";
+import { render } from "../src/diagrams/render";
 
 const flow = diagramBlock("flow", "Offload CLI -> Offload daemon\nOffload daemon -> EC2");
 const DOC = normalise(`# Offload\n\nOffload runs builds on EC2. Offload is configured per repository.\n\n${flow.markdown}\n\nThe \`offload\` command stays the same.\n`);
@@ -12,12 +14,11 @@ describe("replace --all", () => {
     const { md, count } = replaceAll(DOC, "Offload", "Broncio");
     expect(md).toContain("# Broncio\n\nBroncio runs builds on EC2. Broncio is configured per repository.");
     expect(md).not.toMatch(/Offload/);
-    // The diagram was redrawn from its renamed source and is still found.
-    const [d] = diagramsIn(md);
-    expect(d.source).toBe("Broncio CLI -> Broncio daemon\nBroncio daemon -> EC2");
-    expect(d.block).not.toBeNull();
-    expect(d.art).toContain("Broncio daemon");
-    expect(d.handEdited).toBe(false);
+    // The diagram was drawn again from its renamed source, under its drawing.
+    const [d] = chartsIn(md);
+    expect(d).toMatchObject({ kind: "flow", sourced: true, source: "Broncio CLI -> Broncio daemon\nBroncio daemon -> EC2" });
+    expect(d!.art).toContain("Broncio daemon");
+    expect(d!.art).toBe(render("flow", d!.source));
     expect(count).toBe(4);
     // Inline code is part of the prose too, but only whole matches change.
     expect(md).toContain("The `offload` command");
@@ -45,41 +46,26 @@ describe("replace --from-file", () => {
 });
 
 describe("diagram --redraw after an edit outside Simplesaurus", () => {
-  it("finds a drawing that lost its source and draws it again", () => {
-    // What sed over the file did: the drawing and its source both changed,
-    // so the fingerprint no longer matches the drawing.
-    const broken = DOC.split("Offload").join("Broncio");
-    expect(diagramsIn(broken)[0].block).toBeNull();
-    const { md, redrawn } = redrawDiagrams(broken);
+  it("a source changed in another editor shows as differing from its drawing, and --force draws it again", async () => {
+    const { checkDocument } = await import("../cli/core");
+    const edited = DOC.replace("Offload daemon -> EC2\n```", "Offload daemon -> EC2 instances\n```");
+    expect(checkDocument(edited).filter((p) => p.kind === "diagram").map((p) => p.detail)).toEqual([expect.stringContaining("drawing differs from its source")]);
+    expect(redrawDiagrams(edited)).toMatchObject({ redrawn: 0, skipped: 1 });
+    const { md, redrawn } = redrawDiagrams(edited, true);
     expect(redrawn).toBe(1);
-    const [d] = diagramsIn(md);
-    expect(d.block).not.toBeNull();
-    expect(d.art).toContain("Broncio daemon");
-  });
-
-  it("leaves a drawing alone that is nothing like any source", () => {
-    const other = DOC.replace(flow.art, "just some text\nin a block");
-    expect(redrawDiagrams(other).redrawn).toBe(0);
+    expect(chartsIn(md)[0]!.art).toContain("EC2 instances");
+    expect(checkDocument(md).filter((p) => p.kind === "diagram")).toEqual([]);
   });
 });
 
 describe("a diagram replaced by rewriting its section", () => {
-  it("takes its hidden source with it, and check says so before", async () => {
-    const { checkDocument, dropOrphanSources, writeSection } = await import("../cli/core");
+  it("takes its source with it: nothing is left behind", async () => {
+    const { checkDocument, writeSection } = await import("../cli/core");
     const doc = normalise(`# T\n\n## Parts\n\n${diagramBlock("flow", "A -> B").markdown}\n`);
-    // The section rewritten with a different diagram in it.
     const rewritten = writeSection(doc, "Parts", diagramBlock("flow", "X -> Y -> Z").markdown, "replace");
-    const before = checkDocument(rewritten).filter((p) => p.kind === "diagram").map((p) => p.detail);
-    expect(before).toEqual([expect.stringContaining("its drawing is gone (replaced or deleted)")]);
-    const { md, dropped } = dropOrphanSources(rewritten);
-    expect(dropped).toBe(1);
-    expect(diagramsIn(md).map((d) => d.source)).toEqual(["X -> Y -> Z"]);
-  });
-
-  it("but a drawing changed by sed is kept for --redraw to take back", async () => {
-    const { dropOrphanSources } = await import("../cli/core");
-    const broken = DOC.split("Offload").join("Broncio");
-    expect(dropOrphanSources(broken).dropped).toBe(0);
+    expect(chartsIn(rewritten).map((c) => c.source)).toEqual(["X -> Y -> Z"]);
+    expect(checkDocument(rewritten).filter((p) => p.kind === "diagram")).toEqual([]);
+    expect(rewritten).not.toContain("<!--");
   });
 });
 

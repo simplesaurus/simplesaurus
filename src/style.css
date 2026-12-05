@@ -2669,3 +2669,9 @@ body.has-overlay .trash-bin { display: none; }
 .addon-diagram { margin: 8px 0; }
 .addon-diagram-drawing { cursor: default; }
 .addon-diagram-drawing .addon-block { margin: 0; }
+
+/* A diagram with its source in view (diagrams/source-line.ts): shown as
+   its drawing; the block, drawing and source, is what the file holds. */
+.milkdown .diagram-sourced { display: none; }
+.diagram-sourced-view { margin: 8px 0; }
+.diagram-sourced-art { font: 13px/1.15 var(--font-mono); margin: 0; padding: 12px 14px; background: var(--app-bg); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; white-space: pre; cursor: default; }

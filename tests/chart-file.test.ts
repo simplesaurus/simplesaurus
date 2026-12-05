@@ -1,7 +1,7 @@
 // Charts as plain Markdown (src/diagrams/chart-file.ts): a bar chart is its
 // drawing; a line chart's data is a table, in the appendix for a figure.
 import { describe, expect, it } from "vitest";
-import { addChartData, drawnChartSource, chartBlock, chartsIn, lineTable, parseBarArt, redrawCharts, removeChartData, tableCells, tableSource, upgradeCharts } from "../src/diagrams/chart-file";
+import { diagramFence, addChartData, drawnChartSource, chartBlock, chartsIn, lineTable, parseBarArt, redrawCharts, removeChartData, tableCells, tableSource, upgradeCharts } from "../src/diagrams/chart-file";
 import { render } from "../src/diagrams/render";
 import { makeComment } from "../src/diagrams/format";
 import { diagramCaption, renumberFigures } from "../src/figures";
@@ -112,10 +112,10 @@ describe("charts in the old form", () => {
     expect(chartsIn(md)[0].source).toBe(LINE);
   });
 
-  it("leave other diagrams alone", () => {
+  it("put other diagrams' hidden sources in view, under their drawings", () => {
     const flow = "A -> B";
     const old = `# R\n\n${"```text\n" + render("flow", flow) + "\n```"}\n\n${makeComment("flow", render("flow", flow), flow)}\n`;
-    expect(upgradeCharts(old)).toBe(old);
+    expect(upgradeCharts(old)).toBe(`# R\n\n\`\`\`flow\n${render("flow", flow)}\n── source ──\n${flow}\n\`\`\`\n`);
   });
 });
 
@@ -135,14 +135,16 @@ describe("diagrams in the old form whose drawing reads back", () => {
     expect(upgradeCharts(old(stale, 3))).toBe(`# R\n\n${chartBlock("tree", TREE)}\n`);
   });
 
-  it("one changed by hand keeps its hidden source", () => {
+  it("one changed by hand keeps its drawing as it is, its source in view under it", () => {
     const edited = render("tree", TREE).replace("grandchild", "grandchild (edited)");
-    expect(upgradeCharts(old(edited))).toBe(old(edited));
+    expect(upgradeCharts(old(edited))).toBe(`# R\n\n\`\`\`tree\n${edited}\n── source ──\n${TREE}\n\`\`\`\n`);
+    expect(chartsIn(upgradeCharts(old(edited)))[0]).toMatchObject({ kind: "tree", art: edited, source: TREE, sourced: true });
   });
 
-  it("flowcharts keep theirs (their drawings aren't read yet)", () => {
+  it("flowcharts too: their drawings can't be read back", () => {
     const flow = "A -> B";
     const md = `# R\n\n\`\`\`text\n${render("flow", flow)}\n\`\`\`\n\n${makeComment("flow", render("flow", flow), flow)}\n`;
-    expect(upgradeCharts(md)).toBe(md);
+    expect(upgradeCharts(md)).toBe(`# R\n\n${diagramFence("flow", flow)}\n`);
+    expect(upgradeCharts(upgradeCharts(md))).toBe(upgradeCharts(md));
   });
 });

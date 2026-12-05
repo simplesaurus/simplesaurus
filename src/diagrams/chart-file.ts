@@ -31,8 +31,21 @@
 //
 // Files from before 1 December 2026 have charts like other diagrams, a
 // ```text block and a hidden source; `upgradeCharts` writes them this way.
+//
+// A diagram whose drawing can't be read back (a flowchart, a state machine)
+// keeps its source in view under it, in the same block (source-line.ts):
+//
+//   ```flow
+//   <the drawing>
+//   ── source ──
+//   Request -> Cache hit?
+//   ```
+//
+// Files from before December 2026 kept that source hidden at the end of the
+// file; `upgradeCharts` writes them this way too, their drawings unchanged.
 
-import { render, type DiagramKind } from "./render";
+import { KINDS, render, type DiagramKind } from "./render";
+import { blockText, hasSourceLine, splitBlock } from "./source-line";
 import { READABLE, sourceOfArt } from "./read-art";
 import { strWidth } from "./canvas";
 import { RENDERER, hash, parseComment } from "./format";
@@ -183,11 +196,13 @@ export interface ChartInFile {
   end: number;
   /** The figure it is, if it has a caption. */
   figure: string | null;
+  /** Its source is in view under its drawing (source-line.ts). */
+  sourced: boolean;
   /** A line chart's or heatmap's table, and the "Data for Figure N" line above it if any. */
   table: { start: number; end: number; md: string; caption: { start: number; end: number } | null } | null;
 }
 
-const FENCE = new RegExp(`^\`\`\`(${PLAIN_KINDS.join("|")})[ \\t]*\\n([\\s\\S]*?)\\n?\`\`\`[ \\t]*$`, "gm");
+const FENCE = new RegExp(`^\`\`\`(${KINDS.map((k) => k.kind).join("|")})[ \\t]*\\n([\\s\\S]*?)\\n?\`\`\`[ \\t]*$`, "gm");
 const TABLE_AT = /^(?:\|[^\n]*\|?[ \t]*(?:\n|$))+/;
 const dataCaption = (id: string) => new RegExp(`^[*_]Data for \\[Figure (?:\\d+|\\?)\\]\\(#${id.replace(/[-]/g, "\\-")}\\)\\.?[*_][ \\t]*$`, "m");
 
@@ -207,7 +222,11 @@ export function chartsIn(md: string): ChartInFile[] {
   const out: ChartInFile[] = [];
   for (const m of md.matchAll(FENCE)) {
     const kind = m[1] as DiagramKind;
-    const art = m[2];
+    const sourced = hasSourceLine(m[2]!);
+    // A ```flow block of something else (no source line) isn't a diagram.
+    if (!sourced && !isPlainKind(kind)) continue;
+    const split = sourced ? splitBlock(m[2]!) : null;
+    const art = split ? split.art! : m[2]!;
     const start = m.index!;
     const end = start + m[0].length;
     const fig = figures.find((f) => f.caption.aboveAt === start) ?? null;
@@ -223,8 +242,8 @@ export function chartsIn(md: string): ChartInFile[] {
         if (t) table = { ...t, caption: null };
       }
     }
-    const source = kind === "bar" || kind === "progress" ? (drawnChartSource(kind, art) ?? "") : hasTable(kind) ? (table ? chartTableSource(kind, tableCells(table.md)) : "") : (sourceOfArt(kind, art) ?? "");
-    out.push({ kind, art, source, start, end, figure: fig?.id ?? null, table });
+    const source = split ? split.source : kind === "bar" || kind === "progress" ? (drawnChartSource(kind, art) ?? "") : hasTable(kind) ? (table ? chartTableSource(kind, tableCells(table.md)) : "") : (sourceOfArt(kind, art) ?? "");
+    out.push({ kind, art, source, start, end, figure: fig?.id ?? null, table, sourced });
   }
   return out;
 }
@@ -234,8 +253,9 @@ export function chartsIn(md: string): ChartInFile[] {
 export function redrawCharts(md: string): string {
   let out = md;
   for (const c of chartsIn(md).reverse()) {
-    // (A diagram read from its drawing draws it as it is.)
-    if (!c.source || !isChartKind(c.kind)) continue;
+    // (A diagram read from its drawing draws it as it is; one with its
+    // source in view is drawn again only when asked: Edit, or --redraw.)
+    if (!c.source || !isChartKind(c.kind) || c.sourced) continue;
     const art = render(c.kind, c.source);
     if (!art || art === c.art) continue;
     out = out.slice(0, c.start) + "```" + c.kind + "\n" + art + "\n```" + out.slice(c.end);
@@ -245,8 +265,24 @@ export function redrawCharts(md: string): string {
 
 // --------------------------------------------------------------- writing
 
+/** The file with each diagram that has its source in view as its drawing
+ *  alone, in a ```text block: for Markdown given to other tools (export). */
+export function drawingsOnly(md: string): string {
+  let out = md;
+  for (const c of chartsIn(md).reverse()) if (c.sourced) out = out.slice(0, c.start) + "```text\n" + c.art + "\n```" + out.slice(c.end);
+  return out;
+}
+
 /** A chart's drawing as a block. */
 export const chartBlock = (kind: DiagramKind, source: string) => "```" + kind + "\n" + render(kind, source) + "\n```";
+
+/** A diagram as a block: its drawing alone when that reads back (a chart,
+ *  a tree…), otherwise its drawing and its source under it. `art`: its
+ *  drawing, if not today's from its source (kept as it was). */
+export function diagramFence(kind: DiagramKind, source: string, art = render(kind, source)): string {
+  if (art === render(kind, source) && plainOk(kind, art)) return chartBlock(kind, source);
+  return "```" + kind + "\n" + blockText(art, source) + "\n```";
+}
 
 /** Where the body ends: before the AI use line, the bibliography's
  *  entries and the hidden blocks, whichever comes first. */
@@ -313,7 +349,7 @@ export function upgradeCharts(md: string): string {
   for (;;) {
     const old = metaBlocks(out)
       .map((comment) => ({ comment, src: parseComment(comment) }))
-      .find((x) => x.src && isPlainKind(x.src.kind) && (isChartKind(x.src.kind) || upgradable(out, x.src)));
+      .find((x) => x.src);
     if (!old) return out;
     const { comment, src } = old as { comment: string; src: NonNullable<ReturnType<typeof parseComment>> };
     const block = [...out.matchAll(/^```text\n([\s\S]*?)\n```[ \t]*$/gm)].find((b) => hash(b[1]) === src.hash);
@@ -322,7 +358,10 @@ export function upgradeCharts(md: string): string {
     out = (out.slice(0, at).trimEnd() + "\n\n" + out.slice(at + comment.length).replace(/^\n+/, "")).replace(/\n+$/, "\n");
     if (!block) continue;
     const start = out.indexOf(block[0]);
-    out = out.slice(0, start) + chartBlock(src.kind, src.source) + out.slice(start + block[0].length);
+    // A chart, or a drawing that reads back, as its drawing; any other with
+    // its source in view under its drawing, kept as it was.
+    const plain = isPlainKind(src.kind) && (isChartKind(src.kind) || upgradable(out.slice(0, start) + block[0], src));
+    out = out.slice(0, start) + (plain ? chartBlock(src.kind, src.source) : diagramFence(src.kind, src.source, block[1]!)) + out.slice(start + block[0].length);
     if (!hasTable(src.kind)) continue;
     const c = chartsIn(out).find((x) => x.start === start)!;
     const table = chartTable(src.kind, src.source);

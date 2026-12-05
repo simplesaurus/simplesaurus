@@ -41,7 +41,6 @@ import { wordsIn } from "../src/format/words";
 import { sessionUrl } from "../src/format/ai-use";
 import { writingModel } from "./ai-session";
 import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./review";
-import { plainOk } from "../src/diagrams/chart-file";
 import { reviewIn, reviewOut } from "../src/review/file-form";
 import { decide, decisionMarkdown, parseDecisions, parseOptionsText, reopen, upgradeDecisions, type Decision } from "../src/decisions/format";
 import {
@@ -124,7 +123,7 @@ DIAGRAMS (box-drawing art, editable in the app)
       Prints the Markdown to paste; with --into, appends it to the document
       (with --section, to the end of that section; with --after, just after
       the paragraph holding that text).
-      --art: print the drawing alone (no fence, no hidden source), to show in
+      --art: print the drawing alone (no fence, no source), to show in
       a chat or a terminal; add --ascii for . ' - | > in place of lines.
   simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
   simplesaurus diagram --redraw <doc> [--force]
@@ -539,8 +538,8 @@ function save(doc: Doc, text: string, seen?: string): string {
   // A figure deleted by this write takes its details with it (figures.ts).
   // Decisions in the old comment form are written in the new (decisions/format.ts).
   const before = upgradeDecisions(fs.existsSync(doc.file) ? readDoc(doc.file) : "");
-  // A diagram whose drawing was replaced (a section rewritten) takes its
-  // hidden source with it, as a deleted figure takes its details.
+  // A diagram in an older file whose drawing was replaced (a section
+  // rewritten) takes its hidden source with it, as a deleted figure takes its details.
   let body = normalise(dropOrphanSources(upgradeDecisions(dropDeletedFigures(before, text))).md);
   // Written by Claude Code: which session, for the AI-use line (ai-use.ts).
   const session = aiSession();
@@ -1372,7 +1371,8 @@ async function main() {
       if (flag("caption")) {
         const taken = flag("into") ? figureIds(fs.readFileSync(resolveDoc(flag("into")!, true).file, "utf8")) : [];
         figId = flag("id") ?? figureId(flag("caption")!, taken);
-        const fence = "```" + (plainOk(kind, art) ? kind : "text") + "\n" + art + "\n```";
+        // After the diagram's block (its drawing, and its source if in view).
+        const fence = /^```[\s\S]*?\n```/.exec(markdown)![0];
         markdown = markdown.replace(fence, `${fence}\n\n${diagramCaption(figId, flag("caption")!)}`);
       }
       for (const w of diagramWarnings(kind, source)) process.stderr.write(`warning: ${w}\n`);
@@ -1400,8 +1400,8 @@ async function main() {
             fail((e as Error).message);
           }
         } else if (section) {
-          // The drawing goes at the end of the section; its hidden source
-          // goes with the others at the end of the file.
+          // The block goes at the end of the section; a figure's hidden
+          // details go with the others at the end of the file.
           const hidden = metaBlocks(markdown)[0] ?? "";
           next = writeSection(md, section, markdown.replace(hidden, "").trim(), "append").trimEnd() + "\n\n" + hidden + "\n";
         } else next = appendBlock(md, markdown);
