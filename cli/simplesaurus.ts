@@ -48,6 +48,7 @@ import {
   freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
+import { findAddons, run as runAddon, render as renderAddon, skillText as addonSkill, withAddon } from "./addons";
 
 const HELP = `simplesaurus — create and edit Simplesaurus documents from the command line.
 
@@ -132,6 +133,12 @@ DIAGRAMS (box-drawing art, editable in the app)
                                          Simplesaurus and lost its source);
                                          --force also redraws hand-edited ones
   simplesaurus skill diagrams [on|off]
+  simplesaurus addons                        The add-ons installed, what each adds
+  simplesaurus addon <add-on> skill          What an add-on's blocks and commands do
+  simplesaurus addon <add-on> <command> [--doc <doc>] [words…]
+                                             Run an add-on's command (on a document)
+  simplesaurus addon <add-on> render <language> [--file f] [--svg] [--dark]
+                                             Draw an add-on's block from its source
       Claude Code's skill for diagrams in chat replies (Simplesaurus →
       Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
       which; on or off when the user asks. Off removes the skill and keeps it
@@ -367,6 +374,8 @@ const HOME = os.homedir();
 const SYS = { platform: process.platform, env: process.env, home: HOME };
 const configDir = () => path.join(configRoot(SYS), "simplesaurus");
 const configFile = () => path.join(configDir(), "config.json");
+/** Add-ons: a folder each (cli/addons.ts), on this computer, never in the library. */
+const addonsDir = () => path.join(configDir(), "addons");
 
 /** Whether AI is disabled in the app (Settings → General → Disable all
  *  AI): then every AI feature is off, whatever its own setting says, as
@@ -1226,6 +1235,60 @@ async function main() {
       });
       fs.writeFileSync(out, bytes);
       return console.log(path.resolve(out));
+    }
+
+    case "addons": {
+      const { addons, broken } = findAddons(addonsDir());
+      if (has("json")) return console.log(JSON.stringify({ addons: addons.map((a) => a.manifest), broken }, null, 2));
+      if (!addons.length && !broken.length) return console.log(`No add-ons. An add-on is a folder in ${addonsDir()}`);
+      for (const { manifest: m } of addons) {
+        console.log(`${m.id}\t${m.name} ${m.version}`);
+        for (const b of m.blocks) console.log(`    \`\`\`${b.language}  ${b.title}`);
+        for (const c of m.commands) console.log(`    ${c.id}  ${c.description}`);
+      }
+      for (const b of broken) console.log(`${path.basename(b.dir)}\tnot working: ${b.error}`);
+      return;
+    }
+
+    case "addon": {
+      const [id, what, ...words] = rest;
+      if (!id || !what) fail("usage: simplesaurus addon <add-on> <command> [--doc <doc>] [words…] (simplesaurus addons lists them)");
+      const { addons, broken } = findAddons(addonsDir());
+      const addon = addons.find((a) => a.manifest.id === id);
+      if (!addon) {
+        const b = broken.find((x) => path.basename(x.dir) === id);
+        fail(b ? `the add-on ${id} isn't working: ${b.error}` : `no add-on ${id} (simplesaurus addons lists them)`);
+      }
+      if (what === "skill") return void process.stdout.write(addonSkill(addon));
+      const doc = flag("doc") ? resolveDoc(flag("doc"), true) : null;
+      let seen = doc ? readDoc(doc.file) : "";
+      let docId = doc?.id ?? null;
+      const answers = {
+        document: docId,
+        read: () => (doc ? (seen = readDoc(doc.file)) : ""),
+        write: (text: string) => {
+          if (!doc) return;
+          docId = save({ ...doc, id: docId! }, text, seen);
+          seen = text;
+        },
+        notify: (m: string) => void process.stderr.write(`${addon.manifest.name}: ${m}\n`),
+      };
+      try {
+        if (what === "render") {
+          const language = words[0] ?? addon.manifest.blocks[0]?.language;
+          if (!language) fail(`${id} draws no blocks`);
+          const got = await withAddon(addon, answers, (r) => renderAddon(r, language, input(), has("dark") ? "dark" : "light"));
+          if (got.error) fail(got.error);
+          return void process.stdout.write(((has("svg") ? got.svg : got.text ?? got.svg) ?? "").trimEnd() + "\n");
+        }
+        if (!addon.manifest.commands.some((c) => c.id === what)) fail(`${id} has no command ${what}: ${addon.manifest.commands.map((c) => c.id).join(", ") || "it has none"}`);
+        const got = await withAddon(addon, answers, (r) => runAddon(r, what, words, docId));
+        if (got.message) console.log(got.message);
+        if (docId && docId !== doc?.id) console.log(docId);
+        return;
+      } catch (e) {
+        fail(`${id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
 
     case "skill": {

@@ -129,7 +129,7 @@ const NODE: &str = if cfg!(windows) { "node.exe" } else { "node" };
 /// (Windows), in ../lib/simplesaurus as the Linux packages install it, or in
 /// a macOS app's Resources; in a
 /// development build, where `npm run fetch:node` leaves it.
-fn bundled_node() -> Option<PathBuf> {
+pub(crate) fn bundled_node() -> Option<PathBuf> {
     let mut places: Vec<PathBuf> = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
         places.push(dir.join(NODE));

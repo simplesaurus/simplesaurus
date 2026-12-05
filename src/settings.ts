@@ -11,6 +11,7 @@ import { confirm, el, onPress, openOverlay, placeholder, toast } from "./ui";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
+import { addonsBox } from "./addons/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { STYLES, type CitationStyle } from "./citestyle";
 import { layoutNow, send } from "./layout-driver";
@@ -121,6 +122,8 @@ export interface Settings {
   /** How much of the plesiosaur's sea is around the documents (sea.ts):
    *  0, none, to 5, too much. */
   seaTheme: number;
+  /** The add-ons turned on, by id (addons/host.ts): only these run. */
+  addons: string[];
 }
 
 /** The sea theme's levels, by name: a level is its place in the list. */
@@ -130,7 +133,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, addons: [], devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -1188,6 +1191,12 @@ function buildSettings(section?: string) {
       gap: true,
       intro: "Writing tools that run small language models on this computer. Download a tool's model to use it; turn any of them off at any time.",
       groups: [only(() => [localAiSection(chosen, update)])],
+    },
+    {
+      id: "addons",
+      name: "Add-ons",
+      intro: "Programs that add to Simplesaurus: new kinds of block, and commands for your documents and for agents.",
+      rows: () => [addonsBox(update)],
     },
     {
       id: "agents",

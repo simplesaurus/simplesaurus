@@ -128,7 +128,9 @@ export type ConfirmTopic =
    *  a live document closed for everyone. */
   | "newMemberKey"
   | "removeMember"
-  | "closeForEveryone";
+  | "closeForEveryone"
+  /** Turning on an add-on: a program that will run on this computer. */
+  | "turnOnAddon";
 
 /** A window on top of the screen. Three of them are questions.
  *  "peoplePresent" is "people are still in this document": it remembers

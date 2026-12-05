@@ -101,6 +101,8 @@ import { windowControls } from "./window";
 import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, type Transaction } from "@milkdown/kit/prose/state";
+import { addonHost, addonMenuItems, insertAddonBlock, loadAddons, renderAddonBlock, runAddonCommand } from "./addons/app";
+import { ERRORS, RpcError } from "./addons/protocol";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import type { Ctx } from "@milkdown/kit/ctx";
 import type { ShareConnection } from "./collab";
@@ -488,6 +490,7 @@ async function closeEditor() {
       h.leave();
     } else await h.stop();
   }
+  addonHost.setDocument(null);
   if (crepe) await crepe.destroy();
   crepe = null;
   statusEl = null;
@@ -955,6 +958,10 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // KaTeX, for a document with maths, loads while the editor is made, so
   // the maths at its start is drawn as soon as it shows (maths.ts).
   if (mayHaveMaths(markdown)) void loadKatex();
+  // The add-ons folder, read once (later: from Settings), for the / menu and
+  // the blocks add-ons draw.
+  // (Left meanwhile: the check after the editor is made returns, as there.)
+  if (!guest) await loadAddons();
   crepe = new Crepe({
     root,
     // A long document opens with its start; the rest follows (below).
@@ -985,7 +992,8 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
       },
     },
     // Our own code colours, readable in both themes (code-theme.ts).
-    codeMirror: { theme: codeTheme },
+    // A block in an add-on's language is drawn by the add-on (addons/app.ts).
+    codeMirror: { theme: codeTheme, renderPreview: renderAddonBlock },
     placeholder: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
     blockEdit: {
       buildMenu: (builder) => {
@@ -1039,6 +1047,23 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
               openDiagramEditor(view, null, k.kind);
             },
           });
+        }
+        // What the add-ons turned on add (Settings → Add-ons).
+        const fromAddons = addonMenuItems();
+        if (fromAddons.length && !readOnly) {
+          const addons = builder.addGroup("addons", "Add-ons");
+          for (const item of fromAddons) {
+            addons.addItem(item.key, {
+              label: item.label,
+              icon: (item.block ? ICON.diagram : ICON.export).replace(/width="20" height="20"/, 'width="24" height="24"'),
+              onRun: (ctx) => {
+                const view = ctx.get(editorViewCtx);
+                clearSlashText(view);
+                if (item.block) insertAddonBlock(view, item.block);
+                else if (item.command) void runAddonCommand(item.addon, item.command);
+              },
+            });
+          }
         }
       },
     },
@@ -1152,6 +1177,20 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     const view = me.editor.action((ctx) => ctx.get(editorViewCtx));
     requestAnimationFrame(() => setTimeout(() => drawMathsNow(view)));
   }
+  // Add-ons see this document once it's all in (a long one's text is only
+  // part of it before); their edits go in as an agent's do.
+  addonHost.setDocument(
+    builtIn || guest
+      ? null
+      : {
+          name: id,
+          read: currentText,
+          write: (text) => {
+            if (readOnly) throw new RpcError(ERRORS.NOT_ALLOWED, "the document can't be changed now");
+            replaceText(text, { agent: true });
+          },
+        },
+  );
   // The attachments panel as it was left for this document.
   attachCount();
   // (Stopped when the document closes: each holds this document's screen.)
@@ -1735,6 +1774,7 @@ if (guestToken) {
 
 /** After main.ts has drawn the home page. */
 export async function start() {
+  void loadAddons();
   // Updating restarts the app: the open document is saved first.
   onBeforeRestart(savedBeforeRestart);
   // The library's folder isn't being watched (the system's limit on

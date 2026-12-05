@@ -30,6 +30,7 @@ The library is the user's record of earlier work, so read it before writing or d
 | Cite it | `simplesaurus cite <source-id> --into <doc> --after "claim" --quote "passage" --receipt R` |
 | Draw | `simplesaurus diagram <kind> --into <doc> --section "Heading" --caption "…"` (stdin; `diagram --help` for each kind's syntax) |
 | Finish | `simplesaurus check <doc>` · `simplesaurus open <doc>` |
+| Use an add-on | `simplesaurus addons` lists them and their blocks; `simplesaurus addon <add-on> skill` says how to use one; `simplesaurus addon <add-on> <command> --doc <doc>` runs its command |
 
 A `<doc>` is an id, a name without `.md`, a title or a path. An unknown one lists the documents it was probably meant to be.
 

@@ -1,0 +1,212 @@
+// Add-ons in the window: which are installed and turned on, starting each
+// when first needed (addons.rs runs the program), and answering what it
+// asks about the open document (protocol.ts).
+//
+// An add-on starts only once it is turned on in Settings → Add-ons, where
+// its permissions are shown: a folder dropped in the add-ons folder runs
+// nothing by itself. One that stops is started again when next needed; one
+// that stops three times in a minute is left stopped until Simplesaurus is
+// opened again, and says so.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getVersion } from "@tauri-apps/api/app";
+import { API_VERSION, ManifestError, blockOwner, parseManifest, type Manifest } from "./manifest";
+import { Connection, allowed, documentHandlers, type RenderResult, type RunResult, type Theme } from "./protocol";
+
+export interface Addon {
+  dir: string;
+  manifest: Manifest;
+}
+
+export interface BrokenAddon {
+  folder: string;
+  error: string;
+}
+
+/** The open document, as add-ons see it: set by the app as documents open. */
+export interface OpenDocument {
+  name: string;
+  read: () => string;
+  write: (text: string) => void;
+}
+
+interface Hooks {
+  /** The add-ons turned on, by id (Settings → Add-ons). */
+  on: () => readonly string[];
+  theme: () => Theme;
+  notify: (message: string) => void;
+}
+
+type Entry = { folder: string; dir: string; manifest: string | null };
+
+/** The add-ons in what addons_list gave, checked; and the folders that
+ *  aren't working add-ons, with why. */
+export function readEntries(entries: Entry[]): { addons: Addon[]; broken: BrokenAddon[] } {
+  const addons: Addon[] = [];
+  const broken: BrokenAddon[] = [];
+  const languages = new Map<string, string>();
+  for (const e of entries) {
+    if (e.manifest === null) {
+      broken.push({ folder: e.folder, error: "it has no addon.json" });
+      continue;
+    }
+    try {
+      const manifest = parseManifest(e.manifest, e.folder);
+      // Two add-ons can't both draw one language: the first by id keeps it.
+      const taken = manifest.blocks.find((b) => languages.has(b.language));
+      if (taken) throw new ManifestError(`${languages.get(taken.language)} already draws ${taken.language} blocks`);
+      for (const b of manifest.blocks) languages.set(b.language, manifest.name);
+      addons.push({ dir: e.dir, manifest });
+    } catch (err) {
+      broken.push({ folder: e.folder, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return { addons, broken };
+}
+
+const CRASHES = 3;
+const CRASH_WINDOW_MS = 60_000;
+
+class Process {
+  connection: Connection | null = null;
+  private starting: Promise<Connection> | null = null;
+  private crashes: number[] = [];
+  /** Why it was left stopped, if it was. */
+  gaveUp: string | null = null;
+
+  constructor(
+    readonly addon: Addon,
+    private readonly host: AddonHost,
+  ) {}
+
+  get id() {
+    return this.addon.manifest.id;
+  }
+
+  /** The running add-on's connection, started if need be. */
+  ready(): Promise<Connection> {
+    if (this.gaveUp) return Promise.reject(new Error(this.gaveUp));
+    if (this.connection && !this.connection.isClosed) return Promise.resolve(this.connection);
+    return (this.starting ??= this.start().finally(() => (this.starting = null)));
+  }
+
+  private async start(): Promise<Connection> {
+    const id = this.id;
+    const c = new Connection(
+      (line) => void invoke("addon_send", { id, line }).catch((e) => c.close(String(e))),
+      allowed(this.addon.manifest.permissions, this.host.handlers(this.addon)),
+    );
+    this.connection = c;
+    try {
+      await invoke("addon_start", { id });
+      await c.request("initialize", { api: API_VERSION, app: { name: "Simplesaurus", version: await getVersion().catch(() => "0.0.0") }, theme: this.host.hooks.theme() });
+      return c;
+    } catch (e) {
+      // Not started, or started and not answering: stopped, and the next
+      // need starts it afresh.
+      const why = e instanceof Error ? e.message : String(e);
+      c.close(why);
+      if (this.connection === c) this.connection = null;
+      this.host.stopping.add(id);
+      await invoke("addon_stop", { id }).catch(() => {});
+      throw new Error(`${this.addon.manifest.name} didn't start: ${why}`);
+    }
+  }
+
+  /** Its program stopped: `log` is the end of what it wrote to its log. */
+  exited(code: number | null, log: string) {
+    const why = `${this.addon.manifest.name} stopped${code ? ` (exit ${code})` : ""}`;
+    this.connection?.close(log.trim() ? `${why}: ${log.trim().split("\n").at(-1)}` : why);
+    this.connection = null;
+    if (this.host.stopping.has(this.id)) return void this.host.stopping.delete(this.id);
+    const now = Date.now();
+    this.crashes = [...this.crashes.filter((t) => now - t < CRASH_WINDOW_MS), now];
+    if (this.crashes.length >= CRASHES) {
+      this.gaveUp = `${this.addon.manifest.name} kept stopping, so it is off until Simplesaurus is opened again`;
+      this.host.hooks.notify(this.gaveUp);
+    }
+  }
+
+  async stop() {
+    this.host.stopping.add(this.id);
+    this.connection?.close(`${this.addon.manifest.name} was turned off`);
+    this.connection = null;
+    await invoke("addon_stop", { id: this.id }).catch(() => {});
+  }
+}
+
+export class AddonHost {
+  addons: Addon[] = [];
+  broken: BrokenAddon[] = [];
+  private readonly processes = new Map<string, Process>();
+  readonly stopping = new Set<string>();
+  private doc: OpenDocument | null = null;
+  private listening: Promise<void> | null = null;
+
+  constructor(readonly hooks: Hooks) {}
+
+  /** Read the add-ons folder again. */
+  async load(): Promise<void> {
+    this.listening ??= this.listen();
+    const found = readEntries(await invoke<Entry[]>("addons_list"));
+    this.addons = found.addons;
+    this.broken = found.broken;
+    for (const [id, p] of this.processes) if (!this.addons.some((a) => a.manifest.id === id && a.dir === p.addon.dir)) await this.turnedOff(id);
+  }
+
+  private async listen() {
+    await listen<{ id: string; line: string }>("addon-line", (e) => this.processes.get(e.payload.id)?.connection?.receive(e.payload.line));
+    await listen<{ id: string; code: number | null; log: string }>("addon-exit", (e) => this.processes.get(e.payload.id)?.exited(e.payload.code, e.payload.log));
+  }
+
+  /** The add-ons that are turned on. */
+  on(): Addon[] {
+    const on = this.hooks.on();
+    return this.addons.filter((a) => on.includes(a.manifest.id));
+  }
+
+  /** An add-on was turned off in Settings: stop it if it's running. */
+  async turnedOff(id: string) {
+    const p = this.processes.get(id);
+    this.processes.delete(id);
+    await p?.stop();
+  }
+
+  setDocument(doc: OpenDocument | null) {
+    this.doc = doc;
+  }
+
+  handlers(addon: Addon) {
+    return documentHandlers(
+      { name: () => this.doc?.name ?? null, read: () => this.doc!.read(), write: (t) => this.doc!.write(t) },
+      (m) => this.hooks.notify(`${addon.manifest.name}: ${m}`),
+    );
+  }
+
+  private process(addon: Addon): Process {
+    let p = this.processes.get(addon.manifest.id);
+    if (!p) this.processes.set(addon.manifest.id, (p = new Process(addon, this)));
+    return p;
+  }
+
+  /** The add-on, turned on, that draws `language` blocks. */
+  blockAddon(language: string): Addon | undefined {
+    return blockOwner(this.on(), language);
+  }
+
+  async render(language: string, source: string): Promise<RenderResult> {
+    const addon = this.blockAddon(language);
+    if (!addon) return { error: `No add-on draws ${language} blocks` };
+    const c = await this.process(addon).ready();
+    return c.request<RenderResult>("block/render", { language: language.trim().toLowerCase(), source, theme: this.hooks.theme() });
+  }
+
+  /** Run an add-on's command on the open document. */
+  async run(id: string, command: string, args: string[] = []): Promise<RunResult> {
+    const addon = this.on().find((a) => a.manifest.id === id);
+    if (!addon) throw new Error(`The add-on ${id} isn't turned on`);
+    const c = await this.process(addon).ready();
+    return c.request<RunResult>("command/run", { command, args, document: this.doc?.name ?? null }, 5 * 60_000);
+  }
+}

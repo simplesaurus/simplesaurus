@@ -237,6 +237,7 @@ function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTo
       return top === null && attachmentsOpen(screen);
     case "disconnectOrganisation":
     case "deleteModel":
+    case "turnOnAddon":
       return top?.kind === "settings";
     case "restartUnsaved":
       // The update is started from Settings, or from its notice.

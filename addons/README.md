@@ -1,0 +1,131 @@
+# Writing a Simplesaurus add-on
+
+An add-on is a program that adds to Simplesaurus. It runs as a program of
+its own, started by Simplesaurus with Node.js, and the two talk over its
+standard input and output. Simplesaurus can do these things with it:
+
+- **Blocks:** draw a kind of code block (```` ```gantt ````) from its text.
+  The text stays in the file, so the document reads in any editor.
+- **Commands:** run a command, from the `/` menu or the command line, that
+  reads and changes the open document.
+- **A skill for agents:** tell agents what the add-on's blocks are and how
+  to run its commands (`simplesaurus addon <add-on> skill`).
+
+`gantt/` here is a whole example: copy it and change it.
+
+## Where add-ons go
+
+Each add-on is a folder named by its id, in the add-ons folder beside
+Simplesaurus's settings. Settings → Add-ons shows where that is on your
+computer, for example:
+
+- Linux: `~/.config/simplesaurus/addons/gantt/`
+- macOS: `~/Library/Application Support/simplesaurus/addons/gantt/`
+- Windows: `%APPDATA%\simplesaurus\addons\gantt\`
+
+Add-ons are never in the library: the library syncs, and a folder a
+colleague pushed must not be able to start a program on your computer.
+
+An add-on runs only once it is turned on in **Settings → Add-ons**. Turning
+it on says what it may do in Simplesaurus, and that it runs as a program
+with your access to files and the network. Turn on only add-ons you trust.
+
+## addon.json
+
+```json
+{
+  "id": "gantt",
+  "name": "Gantt charts",
+  "version": "0.1.0",
+  "api": 1,
+  "main": "main.mjs",
+  "description": "Plans as bars along time, written as one line a task.",
+  "permissions": ["document:read", "document:edit", "notify"],
+  "contributes": {
+    "blocks": [{ "language": "gantt", "title": "Gantt chart", "example": "Design: 2027-01-04 -> 2027-01-15" }],
+    "commands": [{ "id": "sort", "title": "Sort tasks by start", "description": "What agents are told it does." }],
+    "skill": "skill.md"
+  }
+}
+```
+
+- `id` is lower-case letters, digits and dashes, and is the folder's name.
+- `api` is the protocol's version the add-on was written for. This
+  Simplesaurus has version 1, and won't start an add-on that needs a later
+  one.
+- `main` and `skill` are paths inside the folder.
+- `permissions` are what the add-on may ask Simplesaurus for:
+  `document:read`, `document:edit` and `notify`. A request without its
+  permission is refused.
+- A block's `language` can't be one Simplesaurus draws itself (`text`,
+  `diff`, `bar`, `progress`…), nor one another add-on already draws.
+
+## The program
+
+Copy `sdk.mjs` into your folder. It speaks the protocol for you:
+
+```js
+import { addon } from "./sdk.mjs";
+
+addon({
+  blocks: {
+    gantt: ({ source, theme }) => ({ svg: "<svg …>", text: "…" }), // or { error: "Line 2 …" }
+  },
+  commands: {
+    sort: async (ctx) => {
+      const doc = await ctx.read(); // { name, text, version }
+      await ctx.edit(doc.version, [{ from: 0, to: 0, insert: "…" }]);
+      return { message: "Sorted." };
+    },
+  },
+});
+```
+
+- **A block** gets its source and the theme (`light` or `dark`). It answers
+  with `svg` to show on screen and `text` for where there is no picture (the
+  command line), or with `error` to say what is wrong. The SVG is shown as
+  an image, so scripts in it don't run.
+- **A command** gets `ctx.args` (the words after it on the command line)
+  and `ctx.document` (the document's name, or null). `ctx.edit` takes edits
+  as offsets into the text as read (UTF-16, as JavaScript strings count),
+  against the `version` read. If the document changed since then, the edit
+  is refused: read it again and redo it. In the app an add-on's edit shows
+  as an agent's does: highlighted, and kept in version history (Ctrl+Z
+  undoes only the person's own typing).
+- Don't print to standard output: the protocol uses it. `console.log` is
+  sent to standard error, the add-on's log.
+
+## Trying it
+
+```sh
+simplesaurus addons                                  # is it found, and working?
+echo "A: 2027-01-04 -> 2027-01-08" | simplesaurus addon gantt render gantt
+simplesaurus addon gantt sort --doc "My plan"
+simplesaurus addon gantt skill
+```
+
+## The protocol
+
+JSON-RPC 2.0, one message a line. `src/addons/protocol.ts` has every
+message, with its version. In version 1:
+
+| Asked by | Method | Gives | Answer |
+|---|---|---|---|
+| Simplesaurus | `initialize` | `api`, `app`, `theme` | `{}` |
+| Simplesaurus | `block/render` | `language`, `source`, `theme` | `svg`, `text` or `error` |
+| Simplesaurus | `command/run` | `command`, `args`, `document` | `message` |
+| Simplesaurus | `shutdown` | | `{}` |
+| The add-on | `document/read` | | `name`, `text`, `version` |
+| The add-on | `document/edit` | `version`, `edits` | `version` |
+| The add-on | `notify` | `message` | `{}` |
+
+A request has 10 seconds to be answered, and a command 5 minutes. An
+add-on that stops is started again when next needed; one that stops three
+times in a minute stays stopped until Simplesaurus is opened again.
+
+## Coming next
+
+What add-ons can't do yet, in the order it is planned: install from
+Settings, panels beside the document, export targets, underlines and
+hover cards, numbered things of their own, citation sources, storage and
+secrets, and events (a document opened, saved or synced).

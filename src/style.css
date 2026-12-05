@@ -777,6 +777,15 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 :root[data-code-numbers="true"] .milkdown .milkdown-code-block:not(.diagram-block) .cm-gutters { display: flex; border: 0; color: var(--faint); font-family: var(--font-mono); }
 :root[data-code-numbers="true"] .milkdown .milkdown-code-block:not(.diagram-block) .cm-foldGutter { display: none !important; }
 :root[data-code-wrap="true"] .milkdown .milkdown-code-block:not(.diagram-block) .cm-content { white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; flex-shrink: 1; }
+/* A block an add-on draws (addons/app.ts): its picture, its text form, or
+   what is wrong with its source. */
+.addon-block { padding: 8px 0; overflow-x: auto; }
+.addon-block img { display: block; max-width: 100%; height: auto; }
+.addon-block-text { margin: 0; font-family: var(--font-mono); color: var(--text); white-space: pre; }
+.addon-block-error { color: var(--danger); font-family: var(--font-ui); font-size: 13px; }
+/* Settings → Add-ons. */
+.addon-folder { align-items: center; }
+.addon-folder .setting-detail { overflow-wrap: anywhere; }
 .thumb-inner { text-align: left; }
 .doc-icon { color: var(--accent); }
 
