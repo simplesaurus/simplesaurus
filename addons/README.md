@@ -175,6 +175,36 @@ Simplesaurus's colours as CSS variables (`--text`, `--muted`, `--bg`,
 `data-theme="light"` or `"dark"` on its `<html>`. The Gantt example's
 `panel.html` lists the tasks and adds one from a form.
 
+## Citations
+
+Markdown with sources goes in with `ctx.insert`, which makes its citations
+proper ones: each becomes an entry in the document's reference list,
+written as Simplesaurus writes them, and shows in the Citations panel and
+in exports in the document's style.
+
+```js
+await ctx.insert("P68871 is haemoglobin beta[^uniprot].", {
+  sources: {
+    uniprot: {
+      url: "https://www.uniprot.org/uniprotkb/P68871/entry", // or doi: "10.…"
+      title: "HBB: Hemoglobin subunit beta",
+      authors: [],                 // people's names, if it has authors
+      container: "UniProtKB",      // the database, journal or site
+      publisher: "UniProt Consortium",
+      date: "2026",                // when it was published, if known
+      version: "release 2026_04",  // in place of the date it was accessed
+    },
+  },
+  // at: an offset in the text; left out, it goes at the end, above the references.
+});
+```
+
+The markers (`[^uniprot]`) are the add-on's own names. Each is renamed to
+the key of an entry that already cites the same address, or to a new free
+key, and `ctx.insert` gives `{ version, keys }`. A marker with no source, a
+source not cited, or a footnote definition in the Markdown is refused. Cite
+the record used (the entry's page, the article's DOI), not an API address.
+
 ## The program
 
 Copy `sdk.mjs` into your folder. It speaks the protocol for you:
@@ -243,6 +273,7 @@ message, with its version. In version 1:
 | Simplesaurus | `shutdown` | | `{}` |
 | The add-on | `document/read` | | `name`, `text`, `version` |
 | The add-on | `document/edit` | `version`, `edits` | `version` |
+| The add-on | `document/insert` | `version`, `markdown`, `sources`, `at` | `version`, `keys` |
 | The add-on | `notify` | `message` | `{}` |
 | The add-on | `panel/post` (a notification) | `data` | |
 

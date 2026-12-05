@@ -84,10 +84,41 @@ addon({
 - `ctx.read()` gives `{ name, text, version }`.
 - `ctx.edit(version, [{ from, to, insert }])`: offsets in UTF-16 code units. An edit against an old version is refused; read again and redo it.
 - `ctx.replace(read, text)`: the whole text, as one edit.
+- `ctx.insert(markdown, { sources, at })`: Markdown put in with proper citations (see Citations).
 - `ctx.blocks(language)` and `ctx.updateBlocks(language, (source, i) => newSource)`: the document's blocks of yours. Use these, not text edits, so the drawing and its source agree.
 - `ctx.notify(message)`, `ctx.storage` (its own folder), and `ctx.post(data)` (to its panel page).
 
 **Never print to standard output**: it carries the protocol. `console.log` is sent to standard error, which is the add-on's log.
+
+## Citations
+
+Anything an add-on puts in from a source (a database record, an article, a web page) is cited properly, never as a bare link. Markdown with sources goes in with `ctx.insert`, which makes its citations
+proper ones: each becomes an entry in the document's reference list,
+written as Simplesaurus writes them, and shows in the Citations panel and
+in exports in the document's style.
+
+```js
+await ctx.insert("P68871 is haemoglobin beta[^uniprot].", {
+  sources: {
+    uniprot: {
+      url: "https://www.uniprot.org/uniprotkb/P68871/entry", // or doi: "10.…"
+      title: "HBB: Hemoglobin subunit beta",
+      authors: [],                 // people's names, if it has authors
+      container: "UniProtKB",      // the database, journal or site
+      publisher: "UniProt Consortium",
+      date: "2026",                // when it was published, if known
+      version: "release 2026_04",  // in place of the date it was accessed
+    },
+  },
+  // at: an offset in the text; left out, it goes at the end, above the references.
+});
+```
+
+The markers (`[^uniprot]`) are the add-on's own names. Each is renamed to
+the key of an entry that already cites the same address, or to a new free
+key, and `ctx.insert` gives `{ version, keys }`. A marker with no source, a
+source not cited, or a footnote definition in the Markdown is refused. Cite
+the record used (the entry's page, the article's DOI), not an API address.
 
 ## Blocks in the file
 

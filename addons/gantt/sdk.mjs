@@ -18,6 +18,14 @@
 //   await ctx.read()    { name, text, version } (needs document:read)
 //   await ctx.edit(version, [{ from, to, insert }])   (needs document:edit)
 //   await ctx.replace(read, newText)   the whole text, as one edit
+//   await ctx.insert(markdown, { sources, at })   (needs document:edit)
+//                       put in Markdown that cites [^ref] for each
+//                       sources[ref] = { url or doi, title, authors: [],
+//                       container, publisher, date, version }: each becomes a
+//                       proper reference entry (an existing one if it cites
+//                       the same address). `at`: an offset in the text;
+//                       leave it out for the end, above the references.
+//                       Gives { version, keys: { ref: key } }.
 //   await ctx.notify("Done")          (needs notify)
 //   ctx.storage         the add-on's own folder, to keep files in
 //   await ctx.blocks(language)        the document's blocks of yours, as
@@ -110,6 +118,10 @@ export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
     read: () => ask("document/read", {}),
     edit: (version, edits) => ask("document/edit", { version, edits }),
     replace: (read, text) => ask("document/edit", { version: read.version, edits: [{ from: 0, to: read.text.length, insert: text }] }),
+    insert: async (markdown, { sources = {}, at = null } = {}) => {
+      const d = await ask("document/read", {});
+      return ask("document/insert", { version: d.version, markdown, sources, at });
+    },
     notify: (message) => ask("notify", { message }),
     post: (data) => write({ method: "panel/post", params: { data: data === undefined ? null : data } }),
     storage,

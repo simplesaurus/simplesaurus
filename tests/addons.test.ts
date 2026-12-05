@@ -277,6 +277,20 @@ describe("an add-on run as a program", () => {
     });
   });
 
+  it("puts in Markdown with proper citations, its sources in the reference list", async () => {
+    const root = installGantt();
+    fs.writeFileSync(
+      path.join(root, "gantt", "main.mjs"),
+      `import { addon } from "./sdk.mjs";\naddon({ commands: { cite: (ctx) => ctx.insert("HBB is haemoglobin beta[^up].", { sources: { up: { url: "https://www.uniprot.org/uniprotkb/P68871/entry", title: "HBB", container: "UniProtKB" } } }) } });\n`,
+    );
+    const [addon] = findAddons(root).addons;
+    const { doc, answers } = memoryDoc("# Proteins\n\nIntro.\n");
+    await withAddon(addon!, answers, async (r) => {
+      expect(await run(r, "cite", [], "plan.md")).toMatchObject({ keys: { up: "uniprot-entry" } });
+    });
+    expect(doc.text).toMatch(/^# Proteins\n\nIntro\.\n\nHBB is haemoglobin beta\[\^uniprot-entry\]\.\n\n\[\^uniprot-entry\]: .*\*HBB\*.*<https:\/\/www\.uniprot\.org\/uniprotkb\/P68871\/entry>/);
+  });
+
   it("is said to have stopped when its program dies, and to be slow when it doesn't answer", async () => {
     const root = installGantt();
     fs.writeFileSync(path.join(root, "gantt", "main.mjs"), `import { addon } from "./sdk.mjs";\naddon({ commands: { die: () => process.exit(3), wait: () => new Promise(() => {}) } });\n`);

@@ -17,6 +17,7 @@ import { forTarget, type Compat } from "../src/format/targets";
 import { guideProblems } from "./guide-check";
 import { cleanMarkdown, keepHere, keptHere, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
+import { refsTail } from "../src/format/insert";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
@@ -65,17 +66,6 @@ export function normalise(md: string): string {
   // An older file's hidden archived copies go into its links (format/archive.ts).
   const body = metaToEnd(orderReferences(figuresToEnd(applyArchiveBlock(md.replace(/\r\n/g, "\n")))));
   return redrawCharts(renumberHeadings(renumberNumbered(renumberFigures(metaToEnd(upgradeCharts(body)))))).trimEnd() + "\n";
-}
-
-const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|\n(?=\[\^)|$))+)$/;
-
-/** The bibliography entries at the end of `body` (its hidden blocks taken
- *  off, no blank lines after it), a blank line or a single line break
- *  apart: where they start and their text. The one reading of "the entries
- *  at the end", for everything that keeps them there or leaves them out. */
-function refsTail(body: string): { index: number; text: string } | null {
-  const tail = REFS_TAIL.exec(body);
-  return tail ? { index: tail.index, text: tail[1] } : null;
 }
 
 /** The reference list at the end in the order of first citation, as

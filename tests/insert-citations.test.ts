@@ -1,0 +1,56 @@
+// Markdown an add-on puts in with proper citations (src/format/insert.ts).
+import { describe, expect, it } from "vitest";
+import { insertWithCitations } from "../src/format/insert";
+import { normalise } from "../cli/core";
+import { dayMonthYear } from "../src/citestyle";
+
+const UNIPROT = { url: "https://www.uniprot.org/uniprotkb/P68871/entry", title: "HBB: Hemoglobin subunit beta", container: "UniProtKB", publisher: "UniProt Consortium", version: "release 2026_04" };
+const PMC = { doi: "10.1093/nar/gkac1052", title: "UniProt: the Universal Protein Knowledgebase in 2023", authors: ["The UniProt Consortium"], date: "2023", container: "Nucleic Acids Research" };
+
+describe("inserting Markdown with citations", () => {
+  it("puts the block above the reference list, adds an entry for each source, and renames the markers to their keys", () => {
+    const doc = "# Proteins\n\nIntro[^old].\n\n[^old]: Someone (2020). *Old*. <https://example.org/old>\n\n<!-- simplesaurus:sync off -->\n";
+    const r = insertWithCitations(doc, "## HBB\n\nP68871 is haemoglobin beta[^up], described in [^paper].", { up: UNIPROT, paper: PMC });
+    expect(r.keys).toEqual({ up: "uniprot-entry", paper: "doi-gkac1052" });
+    const [up, paper] = [r.keys.up!, r.keys.paper!];
+    expect(r.text).toContain(`Intro[^old].\n\n## HBB\n\nP68871 is haemoglobin beta[^${up}], described in [^${paper}].\n\n[^old]: Someone (2020). *Old*. <https://example.org/old>\n\n[^${up}]: `);
+    expect(r.text).toContain("<https://www.uniprot.org/uniprotkb/P68871/entry>");
+    expect(r.text).toContain("release 2026_04");
+    expect(r.text).toContain("*UniProt: the Universal Protein Knowledgebase in 2023*");
+    expect(r.text).toContain("https://doi.org/10.1093/nar/gkac1052");
+    expect(r.text.endsWith("\n\n<!-- simplesaurus:sync off -->\n")).toBe(true);
+    // As Simplesaurus writes it: saving changes nothing more.
+    expect(normalise(r.text)).toBe(r.text);
+  });
+
+  it("cites an address already in the list with its own entry, and gives each new source a free key", () => {
+    const doc = `Text[^uniprot-entry].\n\n[^uniprot-entry]: UniProt Consortium. *HBB*. <${UNIPROT.url}> (accessed 1 Dec 2026)\n`;
+    const r = insertWithCitations(doc, "Again[^a].", { a: UNIPROT });
+    expect(r.keys).toEqual({ a: "uniprot-entry" });
+    expect(r.text.match(/^\[\^uniprot-entry\]:/gm)).toHaveLength(1);
+    const other = insertWithCitations(doc, "Other[^a].", { a: { url: "https://www.uniprot.org/uniprotkb/P69905/entry" } });
+    expect(other.keys.a).toBe("uniprot-entry-2");
+    expect(other.text).toContain(`(accessed ${dayMonthYear()})`);
+  });
+
+  it("goes where it is asked, as a block of its own", () => {
+    const doc = "# T\n\nFirst.\n\nLast.\n";
+    const r = insertWithCitations(doc, "Middle[^a].", { a: { url: "https://example.org/a" } }, doc.indexOf("Last."));
+    expect(r.text.startsWith("# T\n\nFirst.\n\nMiddle[^")).toBe(true);
+    expect(r.text).toContain("].\n\nLast.\n\n[^");
+  });
+
+  it("refuses what it can't make proper citations of", () => {
+    const go = (md: string, sources: Record<string, unknown>, at?: number) => () => insertWithCitations("# T\n\nText.\n\n[^x]: X. <https://x.org>\n", md, sources, at ?? null);
+    expect(go("A[^a].", {})).toThrow(/\[\^a\] has no source/);
+    expect(go("A.", { a: { url: "https://a.org" } })).toThrow(/source a isn't cited/);
+    expect(go("A[^a].\n\n[^a]: Mine.", { a: { url: "https://a.org" } })).toThrow(/footnote definition of its own/);
+    expect(go("A[^a].", { a: { title: "No address" } })).toThrow(/needs a url .* or a doi/);
+    expect(go("A[^a].", { a: { url: "javascript:alert(1)" } })).toThrow(/needs a url/);
+    expect(go("A[^a].", { a: { url: "https://a.org", authors: "Me" } })).toThrow(/authors must be a list/);
+    expect(go("A[^a].", { a: { url: "https://a.org" } }, 9999)).toThrow(/before its reference list/);
+    // A line break in a field can't start a new line of its own in the file.
+    const r = insertWithCitations("Text.\n", "A[^a].", { a: { url: "https://a.org", title: "Two\n\n# lines" } });
+    expect(r.text).toContain("*Two # lines*");
+  });
+});
