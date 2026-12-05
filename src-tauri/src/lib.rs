@@ -2,6 +2,7 @@
 //! history and sync, and the app's commands.
 
 mod addon_packages;
+mod addon_skills;
 mod addons;
 mod archive;
 mod cite;
@@ -759,6 +760,10 @@ pub fn run() {
             addon_packages::addon_inspect_file,
             addon_packages::addon_install_file,
             addon_packages::addon_uninstall,
+            addon_packages::addons_examples,
+            addon_skills::addon_skill_on,
+            addon_skills::set_addon_skill,
+            addon_skills::keep_addon_skills,
             addon_packages::addons_catalogue,
             addon_packages::addon_download
         ]))

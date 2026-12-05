@@ -82,6 +82,12 @@ fn unpack(zip: &[u8]) -> Result<Vec<Entry>, String> {
         }
         files.push(Entry { path, bytes });
     }
+    checked(files)
+}
+
+/// A package's files as one add-on's: the folder around them all taken off,
+/// its addon.json at the top, no name twice.
+fn checked(mut files: Vec<Entry>) -> Result<Vec<Entry>, String> {
     // All in one folder (a release's zip of its source): that folder is the add-on's.
     let tops: std::collections::BTreeSet<_> = files.iter().filter_map(|e| e.path.components().next().map(|c| c.as_os_str().to_owned())).collect();
     if tops.len() == 1 && !files.iter().any(|e| e.path.components().count() == 1) {
@@ -113,9 +119,59 @@ pub struct Inspected {
 }
 
 pub fn inspect(zip: &[u8]) -> Result<Inspected, String> {
-    let files = unpack(zip)?;
+    Ok(described(&unpack(zip)?, hex(&Sha256::digest(zip))))
+}
+
+fn described(files: &[Entry], sha256: String) -> Inspected {
     let manifest = files.iter().find(|e| e.path == Path::new("addon.json")).map(|e| String::from_utf8_lossy(&e.bytes).into_owned()).unwrap_or_default();
-    Ok(Inspected { manifest, files: files.len(), bytes: files.iter().map(|e| e.bytes.len() as u64).sum(), sha256: hex(&Sha256::digest(zip)) })
+    Inspected { manifest, files: files.len(), bytes: files.iter().map(|e| e.bytes.len() as u64).sum(), sha256 }
+}
+
+/// An add-on's folder (one being written, say) read as a package: with the
+/// same rules, so a link in it is refused rather than followed.
+fn from_folder(dir: &Path) -> Result<Vec<Entry>, String> {
+    fn walk(dir: &Path, under: &Path, files: &mut Vec<Entry>, total: &mut u64) -> Result<(), String> {
+        let mut entries: Vec<_> = fs::read_dir(dir).map_err(|e| format!("couldn't read it: {e}"))?.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name();
+            // Not part of an add-on: version control and installed packages.
+            if name == ".git" || name == "node_modules" {
+                continue;
+            }
+            let t = e.file_type().map_err(|e| e.to_string())?;
+            let path = under.join(&name);
+            if t.is_symlink() {
+                return Err(format!("it holds a link ({}), which isn't allowed", path.display()));
+            }
+            if t.is_dir() {
+                walk(&e.path(), &path, files, total)?;
+                continue;
+            }
+            if files.len() >= MAX_FILES {
+                return Err(format!("it has more than {MAX_FILES} files"));
+            }
+            let bytes = fs::read(e.path()).map_err(|e| format!("couldn't read {}: {e}", path.display()))?;
+            *total += bytes.len() as u64;
+            if *total > MAX_UNPACKED {
+                return Err(format!("it is more than {} MB", MAX_UNPACKED / 1024 / 1024));
+            }
+            files.push(Entry { path, bytes });
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    walk(dir, Path::new(""), &mut files, &mut 0)?;
+    checked(files)
+}
+
+/// The package at `path`: a .zip, or an add-on's folder. With the zip's SHA-256.
+fn read_package(path: &str) -> Result<(Vec<Entry>, String), String> {
+    if Path::new(path).is_dir() {
+        return Ok((from_folder(Path::new(path))?, String::new()));
+    }
+    let zip = read_file(path)?;
+    Ok((unpack(&zip)?, hex(&Sha256::digest(&zip))))
 }
 
 fn hex(b: &[u8]) -> String {
@@ -136,7 +192,10 @@ fn id_of(files: &[Entry]) -> Result<String, String> {
 /// Install the package into `root` (the add-ons folder), replacing the add-on
 /// with its id if there is one. `want`: the id it must have, if known.
 pub fn install_in(root: &Path, zip: &[u8], want: Option<&str>) -> Result<String, String> {
-    let files = unpack(zip)?;
+    install_files(root, unpack(zip)?, want)
+}
+
+fn install_files(root: &Path, files: Vec<Entry>, want: Option<&str>) -> Result<String, String> {
     let id = id_of(&files)?;
     if want.is_some_and(|w| w != id) {
         return Err(format!("it is the add-on {id}, not {}", want.unwrap_or_default()));
@@ -206,25 +265,45 @@ fn read_file(path: &str) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("couldn't read it: {e}"))
 }
 
+/// What the package at `path` (a .zip or an add-on's folder) holds.
 #[tauri::command(async)]
 pub fn addon_inspect_file(path: String) -> Result<Inspected, String> {
-    inspect(&read_file(&path)?)
+    let (files, sha) = read_package(&path)?;
+    Ok(described(&files, sha))
 }
 
+/// Install the package at `path` (a .zip, or an add-on's folder, copied).
 #[tauri::command(async)]
 pub fn addon_install_file(running: State<'_, Running>, path: String, id: Option<String>) -> Result<String, String> {
-    let zip = read_file(&path)?;
+    let (files, _) = read_package(&path)?;
     let root = folder().ok_or("no settings folder")?;
-    if let Some(id) = id.as_deref().or(id_of(&unpack(&zip)?).ok().as_deref()) {
-        running.stop(id);
+    if root.starts_with(Path::new(&path)) || Path::new(&path).starts_with(&root) {
+        return Err("it is already in the add-ons folder".into());
     }
-    install_in(&root, &zip, id.as_deref())
+    let found = id_of(&files)?;
+    running.stop(id.as_deref().unwrap_or(&found));
+    install_files(&root, files, id.as_deref())
+}
+
+/// In a development build only: the example add-ons in Simplesaurus's
+/// source (addons/), for Settings to offer. None in a release.
+#[tauri::command(async)]
+pub fn addons_examples() -> Vec<String> {
+    if !cfg!(debug_assertions) {
+        return Vec::new();
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../addons");
+    let Ok(entries) = fs::read_dir(&dir) else { return Vec::new() };
+    let mut out: Vec<String> = entries.flatten().filter(|e| e.path().join("addon.json").is_file()).filter_map(|e| e.path().canonicalize().ok()).map(|p| p.display().to_string()).collect();
+    out.sort();
+    out
 }
 
 #[tauri::command(async)]
 pub fn addon_uninstall(running: State<'_, Running>, id: String, keep_data: bool) -> Result<(), String> {
     running.stop(&id);
-    uninstall_in(&folder().ok_or("no settings folder")?, &id, keep_data)
+    uninstall_in(&folder().ok_or("no settings folder")?, &id, keep_data)?;
+    crate::addon_skills::set_addon_skill(id, false)
 }
 
 /// The add-on list's address: one file in a repository Simplesaurus keeps,
@@ -376,6 +455,30 @@ mod tests {
         let bomb = w.finish().unwrap().into_inner();
         assert!(bomb.len() < 1024 * 1024, "small as a zip: {}", bomb.len());
         assert!(inspect(&bomb).unwrap_err().contains("unpacks to more than"));
+    }
+
+    #[test]
+    fn installs_from_a_folder_without_its_git_and_refuses_a_link_in_it() {
+        let src = tmp().join("gantt");
+        fs::create_dir_all(src.join(".git")).unwrap();
+        fs::create_dir_all(src.join("lib")).unwrap();
+        fs::write(src.join("addon.json"), MANIFEST).unwrap();
+        fs::write(src.join("lib/x.mjs"), "x").unwrap();
+        fs::write(src.join(".git/HEAD"), "ref").unwrap();
+        let root = tmp().join("addons");
+        install_files(&root, from_folder(&src).unwrap(), None).unwrap();
+        assert!(root.join("gantt/lib/x.mjs").is_file());
+        assert!(!root.join("gantt/.git").exists());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/etc/passwd", src.join("lib/notes")).unwrap();
+            assert!(from_folder(&src).err().unwrap().contains("holds a link"));
+        }
+    }
+
+    #[test]
+    fn the_source_examples_are_offered_in_a_development_build() {
+        assert!(addons_examples().iter().any(|p| p.ends_with("gantt")));
     }
 
     #[test]

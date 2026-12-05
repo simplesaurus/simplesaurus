@@ -174,6 +174,7 @@ export async function installAddon(path: string, listed: Listed | null, update: 
   }
   await loadAddons(true);
   await update({ addons: [...new Set([...(settings.addons ?? []), m.id])] });
+  if (had) void invoke("keep_addon_skills").catch(() => {});
   toast(had ? `${m.name} is updated.` : `${m.name} is installed and on.`);
   return true;
 }
@@ -195,62 +196,81 @@ async function installListed(listed: Listed, update: (patch: { addons: string[] 
 let catalogue: Promise<Listed[]> | null = null;
 const readCatalogue = (again = false) => (again || !catalogue ? (catalogue = invoke<string>("addons_catalogue").then(parseCatalogue)) : catalogue);
 
-/** Settings → Add-ons: each add-on with what it adds and may do, and its switch. */
-export function addonsBox(update: (patch: { addons: string[] }) => Promise<void> | void): HTMLElement {
+type Update = (patch: { addons: string[] }) => Promise<void> | void;
+
+/** Settings follows: the add-ons were installed, removed or looked for again
+ *  (settings.ts redraws its add-on pages). */
+const changed = () => window.dispatchEvent(new Event("simplesaurus:addons-changed"));
+/** Show a Settings section (settings.ts listens). */
+const goTo = (section: string) => window.dispatchEvent(new CustomEvent("simplesaurus:settings-show", { detail: section }));
+/** The Settings section that is an add-on's page. */
+export const addonSection = (id: string) => `addon:${id}`;
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** An add-on's on switch, asking first when it is turned on. */
+function onSwitch(m: Manifest, update: Update): HTMLElement {
+  const label = el("label", "switch");
+  label.innerHTML = `<input type="checkbox" aria-label="${m.name.replace(/"/g, "&quot;")} on"><span></span>`;
+  const input = label.querySelector("input")!;
+  input.checked = (settings.addons ?? []).includes(m.id);
+  input.addEventListener("change", async () => {
+    if (input.checked) {
+      const yes = await confirm({
+        title: `Turn on ${m.name}?`,
+        body: [el("p", "", `${m.name} is a program. ${SANDBOX}`), ...(m.permissions.length ? [el("p", "", `In Simplesaurus it may: ${may(m)}.`)] : [])],
+        ok: "Turn on",
+        about: "turnOnAddon",
+      });
+      if (!yes) return void (input.checked = false);
+      await update({ addons: [...new Set([...(settings.addons ?? []), m.id])] });
+    } else {
+      await update({ addons: (settings.addons ?? []).filter((x) => x !== m.id) });
+      await addonHost.turnedOff(m.id);
+    }
+  });
+  return label;
+}
+
+/** Remove an add-on, after asking; true if it was removed. */
+async function removeAddon(m: Manifest, update: Update): Promise<boolean> {
+  const yes = await confirm({
+    title: `Remove ${m.name}?`,
+    body: [el("p", "", `Its blocks stay in your documents as text, and draw again if it is installed again. The files it kept, and its skill in your agents, are removed too.`)],
+    ok: "Remove",
+    about: "removeAddon",
+  });
+  if (!yes) return false;
+  try {
+    await addonHost.turnedOff(m.id);
+    await invoke("addon_uninstall", { id: m.id, keepData: false });
+  } catch (e) {
+    toast(`${m.name} couldn't be removed: ${errorText(e)}`);
+    return false;
+  }
+  await update({ addons: (settings.addons ?? []).filter((x) => x !== m.id) });
+  await loadAddons(true);
+  changed();
+  toast(`${m.name} is removed.`);
+  return true;
+}
+
+/** Settings → Add-ons: each add-on with its switch and a way to its page,
+ *  then add-ons to install. */
+export function addonsBox(update: Update): HTMLElement {
   const box = el("div", "addons-box");
   const draw = () => {
     box.replaceChildren();
-    const on = new Set(settings.addons ?? []);
     if (!addonHost.addons.length && !addonHost.broken.length) box.append(el("p", "setting-detail", "No add-ons yet: find one below, or install one from a file."));
     for (const a of addonHost.addons) {
       const m = a.manifest;
       const item = el("div", "setting addon-item");
       const text = el("div");
-      const title = el("div", "setting-title", `${m.name} ${m.version}`);
-      title.id = `addon-${m.id}`;
-      const detail = el("div", "setting-detail", [m.description, adds(m).length ? `Adds: ${adds(m).join(", ")}.` : ""].filter(Boolean).join(" "));
-      const mayDo = el("div", "setting-detail", m.permissions.length ? `May: ${may(m)}.` : "Asks for nothing from Simplesaurus.");
-      const remove = el("button", "text-button addon-remove", "Remove");
-      remove.addEventListener("click", async () => {
-        const yes = await confirm({
-          title: `Remove ${m.name}?`,
-          body: [el("p", "", `Its blocks stay in your documents as text, and draw again if it is installed again. The files it kept are removed too.`)],
-          ok: "Remove",
-          about: "removeAddon",
-        });
-        if (!yes) return;
-        try {
-          await addonHost.turnedOff(m.id);
-          await invoke("addon_uninstall", { id: m.id, keepData: false });
-        } catch (e) {
-          return toast(`${m.name} couldn't be removed: ${e instanceof Error ? e.message : String(e)}`);
-        }
-        await update({ addons: (settings.addons ?? []).filter((x) => x !== m.id) });
-        await loadAddons(true);
-        draw();
-      });
-      text.append(title, detail, mayDo, remove);
-      const label = el("label", "switch");
-      label.innerHTML = `<input type="checkbox"><span></span>`;
-      const input = label.querySelector("input")!;
-      input.checked = on.has(m.id);
-      input.setAttribute("aria-labelledby", title.id);
-      input.addEventListener("change", async () => {
-        if (input.checked) {
-          const yes = await confirm({
-            title: `Turn on ${m.name}?`,
-            body: [el("p", "", `${m.name} is a program. ${SANDBOX}`), ...(m.permissions.length ? [el("p", "", `In Simplesaurus it may: ${may(m)}.`)] : [])],
-            ok: "Turn on",
-            about: "turnOnAddon",
-          });
-          if (!yes) return void (input.checked = false);
-          await update({ addons: [...new Set([...(settings.addons ?? []), m.id])] });
-        } else {
-          await update({ addons: (settings.addons ?? []).filter((x) => x !== m.id) });
-          await addonHost.turnedOff(m.id);
-        }
-      });
-      item.append(text, label);
+      text.append(el("div", "setting-title", `${m.name} ${m.version}`), el("div", "setting-detail", [m.description, adds(m).length ? `Adds: ${adds(m).join(", ")}.` : ""].filter(Boolean).join(" ")));
+      const open = el("button", "text-button addon-open", "Settings ›");
+      open.setAttribute("aria-label", `${m.name} settings`);
+      open.addEventListener("click", () => goTo(addonSection(m.id)));
+      text.append(open);
+      item.append(text, onSwitch(m, update));
       box.append(item);
     }
     for (const b of addonHost.broken) {
@@ -260,23 +280,35 @@ export function addonsBox(update: (patch: { addons: string[] }) => Promise<void>
       item.append(text);
       box.append(item);
     }
-    box.append(findBox(update, draw));
+    const installed = async (ok: boolean) => {
+      if (!ok) return;
+      changed();
+      draw();
+    };
+    box.append(findBox(update, installed));
     const foot = el("div", "setting addon-folder");
     const where = el("div", "setting-detail", "");
     void invoke<string | null>("addons_folder").then((f) => (where.textContent = f ? `The add-ons folder: ${f}` : ""));
     const again = el("button", "secondary", "Look again");
     again.addEventListener("click", async () => {
       await loadAddons(true);
+      changed();
       draw();
     });
     const file = el("button", "secondary", "Install from a file…");
     file.addEventListener("click", async () => {
       const { open } = await import("@tauri-apps/plugin-dialog");
-      const picked = await open({ multiple: false, filters: [{ name: "Add-ons", extensions: ["zip"] }], title: "Choose an add-on (.zip)" });
-      if (typeof picked === "string" && (await installAddon(picked, null, update))) draw();
+      const picked = await open({ multiple: false, filters: [{ name: "Add-ons (.zip)", extensions: ["zip", "ZIP"] }], title: "Choose an add-on (.zip)" });
+      if (typeof picked === "string") await installed(await installAddon(picked, null, update));
+    });
+    const folder = el("button", "secondary", "Install from a folder…");
+    folder.addEventListener("click", async () => {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({ directory: true, title: "Choose an add-on's folder (the one with its addon.json)" });
+      if (typeof picked === "string") await installed(await installAddon(picked, null, update));
     });
     const buttons = el("div", "addon-buttons");
-    buttons.append(file, again);
+    buttons.append(file, folder, again);
     foot.append(where, buttons);
     box.append(foot);
   };
@@ -285,28 +317,103 @@ export function addonsBox(update: (patch: { addons: string[] }) => Promise<void>
   return box;
 }
 
+/** An add-on's own page in Settings: its switch, what it adds and may do,
+ *  its skill for agents, its files, and removing it. */
+export function addonPage(id: string, update: Update, row: (title: string, detail: string | null, control: HTMLElement) => HTMLElement): HTMLElement[] {
+  const a = addonHost.addons.find((x) => x.manifest.id === id);
+  if (!a) return [el("p", "setting-detail", "This add-on isn't installed any more.")];
+  const m = a.manifest;
+  const rows: HTMLElement[] = [];
+  rows.push(row("On", `While on, it draws its blocks and its commands are in the / menu. ${SANDBOX}`, onSwitch(m, update)));
+  const sentence = (t: string) => t.trim().replace(/[.\s]+$/, "");
+  const what = [...m.blocks.map((b) => `${b.title} blocks (\`\`\`${b.language})`), ...m.commands.map((c) => (c.description ? `${c.title}: ${sentence(c.description)}` : c.title))];
+  rows.push(row("What it adds", what.length ? what.join(". ") + "." : "Nothing yet.", el("span")));
+  rows.push(row("What it may do", m.permissions.length ? `In Simplesaurus it may: ${may(m)}. It can reach the internet, and keep files in its own folder.` : "It asks for nothing in Simplesaurus. It can reach the internet, and keep files in its own folder.", el("span")));
+
+  // Its skill, beside the Simplesaurus skill in the agents' skills folders.
+  if (m.skill) {
+    const label = el("label", "switch");
+    label.innerHTML = `<input type="checkbox"><span></span>`;
+    const input = label.querySelector("input")!;
+    input.disabled = true;
+    void invoke<boolean>("addon_skill_on", { id }).then(
+      (on) => ((input.checked = on), (input.disabled = false)),
+      () => {},
+    );
+    input.addEventListener("change", async () => {
+      const on = input.checked;
+      input.disabled = true;
+      try {
+        await invoke("set_addon_skill", { id, on });
+        toast(on ? `Your agents will know how to use ${m.name}` : `${m.name}: its skill is removed from your agents`);
+      } catch (e) {
+        input.checked = !on;
+        toast(`Couldn't ${on ? "install" : "remove"} the skill: ${errorText(e)}`);
+      } finally {
+        input.disabled = false;
+      }
+    });
+    rows.push(row("Skill for your agents", `Installs this add-on's skill beside the Simplesaurus skill, in Claude Code's skills folder and each connected agent's, so they know to write its blocks and run its commands with the simplesaurus command. Its author wrote it: install it for add-ons you trust. Kept up to date with the add-on.`, label));
+  } else {
+    rows.push(row("Skill for your agents", "This add-on has no skill for agents.", el("span")));
+  }
+
+  const show = el("button", "secondary", "Show");
+  show.addEventListener("click", () => void import("@tauri-apps/plugin-opener").then((o) => o.revealItemInDir(a.dir + "/addon.json")).catch((e: unknown) => toast(errorText(e))));
+  rows.push(row("Its files", `Version ${m.version}, in ${a.dir}. What it keeps is in its own folder beside the add-ons (addon-data/${id}).`, show));
+
+  const remove = el("button", "danger", "Remove");
+  remove.addEventListener("click", async () => {
+    if (await removeAddon(m, update)) goTo("addons");
+  });
+  rows.push(row("Remove", "Its blocks stay in your documents as text. The files it kept, and its skill in your agents, are removed too.", remove));
+  return rows;
+}
+
 /** Settings → Add-ons → Find add-ons: the add-on list's add-ons not
  *  installed, and updates to those that are. */
-function findBox(update: (patch: { addons: string[] }) => Promise<void> | void, redraw: () => void): HTMLElement {
+function findBox(update: Update, installed: (ok: boolean) => Promise<void>): HTMLElement {
   const box = el("div", "addons-find");
   box.append(el("div", "setting-title", "Find add-ons"));
+  // A development build: the examples in Simplesaurus's source, to install
+  // without making a package.
+  const examples = el("div");
+  box.append(examples);
+  void invoke<string[]>("addons_examples").then(
+    (paths) => {
+      const have = new Set(addonHost.addons.map((a) => a.manifest.id));
+      for (const p of paths) {
+        const id = p.split(/[\\/]/).pop() ?? p;
+        if (have.has(id)) continue;
+        const item = el("div", "setting addon-item");
+        const text = el("div");
+        text.append(el("div", "setting-title", id), el("div", "setting-detail", `An example in Simplesaurus's source (development builds only): ${p}`));
+        const go = el("button", "secondary", "Install");
+        go.addEventListener("click", async () => installed(await installAddon(p, null, update)));
+        item.append(text, go);
+        examples.append(item);
+      }
+    },
+    () => {},
+  );
   const body = el("div", "setting-detail", "Looking at the add-on list…");
   box.append(body);
   const show = (list: Listed[]) => {
     body.replaceChildren();
-    const installed = new Map(addonHost.addons.map((a) => [a.manifest.id, a.manifest]));
-    const offered = list.filter((l) => !installed.has(l.id) || newer(l.version, installed.get(l.id)!.version));
+    const have = new Map(addonHost.addons.map((a) => [a.manifest.id, a.manifest]));
+    const offered = list.filter((l) => !have.has(l.id) || newer(l.version, have.get(l.id)!.version));
     if (!offered.length) return void (body.textContent = list.length ? "You have every add-on on the list, up to date." : "The add-on list is empty.");
     for (const l of offered) {
       const item = el("div", "setting addon-item");
       const text = el("div");
-      const has = installed.get(l.id);
+      const has = have.get(l.id);
       text.append(el("div", "setting-title", `${l.name} ${l.version}`), el("div", "setting-detail", [l.description, l.author ? `By ${l.author}.` : ""].filter(Boolean).join(" ")));
       const go = el("button", "secondary", has ? `Update from ${has.version}` : "Install");
       go.addEventListener("click", async () => {
         go.setAttribute("disabled", "");
-        if (await installListed(l, update)) redraw();
-        else go.removeAttribute("disabled");
+        const ok = await installListed(l, update);
+        if (!ok) go.removeAttribute("disabled");
+        await installed(ok);
       });
       item.append(text, go);
       body.append(item);

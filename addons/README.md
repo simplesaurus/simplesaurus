@@ -36,9 +36,19 @@ In **Settings → Add-ons**:
 - **Find add-ons** lists the add-ons on the add-on list, and updates to the
   ones you have. Install downloads it, checks it is the exact file the list
   gives (by its SHA-256), says what it adds and may do, and turns it on.
-- **Install from a file…** installs a package you have (a `.zip`).
-- **Remove** removes an add-on and the files it kept. Its blocks stay in
-  your documents as text.
+- **Install from a file…** installs a package you have (a `.zip`), and
+  **Install from a folder…** an add-on's folder (one you are writing, say),
+  copied in. A development build of Simplesaurus also offers the examples in
+  its source.
+
+Each installed add-on has its own page in Settings, under Add-ons: its
+switch, what it adds and may do, where its files are, **Remove** (its
+blocks stay in your documents as text; the files it kept go), and, if it has
+a skill, **Skill for your agents**. That installs its skill beside the
+Simplesaurus skill, in Claude Code's skills folder and each connected
+agent's, as `simplesaurus-addon-<id>/SKILL.md`: your skill.md, with a header
+saying what the add-on is and the commands that run it. It is kept up to
+date when the add-on is updated, and taken out when it is removed.
 
 A package is a `.zip` of the add-on's folder: `addon.json` at its top, or
 inside one folder at its top. It may hold no links, no file outside its

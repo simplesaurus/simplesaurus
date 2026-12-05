@@ -2639,4 +2639,5 @@ body.has-overlay .trash-bin { display: none; }
 .scheme-said:empty { display: none; }
 .addon-buttons { display: flex; gap: 8px; flex-shrink: 0; }
 .addons-find { padding-top: 4px; }
-.addon-remove { margin-top: 4px; }
+.settings-nav button.settings-nav-sub { padding-left: 30px; font-size: 13px; }
+.addon-open { margin-top: 4px; }
