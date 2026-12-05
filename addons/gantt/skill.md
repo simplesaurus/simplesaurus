@@ -8,12 +8,12 @@ Build: 2027-01-11 -> 2027-02-05
 Test: 2027-02-01 -> 2027-02-12
 ```
 
-The file keeps the chart drawn as text (so it reads in any editor) with its
-source hidden at the end, as it keeps diagrams. To add one, write a
-```gantt block like the one above into the document, then run
-`simplesaurus addon gantt draw --doc <doc>`, which draws it into the file.
-Or put the output of `simplesaurus addon gantt render gantt --markdown`
-(the source on stdin) in the document.
+The file keeps a chart as one ```gantt block: the chart drawn as text, a
+`── source ──` line, then the source. To add one, write a ```gantt block
+of source only (like the one above) into the document, then run
+`simplesaurus addon gantt draw --doc <doc>`, which draws it. Or put the
+output of `simplesaurus addon gantt render gantt --markdown` (the source on
+stdin) in the document.
 
 - `simplesaurus addon gantt add-task --doc <doc> <name> <start> <end>` adds a task
   to the document's first gantt chart.

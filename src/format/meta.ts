@@ -5,9 +5,6 @@
 //   <!-- simplesaurus:diagram flow 3f9a1c07 r2     a diagram's source
 //   Request -> Cache hit?
 //   -->
-//   <!-- simplesaurus:addon gantt 3f9a1c07          an add-on's block's source (addons/file-form.ts)
-//   Design: 2027-01-04 -> 2027-01-15
-//   -->
 //   <!-- simplesaurus:archive                       archived copies of links
 //   https://valkey.io/docs https://web.archive.org/web/…/https://valkey.io/docs
 //   -->
@@ -44,7 +41,7 @@ import { redrawCharts, upgradeCharts } from "../diagrams/chart-file";
 import { reviewIn } from "../review/file-form";
 import { applyArchiveBlock } from "./archive";
 
-export const META_KINDS = ["diagram", "addon", "archive", "layout", "not-claims", "attachments", "properties", "figure", "table", "equation", "theorem", "ai", "sync"] as const;
+export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "table", "equation", "theorem", "ai", "sync"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
 
 export interface Meta {

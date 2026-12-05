@@ -112,7 +112,7 @@ export async function runAddonCommand(addon: Addon, command: string) {
 export async function drawForFile(language: string, source: string): Promise<string> {
   const r = await addonHost.render(language, source);
   if (r.error) throw new Error(r.error);
-  return artOf(r, source);
+  return artOf(r);
 }
 
 /** The kinds of block the add-ons turned on draw, for the Diagram window. */

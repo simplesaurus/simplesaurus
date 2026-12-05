@@ -996,7 +996,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     },
     // Our own code colours, readable in both themes (code-theme.ts).
     // A block in an add-on's language is drawn by the add-on (addons/app.ts).
-    codeMirror: { theme: codeTheme, renderPreview: renderAddonBlock },
+    codeMirror: { theme: codeTheme },
     placeholder: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
     blockEdit: {
       buildMenu: (builder) => {

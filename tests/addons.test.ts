@@ -13,9 +13,8 @@ import { findAddons, render, run, skillText, startAddon, withAddon, type Answers
 import { homeFor } from "./cli-home";
 // @ts-expect-error: plain JavaScript, as add-ons are written
 import { blocks, parse, sorted } from "../addons/gantt/gantt.mjs";
-// @ts-expect-error: plain JavaScript, as add-ons are written
-import { blocksIn } from "../addons/sdk.mjs";
-import { drawnIn, hash } from "../src/addons/file-form";
+import { addonBlocksIn, fenced } from "../src/addons/file-form";
+const charts = (md: string) => addonBlocksIn(md, ["gantt"]);
 
 const ADDONS = fileURLToPath(new URL("../addons", import.meta.url));
 const GANTT = path.join(ADDONS, "gantt");
@@ -231,21 +230,19 @@ describe("an add-on run as a program", () => {
     const [addon] = findAddons(installGantt()).addons;
     const { doc, answers } = memoryDoc(PLAN);
     await withAddon(addon!, answers, async (r) => {
-      // A block written as source is drawn into the file as it is sorted:
-      // the chart as text where it was, its source hidden at the end.
+      // A block written as source is drawn as it is sorted: the chart as
+      // text, then its source, in the one block.
       expect(await run(r, "sort", [], "plan.md")).toEqual({ message: "Sorted 1 gantt chart." });
-      const [d] = drawnIn(doc.text);
-      expect(d).toMatchObject({ language: "gantt", source: "Design: 2027-01-04 -> 2027-01-15\nTest: 2027-02-01 -> 2027-02-12" });
+      const [d] = charts(doc.text);
+      expect(d!.source).toBe("Design: 2027-01-04 -> 2027-01-15\nTest: 2027-02-01 -> 2027-02-12");
       expect(d!.art).toMatch(/^ +2027-01-04 +2027-02-12\nDesign {2}█+\nTest {4} +█+$/);
-      expect(doc.text.startsWith("# Plan\n\n```text\n" + d!.art + "\n```\n")).toBe(true);
-      expect(doc.text.endsWith(d!.comment + "\n")).toBe(true);
+      expect(doc.text).toBe("# Plan\n\n" + fenced("gantt", d!.art!, d!.source) + "\n");
       expect(await run(r, "sort", [], "plan.md")).toEqual({ message: "The tasks are in order already." });
       expect(await run(r, "add-task", ["Review", "2027-02-15", "2027-02-19"], "plan.md")).toEqual({ message: "Added Review." });
-      const [after] = drawnIn(doc.text);
+      const [after] = charts(doc.text);
       expect(after!.source).toBe("Design: 2027-01-04 -> 2027-01-15\nTest: 2027-02-01 -> 2027-02-12\nReview: 2027-02-15 -> 2027-02-19");
       expect(after!.art).toContain("\nReview ");
-      expect(hash(after!.art!)).toBe(after!.hash);
-      expect(drawnIn(doc.text)).toHaveLength(1);
+      expect(charts(doc.text)).toHaveLength(1);
       await expect(run(r, "add-task", ["Review", "soon"], "plan.md")).rejects.toThrow(/needs a name, a start and an end/);
     });
     const [readOnly] = findAddons(installGantt((j) => (j.permissions = ["document:read"]))).addons;
@@ -307,34 +304,25 @@ describe("simplesaurus addon", () => {
     expect(sorted.stderr).toBe("");
     expect(sorted.stdout).toBe("Sorted 1 gantt chart.\n");
     const file = () => fs.readFileSync(path.join(lib, "plan.md"), "utf8");
-    expect(drawnIn(file()).map((d) => d.source)).toEqual(["Design: 2027-01-04 -> 2027-01-15\nTest: 2027-02-01 -> 2027-02-12"]);
+    expect(charts(file()).map((d) => d.source)).toEqual(["Design: 2027-01-04 -> 2027-01-15\nTest: 2027-02-01 -> 2027-02-12"]);
 
     // An agent's way round: a block written as source, drawn; its source read and set.
     fs.writeFileSync(path.join(lib, "plan.md"), file() + "\n```gantt\nShip: 2027-03-01 -> 2027-03-05\n```\n");
     expect(ss(["addon", "gantt", "draw", "--doc", "plan.md"]).stdout).toBe("Drew 1 block in plan.md.\n");
-    expect(drawnIn(file()).map((d) => d.source)).toEqual(["Design: 2027-01-04 -> 2027-01-15\nTest: 2027-02-01 -> 2027-02-12", "Ship: 2027-03-01 -> 2027-03-05"]);
-    expect(file()).not.toContain("```gantt");
+    expect(charts(file()).map((d) => [d.source, d.art !== null])).toEqual([["Design: 2027-01-04 -> 2027-01-15\nTest: 2027-02-01 -> 2027-02-12", true], ["Ship: 2027-03-01 -> 2027-03-05", true]]);
+    expect(ss(["addon", "gantt", "draw", "--doc", "plan.md"]).stdout).toBe("Drew 0 blocks in plan.md.\n");
     expect(ss(["addon", "gantt", "source", "--doc", "plan.md", "2"]).stdout).toBe("Ship: 2027-03-01 -> 2027-03-05\n");
     const set = ss(["addon", "gantt", "set", "--doc", "plan.md", "2"], "Ship: 2027-03-01 -> 2027-03-09\n");
     expect(set.stdout).toBe("Drew block 2 again in plan.md.\n");
-    expect(drawnIn(file())[1]!.source).toBe("Ship: 2027-03-01 -> 2027-03-09");
+    expect(charts(file())[1]!.source).toBe("Ship: 2027-03-01 -> 2027-03-09");
     expect(ss(["addon", "gantt", "set", "--doc", "plan.md", "2"], "nonsense\n").stderr).toMatch(/Line 1/);
     const md = ss(["addon", "gantt", "render", "gantt", "--markdown"], "A: 2027-01-04 -> 2027-01-08\n").stdout;
-    expect(drawnIn(md)).toMatchObject([{ language: "gantt", source: "A: 2027-01-04 -> 2027-01-08" }]);
+    expect(charts(md)).toMatchObject([{ language: "gantt", source: "A: 2027-01-04 -> 2027-01-08" }]);
+    expect(charts(md)[0]!.art).toMatch(/^A {2}█+$/m);
 
     const unknown = ss(["addon", "gantt", "fly"]);
     expect(unknown.status).toBe(1);
     expect(unknown.stderr).toBe("simplesaurus: gantt has no command fly: sort, add-task\n");
     expect(ss(["addon", "gantt", "skill"]).stdout).toContain("Gantt charts: a plan as bars along time.");
-  });
-});
-
-describe("the add-on library's blocks", () => {
-  it("finds drawn blocks and ones written as source, in order, and no one else's", () => {
-    const art = "A  ██";
-    const doc = "# P\n\n```text\n" + art + "\n```\n\n```gantt\nB: 2027-01-01 -> 2027-01-02\n```\n\n```text\nplain\n```\n\n<!-- simplesaurus:addon gantt " + hash(art) + "\nA: 2027-01-01 -> 2027-01-03\n-->\n\n<!-- simplesaurus:addon kanban " + hash("plain") + "\nx\n-->\n";
-    expect(blocksIn(doc, "gantt").map((b: { source: string }) => b.source)).toEqual(["A: 2027-01-01 -> 2027-01-03", "B: 2027-01-01 -> 2027-01-02"]);
-    // The library's reading and Simplesaurus's agree.
-    expect(drawnIn(doc).map((d) => [d.language, d.source, d.art])).toEqual([["gantt", "A: 2027-01-01 -> 2027-01-03", art], ["kanban", "x", "plain"]]);
   });
 });

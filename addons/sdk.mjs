@@ -27,10 +27,11 @@
 //                       leave one; each is drawn again (needs document:edit).
 //                       Gives how many changed.
 //
-// Your blocks are kept in the file as Simplesaurus keeps diagrams: your
-// text drawing (`text` from the block's draw function) in a ```text block,
-// so the file shows it anywhere, and the source hidden at the end. Use
-// ctx.blocks and ctx.updateBlocks rather than editing them as text.
+// Your blocks are kept in the file as one code block in your language: your
+// text drawing (`text` from the block's draw function), a "── source ──"
+// line, then the source, so the file shows the chart and its source in any
+// editor. Use ctx.blocks and ctx.updateBlocks rather than editing them as
+// text, so the drawing and the source agree.
 // and returns nothing, or { message } to show.
 //
 // An add-on runs sandboxed: it can reach the internet, read its own folder,
@@ -43,41 +44,31 @@ import { createInterface } from "node:readline";
 export const API = 1;
 
 // --- Blocks in the file (src/addons/file-form.ts in Simplesaurus) ---------
+//
+// One code block in your language: your text drawing, a "── source ──"
+// line, then the source. A block with no such line is all source.
 
-/** The hash linking a drawing to its source (FNV-1a, as Simplesaurus's). */
-export function hash(s) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, "0");
-}
-const escape = (s) => s.replace(/&(?=#45;)/g, "&amp;").replace(/--(?=>)/g, "-&#45;");
-const unescape = (s) => s.replace(/-&#45;>/g, "-->").replace(/&amp;(?=#45;)/g, "&");
-const comment = (language, art, source) => {
-  const body = escape(source.trimEnd());
-  return `<!-- simplesaurus:addon ${language} ${hash(art)}${body ? `\n${body}\n-->` : " -->"}`;
-};
-/** A drawing as text for the file: the text form, or else the source. */
-export const artOf = (r, source) => ((r && r.text ? r.text.trimEnd() : "") || source.trimEnd()).replace(/^```/gm, "``\u200b`");
+export const SOURCE_LINE = "── source ──";
 
-/** `language`'s blocks in a document's text, in order: drawn ones (with
- *  where their drawing and hidden source are) and ones written as source
- *  (a ```<language> block). */
+/** A drawing as text for the file: the text form, never a line that would
+ *  end the code block or be taken for the source line. */
+export const artOf = (r) =>
+  ((r && r.text) || "")
+    .replace(/\s+$/, "")
+    .replace(/^```/gm, "``\u200b`")
+    .split("\n")
+    .map((l) => (l === SOURCE_LINE ? l + " " : l))
+    .join("\n");
+
+/** `language`'s blocks in a document's text, in order, with where each is. */
 export function blocksIn(text, language) {
-  const found = [];
-  const drawings = [...text.matchAll(/^```text\n([\s\S]*?)\n```[ \t]*$/gm)].map((m) => ({ at: m.index, end: m.index + m[0].length, art: m[1], claimed: false }));
-  for (const m of text.matchAll(/^<!--\s*simplesaurus:addon[ \t]+([a-z][a-z0-9-]*)[ \t]+([0-9a-f]{8})[ \t]*(?:\n([\s\S]*?))?\n?-->[ \t]*$/gm)) {
-    if (m[1] !== language) continue;
-    const d = drawings.find((x) => !x.claimed && hash(x.art) === m[2]);
-    if (!d) continue;
-    d.claimed = true;
-    found.push({ source: unescape(m[3] ?? ""), at: d.at, drawing: [d.at, d.end], hidden: [m.index, m.index + m[0].length] });
-  }
   const re = new RegExp("^```" + language + "[ \\t]*\\n([\\s\\S]*?)^```[ \\t]*$", "gm");
-  for (const m of text.matchAll(re)) found.push({ source: m[1].replace(/\n$/, ""), at: m.index, written: [m.index, m.index + m[0].length] });
-  return found.sort((a, b) => a.at - b.at);
+  return [...text.matchAll(re)].map((m) => {
+    const lines = m[1].replace(/\n$/, "").split("\n");
+    const at = lines.indexOf(SOURCE_LINE);
+    const source = (at < 0 ? lines : lines.slice(at + 1)).join("\n").replace(/\n+$/, "");
+    return { source, art: at < 0 ? null : lines.slice(0, at).join("\n"), from: m.index, to: m.index + m[0].length };
+  });
 }
 
 export function addon({ blocks = {}, commands = {}, init } = {}) {
@@ -100,7 +91,7 @@ export function addon({ blocks = {}, commands = {}, init } = {}) {
     const draw = blocks[language];
     const r = draw ? await draw({ source, theme: "light", language }) : null;
     if (r && r.error) throw new Error(r.error);
-    return artOf(r, source);
+    return artOf(r);
   };
   const ctxFor = (p) => ({
     args: Array.isArray(p.args) ? p.args.map(String) : [],
@@ -114,25 +105,16 @@ export function addon({ blocks = {}, commands = {}, init } = {}) {
     updateBlocks: async (language, change) => {
       const d = await ask("document/read", {});
       const edits = [];
-      const added = [];
       let i = 0;
       for (const b of blocksIn(d.text, language)) {
         const next = await change(b.source, i++);
-        if (next === undefined || next === null || (next === b.source && b.drawing)) continue;
+        if (next === undefined || next === null) continue;
         const art = await drawText(language, next);
-        const block = "```text\n" + art + "\n```";
-        if (b.drawing) {
-          edits.push({ from: b.drawing[0], to: b.drawing[1], insert: block });
-          edits.push({ from: b.hidden[0], to: b.hidden[1], insert: comment(language, art, next) });
-        } else {
-          // Written as source: drawn into the file's form.
-          edits.push({ from: b.written[0], to: b.written[1], insert: block });
-          added.push(comment(language, art, next));
-        }
+        if (next === b.source && art === b.art) continue;
+        edits.push({ from: b.from, to: b.to, insert: "```" + language + "\n" + art + "\n" + SOURCE_LINE + "\n" + next.replace(/\n+$/, "") + "\n```" });
       }
-      if (added.length) edits.push({ from: d.text.length, to: d.text.length, insert: (d.text.endsWith("\n") ? "\n" : "\n\n") + added.join("\n\n") + "\n" });
       if (edits.length) await ask("document/edit", { version: d.version, edits });
-      return edits.length - added.length && i ? edits.filter((e) => e.insert.startsWith("```")).length : 0;
+      return edits.length;
     },
   });
 
