@@ -8,6 +8,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { KINDS, diagramWarnings, render, type DiagramKind } from "./render";
 import { diagramFigure, insertDiagram, setDiagramCaption, updateDiagram, type Link } from "./plugin";
 import { FORMS } from "./forms";
+import { addonBlockKinds, drawForFile, renderAddonBlock } from "../addons/app";
+import { insertAddonDiagram, updateAddonDiagram, type AddonLink } from "../addons/diagram-plugin";
+import type { BlockKind } from "../addons/manifest";
 import { NOTHING_TO_DRAW, parseDelimited, sourceFromCells, tableLink, takesTable } from "./import-data";
 import { captionWords } from "./plugin";
 import { creditChart } from "./credit";
@@ -21,15 +24,24 @@ const savedMode = (): "form" | "text" => {
   }
 };
 
-export function openDiagramEditor(view: EditorView, link: Link | null, initialKind: DiagramKind = "flow") {
+/** The kinds charting numbers rather than drawing things: listed apart. */
+const CHARTS = new Set<DiagramKind>(["bar", "line", "progress"]);
+
+/** `addon`: open on an add-on's kind of block, `language`, and for an
+ *  existing one, its `link`. */
+export function openDiagramEditor(view: EditorView, link: Link | null, initialKind: DiagramKind = "flow", addon?: { language: string; link?: AddonLink }) {
   let kind: DiagramKind = link?.kind ?? initialKind;
+  /** An add-on's kind of block, when one is chosen instead of `kind`. */
+  let addonKind: BlockKind | null = null;
+  const addonSources = new Map<string, string>();
+  if (addon?.link) addonSources.set(addon.language, addon.link.source);
   const sources = new Map<DiagramKind, string>(KINDS.map((k) => [k.kind, k.example]));
   if (link) sources.set(link.kind, link.source);
 
   const dialog = fromHtml(`
-    <div class="dialog" role="dialog" aria-label="Diagram">
+    <div class="dialog diagram-dialog" role="dialog" aria-label="Diagram">
       <header class="dialog-head">
-        <div class="kind-tabs" role="tablist"></div>
+        <h2 class="diagram-kind-title"></h2>
         <div class="segmented mode-switch" role="radiogroup" aria-label="Editor">
           <button role="radio" data-mode="form">Form</button><button role="radio" data-mode="text">Text</button>
         </div>
@@ -54,11 +66,16 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
         <span class="import-status" role="status"></span>
       </div>
       <div class="dialog-body">
+        <nav class="diagram-kinds" aria-label="Kinds of diagram">
+          <input class="diagram-kinds-filter" type="search" placeholder="Find a kind" aria-label="Find a kind of diagram">
+          <div class="kind-tabs" role="tablist" aria-orientation="vertical"></div>
+        </nav>
         <div class="diagram-left">
           <div class="diagram-form"></div>
           <textarea class="diagram-src" spellcheck="false" aria-label="Diagram source"></textarea>
         </div>
         <pre class="diagram-preview" aria-label="Preview"></pre>
+        <div class="diagram-preview addon-preview" aria-label="Preview" hidden></div>
       </div>
       <label class="diagram-caption-field">Caption <input class="diagram-caption" placeholder="Optional: makes it a numbered figure you can refer to, e.g. How a request is served"></label>
       <footer class="dialog-foot">
@@ -72,7 +89,12 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
   const tabs = $(".kind-tabs");
   const help = $(".dialog-help");
   const src = $<HTMLTextAreaElement>(".diagram-src");
-  const preview = $(".diagram-preview");
+  const preview = $("pre.diagram-preview");
+  const addonPreview = $(".addon-preview");
+  const title = $(".diagram-kind-title");
+  const filter = $<HTMLInputElement>(".diagram-kinds-filter");
+  const captionField = $(".diagram-caption-field");
+  const modeSwitch = $(".mode-switch");
   const note = $(".dialog-note");
   const apply = $<HTMLButtonElement>(".apply");
   const treeTools = $(".tree-tools");
@@ -159,7 +181,23 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
   apply.textContent = link ? "Update diagram" : "Insert diagram";
   if (link?.handEdited) note.textContent = "This diagram was edited by hand. Updating redraws it from the source.";
 
+  // An add-on's block is drawn by the add-on, a moment after typing stops.
+  let drawTimer: ReturnType<typeof setTimeout> | undefined;
+  let drawn = 0;
+  const refreshAddon = (k: BlockKind) => {
+    addonSources.set(k.language, src.value);
+    clearTimeout(drawTimer);
+    drawTimer = setTimeout(() => {
+      const mine = ++drawn;
+      const got = renderAddonBlock(k.language, src.value, (v) => {
+        if (mine !== drawn || addonKind !== k) return;
+        addonPreview.replaceChildren(...(v instanceof HTMLElement ? [v] : [document.createTextNode(typeof v === "string" ? v : "")]));
+      });
+      if (got === null) addonPreview.textContent = "This add-on is off: turn it on in Settings → Add-ons.";
+    }, 200);
+  };
   const refresh = () => {
+    if (addonKind) return refreshAddon(addonKind);
     sources.set(kind, src.value);
     try {
       preview.textContent = render(kind, src.value) || "Nothing to draw yet.";
@@ -178,11 +216,14 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
     });
   const showMode = () => {
     dialog.querySelectorAll<HTMLButtonElement>(".mode-switch button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
-    form.hidden = mode !== "form";
-    src.hidden = mode !== "text";
+    // An add-on's block is written as text: it has no form.
+    const asForm = mode === "form" && !addonKind;
+    modeSwitch.hidden = !!addonKind;
+    form.hidden = !asForm;
+    src.hidden = asForm;
     // The syntax summary only matters when typing the text.
-    help.hidden = mode !== "text";
-    if (mode === "form") buildForm();
+    help.hidden = asForm;
+    if (asForm) buildForm();
   };
   dialog.querySelectorAll<HTMLButtonElement>(".mode-switch button").forEach((b) =>
     b.addEventListener("click", () => {
@@ -196,30 +237,112 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
       (mode === "text" ? src : form.querySelector<HTMLElement>("input"))?.focus();
     }),
   );
+  const select = (id: string) => tabs.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.kind === id)));
   const selectKind = (k: DiagramKind) => {
     kind = k;
-    tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.kind === k)));
-    help.textContent = KINDS.find((i) => i.kind === k)!.help;
+    addonKind = null;
+    select(k);
+    const info = KINDS.find((i) => i.kind === k)!;
+    title.textContent = info.name;
+    help.textContent = info.help;
     treeTools.hidden = k !== "tree";
+    captionField.hidden = false;
+    preview.hidden = false;
+    addonPreview.hidden = true;
+    apply.textContent = link ? "Update diagram" : "Insert diagram";
     importTools.hidden = !takesTable(k);
     src.value = sources.get(k)!;
     refresh();
     showMode();
   };
-  for (const k of KINDS) {
+  const selectAddon = (name: string, k: BlockKind) => {
+    addonKind = k;
+    select(`addon:${k.language}`);
+    title.textContent = k.title;
+    help.textContent = `Drawn by the ${name} add-on. The block keeps this text, so it reads in any editor; edit it in the document later.`;
+    treeTools.hidden = true;
+    captionField.hidden = true;
+    preview.hidden = true;
+    importTools.hidden = true;
+    addonPreview.hidden = false;
+    addonPreview.textContent = "Drawing…";
+    apply.textContent = addon?.link ? `Update ${k.title.toLowerCase()}` : `Insert ${k.title.toLowerCase()}`;
+    src.value = addonSources.get(k.language) ?? k.example;
+    refresh();
+    showMode();
+  };
+  // The kinds, in groups: the diagrams, the charts, then each add-on's.
+  const button = (id: string, name: string, pick: () => void) => {
     const b = document.createElement("button");
-    b.textContent = k.name;
-    b.dataset.kind = k.kind;
+    b.textContent = name;
+    b.dataset.kind = id;
     b.setAttribute("role", "tab");
-    b.addEventListener("click", () => selectKind(k.kind));
-    tabs.append(b);
+    b.addEventListener("click", pick);
+    return b;
+  };
+  const group = (name: string, buttons: HTMLButtonElement[]) => {
+    if (!buttons.length) return;
+    const head = document.createElement("div");
+    head.className = "kind-group";
+    head.textContent = name;
+    tabs.append(head, ...buttons);
+  };
+  group("Diagrams", KINDS.filter((k) => !CHARTS.has(k.kind)).map((k) => button(k.kind, k.name, () => selectKind(k.kind))));
+  group("Charts", KINDS.filter((k) => CHARTS.has(k.kind)).map((k) => button(k.kind, k.name, () => selectKind(k.kind))));
+  // An existing diagram is updated as one of its kind: no add-on kinds then
+  // (nor, for an add-on's block, any other kind).
+  let addonChoices: { name: string; block: BlockKind }[] = [];
+  if (!link) {
+    const byAddon = new Map<string, HTMLButtonElement[]>();
+    addonChoices = addonBlockKinds().map((x) => ({ name: x.addon.manifest.name, block: x.block }));
+    for (const { name, block } of addonChoices) {
+      const list = byAddon.get(name) ?? [];
+      list.push(button(`addon:${block.language}`, block.title, () => selectAddon(name, block)));
+      byAddon.set(name, list);
+    }
+    for (const [name, buttons] of byAddon) group(name, buttons);
   }
+  // Finding a kind in a long list: groups with nothing left go too.
+  filter.addEventListener("input", () => {
+    const q = filter.value.trim().toLowerCase();
+    let head: HTMLElement | null = null;
+    let any = false;
+    const close = () => head && (head.hidden = !any);
+    for (const c of Array.from(tabs.children) as HTMLElement[]) {
+      if (c.classList.contains("kind-group")) {
+        close();
+        head = c;
+        any = false;
+        continue;
+      }
+      const hit = !q || (c.textContent ?? "").toLowerCase().includes(q) || (head?.textContent ?? "").toLowerCase().includes(q);
+      c.hidden = !hit;
+      any ||= hit;
+    }
+    close();
+  });
 
   let close = () => {};
   const captionIn = $<HTMLInputElement>(".diagram-caption");
   const existing = link ? diagramFigure(view.state.doc, link.block) : null;
-  captionIn.value = existing ? captionWords(existing.caption) : "";
-  const commit = () => {
+captionIn.value = existing ? captionWords(existing.caption) : "";
+  const commit = async () => {
+    if (addonKind) {
+      // Drawn as text for the file first: what is wrong with it is said here.
+      const k = addonKind;
+      apply.disabled = true;
+      try {
+        const art = await drawForFile(k.language, src.value);
+        if (addon?.link) updateAddonDiagram(view, addon.link, art, src.value);
+        else insertAddonDiagram(view, k.language, art, src.value);
+        close();
+      } catch (e) {
+        note.textContent = `Can't insert it yet: ${e instanceof Error ? e.message : String(e)}`;
+      } finally {
+        apply.disabled = false;
+      }
+      return;
+    }
     let at: number;
     if (link) {
       updateDiagram(view, link, kind, src.value);
@@ -240,13 +363,15 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
     }
   });
   dialog.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) commit();
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void commit();
   });
   $(".cancel").addEventListener("click", () => close());
-  apply.addEventListener("click", commit);
+  apply.addEventListener("click", () => void commit());
 
   close = openOverlay(dialog, { window: { kind: "diagram" }, onClose: () => view.focus() });
-  selectKind(kind);
+  const chosen = addon && addonChoices.find((c) => c.block.language === addon.language);
+  if (chosen) selectAddon(chosen.name, chosen.block);
+  else selectKind(kind);
   if (mode === "text") {
     src.focus();
     // A new diagram starts from an example: select it so typing replaces it.

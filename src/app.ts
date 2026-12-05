@@ -101,7 +101,8 @@ import { windowControls } from "./window";
 import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, type Transaction } from "@milkdown/kit/prose/state";
-import { addonHost, addonMenuItems, insertAddonBlock, loadAddons, renderAddonBlock, runAddonCommand } from "./addons/app";
+import { addonHost, addonMenuItems, drawing, loadAddons, renderAddonBlock, runAddonCommand } from "./addons/app";
+import { addonDiagrams, refreshAddonDiagrams } from "./addons/diagram-plugin";
 import { ERRORS, RpcError } from "./addons/protocol";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import type { Ctx } from "@milkdown/kit/ctx";
@@ -759,6 +760,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       edits && checkClaimsItem(),
       edits && { label: "Accept all suggestions", run: () => resolveAll(editorView(), true) },
       edits && { label: "Reject all suggestions", run: () => resolveAll(editorView(), false) },
+      // The add-ons' commands (also in the / menu).
+      ...(edits ? addonMenuItems().filter((i) => i.command) : []).flatMap((i, n) => [n === 0 && ("sep" as const), { label: `${i.label} (${i.addon.manifest.name})`, run: () => void runAddonCommand(i.addon, i.command!) }]),
       owns && !outside && "sep",
       owns && !isTemplate && !outside && { label: "Save as template", run: () => void attempt("Couldn't save it as a template", async () => {
         await flush();
@@ -1059,7 +1062,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
               onRun: (ctx) => {
                 const view = ctx.get(editorViewCtx);
                 clearSlashText(view);
-                if (item.block) insertAddonBlock(view, item.block);
+                if (item.block) openDiagramEditor(view, null, "flow", { language: item.block.language });
                 else if (item.command) void runAddonCommand(item.addon, item.command);
               },
             });
@@ -1073,7 +1076,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
-  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(citePreview).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(citePreview).use(diagrams(openDiagramEditor)).use(addonDiagramsPlugin).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary, packs: settings.wordPacks ?? [] }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)
@@ -1624,9 +1627,24 @@ void getCurrentWindow().onCloseRequested(async (event) => {
 });
 
 
-// A new citation style redraws the open document's citations.
+// A new citation style redraws the open document's citations; an add-on
+// turned on or off draws its blocks, or shows their text.
 window.addEventListener("simplesaurus:settings", () => {
-  if (crepe) editorView().dispatch(editorView().state.tr.setMeta("simplesaurus:settings", true));
+  if (!crepe) return;
+  editorView().dispatch(editorView().state.tr.setMeta("simplesaurus:settings", true));
+  refreshAddonDiagrams(editorView());
+});
+
+/** Add-ons' blocks in the file's form (addons/file-form.ts), drawn by them. */
+const addonDiagramsPlugin = addonDiagrams({
+  kindOf: (language) => {
+    const a = addonHost.blockAddon(language);
+    const b = a?.manifest.blocks.find((x) => x.language === language);
+    return a && b ? { title: b.title, addon: a.manifest.name } : null;
+  },
+  draw: (language, source, apply) =>
+    void renderAddonBlock(language, source, (v) => apply(v instanceof HTMLElement ? v : drawing({ error: typeof v === "string" ? v : "Nothing to draw" }, language))),
+  edit: (view, link) => openDiagramEditor(view, null, "flow", { language: link.language, link }),
 });
 
 

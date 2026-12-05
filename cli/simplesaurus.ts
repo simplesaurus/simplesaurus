@@ -4,6 +4,7 @@
 //
 // Run `simplesaurus help` for the commands.
 
+import { artOf, drawSourceBlocks, drawnIn, makeAddonComment, redrawn } from "../src/addons/file-form";
 import { addContents, removeContents, anchorChanges, bare, contentsHeading, headingsIn, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
 import { PREFIX, readNumbered } from "../src/numbered";
 import { execFileSync } from "node:child_process";
@@ -137,8 +138,13 @@ DIAGRAMS (box-drawing art, editable in the app)
   simplesaurus addon <add-on> skill          What an add-on's blocks and commands do
   simplesaurus addon <add-on> <command> [--doc <doc>] [words…]
                                              Run an add-on's command (on a document)
-  simplesaurus addon <add-on> render <language> [--file f] [--svg] [--dark]
+  simplesaurus addon <add-on> render <language> [--file f] [--svg] [--dark] [--markdown]
                                              Draw an add-on's block from its source
+                                             (--markdown: as the file keeps it)
+  simplesaurus addon <add-on> draw --doc <doc>
+                                             Draw blocks written as source into the file
+  simplesaurus addon <add-on> source|set --doc <doc> [n]
+                                             A drawn block's source; set: a new one (stdin)
       Claude Code's skill for diagrams in chat replies (Simplesaurus →
       Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
       which; on or off when the user asks. Off removes the skill and keeps it
@@ -1277,9 +1283,54 @@ async function main() {
         if (what === "render") {
           const language = words[0] ?? addon.manifest.blocks[0]?.language;
           if (!language) fail(`${id} draws no blocks`);
-          const got = await withAddon(addon, answers, (r) => renderAddon(r, language, input(), has("dark") ? "dark" : "light"));
+          const given = input();
+          const got = await withAddon(addon, answers, (r) => renderAddon(r, language, given, has("dark") ? "dark" : "light"));
           if (got.error) fail(got.error);
+          // As the file keeps it (src/addons/file-form.ts): the drawing, and its hidden source.
+          if (has("markdown")) {
+            const source = given.trimEnd();
+            const art = artOf(got, source);
+            return void process.stdout.write("```text\n" + art + "\n```\n\n" + makeAddonComment(language, art, source) + "\n");
+          }
           return void process.stdout.write(((has("svg") ? got.svg : got.text ?? got.svg) ?? "").trimEnd() + "\n");
+        }
+        if (what === "source" || what === "set") {
+          // One of its drawn blocks, by number (1, the first, unless given).
+          if (!doc) fail(`usage: simplesaurus addon ${id} ${what} --doc <doc> [n]`);
+          const languages = addon.manifest.blocks.map((b) => b.language);
+          const was = readDoc(doc.file);
+          const all = drawnIn(was).filter((d) => d.block && languages.includes(d.language));
+          const n = Number(words[0] ?? 1);
+          const d = all[n - 1];
+          if (!d) fail(all.length ? `${doc.id} has ${all.length} ${id} block${all.length === 1 ? "" : "s"}; there is no ${words[0]}` : `${doc.id} has no ${id} blocks drawn (simplesaurus addon ${id} draw --doc ${doc.id} draws ones written as source)`);
+          if (what === "source") return void process.stdout.write(d.source.trimEnd() + "\n");
+          const source = input().trimEnd();
+          if (!source) fail("no source (give it on stdin or with --file)");
+          const got = await withAddon(addon, answers, (r) => renderAddon(r, d.language, source));
+          if (got.error) fail(got.error);
+          docId = save(doc, redrawn(was, d, artOf(got, source), source), was);
+          return console.log(`Drew block ${n} again in ${docId}.`);
+        }
+        if (what === "draw") {
+          // Blocks written as source (```gantt) drawn into the file's form.
+          if (!doc) fail(`usage: simplesaurus addon ${id} draw --doc <doc>`);
+          const languages = addon.manifest.blocks.map((b) => b.language);
+          const was = readDoc(doc.file);
+          const problems: string[] = [];
+          const { md, drawn } = await withAddon(addon, answers, (r) =>
+            drawSourceBlocks(was, languages, async (language, source) => {
+              const got = await renderAddon(r, language, source);
+              if (got.error) {
+                problems.push(got.error);
+                return null;
+              }
+              return artOf(got, source);
+            }),
+          );
+          if (drawn) docId = save(doc, md, was);
+          console.log(`Drew ${drawn} block${drawn === 1 ? "" : "s"} in ${docId}.`);
+          for (const p of problems) process.stderr.write(`Not drawn: ${p}\n`);
+          return;
         }
         if (!addon.manifest.commands.some((c) => c.id === what)) fail(`${id} has no command ${what}: ${addon.manifest.commands.map((c) => c.id).join(", ") || "it has none"}`);
         const got = await withAddon(addon, answers, (r) => runAddon(r, what, words, docId));

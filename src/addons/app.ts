@@ -8,6 +8,7 @@ import { AddonHost, type Addon } from "./host";
 import { ManifestError, PERMISSIONS, parseManifest, type BlockKind, type Manifest } from "./manifest";
 import { newer, parseCatalogue, type Listed } from "./catalogue";
 import type { RenderResult, Theme } from "./protocol";
+import { artOf } from "./file-form";
 import { confirm, el, toast } from "../ui";
 import { settings } from "../settings";
 
@@ -74,11 +75,11 @@ export function renderAddonBlock(language: string, content: string, apply: (v: n
 
 /** A code block for `kind`, with its example, where the cursor is: in
  *  place of an empty paragraph, or after the block the cursor is in. */
-export function insertAddonBlock(view: EditorView, kind: BlockKind) {
+export function insertAddonBlock(view: EditorView, kind: BlockKind, source = kind.example) {
   const { state } = view;
   const type = state.schema.nodes.code_block;
   if (!type) return;
-  const block = type.create({ language: kind.language }, kind.example ? state.schema.text(kind.example) : null);
+  const block = type.create({ language: kind.language }, source ? state.schema.text(source) : null);
   const $h = state.selection.$head;
   const empty = $h.parent.type.name === "paragraph" && $h.parent.content.size === 0;
   const tr = state.tr;
@@ -104,6 +105,19 @@ export async function runAddonCommand(addon: Addon, command: string) {
   } catch (e) {
     toast(`${title} didn't work: ${e instanceof Error ? e.message : String(e)}`);
   }
+}
+
+/** A block's drawing as text, for the file (file-form.ts): the add-on's
+ *  text form, or its source. Throws what is wrong with the source. */
+export async function drawForFile(language: string, source: string): Promise<string> {
+  const r = await addonHost.render(language, source);
+  if (r.error) throw new Error(r.error);
+  return artOf(r, source);
+}
+
+/** The kinds of block the add-ons turned on draw, for the Diagram window. */
+export function addonBlockKinds(): { addon: Addon; block: BlockKind }[] {
+  return addonHost.on().flatMap((addon) => addon.manifest.blocks.map((block) => ({ addon, block })));
 }
 
 /** What the / menu offers from the add-ons turned on. */

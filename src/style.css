@@ -2641,3 +2641,31 @@ body.has-overlay .trash-bin { display: none; }
 .addons-find { padding-top: 4px; }
 .settings-nav button.settings-nav-sub { padding-left: 30px; font-size: 13px; }
 .addon-open { margin-top: 4px; }
+
+/* The Diagram window: its kinds in a list down the side, in groups (the
+   diagrams, the charts, each add-on's), so it can hold many. */
+.diagram-dialog .dialog-body { grid-template-columns: 170px minmax(340px, 1.25fr) minmax(240px, 1fr); }
+.diagram-kind-title { margin: 0; font-size: 17px; font-weight: 500; }
+.diagram-dialog .mode-switch[hidden], .diagram-caption-field[hidden], .diagram-dialog [hidden] { display: none; }
+.diagram-kinds { display: flex; flex-direction: column; gap: 6px; min-height: 0; height: min(60vh, 520px); }
+.diagram-kinds-filter { font: inherit; font-size: 13px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 16px; background: var(--app-bg); color: var(--text); }
+.diagram-kinds .kind-tabs { flex-direction: column; flex-wrap: nowrap; overflow-y: auto; gap: 1px; }
+.diagram-kinds .kind-tabs button { text-align: left; padding: 6px 12px; font-size: 13.5px; color: var(--text); }
+.diagram-kinds .kind-tabs button[aria-selected="true"] { color: var(--accent); }
+.kind-group { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding: 10px 12px 4px; }
+.kind-group:first-child { padding-top: 2px; }
+.addon-preview { overflow: auto; display: flex; align-items: flex-start; justify-content: center; font: 13px var(--font-ui, inherit); }
+.addon-preview .addon-block { width: 100%; }
+.addon-preview img { max-width: 100%; }
+@media (max-width: 860px) {
+  .diagram-dialog .dialog-body { grid-template-columns: 1fr; }
+  .diagram-kinds { height: auto; }
+  .diagram-kinds .kind-tabs { flex-direction: row; flex-wrap: wrap; }
+}
+
+/* An add-on's block (addons/diagram-plugin.ts): the add-on's drawing in
+   place of its text drawing while the add-on is on. */
+.milkdown .addon-drawn { display: none; }
+.addon-diagram { margin: 8px 0; }
+.addon-diagram-drawing { cursor: default; }
+.addon-diagram-drawing .addon-block { margin: 0; }

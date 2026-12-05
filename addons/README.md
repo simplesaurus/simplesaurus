@@ -4,10 +4,14 @@ An add-on is a program that adds to Simplesaurus. It runs as a program of
 its own, started by Simplesaurus with Node.js, and the two talk over its
 standard input and output. Simplesaurus can do these things with it:
 
-- **Blocks:** draw a kind of code block (```` ```gantt ````) from its text.
-  The text stays in the file, so the document reads in any editor.
-- **Commands:** run a command, from the `/` menu or the command line, that
-  reads and changes the open document.
+- **Blocks:** draw a kind of block of its own, a chart say. The file keeps
+  it as Simplesaurus keeps diagrams: the add-on's text drawing in a
+  ```` ```text ```` block, so the file shows the chart in any editor or on
+  GitHub, and its source hidden at the end of the file. In Simplesaurus
+  the add-on draws it (its SVG), with Edit. Each kind is in the Diagram
+  window under the add-on's name, with a live preview, and in the `/` menu.
+- **Commands:** run a command, from the `/` menu, the document's ⋮ menu or
+  the command line, that reads and changes the open document.
 - **A skill for agents:** tell agents what the add-on's blocks are and how
   to run its commands (`simplesaurus addon <add-on> skill`).
 
@@ -146,18 +150,25 @@ addon({
   },
   commands: {
     sort: async (ctx) => {
-      const doc = await ctx.read(); // { name, text, version }
-      await ctx.edit(doc.version, [{ from: 0, to: 0, insert: "…" }]);
-      return { message: "Sorted." };
+      // Each gantt block's source: return a new one to draw it again.
+      const n = await ctx.updateBlocks("gantt", (source) => sortLines(source));
+      return { message: `Sorted ${n}.` };
     },
   },
 });
 ```
 
 - **A block** gets its source and the theme (`light` or `dark`). It answers
-  with `svg` to show on screen and `text` for where there is no picture (the
-  command line), or with `error` to say what is wrong. The SVG is shown as
-  an image, so scripts in it don't run.
+  with `svg` to show on screen and `text`, the drawing kept in the file
+  (and shown on the command line), or with `error` to say what is wrong.
+  Make `text` stand on its own: it is what people see without Simplesaurus.
+  The SVG is shown as an image, so scripts in it don't run.
+- **Your blocks in a command:** `ctx.blocks(language)` gives their sources;
+  `ctx.updateBlocks(language, (source, i) => newSource)` changes them and
+  draws each again, into the file's form (a block written as
+  ```` ```gantt ```` source is drawn as it is changed). Use these rather than
+  editing the blocks as text: the drawing and its hidden source must agree.
+  `ctx.read` and `ctx.edit` are for the rest of the document.
 - **A command** gets `ctx.args` (the words after it on the command line)
   and `ctx.document` (the document's name, or null). `ctx.edit` takes edits
   as offsets into the text as read (UTF-16, as JavaScript strings count),
@@ -173,6 +184,9 @@ addon({
 ```sh
 simplesaurus addons                                  # is it found, and working?
 echo "A: 2027-01-04 -> 2027-01-08" | simplesaurus addon gantt render gantt
+echo "A: 2027-01-04 -> 2027-01-08" | simplesaurus addon gantt render gantt --markdown
+simplesaurus addon gantt draw --doc "My plan"        # draw ```gantt blocks into the file
+simplesaurus addon gantt source --doc "My plan" 1    # the first chart's source (set: a new one)
 simplesaurus addon gantt sort --doc "My plan"
 simplesaurus addon gantt skill
 ```

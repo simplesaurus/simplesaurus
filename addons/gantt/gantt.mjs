@@ -63,9 +63,11 @@ export function text(tasks) {
   const cols = 40;
   const w = Math.max(...tasks.map((t) => t.name.length));
   const col = (ms) => Math.round(((ms - first) / Math.max(DAY, last - first)) * cols);
-  return tasks
-    .map((t) => `${t.name.padEnd(w)}  ${" ".repeat(col(t.start))}${"█".repeat(Math.max(1, col(t.end) - col(t.start)))}`.trimEnd())
-    .join("\n");
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  // The first and last dates, over the bars' ends.
+  const head = `${" ".repeat(w + 2)}${day(first).padEnd(cols - 10)}${day(last - DAY)}`;
+  const bars = tasks.map((t) => `${t.name.padEnd(w)}  ${" ".repeat(col(t.start))}${"█".repeat(Math.max(1, col(t.end) - col(t.start)))}`.trimEnd());
+  return [head, ...bars].join("\n");
 }
 
 /** Where each ```gantt block's lines are in a document's text. */
