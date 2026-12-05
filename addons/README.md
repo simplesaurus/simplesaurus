@@ -205,6 +205,35 @@ key, and `ctx.insert` gives `{ version, keys }`. A marker with no source, a
 source not cited, or a footnote definition in the Markdown is refused. Cite
 the record used (the entry's page, the article's DOI), not an API address.
 
+### Diagrams and figures
+
+`ctx.insert` draws Simplesaurus's own diagrams too, and numbers figures:
+
+```js
+const r = await ctx.insert(
+  "The run goes as [[fig:steps]] shows.\n\n[[diagram:steps]]\n\n[[diagram:scores]]",
+  {
+    diagrams: {
+      steps: { kind: "flow", source: "Ask -> Fetch -> Draw", caption: "How a step runs" },
+      scores: { kind: "bar", source: "Helix A: 0.92\nHelix B: 0.71" },
+    },
+  },
+);
+// r.figures: { steps: "fig-how-step-runs" }; r.warnings: what a drawing left out
+```
+
+- A line `[[diagram:name]]` is replaced by `diagrams.name`, drawn as the file
+  keeps it. The kinds are those of `simplesaurus diagram`: `flow`, `state`,
+  `sequence`, `tree`, `layers`, `timeline`, `events`, `bar`, `line`,
+  `progress`, `box` (`simplesaurus diagram --help` has each one's source).
+- With a `caption`, the diagram is a numbered figure ("*Figure 2.* How a step
+  runs."). `[[fig:name]]` in the text refers to it, and `[[fig:<id>]]` to a
+  figure already in the document (its id is in `document/read`'s text, in
+  its `simplesaurus:figure` line). Each becomes "Figure N", a link, kept
+  numbered as figures are added and moved.
+- Images as figures aren't offered: a figure's image must be the Internet
+  Archive's copy of a public one (`simplesaurus figure add`).
+
 ## The program
 
 Copy `sdk.mjs` into your folder. It speaks the protocol for you:
@@ -273,7 +302,7 @@ message, with its version. In version 1:
 | Simplesaurus | `shutdown` | | `{}` |
 | The add-on | `document/read` | | `name`, `text`, `version` |
 | The add-on | `document/edit` | `version`, `edits` | `version` |
-| The add-on | `document/insert` | `version`, `markdown`, `sources`, `at` | `version`, `keys` |
+| The add-on | `document/insert` | `version`, `markdown`, `sources`, `diagrams`, `at` | `version`, `keys`, `figures`, `warnings` |
 | The add-on | `notify` | `message` | `{}` |
 | The add-on | `panel/post` (a notification) | `data` | |
 

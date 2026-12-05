@@ -19,9 +19,12 @@
 //   The add-on asks Simplesaurus (each checked against its permissions)
 //     document/read                                  -> { name, text, version }  (document:read)
 //     document/edit { version, edits: [{ from, to, insert }] } -> { version }   (document:edit)
-//     document/insert { version, markdown, sources, at? } -> { version, keys }  (document:edit)
-//                   markdown citing [^ref] for each sources.ref, put in as a
-//                   block with proper citations (format/insert.ts)
+//     document/insert { version, markdown, sources?, diagrams?, at? }
+//                   -> { version, keys, figures, warnings }               (document:edit)
+//                   markdown citing [^ref] for each sources.ref, placing
+//                   [[diagram:name]] for each diagrams.name, referring to
+//                   figures as [[fig:name]]: put in as a block with proper
+//                   citations, diagrams and figures (format/insert.ts)
 //     notify        { message }                      -> {}                       (notify)
 //
 //   The add-on tells Simplesaurus
@@ -32,7 +35,7 @@
 // document's is refused (STALE): read again and redo it.
 
 import type { Permission } from "./manifest";
-import { InsertError, insertWithCitations } from "../format/insert";
+import { InsertError, insertMarkdown } from "../format/insert";
 
 export const ERRORS = {
   PARSE: -32700,
@@ -329,15 +332,19 @@ export function documentHandlers(doc: { name: () => string | null; read: () => s
       if (next !== text) doc.write(next);
       return { version: versionOf(next) };
     },
-    "document/insert": (params): { version: string; keys: Record<string, string> } => {
+    "document/insert": (params): { version: string; keys: Record<string, string>; figures: Record<string, string>; warnings: string[] } => {
       open();
-      const p = (params ?? {}) as { version?: unknown; markdown?: unknown; sources?: unknown; at?: unknown };
+      const p = (params ?? {}) as { version?: unknown; markdown?: unknown; sources?: unknown; diagrams?: unknown; at?: unknown };
       const text = doc.read();
       if (p.version !== versionOf(text)) throw new RpcError(ERRORS.STALE, "the document changed since it was read: read it again");
       try {
-        const r = insertWithCitations(text, p.markdown as string, (p.sources ?? {}) as Record<string, unknown>, p.at === undefined || p.at === null ? null : (p.at as number));
+        const r = insertMarkdown(text, p.markdown as string, {
+          sources: (p.sources ?? {}) as Record<string, unknown>,
+          diagrams: (p.diagrams ?? {}) as Record<string, unknown>,
+          at: p.at === undefined || p.at === null ? null : (p.at as number),
+        });
         doc.write(r.text);
-        return { version: versionOf(r.text), keys: r.keys };
+        return { version: versionOf(r.text), keys: r.keys, figures: r.figures, warnings: r.warnings };
       } catch (e) {
         if (e instanceof InsertError) throw new RpcError(ERRORS.BAD_PARAMS, e.message);
         throw e;

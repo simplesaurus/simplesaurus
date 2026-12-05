@@ -54,3 +54,39 @@ describe("inserting Markdown with citations", () => {
     expect(r.text).toContain("*Two # lines*");
   });
 });
+
+describe("inserting diagrams and figures", () => {
+  it("draws each diagram as the file keeps it, numbers a captioned one, and makes references to it links", async () => {
+    const { insertMarkdown } = await import("../src/format/insert");
+    const { diagramCaption } = await import("../src/figures");
+    const doc = `# Design\n\nIntro.\n\n\`\`\`tree\nroot\n└── kid\n\`\`\`\n\n${diagramCaption("fig-the-parts", "The parts")}\n`;
+    const tied = normalise(doc);
+    const r = insertMarkdown(
+      tied,
+      "The run goes as [[fig:steps]] shows, after the parts in [[fig:fig-the-parts]][^up].\n\n[[diagram:steps]]\n\n[[diagram:bars]]",
+      {
+        sources: { up: { url: "https://www.uniprot.org/uniprotkb/P68871/entry" } },
+        diagrams: { steps: { kind: "flow", source: "Ask -> Fetch -> Draw", caption: "The steps" }, bars: { kind: "bar", source: "A: 3\nB: 5" } },
+      },
+    );
+    expect(r.figures).toEqual({ steps: "fig-the-steps" });
+    expect(r.text).toContain("The run goes as [Figure 2](#fig-the-steps) shows, after the parts in [Figure 1](#fig-the-parts)[^uniprot-entry].");
+    expect(r.text).toMatch(/```flow\n[\s\S]*── source ──\nAsk -> Fetch -> Draw\n```\n\n\*Figure 2\.\* The steps\./);
+    expect(r.text).toMatch(/```bar\n/);
+    expect(r.text).not.toContain("[[");
+    // Saved, nothing more changes but the hidden details moving to the end.
+    expect(normalise(r.text)).toBe(normalise(normalise(r.text)));
+    expect(normalise(r.text)).toContain("[Figure 2](#fig-the-steps)");
+  });
+
+  it("refuses diagrams and references it can't make", async () => {
+    const { insertMarkdown } = await import("../src/format/insert");
+    const go = (md: string, diagrams: Record<string, unknown>) => () => insertMarkdown("# T\n\nText.\n", md, { diagrams });
+    expect(go("[[diagram:a]]", {})).toThrow(/has no diagram/);
+    expect(go("Text.", { a: { kind: "flow", source: "A -> B" } })).toThrow(/isn't placed/);
+    expect(go("[[diagram:a]]", { a: { kind: "pie", source: "x" } })).toThrow(/kind must be one of/);
+    expect(go("[[diagram:a]]", { a: { kind: "flow", source: " " } })).toThrow(/needs its source/);
+    expect(go("See [[fig:a]].\n\n[[diagram:a]]", { a: { kind: "flow", source: "A -> B" } })).toThrow(/has no caption/);
+    expect(go("See [[fig:nope]].", {})).toThrow(/is no figure/);
+  });
+});

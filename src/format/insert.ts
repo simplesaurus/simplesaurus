@@ -6,10 +6,19 @@
 // a free key, or the key of an entry that already cites the same address;
 // the markers are renamed to match.
 //
+// It can draw Simplesaurus's own diagrams too: a line "[[diagram:name]]"
+// is replaced by the diagram `diagrams.name` ({ kind, source, caption? }),
+// as the file keeps it (chart-file.ts); with a caption it is a numbered
+// figure. "[[fig:name]]" refers to such a figure, or "[[fig:<id>]]" to
+// one already in the document: each becomes "Figure N", kept numbered.
+//
 // No editor and no Node here: the window and the command both use it.
 
 import { citesAddress, entryMarkdown, freeKeyAmong, keyForUrl, type Citation } from "../citestyle";
 import { metaBlocks } from "./meta";
+import { diagramMarkdown } from "../diagrams/chart-file";
+import { KINDS, diagramWarnings, type DiagramKind } from "../diagrams/render";
+import { diagramCaption, figureId, figureIds, renumberFigures } from "../figures";
 
 const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|\n(?=\[\^)|$))+)$/;
 
@@ -63,6 +72,71 @@ function entriesIn(body: string): Map<string, string> {
 }
 
 const linksIn = (entry: string) => [...entry.matchAll(/<([^>]+)>|\]\(([^)\s]+)\)|(https?:\/\/\S+|10\.\d{4,}\/\S+)/g)].map((m) => (m[1] ?? m[2] ?? m[3]!).replace(/[).,;]+$/, ""));
+
+/** What goes in besides the Markdown. */
+export interface InsertParts {
+  sources?: Record<string, unknown>;
+  diagrams?: Record<string, unknown>;
+  at?: number | null;
+}
+
+export interface Inserted {
+  text: string;
+  /** Each source's key in the reference list, by the add-on's name for it. */
+  keys: Record<string, string>;
+  /** Each captioned diagram's figure id, by its name. */
+  figures: Record<string, string>;
+  /** What a diagram's drawing left out (diagramWarnings). */
+  warnings: string[];
+}
+
+const DIAGRAM_LINE = /^[ \t]*\[\[diagram:\s*([A-Za-z0-9_-]+)\s*\]\][ \t]*$/gm;
+const FIG_REF = /\[\[fig:\s*([A-Za-z0-9_-]+)\s*\]\]/g;
+
+/** `text` with `markdown` put in (see the top), as a block of its own at
+ *  `at` (null: the end of the text, above the reference list). */
+export function insertMarkdown(text: string, markdown: string, parts: InsertParts = {}): Inserted {
+  if (typeof markdown !== "string" || !markdown.trim()) throw new InsertError("insert needs some markdown");
+  const given = typeof parts.diagrams === "object" && parts.diagrams !== null && !Array.isArray(parts.diagrams) ? (parts.diagrams as Record<string, unknown>) : {};
+  const placed = [...markdown.matchAll(DIAGRAM_LINE)].map((m) => m[1]!);
+  for (const name of placed) if (!Object.hasOwn(given, name)) throw new InsertError(`[[diagram:${name}]] has no diagram: give it in diagrams.${name}`);
+  for (const name of Object.keys(given)) if (!placed.includes(name)) throw new InsertError(`diagram ${name} isn't placed: put [[diagram:${name}]] on a line of its own`);
+  if (new Set(placed).size !== placed.length) throw new InsertError("a diagram is placed twice");
+  const taken = figureIds(text);
+  const figures: Record<string, string> = {};
+  const blocks = new Map<string, string>();
+  const warnings: string[] = [];
+  for (const name of placed) {
+    const raw = given[name];
+    const o = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+    const kind = o.kind;
+    if (typeof kind !== "string" || !KINDS.some((k) => k.kind === kind)) throw new InsertError(`diagram ${name}: kind must be one of ${KINDS.map((k) => k.kind).join(", ")}`);
+    if (typeof o.source !== "string" || !o.source.trim()) throw new InsertError(`diagram ${name} needs its source`);
+    const d = diagramMarkdown(kind as DiagramKind, o.source);
+    if (!d) throw new InsertError(`diagram ${name}: its source draws nothing`);
+    warnings.push(...diagramWarnings(kind as DiagramKind, o.source).map((w) => `diagram ${name}: ${w}`));
+    let block = d.markdown;
+    if (o.caption !== undefined) {
+      if (typeof o.caption !== "string" || !o.caption.trim() || /\n/.test(o.caption.trim())) throw new InsertError(`diagram ${name}: caption must be one line of text`);
+      const id = figureId(o.caption, [...taken, ...Object.values(figures)]);
+      figures[name] = id;
+      // The caption after the diagram's block, before a line chart's table.
+      const fence = /^```[\s\S]*?\n```/.exec(block)![0];
+      block = block.replace(fence, `${fence}\n\n${diagramCaption(id, o.caption)}`);
+    }
+    blocks.set(name, block);
+  }
+  // References: to a figure named here, or one already in the document.
+  for (const m of markdown.matchAll(FIG_REF)) {
+    const ref = m[1]!;
+    if (!Object.hasOwn(figures, ref) && !taken.includes(ref))
+      throw new InsertError(Object.hasOwn(given, ref) ? `[[fig:${ref}]]: diagram ${ref} has no caption, so it isn't a figure` : `[[fig:${ref}]] is no figure: name a captioned diagram given here, or a figure id in the document (${taken.join(", ") || "it has none"})`);
+  }
+  const body = markdown.replace(FIG_REF, (_, ref: string) => `[[fig:${figures[ref] ?? ref}]]`).replace(DIAGRAM_LINE, (_, name: string) => blocks.get(name)!);
+  const r = insertWithCitations(text, body, parts.sources ?? {}, parts.at ?? null);
+  // Numbered, and the references made links, as a save does.
+  return { text: renumberFigures(r.text), keys: r.keys, figures, warnings };
+}
 
 /** `text` with `markdown` put in at `at` (null: the end of the text, above
  *  the reference list), as a block of its own; its sources added to the

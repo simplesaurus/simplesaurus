@@ -12,7 +12,7 @@ import { numberedProblems, pandocNumbered, renumberNumbered, tieNumbered } from 
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { applyArchiveBlock, archiveLinks, archivedLinks } from "../src/format/archive";
-import { chartBlock, chartTable, chartsIn, diagramFence, hasTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
+import { chartsIn, diagramFence, diagramMarkdown, hasTable, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { forTarget, type Compat } from "../src/format/targets";
 import { guideProblems } from "./guide-check";
 import { cleanMarkdown, keepHere, keptHere, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
@@ -342,14 +342,11 @@ function likeness(a: string, b: string): number {
 }
 
 export function diagramBlock(kind: DiagramKind, source: string): { art: string; markdown: string } {
-  const art = render(kind, source);
-  if (!art) throw new Error("That source draws nothing: see `simplesaurus diagram --help` for the syntax");
-  // A chart is plain Markdown: a bar chart its drawing, a line chart or a
-  // heatmap its drawing and a table of its data (chart-file.ts).
-  // So is a diagram whose drawing reads back exactly (read-art.ts).
-  if (plainOk(kind, art)) return { art, markdown: chartBlock(kind, source) + (hasTable(kind) ? `\n\n${chartTable(kind, source)}` : "") };
-  // Any other: its drawing, and its source in view under it (source-line.ts).
-  return { art, markdown: diagramFence(kind, source) };
+  // As the file keeps it (chart-file.ts): the drawing, a line chart's
+  // table, or the source in view under the drawing.
+  const d = diagramMarkdown(kind, source);
+  if (!d) throw new Error("That source draws nothing: see `simplesaurus diagram --help` for the syntax");
+  return d;
 }
 
 /** Insert a block after the paragraph that contains `anchor`. */

@@ -84,7 +84,7 @@ addon({
 - `ctx.read()` gives `{ name, text, version }`.
 - `ctx.edit(version, [{ from, to, insert }])`: offsets in UTF-16 code units. An edit against an old version is refused; read again and redo it.
 - `ctx.replace(read, text)`: the whole text, as one edit.
-- `ctx.insert(markdown, { sources, at })`: Markdown put in with proper citations (see Citations).
+- `ctx.insert(markdown, { sources, diagrams, at })`: Markdown put in with proper citations, diagrams and figures (see Citations, and Diagrams and figures).
 - `ctx.blocks(language)` and `ctx.updateBlocks(language, (source, i) => newSource)`: the document's blocks of yours. Use these, not text edits, so the drawing and its source agree.
 - `ctx.notify(message)`, `ctx.storage` (its own folder), and `ctx.post(data)` (to its panel page).
 
@@ -119,6 +119,37 @@ the key of an entry that already cites the same address, or to a new free
 key, and `ctx.insert` gives `{ version, keys }`. A marker with no source, a
 source not cited, or a footnote definition in the Markdown is refused. Cite
 the record used (the entry's page, the article's DOI), not an API address.
+
+## Diagrams and figures
+
+`ctx.insert` draws Simplesaurus's own diagrams too, and numbers figures:
+
+```js
+const r = await ctx.insert(
+  "The run goes as [[fig:steps]] shows.\n\n[[diagram:steps]]\n\n[[diagram:scores]]",
+  {
+    diagrams: {
+      steps: { kind: "flow", source: "Ask -> Fetch -> Draw", caption: "How a step runs" },
+      scores: { kind: "bar", source: "Helix A: 0.92\nHelix B: 0.71" },
+    },
+  },
+);
+// r.figures: { steps: "fig-how-step-runs" }; r.warnings: what a drawing left out
+```
+
+- A line `[[diagram:name]]` is replaced by `diagrams.name`, drawn as the file
+  keeps it. The kinds are those of `simplesaurus diagram`: `flow`, `state`,
+  `sequence`, `tree`, `layers`, `timeline`, `events`, `bar`, `line`,
+  `progress`, `box` (`simplesaurus diagram --help` has each one's source).
+- With a `caption`, the diagram is a numbered figure ("*Figure 2.* How a step
+  runs."). `[[fig:name]]` in the text refers to it, and `[[fig:<id>]]` to a
+  figure already in the document (its id is in `document/read`'s text, in
+  its `simplesaurus:figure` line). Each becomes "Figure N", a link, kept
+  numbered as figures are added and moved.
+- Images as figures aren't offered: a figure's image must be the Internet
+  Archive's copy of a public one (`simplesaurus figure add`).
+
+Use these rather than drawing box art yourself or writing "Figure 2" by hand: the drawings line up, and the numbers stay right.
 
 ## Blocks in the file
 

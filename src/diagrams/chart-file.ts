@@ -276,6 +276,17 @@ export function drawingsOnly(md: string): string {
 /** A chart's drawing as a block. */
 export const chartBlock = (kind: DiagramKind, source: string) => "```" + kind + "\n" + render(kind, source) + "\n```";
 
+/** A new diagram as the file keeps it: a chart as its drawing (a line
+ *  chart with a table of its data after it), a diagram whose drawing reads
+ *  back as its drawing, any other with its source under its drawing. Null
+ *  if the source draws nothing. */
+export function diagramMarkdown(kind: DiagramKind, source: string): { art: string; markdown: string } | null {
+  const art = render(kind, source);
+  if (!art) return null;
+  if (plainOk(kind, art)) return { art, markdown: chartBlock(kind, source) + (hasTable(kind) ? `\n\n${chartTable(kind, source)}` : "") };
+  return { art, markdown: diagramFence(kind, source) };
+}
+
 /** A diagram as a block: its drawing alone when that reads back (a chart,
  *  a tree…), otherwise its drawing and its source under it. `art`: its
  *  drawing, if not today's from its source (kept as it was). */
