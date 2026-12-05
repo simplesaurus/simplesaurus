@@ -142,7 +142,7 @@ export function addonsBox(update: (patch: { addons: string[] }) => Promise<void>
           const yes = await confirm({
             title: `Turn on ${m.name}?`,
             body: [
-              el("p", "", `${m.name} is a program that will run on this computer, as you, with your files and the network. Turn on only add-ons you trust.`),
+              el("p", "", `${m.name} is a program that runs on this computer in a sandbox: it can reach the internet and keep files in a folder of its own, and can't read or change anything else on your computer. It can send what you let it read to the internet, so turn on add-ons from people you trust.`),
               ...(m.permissions.length ? [el("p", "", `In Simplesaurus it may: ${m.permissions.map((p) => PERMISSIONS[p].toLowerCase()).join(", ")}.`)] : []),
             ],
             ok: "Turn on",

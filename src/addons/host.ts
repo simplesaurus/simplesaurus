@@ -99,8 +99,9 @@ class Process {
     );
     this.connection = c;
     try {
-      await invoke("addon_start", { id });
-      await c.request("initialize", { api: API_VERSION, app: { name: "Simplesaurus", version: await getVersion().catch(() => "0.0.0") }, theme: this.host.hooks.theme() });
+      // Started in its sandbox (addons.rs); `storage` is its data folder.
+      const storage = await invoke<string>("addon_start", { id });
+      await c.request("initialize", { api: API_VERSION, app: { name: "Simplesaurus", version: await getVersion().catch(() => "0.0.0") }, theme: this.host.hooks.theme(), storage });
       return c;
     } catch (e) {
       // Not started, or started and not answering: stopped, and the next

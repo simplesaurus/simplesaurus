@@ -10,7 +10,7 @@
 // Version 1 (API_VERSION in manifest.ts):
 //
 //   Simplesaurus asks the add-on
-//     initialize   { api, app: { name, version }, theme }      -> {}
+//     initialize   { api, app, theme, storage }                -> {}
 //     block/render { language, source, theme }                 -> { svg?, text?, error? }
 //     command/run  { command, args, document: string | null }  -> { message? }
 //     shutdown     {}                                           -> {}
@@ -190,6 +190,9 @@ export interface InitializeParams {
   api: number;
   app: { name: string; version: string };
   theme: Theme;
+  /** The add-on's own folder for files it keeps, the only one it may write
+   *  to (it runs sandboxed: cli/sandbox.ts). */
+  storage: string;
 }
 
 export interface RenderParams {

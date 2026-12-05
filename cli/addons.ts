@@ -8,10 +8,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseManifest, ManifestError, type Manifest } from "../src/addons/manifest";
 import { API_VERSION } from "../src/addons/manifest";
+import { prepareSandbox, sandboxArgs, sandboxEnv } from "./sandbox";
 import { Connection, allowed, documentHandlers, lineSplitter, type RenderResult, type RunResult, type Theme } from "../src/addons/protocol";
 
 export interface Found {
   dir: string;
+  /** Its own folder for files it keeps (sandbox.ts `dataDir`). */
+  data: string;
   manifest: Manifest;
 }
 
@@ -36,7 +39,7 @@ export function findAddons(root: string): { addons: Found[]; broken: Broken[] } 
     try {
       const manifest = parseManifest(fs.readFileSync(path.join(dir, "addon.json"), "utf8"), e.name);
       if (!fs.existsSync(path.join(dir, manifest.main))) throw new ManifestError(`its program ${manifest.main} isn't there`);
-      addons.push({ dir, manifest });
+      addons.push({ dir, data: path.join(path.dirname(root), "addon-data", manifest.id), manifest });
     } catch (err) {
       broken.push({ dir, error: err instanceof ManifestError ? err.message : "it has no addon.json" });
     }
@@ -63,9 +66,12 @@ export interface Running {
 /** How long an add-on has to start and say hello. */
 const START_MS = 10_000;
 
-/** Start `addon` with `node` (this command's own Node.js by default). */
+/** Start `addon` with `node` (this command's own Node.js by default), in
+ *  its sandbox (sandbox.ts). */
 export async function startAddon(addon: Found, answers: Answers, node = process.execPath, appVersion = "0.0.0", theme: Theme = "light"): Promise<Running> {
-  const child = spawn(node, [path.join(addon.dir, addon.manifest.main)], { cwd: addon.dir, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const real = prepareSandbox(addon.dir, addon.data);
+  const program = path.join(real.dir, addon.manifest.main);
+  const child = spawn(node, sandboxArgs(real.dir, real.data, program), { cwd: real.dir, env: sandboxEnv(real.data), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   let log = "";
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (d: string) => (log = (log + d).slice(-20_000)));
@@ -84,7 +90,7 @@ export async function startAddon(addon: Found, answers: Answers, node = process.
     });
   });
   child.stdin.on("error", () => {}); // it stopped while being written to: the exit says so
-  await connection.request("initialize", { api: API_VERSION, app: { name: "simplesaurus", version: appVersion }, theme }, START_MS);
+  await connection.request("initialize", { api: API_VERSION, app: { name: "simplesaurus", version: appVersion }, theme, storage: real.data }, START_MS);
   return {
     connection,
     log: () => log,

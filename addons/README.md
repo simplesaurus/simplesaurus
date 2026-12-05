@@ -26,9 +26,31 @@ computer, for example:
 Add-ons are never in the library: the library syncs, and a folder a
 colleague pushed must not be able to start a program on your computer.
 
-An add-on runs only once it is turned on in **Settings → Add-ons**. Turning
-it on says what it may do in Simplesaurus, and that it runs as a program
-with your access to files and the network. Turn on only add-ons you trust.
+An add-on runs only once it is turned on in **Settings → Add-ons**, which
+says what it may do in Simplesaurus.
+
+## The sandbox
+
+Every add-on runs in Node.js's permission model. It can:
+
+- read its own folder (its program and files);
+- read and write its data folder (`ctx.storage`, also given to `init`),
+  beside the add-ons, kept when the add-on is updated;
+- reach the network.
+
+It can't read or write anywhere else, start other programs, start threads,
+or load native code: those fail with `ERR_ACCESS_DENIED`. Its environment
+has none of yours (no tokens or keys from your shell), and its home and
+temporary folders are in its data folder. An add-on whose folders hold a
+link (which could reach outside them) isn't started.
+
+So keep what an add-on needs in its own folder, bundled (one `.mjs` made
+with esbuild, say), and download or keep anything else in its data folder.
+
+Two limits to know: the network includes this computer's own services
+(`localhost`) and your local network; and Node.js's permission model is a
+strong safety measure rather than a guarantee against an add-on written to
+attack it. A second sandbox, the operating system's own, is planned.
 
 ## addon.json
 

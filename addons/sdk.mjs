@@ -19,7 +19,13 @@
 //   await ctx.edit(version, [{ from, to, insert }])   (needs document:edit)
 //   await ctx.replace(read, newText)   the whole text, as one edit
 //   await ctx.notify("Done")          (needs notify)
+//   ctx.storage         the add-on's own folder, to keep files in
 // and returns nothing, or { message } to show.
+//
+// An add-on runs sandboxed: it can reach the internet, read its own folder,
+// and read and write `storage` (also given to `init`), and nothing else on
+// the computer. Reading or writing anywhere else, or starting a program,
+// fails with ERR_ACCESS_DENIED.
 
 import { createInterface } from "node:readline";
 
@@ -31,6 +37,7 @@ export function addon({ blocks = {}, commands = {}, init } = {}) {
   console.info = console.log;
 
   let next = 1;
+  let storage = null;
   const pending = new Map();
   const write = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
   const ask = (method, params) =>
@@ -47,10 +54,12 @@ export function addon({ blocks = {}, commands = {}, init } = {}) {
     edit: (version, edits) => ask("document/edit", { version, edits }),
     replace: (read, text) => ask("document/edit", { version: read.version, edits: [{ from: 0, to: read.text.length, insert: text }] }),
     notify: (message) => ask("notify", { message }),
+    storage,
   });
 
   const methods = {
     initialize: async (p) => {
+      storage = typeof p.storage === "string" ? p.storage : null;
       if (init) await init(p);
       return {};
     },

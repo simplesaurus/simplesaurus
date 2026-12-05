@@ -7,9 +7,13 @@
 //!
 //! Add-ons live in the add-ons folder beside the settings, never in the
 //! library: the library syncs, and a folder a colleague pushes must not be
-//! able to start a program here. An add-on runs as the person running
-//! Simplesaurus, so turning one on is installing a program, and Settings
-//! says so.
+//! able to start a program here.
+//!
+//! Each runs sandboxed, as the command runs them (cli/sandbox.ts says how
+//! and why): Node.js's permission model lets it read its own folder, read
+//! and write its data folder (<config>/simplesaurus/addon-data/<id>), and
+//! reach the network, and nothing else; its environment has none of the
+//! person's; and one whose folders hold a link isn't started.
 
 use crate::quiet::background;
 use serde::Serialize;
@@ -81,6 +85,75 @@ pub fn program_in(dir: &Path, main: &str) -> Result<PathBuf, String> {
     Ok(program)
 }
 
+/// Its data folder, beside the add-ons.
+pub fn data_dir(root: &Path, id: &str) -> PathBuf {
+    root.parent().unwrap_or(root).join("addon-data").join(id)
+}
+
+/// The first link in `dir`, searched through.
+pub fn link_in(dir: &Path) -> Option<PathBuf> {
+    for e in fs::read_dir(dir).ok()?.flatten() {
+        let t = e.file_type().ok()?;
+        if t.is_symlink() {
+            return Some(e.path());
+        }
+        if t.is_dir() {
+            if let Some(l) = link_in(&e.path()) {
+                return Some(l);
+            }
+        }
+    }
+    None
+}
+
+/// Node.js's arguments for the sandbox: as `sandboxArgs` in cli/sandbox.ts.
+pub fn sandbox_args(dir: &Path, data: &Path, program: &Path) -> Vec<String> {
+    vec![
+        "--permission".into(),
+        format!("--allow-fs-read={}", dir.display()),
+        format!("--allow-fs-read={}", data.display()),
+        format!("--allow-fs-write={}", data.display()),
+        program.display().to_string(),
+    ]
+}
+
+/// The add-on's environment: as `sandboxEnv` in cli/sandbox.ts.
+pub fn sandbox_env(data: &Path) -> Vec<(String, String)> {
+    let tmp = data.join("tmp").display().to_string();
+    let home = data.display().to_string();
+    let mut env = vec![("HOME".into(), home.clone()), ("USERPROFILE".into(), home), ("TMPDIR".into(), tmp.clone()), ("TMP".into(), tmp.clone()), ("TEMP".into(), tmp), ("NODE_OPTIONS".into(), String::new())];
+    for k in ["SystemRoot", "SYSTEMROOT", "windir", "WINDIR", "LANG", "LC_ALL", "TZ"] {
+        if let Ok(v) = std::env::var(k) {
+            env.push((k.to_owned(), v));
+        }
+    }
+    env
+}
+
+/// A real path as Node.js's --allow-fs-read takes it: on Windows without
+/// the `\\?\` that canonicalize puts before a drive's paths.
+fn real(p: &Path) -> Result<PathBuf, String> {
+    let r = p.canonicalize().map_err(|e| e.to_string())?;
+    let s = r.display().to_string();
+    Ok(match s.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
+        _ => r,
+    })
+}
+
+/// The add-on's folders made ready: its data folder made, both as their
+/// real paths, and refused if either holds a link.
+fn prepare(dir: &Path, data: &Path) -> Result<(PathBuf, PathBuf), String> {
+    fs::create_dir_all(data.join("tmp")).map_err(|e| format!("couldn't make its data folder: {e}"))?;
+    let (dir, data) = (real(dir)?, real(data)?);
+    for d in [&dir, &data] {
+        if let Some(l) = link_in(d) {
+            return Err(format!("it has a link in its folders ({}), which could reach outside them, so it isn't started", l.display()));
+        }
+    }
+    Ok((dir, data))
+}
+
 /// The Node.js add-ons run with: the app's own, or the computer's.
 fn node() -> Result<String, String> {
     crate::claude::bundled_node()
@@ -133,30 +206,34 @@ const LOG_KEEP: usize = 20_000;
 /// read it, and the request it answered runs out of time).
 const LINE_MAX: usize = 16 * 1024 * 1024;
 
-/// Start the add-on `id` (already running: nothing to do).
+/// Start the add-on `id` (already running: nothing to do). Gives its data
+/// folder, which the window tells it of.
 #[tauri::command(async)]
-pub fn addon_start(app: AppHandle, running: State<'_, Running>, id: String) -> Result<(), String> {
+pub fn addon_start(app: AppHandle, running: State<'_, Running>, id: String) -> Result<String, String> {
     let root = folder().ok_or("no settings folder")?;
     start(app, running.inner(), &root, &id, &node()?)
 }
 
-fn start(app: AppHandle, running: &Running, root: &Path, id: &str, node: &str) -> Result<(), String> {
+fn start(app: AppHandle, running: &Running, root: &Path, id: &str, node: &str) -> Result<String, String> {
     if !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') || id.is_empty() {
         return Err(format!("no add-on {id}"));
     }
     let mut all = running.0.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = all.get_mut(id) {
         if matches!(p.child.try_wait(), Ok(None)) {
-            return Ok(());
+            return Ok(real(&data_dir(root, id)).unwrap_or_else(|_| data_dir(root, id)).display().to_string());
         }
         all.remove(id);
     }
     let dir = root.join(id);
     let manifest: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join("addon.json")).map_err(|_| format!("no add-on {id}"))?).map_err(|_| "its addon.json isn't JSON".to_string())?;
     let program = program_in(&dir, manifest.get("main").and_then(|m| m.as_str()).unwrap_or(""))?;
-    // Below the app's priority (quiet.rs), so typing comes first.
+    let (dir, data) = prepare(&dir, &data_dir(root, id))?;
+    // Below the app's priority (quiet.rs), so typing comes first; in its
+    // sandbox, with an environment of its own.
     let mut cmd = background(Command::new(node));
-    cmd.arg(&program).current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(sandbox_args(&dir, &data, &program)).env_clear().envs(sandbox_env(&data));
+    cmd.current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("couldn't start it: {e}"))?;
     let stdin = child.stdin.take().ok_or("no input")?;
     let stdout = child.stdout.take().ok_or("no output")?;
@@ -221,7 +298,7 @@ fn start(app: AppHandle, running: &Running, root: &Path, id: &str, node: &str) -
         });
     }
     all.insert(id.to_owned(), Process { child, stdin, run });
-    Ok(())
+    Ok(data.display().to_string())
 }
 
 /// Send the running add-on `id` one line.
@@ -274,6 +351,29 @@ mod tests {
         let got = list_in(&root);
         assert_eq!(got.iter().map(|e| (e.folder.as_str(), e.manifest.as_deref())).collect::<Vec<_>>(), vec![("bare", None), ("gantt", Some("{}"))]);
         assert!(list_in(&root.join("none")).is_empty());
+    }
+
+    #[test]
+    fn the_sandbox_gives_only_the_addons_folders_and_none_of_the_persons_environment() {
+        let args = sandbox_args(Path::new("/a/probe"), Path::new("/a/data/probe"), Path::new("/a/probe/main.mjs"));
+        assert_eq!(args, ["--permission", "--allow-fs-read=/a/probe", "--allow-fs-read=/a/data/probe", "--allow-fs-write=/a/data/probe", "/a/probe/main.mjs"]);
+        let env = sandbox_env(Path::new("/d"));
+        assert!(env.iter().any(|(k, v)| k == "HOME" && v == "/d"));
+        assert!(env.iter().all(|(k, _)| ["HOME", "USERPROFILE", "TMPDIR", "TMP", "TEMP", "NODE_OPTIONS", "SystemRoot", "SYSTEMROOT", "windir", "WINDIR", "LANG", "LC_ALL", "TZ"].contains(&k.as_str())), "{env:?}");
+        assert_eq!(data_dir(Path::new("/c/simplesaurus/addons"), "gantt"), Path::new("/c/simplesaurus/addon-data/gantt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_addon_with_a_link_in_its_folders_isnt_prepared() {
+        let root = tmp();
+        let (dir, data) = (root.join("a"), root.join("data"));
+        fs::create_dir_all(dir.join("lib")).unwrap();
+        fs::write(root.join("secret"), "").unwrap();
+        assert!(prepare(&dir, &data).is_ok());
+        assert!(data.join("tmp").is_dir());
+        std::os::unix::fs::symlink(root.join("secret"), dir.join("lib/notes")).unwrap();
+        assert!(prepare(&dir, &data).unwrap_err().contains("has a link in its folders"));
     }
 
     #[test]
