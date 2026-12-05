@@ -184,6 +184,15 @@ impl Running {
             let _ = p.child.wait();
         }
     }
+
+    /// Stop the add-on `id` at once (it is being replaced or removed).
+    pub fn stop(&self, id: &str) {
+        let taken = self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        if let Some(mut p) = taken {
+            let _ = p.child.kill();
+            let _ = p.child.wait();
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]

@@ -29,6 +29,47 @@ colleague pushed must not be able to start a program on your computer.
 An add-on runs only once it is turned on in **Settings → Add-ons**, which
 says what it may do in Simplesaurus.
 
+## Installing
+
+In **Settings → Add-ons**:
+
+- **Find add-ons** lists the add-ons on the add-on list, and updates to the
+  ones you have. Install downloads it, checks it is the exact file the list
+  gives (by its SHA-256), says what it adds and may do, and turns it on.
+- **Install from a file…** installs a package you have (a `.zip`).
+- **Remove** removes an add-on and the files it kept. Its blocks stay in
+  your documents as text.
+
+A package is a `.zip` of the add-on's folder: `addon.json` at its top, or
+inside one folder at its top. It may hold no links, no file outside its
+folder, at most 5,000 files and 100 MB unpacked; one that does is refused
+before anything is written. An update replaces the whole folder and keeps
+the add-on's data folder.
+
+## Publishing an add-on
+
+1. Keep it in a GitHub repository of your own, and bundle it so it needs
+   nothing installed (`esbuild main.mjs --bundle --platform=node
+   --format=esm --outfile=dist/main.mjs`, with `"main": "dist/main.mjs"`).
+2. Zip the folder Simplesaurus needs (addon.json, the bundle, skill.md)
+   and attach the zip to a GitHub release.
+3. Add it to the add-on list, `index.json` in
+   [simplesaurus/addons](https://github.com/simplesaurus/addons), by a
+   pull request:
+
+   ```json
+   { "id": "gantt", "name": "Gantt charts", "version": "1.0.0",
+     "description": "Plans as bars along time.", "author": "Your name",
+     "source": "https://github.com/you/simplesaurus-gantt",
+     "package": "https://github.com/you/simplesaurus-gantt/releases/download/v1.0.0/gantt-1.0.0.zip",
+     "sha256": "<sha256sum of the zip>" }
+   ```
+
+   The pull request is looked at before it is merged: the source, and that
+   the zip is built from it. An update is a new release and a pull request
+   changing `version`, `package` and `sha256`; a release's file changed
+   later is refused, as its SHA-256 no longer matches.
+
 ## The sandbox
 
 Every add-on runs in Node.js's permission model. It can:
@@ -147,7 +188,6 @@ times in a minute stays stopped until Simplesaurus is opened again.
 
 ## Coming next
 
-What add-ons can't do yet, in the order it is planned: install from
-Settings, panels beside the document, export targets, underlines and
-hover cards, numbered things of their own, citation sources, storage and
-secrets, and events (a document opened, saved or synced).
+What add-ons can't do yet, in the order it is planned: panels beside the
+document, export targets, underlines and
+hover cards, numbered things of their own, citation sources, secrets, and events (a document opened, saved or synced).

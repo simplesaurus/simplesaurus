@@ -238,6 +238,8 @@ function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTo
     case "disconnectOrganisation":
     case "deleteModel":
     case "turnOnAddon":
+    case "installAddon":
+    case "removeAddon":
       return top?.kind === "settings";
     case "restartUnsaved":
       // The update is started from Settings, or from its notice.

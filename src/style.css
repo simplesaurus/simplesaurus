@@ -2637,3 +2637,6 @@ body.has-overlay .trash-bin { display: none; }
 .scheme-picker .settings-select { max-width: 200px; }
 .scheme-said { flex-basis: 100%; text-align: right; color: var(--danger); font-size: 12.5px; }
 .scheme-said:empty { display: none; }
+.addon-buttons { display: flex; gap: 8px; flex-shrink: 0; }
+.addons-find { padding-top: 4px; }
+.addon-remove { margin-top: 4px; }

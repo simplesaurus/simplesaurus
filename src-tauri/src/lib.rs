@@ -1,6 +1,7 @@
 //! Simplesaurus's backend: a folder of Markdown files (library.rs), its
 //! history and sync, and the app's commands.
 
+mod addon_packages;
 mod addons;
 mod archive;
 mod cite;
@@ -754,7 +755,12 @@ pub fn run() {
             addons::addons_folder,
             addons::addon_start,
             addons::addon_send,
-            addons::addon_stop
+            addons::addon_stop,
+            addon_packages::addon_inspect_file,
+            addon_packages::addon_install_file,
+            addon_packages::addon_uninstall,
+            addon_packages::addons_catalogue,
+            addon_packages::addon_download
         ]))
         .build(tauri::generate_context!())
         .expect("error while running Simplesaurus")

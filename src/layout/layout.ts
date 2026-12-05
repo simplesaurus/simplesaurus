@@ -130,7 +130,9 @@ export type ConfirmTopic =
   | "removeMember"
   | "closeForEveryone"
   /** Turning on an add-on: a program that will run on this computer. */
-  | "turnOnAddon";
+  | "turnOnAddon"
+  | "installAddon"
+  | "removeAddon";
 
 /** A window on top of the screen. Three of them are questions.
  *  "peoplePresent" is "people are still in this document": it remembers
