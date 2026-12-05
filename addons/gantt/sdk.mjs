@@ -34,6 +34,17 @@
 // text, so the drawing and the source agree.
 // and returns nothing, or { message } to show.
 //
+// A panel page (contributes.panel, an .html file in your folder) is drawn
+// beside the document under Tools. It can't reach the network or this
+// computer; it asks your program:
+//
+//   In the page:   const answer = await simplesaurus.ask({ step: "run", … })
+//                  simplesaurus.onPost((data) => …)
+//   Here:          addon({ panel: async (data, ctx) => answer, … })
+//                  ctx.post(data)    sends data to the page (progress, results)
+//
+// `ctx` in `panel` is a command's, without args. Data goes through as JSON.
+//
 // An add-on runs sandboxed: it can reach the internet, read its own folder,
 // and read and write `storage` (also given to `init`), and nothing else on
 // the computer. Reading or writing anywhere else, or starting a program,
@@ -71,7 +82,7 @@ export function blocksIn(text, language) {
   });
 }
 
-export function addon({ blocks = {}, commands = {}, init } = {}) {
+export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
   // Whatever the add-on prints goes to the log, never into the protocol.
   console.log = (...a) => console.error(...a);
   console.info = console.log;
@@ -100,6 +111,7 @@ export function addon({ blocks = {}, commands = {}, init } = {}) {
     edit: (version, edits) => ask("document/edit", { version, edits }),
     replace: (read, text) => ask("document/edit", { version: read.version, edits: [{ from: 0, to: read.text.length, insert: text }] }),
     notify: (message) => ask("notify", { message }),
+    post: (data) => write({ method: "panel/post", params: { data: data === undefined ? null : data } }),
     storage,
     blocks: async (language) => blocksIn((await ask("document/read", {})).text, language).map((b) => ({ source: b.source })),
     updateBlocks: async (language, change) => {
@@ -133,6 +145,11 @@ export function addon({ blocks = {}, commands = {}, init } = {}) {
       const run = commands[p.command];
       if (!run) throw Object.assign(new Error(`no command ${p.command}`), { code: -32601 });
       return (await run(ctxFor(p))) ?? {};
+    },
+    "panel/message": async (p) => {
+      if (!panel) throw Object.assign(new Error("this add-on has no panel"), { code: -32601 });
+      const r = await panel(p.data, ctxFor({ document: p.document }));
+      return r === undefined ? null : r;
     },
     shutdown: async () => {
       setTimeout(() => process.exit(0), 10);

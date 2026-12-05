@@ -17,7 +17,8 @@
 //     "contributes": {
 //       "blocks": [{ "language": "gantt", "title": "Gantt chart", "example": "Design: 2027-01-04 -> 2027-01-15" }],
 //       "commands": [{ "id": "sort", "title": "Sort tasks by start" }],
-//       "skill": "skill.md"
+//       "skill": "skill.md",
+//       "panel": { "title": "Plan", "page": "panel.html" }
 //     }
 //   }
 
@@ -50,6 +51,14 @@ export interface AddonCommand {
   description: string;
 }
 
+/** A page the add-on draws in the panel beside the document (panel.ts). */
+export interface PanelPage {
+  /** Its name on its button and at its top. */
+  title: string;
+  /** The HTML file, a path inside the add-on's folder. */
+  page: string;
+}
+
 export interface Manifest {
   id: string;
   name: string;
@@ -63,6 +72,7 @@ export interface Manifest {
   commands: AddonCommand[];
   /** A file in the folder with what agents should know, if any. */
   skill: string | null;
+  panel: PanelPage | null;
 }
 
 /** Ids, block languages and command ids: lower case, digits and dashes. */
@@ -154,6 +164,15 @@ export function parseManifest(json: string, folder: string): Manifest {
     blocks,
     commands,
     skill: c.skill === undefined ? null : inside("contributes.skill", c.skill),
+    panel:
+      c.panel === undefined
+        ? null
+        : (() => {
+            const p = obj("contributes.panel", c.panel);
+            const page = inside("contributes.panel.page", p.page);
+            if (!/\.html?$/i.test(page)) throw new ManifestError("contributes.panel.page must be an .html file");
+            return { title: text("contributes.panel.title", p.title, 40), page };
+          })(),
   };
 }
 

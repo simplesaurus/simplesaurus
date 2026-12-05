@@ -126,6 +126,7 @@ const EVENTS: LayoutEvent[] = [
   { kind: "openPanel", panel: { kind: "citations" } },
   { kind: "openPanel", panel: { kind: "history" } },
   { kind: "openPanel", panel: { kind: "source", source: SOURCE } },
+  { kind: "openPanel", panel: { kind: "addon", addon: "gantt" } },
   { kind: "closePanel", side: "left" },
   { kind: "closePanel", side: "right" },
   ...OPENABLE.map((which): LayoutEvent => ({ kind: "openWindow", which })),
@@ -305,7 +306,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(15066);
+    expect(layouts.length).toBe(18699);
   });
 
   it("never makes step throw, whatever the event", () => {

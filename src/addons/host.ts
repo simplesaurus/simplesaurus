@@ -96,6 +96,10 @@ class Process {
     const c = new Connection(
       (line) => void invoke("addon_send", { id, line }).catch((e) => c.close(String(e))),
       allowed(this.addon.manifest.permissions, this.host.handlers(this.addon)),
+      (method, params) => {
+        // To its panel page, if open (panel.ts).
+        if (method === "panel/post") this.host.panelPosted(id, (params as { data?: unknown }).data);
+      },
     );
     this.connection = c;
     try {
@@ -201,6 +205,29 @@ export class AddonHost {
     if (!addon) return { error: `No add-on draws ${language} blocks` };
     const c = await this.process(addon).ready();
     return c.request<RenderResult>("block/render", { language: language.trim().toLowerCase(), source, theme: this.hooks.theme() });
+  }
+
+  private readonly panels = new Map<string, (data: unknown) => void>();
+
+  /** Its panel page is open: what its add-on posts goes to `to`. Returns
+   *  the unsubscribe. */
+  onPanelPost(id: string, to: (data: unknown) => void): () => void {
+    this.panels.set(id, to);
+    return () => {
+      if (this.panels.get(id) === to) this.panels.delete(id);
+    };
+  }
+
+  panelPosted(id: string, data: unknown) {
+    this.panels.get(id)?.(data);
+  }
+
+  /** Its panel page asks its add-on (started if need be). */
+  async panelAsk(id: string, data: unknown): Promise<unknown> {
+    const addon = this.on().find((a) => a.manifest.id === id);
+    if (!addon) throw new Error(`The add-on ${id} isn't turned on`);
+    const c = await this.process(addon).ready();
+    return c.request("panel/message", { data, document: this.doc?.name ?? null }, 5 * 60_000);
   }
 
   /** Run an add-on's command on the open document. */

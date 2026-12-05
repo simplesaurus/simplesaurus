@@ -757,6 +757,7 @@ pub fn run() {
             addons::addon_start,
             addons::addon_send,
             addons::addon_stop,
+            addons::addon_panel_page,
             addon_packages::addon_inspect_file,
             addon_packages::addon_install_file,
             addon_packages::addon_uninstall,

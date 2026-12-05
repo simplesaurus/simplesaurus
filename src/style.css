@@ -2675,3 +2675,13 @@ body.has-overlay .trash-bin { display: none; }
 .milkdown .diagram-sourced { display: none; }
 .diagram-sourced-view { margin: 8px 0; }
 .diagram-sourced-art { font: 13px/1.15 var(--font-mono); margin: 0; padding: 12px 14px; background: var(--app-bg); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; white-space: pre; cursor: default; }
+
+/* The Tools panel (addons/panel.ts): an add-on's own page, in a frame. */
+.tools-tabs { display: flex; gap: 2px; padding: 0 10px 6px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.tools-tab { font-size: 12.5px; padding: 4px 10px; border-radius: 6px; background: none; border: none; color: var(--muted); white-space: nowrap; }
+.tools-tab:hover { background: var(--hover); color: var(--text); }
+.tools-tab.on { color: var(--text); background: var(--hover); }
+.tools-frame { flex: 1; width: 100%; border: none; background: transparent; }
+.tools-panel.resizing .tools-frame { pointer-events: none; }
+.tools-error { padding: 12px; }
+.corner-right.corner-tools { bottom: 54px; }

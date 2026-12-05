@@ -54,6 +54,8 @@ export interface Answers {
   read: () => string;
   write: (text: string) => void;
   notify: (message: string) => void;
+  /** What it posts to its panel page (panel/post), if anything listens. */
+  post?: (data: unknown) => void;
 }
 
 export interface Running {
@@ -76,7 +78,9 @@ export async function startAddon(addon: Found, answers: Answers, node = process.
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (d: string) => (log = (log + d).slice(-20_000)));
   const handlers = allowed(addon.manifest.permissions, documentHandlers({ name: () => answers.document, read: answers.read, write: answers.write }, answers.notify));
-  const connection = new Connection((line) => child.stdin.write(line + "\n"), handlers);
+  const connection = new Connection((line) => child.stdin.write(line + "\n"), handlers, (method, params) => {
+    if (method === "panel/post") answers.post?.((params as { data?: unknown }).data);
+  });
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", lineSplitter((l) => connection.receive(l)));
   const gone = new Promise<void>((resolve) => {

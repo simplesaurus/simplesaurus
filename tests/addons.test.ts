@@ -39,6 +39,14 @@ describe("addon.json", () => {
     expect(m.commands.map((c) => c.id)).toEqual(["sort", "add-task"]);
     expect(m.permissions).toEqual(["document:read", "document:edit", "notify"]);
     expect(m.skill).toBe("skill.md");
+    expect(m.panel).toEqual({ title: "Plan", page: "panel.html" });
+  });
+
+  it("takes a panel page only as an .html file inside its folder", () => {
+    const bad = (panel: unknown) => () => parseManifest(JSON.stringify({ ...ganttJson(), contributes: { panel } }), "gantt");
+    expect(bad({ title: "Plan", page: "../x.html" })).toThrow(/inside the add-on's folder/);
+    expect(bad({ title: "Plan", page: "main.mjs" })).toThrow(/must be an .html file/);
+    expect(bad({ page: "panel.html" })).toThrow(/contributes.panel.title is missing/);
   });
 
   it("keeps the program and the skill inside the add-on's folder", () => {
@@ -251,6 +259,22 @@ describe("an add-on run as a program", () => {
       await expect(run(r, "sort", [], "plan.md")).rejects.toThrow(/needs the document:edit permission/);
     });
     expect(other.doc.text).toBe(PLAN);
+  });
+
+  it("answers its panel page, and posts to it while it works", async () => {
+    const [addon] = findAddons(installGantt()).addons;
+    const { doc, answers } = memoryDoc(PLAN);
+    const posted: unknown[] = [];
+    answers.post = (d) => posted.push(d);
+    await withAddon(addon!, answers, async (r) => {
+      const ask = (data: unknown) => r.connection.request("panel/message", { data, document: "plan.md" });
+      expect(await ask({ do: "list" })).toEqual({ document: "plan.md", tasks: [{ name: "Test", start: "2027-02-01", end: "2027-02-12" }, { name: "Design", start: "2027-01-04", end: "2027-01-15" }], error: null });
+      const added = (await ask({ do: "add", name: "Review", start: "2027-02-15", end: "2027-02-19" })) as { tasks: { name: string }[] };
+      expect(added.tasks.map((t) => t.name)).toEqual(["Test", "Design", "Review"]);
+      expect(posted).toEqual([{ busy: "Adding Review…" }]);
+      expect(charts(doc.text)[0]!.source).toContain("Review: 2027-02-15 -> 2027-02-19");
+      await expect(ask({ do: "add", name: "Late", start: "2027-03-02", end: "2027-03-01" })).rejects.toThrow(/ends before it starts/);
+    });
   });
 
   it("is said to have stopped when its program dies, and to be slow when it doesn't answer", async () => {

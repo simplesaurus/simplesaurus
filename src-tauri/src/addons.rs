@@ -70,6 +70,24 @@ pub fn addons_list() -> Vec<Entry> {
     folder().map(|f| list_in(&f)).unwrap_or_default()
 }
 
+/// The most of an add-on's panel page read.
+const MAX_PAGE: u64 = 4 * 1024 * 1024;
+
+/// An add-on's panel page (contributes.panel.page), a file inside its
+/// folder, for the panel beside the document (src/addons/panel.ts).
+#[tauri::command(async)]
+pub fn addon_panel_page(id: String, page: String) -> Result<String, String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+        return Err("no such add-on".into());
+    }
+    let root = folder().ok_or("no settings folder")?;
+    let file = program_in(&root.join(&id), &page).map_err(|e| e.replace("its program", "its panel page"))?;
+    if fs::metadata(&file).map_err(|e| e.to_string())?.len() > MAX_PAGE {
+        return Err("its panel page is larger than 4 MB".into());
+    }
+    fs::read_to_string(&file).map_err(|e| format!("couldn't read its panel page: {e}"))
+}
+
 /// The program `main` names, inside the add-on's folder `dir`: a relative
 /// path with no "..", which once links are followed is still inside.
 pub fn program_in(dir: &Path, main: &str) -> Result<PathBuf, String> {

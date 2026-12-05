@@ -91,6 +91,7 @@ import type { EndsSharing, Place, Window } from "./layout/layout";
 import { openHistoryPanel } from "./history-panel";
 import { forgetAhead, loadAhead, takeAhead } from "./ahead";
 import { onPanelsChange } from "./side-panel";
+import { closeTools, isToolsOpen, openTools, panelAddons } from "./addons/panel";
 
 import { markExit } from "./mark-exit";
 import { agentEdits, changeTo, showAgentEdit, agentPeople, onAgentPresence } from "./agent-edits";
@@ -806,12 +807,22 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     citesBtn.classList.toggle("on", isCitationsOpen());
   });
   citesBtn.classList.add("corner-button", "corner-right");
+  // Above it, the add-ons' own pages (addons/panel.ts), when one has a panel.
+  const toolsBtn = iconButton(ICON.tools, "Tools: pages from your add-ons", () => {
+    if (isToolsOpen()) closeTools();
+    else void openTools();
+    toolsBtn.classList.toggle("on", isToolsOpen());
+  });
+  toolsBtn.classList.add("corner-button", "corner-right", "corner-tools");
+  // Shown while an add-on with a panel is on (panel.ts keeps it so).
+  toolsBtn.hidden = panelAddons().length === 0;
   const attachCount = () => {
     const n = crepe ? readAttachments(editorView().state.doc).length : 0;
     attachBtn.dataset.count = n ? String(n) : "";
     // Closed from inside the panel: the button follows.
     attachBtn.classList.toggle("on", isAttachmentsOpen());
     citesBtn.classList.toggle("on", isCitationsOpen());
+    toolsBtn.classList.toggle("on", isToolsOpen());
   };
 
   const root = h("div", { class: "editor-root" });
@@ -854,7 +865,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       ),
       // The document, with attachments on its left and a source or the
       // citations list on its right; corner buttons open them.
-      h("div", { class: "editor-body" }, h("div", { class: "editor-center" }, root, ...(builtIn ? [] : outside ? [citesBtn] : [attachBtn, citesBtn]))),
+      h("div", { class: "editor-body" }, h("div", { class: "editor-center" }, root, ...(builtIn ? [] : outside ? [citesBtn, ...(guest ? [] : [toolsBtn])] : [attachBtn, citesBtn, ...(guest ? [] : [toolsBtn])]))),
     );
   // What Zen mode leaves in the bar when it hides the tools (style.css).
   for (const stays of [back, home, more, presence]) stays.classList.add("zen-stays");

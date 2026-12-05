@@ -52,12 +52,16 @@ export type Sharing = { kind: "private" } | { kind: "hosting"; people: boolean; 
 /** The panel on the left of a document. */
 export type LeftPanel = { kind: "attachments" };
 
-/** The panel on the right of a document. */
-export type RightPanel = { kind: "citations" } | { kind: "history" } | { kind: "source"; source: SourceId };
+/** The panel on the right of a document. `addon`: the page an add-on draws
+ *  (addons/panel.ts), by the add-on's id. */
+export type RightPanel = { kind: "citations" } | { kind: "history" } | { kind: "source"; source: SourceId } | { kind: "addon"; addon: string };
 
 /** A panel that needs no library: these are the ones a file outside the
  *  library, and a guest, can open. */
 export type PlainRightPanel = Exclude<RightPanel, { kind: "history" }>;
+
+/** A guest's panels: add-ons run on the host's computer, not in a guest's browser. */
+export type GuestRightPanel = Exclude<PlainRightPanel, { kind: "addon" }>;
 
 /** Where a document lives. A template is a library document that can't be
  *  shared. A file outside the library has no history and no attachments. */
@@ -88,7 +92,7 @@ export type GuestRole = "edit" | "suggest" | "view";
 
 /** The shared document, as a guest sees it. `ended` means the host stopped
  *  sharing or removed the guest: the text stays on screen, read only. */
-export type GuestDocumentScreen = { kind: "guestDocument"; role: GuestRole; right: PlainRightPanel | null; ended: boolean };
+export type GuestDocumentScreen = { kind: "guestDocument"; role: GuestRole; right: GuestRightPanel | null; ended: boolean };
 
 export type GuestScreen = JoinScreen | JoinClosedScreen | GuestDocumentScreen;
 

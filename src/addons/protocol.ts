@@ -13,12 +13,16 @@
 //     initialize   { api, app, theme, storage }                -> {}
 //     block/render { language, source, theme }                 -> { svg?, text?, error? }
 //     command/run  { command, args, document: string | null }  -> { message? }
+//     panel/message { data, document: string | null } -> anything  (its panel page asked: panel.ts)
 //     shutdown     {}                                           -> {}
 //
 //   The add-on asks Simplesaurus (each checked against its permissions)
 //     document/read                                  -> { name, text, version }  (document:read)
 //     document/edit { version, edits: [{ from, to, insert }] } -> { version }   (document:edit)
 //     notify        { message }                      -> {}                       (notify)
+//
+//   The add-on tells Simplesaurus
+//     panel/post    { data }     to its panel page, if open (a notification)
 //
 // Offsets in edits count UTF-16 code units of the document's text, as
 // JavaScript strings do. An edit made against an older version than the

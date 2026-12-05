@@ -118,6 +118,7 @@ pub struct Inspected {
     pub sha256: String,
 }
 
+#[cfg(test)]
 pub fn inspect(zip: &[u8]) -> Result<Inspected, String> {
     Ok(described(&unpack(zip)?, hex(&Sha256::digest(zip))))
 }
@@ -191,6 +192,7 @@ fn id_of(files: &[Entry]) -> Result<String, String> {
 
 /// Install the package into `root` (the add-ons folder), replacing the add-on
 /// with its id if there is one. `want`: the id it must have, if known.
+#[cfg(test)]
 pub fn install_in(root: &Path, zip: &[u8], want: Option<&str>) -> Result<String, String> {
     install_files(root, unpack(zip)?, want)
 }

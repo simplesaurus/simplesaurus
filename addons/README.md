@@ -11,7 +11,11 @@ standard input and output. Simplesaurus can do these things with it:
   GitHub. In Simplesaurus the add-on draws it (its SVG), with Edit. Each kind is in the Diagram
   window under the add-on's name, with a live preview, and in the `/` menu.
 - **Commands:** run a command, from the `/` menu, the document's ⋮ menu or
-  the command line, that reads and changes the open document.
+  the command line, that reads and changes the open document. From a menu
+  it gets no arguments (only the command line passes them), so a step that
+  needs input from a person belongs in the panel, as a form.
+- **A panel:** a page of its own beside the document, under **Tools**
+  (below).
 - **A skill for agents:** tell agents what the add-on's blocks are and how
   to run its commands (`simplesaurus addon <add-on> skill`).
 
@@ -121,6 +125,7 @@ attack it. A second sandbox, the operating system's own, is planned.
   "contributes": {
     "blocks": [{ "language": "gantt", "title": "Gantt chart", "example": "Design: 2027-01-04 -> 2027-01-15" }],
     "commands": [{ "id": "sort", "title": "Sort tasks by start", "description": "What agents are told it does." }],
+    "panel": { "title": "Plan", "page": "panel.html" },
     "skill": "skill.md"
   }
 }
@@ -130,12 +135,45 @@ attack it. A second sandbox, the operating system's own, is planned.
 - `api` is the protocol's version the add-on was written for. This
   Simplesaurus has version 1, and won't start an add-on that needs a later
   one.
-- `main` and `skill` are paths inside the folder.
+- `main`, `skill` and `panel.page` are paths inside the folder; the panel
+  page is an `.html` file.
 - `permissions` are what the add-on may ask Simplesaurus for:
   `document:read`, `document:edit` and `notify`. A request without its
   permission is refused.
 - A block's `language` can't be one Simplesaurus draws itself (`text`,
   `diff`, `bar`, `progress`…), nor one another add-on already draws.
+
+## The panel
+
+`contributes.panel` gives the add-on a page of its own beside the
+document: the **Tools** button at the document's bottom right opens it, with
+a tab for each add-on that has one. The page is one HTML file, with its
+scripts and styles inline. It runs in a sandboxed frame, with a policy of
+its own: it can't load other files, reach the network, see Simplesaurus's
+window or storage, or send a form anywhere. It can only ask its add-on's
+program, which has the network and the add-on's permissions:
+
+```js
+// In panel.html
+const answer = await simplesaurus.ask({ do: "add", name: "Review" });
+simplesaurus.onPost((data) => showProgress(data));
+
+// In main.mjs
+addon({
+  panel: async (data, ctx) => {
+    ctx.post({ busy: "Adding…" });
+    /* ctx.read, ctx.updateBlocks… as in a command */
+    return { tasks };
+  },
+});
+```
+
+Data goes through as JSON; a request has 5 minutes. The page's policy
+allows no WebAssembly: run it in the program, where it works. The page gets
+Simplesaurus's colours as CSS variables (`--text`, `--muted`, `--bg`,
+`--surface`, `--border`, `--accent`, `--hover`, `--font`) and
+`data-theme="light"` or `"dark"` on its `<html>`. The Gantt example's
+`panel.html` lists the tasks and adds one from a form.
 
 ## The program
 
@@ -201,10 +239,12 @@ message, with its version. In version 1:
 | Simplesaurus | `initialize` | `api`, `app`, `theme` | `{}` |
 | Simplesaurus | `block/render` | `language`, `source`, `theme` | `svg`, `text` or `error` |
 | Simplesaurus | `command/run` | `command`, `args`, `document` | `message` |
+| Simplesaurus | `panel/message` | `data`, `document` | whatever the add-on answers |
 | Simplesaurus | `shutdown` | | `{}` |
 | The add-on | `document/read` | | `name`, `text`, `version` |
 | The add-on | `document/edit` | `version`, `edits` | `version` |
 | The add-on | `notify` | `message` | `{}` |
+| The add-on | `panel/post` (a notification) | `data` | |
 
 A request has 10 seconds to be answered, and a command 5 minutes. An
 add-on that stops is started again when next needed; one that stops three
@@ -212,6 +252,5 @@ times in a minute stays stopped until Simplesaurus is opened again.
 
 ## Coming next
 
-What add-ons can't do yet, in the order it is planned: panels beside the
-document, export targets, underlines and
+What add-ons can't do yet, in the order it is planned: export targets, underlines and
 hover cards, numbered things of their own, citation sources, secrets, and events (a document opened, saved or synced).
