@@ -135,5 +135,8 @@ describe("content asked for through the scheduler", () => {
       if (order.indexOf("dropA") >= 0 && (order.indexOf("answerA") < 0 || order.indexOf("dropA") < order.indexOf("answerA"))) expect([order, answers.A]).toEqual([order, ["dropped"]]);
       expect(content.waiting).toBe(0);
     }
-  });
+    // 125 orders, each settling through thousands of setTimeout(0)s: about
+    // 14s on Linux, past the 30s default on GitHub's Windows runners, whose
+    // timers are coarser.
+  }, 120_000);
 });
