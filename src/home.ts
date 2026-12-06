@@ -11,7 +11,7 @@ import { forgetAhead, loadAhead } from "./ahead";
 import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
 import { makeDraggable } from "./card-drag";
-import { showTrash, BIN_ICON, type TrashItem } from "./trash-view";
+import { showTrash, BIN_ICON } from "./trash-view";
 import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
