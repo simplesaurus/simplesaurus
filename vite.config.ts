@@ -25,7 +25,10 @@ export default defineConfig({
   plugins: [invokeTiming],
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ["src-tauri", "server", "relay", "ai", "target", "dist", "cli/dist", ".claude"].map((d) => `${top}${d}/**`) } },
-  build: { target: "es2022" },
+  // SIMPLESAURUS_UNMINIFIED: functions keep their names, so a recorded
+  // session can say which one held the window up (src/record.ts; the
+  // build scripts/slow-pc.sh is given).
+  build: { target: "es2022", minify: process.env.SIMPLESAURUS_UNMINIFIED ? false : "esbuild" },
   // Harper (the spelling and grammar checker) finds its WebAssembly file next
   // to its own code. Pre-bundled for the dev server, its code moves into
   // Vite's cache folder and the file isn't there, so checking silently

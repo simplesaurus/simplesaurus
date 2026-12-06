@@ -24,10 +24,18 @@ export function countCommands(on: boolean) {
   sent = 0;
   waiting = 0;
 }
+/** Told of every command as it answers (record.ts): how long it took, and whether it failed. */
+const heard: ((cmd: string, ms: number, failed: boolean) => void)[] = [];
+export const onInvoke = (f: (typeof heard)[number]) => void heard.push(f);
 
 export function invoke<T>(cmd: string, args?: core.InvokeArgs, options?: core.InvokeOptions): Promise<T> {
   const run = () => (core.invoke as Run)(cmd, args, options);
   const answer = (around ? around(cmd, args, run) : run()) as Promise<T>;
+  if (heard.length) {
+    const at = performance.now();
+    const tell = (failed: boolean) => () => heard.forEach((f) => f(cmd, performance.now() - at, failed));
+    answer.then(tell(false), tell(true));
+  }
   if (!counted) return answer;
   const began = performance.now();
   sent++;
