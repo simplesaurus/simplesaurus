@@ -14,6 +14,7 @@ import { CONTENTS_MARK, CONTENTS_RE, bare, isNumbered, numberOf, outline, pushed
 import { showMenu } from "./ui";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
+import { flash } from "./references";
 
 const DEFAULT_DEPTH = 3;
 const SECTION_TEXT = /^Section\s+(?:\d+(?:\.\d+)*|\?)$/;
@@ -63,6 +64,41 @@ export function sectionsOf(doc: PMNode): { label: string; words: string; slug: s
   return s.hs
     .map((h, i) => ({ label: sectionText(s.o.numbers[i], s.o.texts[i]), words: bare(h.text), slug: s.o.slugs[i], level: h.level, i }))
     .filter((x) => !(s.title && x.i === 0) && x.i !== s.own);
+}
+
+/** Where a link to a heading (`#its-name`, as a contents list and a
+ *  reference to a section have) leads: the heading's place in the
+ *  document, or null when no heading has that name. */
+export function headingAt(doc: PMNode, href: string): number | null {
+  if (!href.startsWith("#")) return null;
+  let name = href.slice(1);
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    /* as written */
+  }
+  const s = scan(doc);
+  const i = s.o.slugs.findIndex((sl) => sl === name.toLowerCase());
+  return i < 0 ? null : s.hs[i]!.pos;
+}
+
+/** Follow a link to a heading: scroll to it, with the cursor at its
+ *  start. Whether there was a heading to go to. */
+export function goToHeading(view: EditorView, href: string): boolean {
+  const pos = headingAt(view.state.doc, href);
+  if (pos === null) return false;
+  view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(pos + 1))));
+  flash(view, pos);
+  return true;
+}
+
+/** Is `pos` in the contents list (the list under the contents marker)? */
+function inContentsList(doc: PMNode, pos: number): boolean {
+  const s = scan(doc);
+  if (!s.mark) return false;
+  const from = s.mark.pos + s.mark.size;
+  const list = doc.nodeAt(from);
+  return list?.type.name === "bullet_list" && pos >= from && pos <= from + list.nodeSize;
 }
 
 /** Does the document number its headings? */
@@ -242,6 +278,14 @@ export const headingsPlugin = $prose(
           return set;
         },
         handleClick(view, pos, event) {
+          // A link to a heading goes there: at a press in the contents list
+          // (its words are written for you, so there is nothing to put the
+          // cursor in), and with Ctrl or ⌘ held anywhere else.
+          const href = (event.target as Element | null)?.closest?.("a")?.getAttribute("href") ?? "";
+          if (href.startsWith("#") && (event.ctrlKey || event.metaKey || inContentsList(view.state.doc, pos)) && goToHeading(view, href)) {
+            event.preventDefault();
+            return true;
+          }
           if (!view.editable || !(event.target as Element | null)?.closest?.(".typed-fence")) return false;
           const n = numberPrompt(view.state.doc);
           if (n && pos >= n.from && pos <= n.to) {

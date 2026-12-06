@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- The links in a contents list work: press one to go to its heading. Any other link to a heading of the same document (“Section 2.1”) goes there with Ctrl held, or from the address in the link's popup, which did nothing before.
 - The agent button is no longer an empty button in a document's bar: it showed, with nothing in it, when no agent it can start was connected or the button was turned off in Settings, and in a narrow window, where the tools show their icons without their words. It now has an icon, and is hidden when it should be.
 - The simplesaurus command can tell apart headings with the same words: name one by the heading above it (`"Editor > Its job"`), and when the words alone match several it lists each one that way.
 - A document opens sooner when the pointer has rested on its card: its text is read while you decide to press. The same goes for a document's versions when the pointer rests on its ⋮ menu, and for showing an attached PDF or Word file when it rests on the attachments button.

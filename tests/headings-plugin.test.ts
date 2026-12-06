@@ -13,7 +13,7 @@ import { metaHide } from "../src/meta-blocks";
 import { obsidianStringify } from "../src/obsidian";
 import { forEditor, metaToEnd } from "../src/format/meta";
 import { renumberHeadings } from "../src/headings";
-import { headingsNumbered, addContentsUnder, contentsPrompts, headingsPlugin, insertContents, numberPrompt, sectionsOf, setHeadingNumbers } from "../src/headings-plugin";
+import { goToHeading, headingAt, headingsNumbered, addContentsUnder, contentsPrompts, headingsPlugin, insertContents, numberPrompt, sectionsOf, setHeadingNumbers } from "../src/headings-plugin";
 
 async function app(fileText: string) {
   const root = document.createElement("div");
@@ -141,5 +141,42 @@ describe("numbered headings in the editor", () => {
     expect(renumberHeadings(out)).toBe(out);
     expect(contentsPrompts(view.state.doc)).toEqual([]);
     expect(root.querySelectorAll(".typed-fence")).toHaveLength(0);
+  });
+});
+
+describe("links to headings", () => {
+  const WITH_LIST = `# Paper\n\n## Contents\n\n<!-- simplesaurus:contents -->\n\n## Introduction\n\nSee [Method](#method).\n\n### Goals\n\nText.\n\n## Method\n\nText.\n`;
+  /** The heading the cursor is in. */
+  const at = (view: Awaited<ReturnType<typeof app>>["view"]) => view.state.selection.$head.parent.textContent;
+
+  it("finds the heading a link names, numbered or not, and none for a name no heading has", async () => {
+    const { view } = await app(WITH_LIST);
+    const doc = view.state.doc;
+    expect(doc.nodeAt(headingAt(doc, "#method")!)?.textContent).toBe("Method");
+    expect(doc.nodeAt(headingAt(doc, "#Goals")!)?.textContent).toBe("Goals");
+    expect(headingAt(doc, "#nowhere")).toBeNull();
+    expect(headingAt(doc, "https://example.com/#method")).toBeNull();
+    setHeadingNumbers(view, true);
+    const numbered = view.state.doc;
+    const link = [...view.dom.querySelectorAll("li a")].find((a) => a.textContent?.includes("Method"))!;
+    expect(numbered.nodeAt(headingAt(numbered, link.getAttribute("href")!)!)?.textContent).toMatch(/Method$/);
+  });
+
+  it("goes to the heading, with the cursor in it", async () => {
+    const { view } = await app(WITH_LIST);
+    expect(goToHeading(view, "#goals")).toBe(true);
+    expect(at(view)).toBe("Goals");
+    expect(goToHeading(view, "#nowhere")).toBe(false);
+    expect(at(view)).toBe("Goals");
+  });
+
+  it("every link of the contents list leads to the heading it names", async () => {
+    const { view } = await app(WITH_LIST);
+    const links = [...view.dom.querySelectorAll("li a")];
+    expect(links.map((a) => a.textContent)).toEqual(["Introduction", "Goals", "Method"]);
+    for (const a of links) {
+      expect(goToHeading(view, a.getAttribute("href")!), a.textContent!).toBe(true);
+      expect(at(view)).toBe(a.textContent);
+    }
   });
 });
