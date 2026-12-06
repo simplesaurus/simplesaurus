@@ -368,6 +368,11 @@ const SYS = { platform: process.platform, env: process.env, home: HOME };
 const configDir = () => path.join(configRoot(SYS), "simplesaurus");
 const configFile = () => path.join(configDir(), "config.json");
 
+/** Whether AI is disabled in the app (Settings → General → Disable all
+ *  AI): then every AI feature is off, whatever its own setting says, as
+ *  the app works it out (src/settings.ts `withoutAi`). */
+const aiOff = () => readConfig().aiOff === true;
+
 function readConfig(): Record<string, unknown> {
   try {
     return JSON.parse(fs.readFileSync(configFile(), "utf8"));
@@ -500,7 +505,7 @@ function noteAgentWrite(id: string) {
  *  be recorded for the AI use line (Settings → Agents → AI use line). */
 function aiSession(): string | null {
   const id = process.env.CLAUDE_CODE_SESSION_ID;
-  return id && /^[0-9a-f-]{8,}$/.test(id) && readConfig().claudeAiUse !== false ? id : null;
+  return id && /^[0-9a-f-]{8,}$/.test(id) && readConfig().claudeAiUse !== false && !aiOff() ? id : null;
 }
 
 /** Write a document; like the app, rename the file to match its title.
@@ -1671,7 +1676,7 @@ async function main() {
         const [kind, ...src] = both.split("\n");
         const source = src.join("\n");
         return diagramWarnings(kind as DiagramKind, source);
-      }, { aiStatement: readConfig().claudeAiStatement === true });
+      }, { aiStatement: readConfig().claudeAiStatement === true && !aiOff() });
       if (!problems.length) return console.log(`OK: ${doc.id} has no problems.`);
       for (const p of problems) console.log(`- ${p.kind}: ${p.detail}`);
       process.exit(1);
@@ -1770,8 +1775,8 @@ async function main() {
       const [what, ref, id] = rest;
       const doc = resolveDoc(ref, true);
       if (what === "add") {
-        if (readConfig().claudeDecisions === false)
-          fail("decisions are turned off in Simplesaurus (Settings → Agents → Decisions): make this choice yourself, and list it with why under “What I've assumed” for the user to check");
+        if (readConfig().claudeDecisions === false || aiOff())
+          fail(`decisions are turned off in Simplesaurus (${aiOff() ? "AI is disabled in Settings → General" : "Settings → Agents → Decisions"}): make this choice yourself, and list it with why under “What I've assumed” for the user to check`);
         const question = flag("question") ?? fail('decision add needs --question "…"');
         const text = input();
         const { briefing, options } = parseOptionsText(text);

@@ -17,7 +17,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 export async function openWelcome(open: (id: string) => Promise<void>) {
   const library = await invoke<string>("library_path").catch(() => "");
-  const agents = (await invoke<{ id: string; name: string; detected: boolean }[]>("list_agents").catch(() => [])).filter((a) => a.detected);
+  // (None offered while AI is disabled: Settings → General.)
+  const agents = settings.aiOff ? [] : (await invoke<{ id: string; name: string; detected: boolean }[]>("list_agents").catch(() => [])).filter((a) => a.detected);
   const claude = agents.length > 0;
   const names = agents.length > 1 ? `${agents.slice(0, -1).map((a) => a.name).join(", ")} and ${agents[agents.length - 1].name}` : (agents[0]?.name ?? "");
   let step = 0;

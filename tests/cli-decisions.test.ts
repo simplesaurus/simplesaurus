@@ -73,6 +73,15 @@ describe("decisions from the command line", () => {
     expect(read("plan.md")).toBe(PLAN);
   });
 
+  it("refuses while AI is disabled in Settings, whatever the decisions setting says", () => {
+    const { runWith, config, read } = library({ "plan.md": PLAN });
+    fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config, "utf8")), claudeDecisions: true, aiOff: true }));
+    const r = runWith(BODY, "decision", "add", "plan", "--question", "Q?");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("AI is disabled in Settings → General");
+    expect(read("plan.md")).toBe(PLAN);
+  });
+
   it("refuses a decision with fewer than two options", () => {
     const { runWith } = library({ "plan.md": PLAN });
     const r = runWith("Just one.\n\n### Option: Only this\n", "decision", "add", "plan", "--question", "Q?");

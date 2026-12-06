@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
-import { matches, openSettings, settings, update } from "../src/settings";
+import { AI_FEATURES, matches, openSettings, settings, update } from "../src/settings";
 import { MINIMAP_WIDTHS, stripPlace, type Across } from "../src/minimap";
 import { onDocument } from "./on-screen";
 
@@ -184,5 +184,58 @@ describe("the minimap's side", () => {
   it("is hidden on a side with no room for it", () => {
     expect(stripPlace("left", { ...window1200, pageLeft: 40 }).width).toBe(0);
     expect(stripPlace("right", { ...window1200, pageRight: 1150 }).width).toBe(0);
+  });
+});
+
+describe("Disable all AI", () => {
+  afterEach(() => update({ aiOff: false, claudeButton: true, aiTextPrediction: false }));
+
+  it("turns every AI feature off with one switch and brings each back as it was chosen", async () => {
+    await update({ aiTextPrediction: true, claudeButton: true, claudeAiStatement: false });
+    const saved = vi.mocked((await import("@tauri-apps/api/core")).invoke);
+    await update({ aiOff: true });
+    for (const k of AI_FEATURES) expect(settings[k], k).toBe(false);
+    // What is saved is the one switch: the features stay as they were chosen.
+    const written = saved.mock.calls.filter(([cmd]) => cmd === "save_settings").at(-1)![1] as { settings: typeof settings };
+    expect(written.settings).toMatchObject({ aiOff: true, aiTextPrediction: true, claudeButton: true, claudeAiStatement: false });
+    // A feature's own setting changed meanwhile doesn't turn it on.
+    await update({ aiSourceEvaluator: true });
+    expect(settings.aiSourceEvaluator).toBe(false);
+    await update({ aiOff: false });
+    expect(settings).toMatchObject({ aiTextPrediction: true, claudeButton: true, claudeAiStatement: false, aiSourceEvaluator: true });
+    await update({ aiSourceEvaluator: false });
+  });
+
+  it("is the first row of Settings, and takes the AI sections and their settings out of the window", async () => {
+    await openSettings("general");
+    const names = () => navButtons().filter((b) => !b.dataset.group).map((b) => b.textContent);
+    expect(titles()[0]).toBe("AI features");
+    expect(names()).toEqual(expect.arrayContaining(["Local AI", "Agents"]));
+    const button = () => dialog().querySelector<HTMLButtonElement>(".settings-pane .setting button")!;
+    expect(button().textContent).toBe("Disable all AI");
+    button().click();
+    await vi.waitFor(() => expect(button().textContent).toBe("Enable AI"));
+    expect(titles()[0]).toBe("AI is disabled");
+    expect(names()).not.toEqual(expect.arrayContaining(["Local AI"]));
+    expect(names()).not.toEqual(expect.arrayContaining(["Agents"]));
+    expect(current().map((b) => b.textContent)).toEqual(["General"]);
+    // A search for one of them finds only the row that says why it isn't there.
+    type("agent button");
+    expect(titles()).toEqual(["AI is disabled"]);
+    type("decisions");
+    expect(titles()).toEqual(["AI is disabled"]);
+    type("larger model");
+    expect(titles()).toEqual([]);
+    // And back.
+    type("");
+    button().click();
+    await vi.waitFor(() => expect(button().textContent).toBe("Disable all AI"));
+    expect(names()).toEqual(expect.arrayContaining(["Local AI", "Agents"]));
+  });
+
+  it("opens on General when asked for a section that is hidden", async () => {
+    await update({ aiOff: true });
+    await openSettings("agents");
+    expect(dialog().querySelector(".settings-pane-title")?.textContent).toBe("General");
   });
 });

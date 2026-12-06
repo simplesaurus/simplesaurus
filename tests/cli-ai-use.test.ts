@@ -179,6 +179,15 @@ describe("the AI-use line from the command line", () => {
     expect(read(id)).not.toContain("simplesaurus:ai");
   });
 
+  it("records nothing while AI is disabled in Settings, though the line's own setting is on", () => {
+    const { run, read, config } = library();
+    fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config, "utf8")), claudeAiUse: true, aiOff: true }));
+    const id = run(null, "", "new", "--title", "Queue choice");
+    run(A, DRAFT, "write", id);
+    expect(read(id)).not.toContain("AI use");
+    expect(read(id)).not.toContain("simplesaurus:ai");
+  });
+
   it("records nothing without a session, or in a template", () => {
     const { run, read, lib } = library();
     const id = run(null, "", "new", "--title", "Queue choice");

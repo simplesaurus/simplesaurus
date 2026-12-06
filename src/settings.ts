@@ -92,6 +92,12 @@ export interface Settings {
   /** `simplesaurus check` asks for the author's own statement after the
    *  AI use line's sentence (format/ai-use.ts). */
   claudeAiStatement: boolean;
+  /** Every AI feature is off, whatever its own setting says (Settings →
+   *  General → Disable all AI): the local AI tools, the agent button,
+   *  decisions and the AI use line, and their settings are not shown. The
+   *  features' own settings are kept as they were chosen, for when AI is
+   *  enabled again (`withoutAi`). */
+  aiOff: boolean;
   /** How much of the plesiosaur's sea is around the documents (sea.ts):
    *  0, none, to 5, too much. */
   seaTheme: number;
@@ -104,8 +110,28 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
+/** The settings that turn an AI feature on. */
+export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
+
+/** The sections of Settings that are about AI: not shown while AI is disabled. */
+const AI_SECTIONS: ReadonlySet<string> = new Set(["local-ai", "agents"]);
+
+/** `chosen` as the app acts on it: with AI disabled, every AI feature is
+ *  off. Only the one switch is stored; what it turns off is worked out
+ *  here, so enabling AI again brings each feature back as it was chosen.
+ *  (The simplesaurus command works it out the same way: cli `aiOff`.) */
+export function withoutAi(chosen: Settings): Settings {
+  if (!chosen.aiOff) return chosen;
+  const off = { ...chosen };
+  for (const k of AI_FEATURES) off[k] = false;
+  return off;
+}
+
+/** The settings as chosen, which is what is saved. */
+let chosen: Settings = { ...DEFAULTS };
+/** The settings as the app acts on them (`withoutAi`). */
 export let settings: Settings = { ...DEFAULTS };
 
 /** Whether this computer can run the local AI tools (their program needs a
@@ -116,13 +142,15 @@ export async function loadSettings() {
   watchOrgSync();
   try {
     const [saved, supported] = await Promise.all([invoke<Partial<Settings>>("get_settings"), invoke<boolean>("ai_supported").catch(() => false)]);
-    settings = { ...DEFAULTS, ...saved };
+    chosen = { ...DEFAULTS, ...saved };
     aiSupported = supported;
-    if (!supported) Object.assign(settings, { aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false });
+    if (!supported) Object.assign(chosen, { aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false });
+    settings = withoutAi(chosen);
     // The tools' models load once the app has settled.
     setTimeout(() => syncLocalAi(settings), 4000);
   } catch {
-    settings = { ...DEFAULTS };
+    chosen = { ...DEFAULTS };
+    settings = chosen;
   }
   applySettings();
   window.dispatchEvent(new Event("simplesaurus:dev"));
@@ -207,7 +235,8 @@ function watchOrgSync() {
 const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed"]);
 
 export async function update(patch: Partial<Settings>) {
-  settings = { ...settings, ...patch };
+  chosen = { ...chosen, ...patch };
+  settings = withoutAi(chosen);
   if (Object.keys(patch).some((k) => k.startsWith("ai"))) syncLocalAi(settings);
   // The Settings window made ahead shows every setting.
   ready = null;
@@ -217,9 +246,9 @@ export async function update(patch: Partial<Settings>) {
   // A code block measures itself again when the window's size changes: its
   // gutter and its wrapping change the room its lines have.
   if ("codeLineNumbers" in patch || "codeWrap" in patch) window.dispatchEvent(new Event("resize"));
-  if ("claudeButton" in patch || "docAgent" in patch) window.dispatchEvent(new Event("simplesaurus:claude-button"));
+  if ("claudeButton" in patch || "docAgent" in patch || "aiOff" in patch) window.dispatchEvent(new Event("simplesaurus:claude-button"));
   if (Object.keys(patch).some((k) => k.startsWith("dev"))) window.dispatchEvent(new Event("simplesaurus:dev"));
-  const saved = settings;
+  const saved = chosen;
   await inOrder("settings", () => invoke("save_settings", { settings: saved }));
 }
 
@@ -833,6 +862,7 @@ function buildSettings(section?: string) {
       intro: "Where your documents are kept, and how Simplesaurus looks.",
       groups: [
         only(() => [
+          aiRow(),
           row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
           row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
           row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
@@ -1031,6 +1061,37 @@ function buildSettings(section?: string) {
     },
   ];
 
+  /** The sections shown: not the ones about AI while AI is disabled. */
+  const listed = () => sections.filter((x) => !(settings.aiOff && AI_SECTIONS.has(x.id)));
+
+  /** Settings → General's first row: every AI feature off, or back on. */
+  function aiRow(): HTMLElement {
+    const holder = el("div");
+    const draw = () => {
+      const off = settings.aiOff;
+      const b = el("button", "secondary", off ? "Enable AI" : "Disable all AI");
+      b.addEventListener("click", async () => {
+        await update({ aiOff: !off });
+        // The list of sections follows; this row says how things are now.
+        drawNav();
+        draw();
+        mark();
+        holder.querySelector("button")?.focus();
+      });
+      holder.replaceChildren(
+        row(
+          off ? "AI is disabled" : "AI features",
+          off
+            ? "The Local AI tools, the agent button, decisions and the AI use line are all off, and their settings are hidden. Enabling AI brings each back as you had it. Spelling, grammar and word completion never use AI and stay as they are."
+            : "Turns off everything in Simplesaurus that uses AI and hides its settings: the Local AI tools (text prediction, claims that need a source, the source evaluator), the agent button, decisions and the AI use line. Each is kept as you had it for when you enable AI again.",
+          b,
+        ),
+      );
+    };
+    draw();
+    return holder;
+  }
+
   const nav = document.createElement("nav");
   nav.className = "settings-nav";
   nav.setAttribute("aria-label", "Settings sections");
@@ -1069,7 +1130,7 @@ function buildSettings(section?: string) {
 
   /** Show a section's page, at one of its groups when `group` is given. */
   const show = (id: string, group?: string) => {
-    const sec = sections.find((x) => x.id === id) ?? sections[0]!;
+    const sec = listed().find((x) => x.id === id) ?? sections[0]!;
     shown = sec;
     // The layout's Settings window follows (nothing, while this is only
     // being made ahead).
@@ -1126,7 +1187,7 @@ function buildSettings(section?: string) {
     if (!q) return show(shown.id);
     const found: HTMLElement[] = [];
     const hit = new Set<string>();
-    for (const sec of sections) {
+    for (const sec of listed()) {
       for (const g of sec.groups) {
         const rows = rowsOf(sec, g).filter((r) => matches(q, sec.name, g.name, rowText(r) || sec.intro));
         if (!rows.length) continue;
@@ -1166,7 +1227,10 @@ function buildSettings(section?: string) {
   });
   head.insertBefore(search, closeBtn);
 
-  for (const sec of sections) {
+  /** The list of sections on the left. */
+  function drawNav() {
+   nav.replaceChildren();
+   for (const sec of listed()) {
     const b = document.createElement("button");
     b.textContent = sec.name;
     b.dataset.id = sec.id;
@@ -1189,7 +1253,9 @@ function buildSettings(section?: string) {
       list.append(c);
     }
     nav.append(list);
+   }
   }
+  drawNav();
   let first = "general";
   try {
     first = section ?? localStorage.getItem("simplesaurus-settings-section") ?? first;
