@@ -42,6 +42,8 @@ now, in the app's words (STYLE.md: Words).
 - **Settings → Developers**, for people working on Simplesaurus itself, all off unless turned on: beside each button, the layout event it sends and what that would change; and in the corner of the window the layout the app is in, the one before and the event between, what is being loaded, and how fast the app is drawing and its commands are answering.
 - Settings is a tree, as in a code editor: Editor, Writing and Agents list their groups of settings under their name (Editor → Minimap), and **Search settings** finds a setting by any words of its name or description, wherever it is. The font, text size, minimap and figure previews moved from General to the new Editor section.
 - New in Settings → Editor: the minimap on the left or the right, narrower or wider, without its marks, or fading out until you use it; line spacing and line width for the text on screen; and line numbers and wrapped lines in code blocks.
+- **Access keys per person, with labels.** On a Simplesaurus Server each member can have several keys, each labelled so you know whose it is ("Laptop", "Sam's phone"), and an admin can switch a key off and on again in **Administer** (press a member's keys). The server's first key is labelled **Admin key**. Making a new key no longer moves a member's library history on the server. **Settings → Organisation** shows which key you're connected with.
+- **Post-quantum connections.** Every HTTPS request Simplesaurus makes now agrees its encryption keys with ML-KEM as well as X25519, so traffic recorded today can't be decrypted later by a quantum computer, wherever the other end supports it. New access keys are 256 bits.
 
 ## 0.2.0 (2026-12-05)
 

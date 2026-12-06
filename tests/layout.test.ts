@@ -57,7 +57,7 @@ const TOPICS: ConfirmTopic[] = [
   "disconnectOrganisation",
   "deleteModel",
   "restartUnsaved",
-  "newMemberKey",
+  "removeKey",
   "removeMember",
   "closeForEveryone",
 ];
@@ -778,6 +778,9 @@ describe("the flows, one at a time", () => {
     expect(step(key, { kind: "escape" })).toBe(key);
     expect(step(key, { kind: "openWindow", which: { kind: "templates" } })).toBe(key);
     expect(after(key, { kind: "closeWindow" })).toEqual(admin);
+    // Removing a member's key asks over the administration, and nowhere else.
+    expect(after(admin, { kind: "openWindow", which: { kind: "confirm", about: "removeKey" } }).windows.map((w) => w.kind)).toEqual(["settings", "admin", "confirm"]);
+    expect(step(homePage, { kind: "openWindow", which: { kind: "confirm", about: "removeKey" } })).toBe(homePage);
   });
 
   it("opens a folder's sync location from its tab or from Settings, and the crash report over any screen", () => {
