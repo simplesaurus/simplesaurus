@@ -136,6 +136,24 @@ describe("misspellings stay underlined with every pack on", () => {
   }, 60000);
 });
 
+describe("the Medicine pack's medical terms list", () => {
+  it("knows drugs and terms the pack's own words don't, from writing it wasn't built from", async () => {
+    const text = "Leflunomide and hydroxychloroquine were started for synovitis; spirometry was normal after formoterol. She needed hemodialysis and an endarterectomy, and her albuminuria and hyperresponsiveness were noted.";
+    expect((await underlined(text, combine("", [await PACKS.find((p) => p.id === "medicine")!.load()]))).length).toBeGreaterThan(3);
+    expect(await underlined(text, await loadPacks(["medicine"]))).toEqual([]);
+  }, 30000);
+  it("leaves out the original list's slips of common words", async () => {
+    const text = "The discase needed aurgery. Her kidner failed. The papulation grew. It was prevident.";
+    expect(await underlined(text, await loadPacks(["medicine"]))).toEqual(expect.arrayContaining(["discase", "aurgery", "kidner", "papulation", "prevident"]));
+  }, 30000);
+  it("is for the checker, not word completion", async () => {
+    const set = await loadPacks(["medicine"]);
+    expect(set.words.length).toBeGreaterThan(70000);
+    expect(set.completions.length).toBeLessThan(5000);
+    expect(set.completions).not.toContain("leflunomide");
+  });
+});
+
 describe("species names", () => {
   it("are let through in Biology and Medicine, and typos after ordinary words aren't", async () => {
     const both = await loadPacks(["biology", "medicine"]);

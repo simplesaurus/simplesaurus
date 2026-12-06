@@ -40,6 +40,10 @@ export interface PackData {
   words: string;
   parts?: Parts;
   allows?: Allow[];
+  /** A large word list from elsewhere, one word a line, used as written:
+   *  for the checker only, as it holds too many rare words to offer while
+   *  typing. Loaded with the pack. */
+  list?: () => Promise<string>;
 }
 
 export interface PackInfo {
@@ -184,7 +188,10 @@ function splits(w: string, p: CompiledParts): boolean {
  *  test for the issues Harper still raises on them. */
 export interface PackSet {
   key: string;
+  /** Every word, for Harper's dictionary. */
   words: string[];
+  /** The packs' own words (not their large lists), for word completion. */
+  completions: string[];
   /** Whether the packs settle an issue of this kind on [start, end): a
    *  spelling issue (or a typo: Harper calls "coli" a typo of "col i") on a
    *  word a pack lists, builds from its parts or allows by a rule, and a
@@ -193,7 +200,7 @@ export interface PackSet {
   settles(kind: string, text: string, start: number, end: number): boolean;
 }
 
-const EMPTY: PackSet = { key: "", words: [], settles: () => false };
+const EMPTY: PackSet = { key: "", words: [], completions: [], settles: () => false };
 const loaded = new Map<string, Promise<PackSet>>();
 let latest: PackSet = EMPTY;
 
@@ -204,7 +211,12 @@ export function loadPacks(ids: readonly string[]): Promise<PackSet> {
   if (!key) return Promise.resolve((latest = EMPTY));
   let set = loaded.get(key);
   if (!set) {
-    set = Promise.all(on.map((p) => p.load())).then((data) => combine(key, data));
+    set = Promise.all(
+      on.map(async (p) => {
+        const data = await p.load();
+        return { data, list: data.list ? await data.list() : "" };
+      }),
+    ).then((loaded) => combine(key, loaded.map((l) => l.data), loaded.map((l) => l.list)));
     loaded.set(key, set);
     set.catch(() => loaded.delete(key));
   }
@@ -213,20 +225,23 @@ export function loadPacks(ids: readonly string[]): Promise<PackSet> {
 
 /** The words of the packs loaded last (none until they've loaded): for
  *  word completion, which can't wait. */
-export const packWordsNow = () => latest.words;
+export const packWordsNow = () => latest.completions;
 
-export function combine(key: string, data: PackData[]): PackSet {
-  const words = [...new Set(data.flatMap((d) => expand(d.words)))];
+export function combine(key: string, data: PackData[], lists: string[] = []): PackSet {
+  const completions = [...new Set(data.flatMap((d) => expand(d.words)))];
+  const listed = lists.flatMap((l) => l.split("\n")).map((w) => w.trim()).filter(Boolean);
+  const words = listed.length ? [...new Set([...completions, ...listed])] : completions;
   const parts = data.filter((d) => d.parts).map((d) => compileParts(d.parts!));
   const allows = data.flatMap((d) => d.allows ?? []);
-  const listed = new Set(words.map((w) => w.toLowerCase()));
+  const known = new Set(words.map((w) => w.toLowerCase()));
   return {
     key,
     words,
+    completions,
     settles(kind, text, start, end) {
       const word = text.slice(start, end);
       if (kind === "Capitalization") return false;
-      if (listed.has(word.toLowerCase())) return kind === "Spelling" || kind === "Typo" || kind === "Style";
+      if (known.has(word.toLowerCase())) return kind === "Spelling" || kind === "Typo" || kind === "Style";
       if (kind !== "Spelling" && kind !== "Typo") return false;
       return parts.some((p) => builtFrom(word, p)) || allows.some((a) => a(text, start, end));
     },

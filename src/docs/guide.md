@@ -452,7 +452,8 @@ Checking uses Harper, an open-source checker compiled to WebAssembly and run in 
 - **Word packs** (Settings → Writing, under Dictionary) teach the checker a field's words: Physics, Chemistry, Biology, Medicine, Mathematics, Software engineering, and Data science and machine learning. Switch on the ones you write about. A pack is more than a list:
   - Plurals, verb endings and both -ise and -ize spellings come with each word (boson, bosons; refactor, refactored).
   - Chemistry, Biology and Medicine build words from their parts, so enzymes, compounds and conditions no list could hold are known too: phosphofructokinase, deoxyribonucleotide, 2-methylpropan-1-ol, cholecystectomy, gastroenteritis.
-  - Biology knows species names, written in full (Saccharomyces cerevisiae) or short (E. coli).
+  - Medicine also has a list of about 77,000 medical terms, drug names among them (from the open-source List of English Medical Terms; see Settings → Help → Open-source licences). These are checked but not offered by word completion.
+  - Biology and Medicine know species names, written in full (Saccharomyces cerevisiae, Streptococcus pneumoniae) or short (E. coli).
   - Software engineering lets identifiers through: camelCase, snake_case, and lower-case names with digits (utf8, sha256, k8s).
   - A word with a usual capital is still marked when written in lower case (Lagrangian, Postgres).
   - Word completion suggests the words of the packs that are on.

@@ -102,6 +102,9 @@ add({
   licence: "MIT",
   texts: [fs.readFileSync(path.join(schemes, "LICENSE"), "utf8")],
 });
+// The Medicine word pack's list of medical terms (src/word-packs/medical-terms).
+const medical = path.join(root, "src/word-packs/medical-terms");
+add({ name: "List of English Medical Terms", version: "from @cspell/dict-medicalterms 4.1.9", kind: "Word list", licence: "GPL-3.0", texts: [fs.readFileSync(path.join(medical, "README.md"), "utf8"), fs.readFileSync(path.join(medical, "LICENSE"), "utf8")] });
 
 // The AppImage carries the system's GTK and WebKitGTK libraries (Linux builds only).
 const lgpl = "/usr/share/common-licenses/LGPL-2.1";

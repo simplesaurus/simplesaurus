@@ -106,6 +106,9 @@ const pack: PackData = {
   },
   // Infections are named by their species (Streptococcus pneumoniae).
   allows: speciesNames,
+  // About 77,000 more terms, drug names among them: the English medical
+  // terms list (medical-terms/README.md), less the words Harper knows.
+  list: () => import("./medical-terms/words.txt?raw").then((m) => m.default),
 };
 
 export default pack;
