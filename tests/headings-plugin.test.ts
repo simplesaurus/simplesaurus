@@ -128,14 +128,23 @@ describe("numbered headings in the editor", () => {
     expect(again.file()).toBe(out);
   });
 
-  it("a document saved before 0.2.1 keeps its contents list, and loses the marker at the first change", async () => {
-    const old = "# Paper\n\nSome words first.\n\n<!-- simplesaurus:contents -->\n\n- [Introduction](#introduction)\n- [Method](#method)\n\n## Introduction\n\nText.\n\n## Method\n\nText.\n";
+  it("a document saved before 0.2.1 keeps its contents list, and loses the line above it at the first change", async () => {
+    const old = "# Paper\n\n## Contents\n\n<!-- simplesaurus:contents -->\n\n- [Introduction](#introduction)\n- [Method](#method)\n\n## Introduction\n\nText.\n\n## Method\n\nText.\n";
     const { view, root, file } = await app(old);
     expect(root.querySelectorAll("ul.contents-box")).toHaveLength(1);
     view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.heading!.create({ level: 2 }, view.state.schema.text("Results"))));
     const out = file();
     expect(out).not.toContain("simplesaurus:contents");
-    expect(out).toContain("Some words first.\n\n- [Introduction](#introduction)\n- [Method](#method)\n- [Results](#results)\n\n## Introduction");
+    expect(out).toContain("## Contents\n\n- [Introduction](#introduction)\n- [Method](#method)\n- [Results](#results)\n\n## Introduction");
+    expect(root.querySelectorAll("ul.contents-box")).toHaveLength(1);
+    expect(renumberHeadings(out)).toBe(out);
+  });
+
+  it("a contents list that isn't under a Contents heading keeps the line that says it is one", async () => {
+    const { view, root, file } = await app("# Paper\n\nSome words first.\n\n<!-- simplesaurus:contents -->\n\n- [Introduction](#introduction)\n\n## Introduction\n\nText.\n");
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.heading!.create({ level: 2 }, view.state.schema.text("Results"))));
+    const out = file();
+    expect(out).toContain("Some words first.\n\n<!-- simplesaurus:contents -->\n\n- [Introduction](#introduction)\n- [Results](#results)\n\n## Introduction");
     expect(root.querySelectorAll("ul.contents-box")).toHaveLength(1);
     expect(renumberHeadings(out)).toBe(out);
   });
@@ -147,8 +156,8 @@ describe("numbered headings in the editor", () => {
     expect(root.querySelectorAll(".simplesaurus-meta")).toHaveLength(1);
   });
 
-  it("a list of links that isn't the headings' is an ordinary list", async () => {
-    const { root } = await app("# Paper\n\nSee:\n\n- [Method](#method)\n- [Elsewhere](#elsewhere)\n- [Another](#another)\n\n## Introduction\n\n## Method\n");
+  it("a list of links to the headings that isn't under a Contents heading is an ordinary list", async () => {
+    const { root } = await app("# Paper\n\nSee:\n\n- [Introduction](#introduction)\n- [Method](#method)\n\n## Introduction\n\n## Method\n");
     expect(root.querySelectorAll("ul.contents-box")).toHaveLength(0);
   });
 

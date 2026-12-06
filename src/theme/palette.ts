@@ -57,9 +57,13 @@ const MARKS = 3;
  *  dark theme, by the palette's variant. */
 export function vars(p: Palette): Record<string, string> {
   const c = p.colours;
-  const on = (role: Role, bg: string, min = WORDS) => readable(c[role], bg, min);
-  const text = on("text", c.page);
-  const accent = on("accent", c.page, MARKS);
+  // Words sit on the page, on the toolbars, around the page and in menus
+  // and boxes: a colour must read on each. (All are the scheme's light or
+  // dark, so making it stronger for one never undoes another.)
+  const grounds = [c.page, c.chrome, c.canvas, c.surface];
+  const on = (role: Role, min = WORDS) => grounds.reduce((fg, bg) => readable(fg, bg, min), c[role]);
+  const text = on("text");
+  const accent = on("accent", MARKS);
   const note = parseHex(c.note)!.join(" ");
   const dark = p.variant === "dark";
   return {
@@ -72,8 +76,8 @@ export function vars(p: Palette): Record<string, string> {
     "--code-bg": c.surface === c.page ? c.canvas : c.surface,
     "--border": c.border,
     "--text": text,
-    "--muted": on("muted", c.page),
-    "--faint": on("muted", c.page, MARKS),
+    "--muted": on("muted"),
+    "--faint": on("muted", MARKS),
     "--hover": alpha(text, 0.08),
     "--scrollbar": alpha(text, 0.3),
     "--scrollbar-hover": alpha(text, 0.5),
@@ -83,21 +87,21 @@ export function vars(p: Palette): Record<string, string> {
     "--on-accent": contrast(c.page, accent) >= contrast(text, accent) ? c.page : text,
     "--logo": accent,
     "--lagoon": c.second,
-    "--danger": on("danger", c.page, MARKS),
-    "--suggest": on("insert", c.page, MARKS),
-    "--suggest-del": on("remove", c.page, MARKS),
+    "--danger": on("danger", MARKS),
+    "--suggest": on("insert", MARKS),
+    "--suggest-del": on("remove", MARKS),
     "--note-bg": alpha(c.note, dark ? 0.22 : 0.35),
     "--note-active": alpha(c.note, dark ? 0.45 : 0.6),
     "--ink": note,
     "--stroke-ink": note,
-    "--agent": on("agent", c.page, MARKS),
-    "--warning": on("warning", c.page, MARKS),
-    "--issue-red": on("danger", c.page, MARKS),
-    "--issue-blue": on("info", c.page, MARKS),
-    "--code-keyword": on("codeKeyword", c.page),
-    "--code-literal": on("codeLiteral", c.page),
-    "--code-comment": on("codeComment", c.page),
-    "--code-type": on("codeType", c.page),
+    "--agent": on("agent", MARKS),
+    "--warning": on("warning", MARKS),
+    "--issue-red": on("danger", MARKS),
+    "--issue-blue": on("info", MARKS),
+    "--code-keyword": on("codeKeyword"),
+    "--code-literal": on("codeLiteral"),
+    "--code-comment": on("codeComment"),
+    "--code-type": on("codeType"),
   };
 }
 

@@ -86,6 +86,8 @@ describe("a palette", () => {
       const v = vars(p);
       for (const name of ["--text", "--muted", "--code-comment", "--code-keyword"]) expect(contrast(v[name]!, v["--page"]!), `${p.name} ${name}`).toBeGreaterThanOrEqual(4.5);
       for (const name of ["--accent", "--danger", "--suggest", "--faint"]) expect(contrast(v[name]!, v["--page"]!), `${p.name} ${name}`).toBeGreaterThanOrEqual(3);
+      // In menus and boxes and around the page too, not only on the page.
+      for (const ground of ["--surface", "--canvas", "--app-bg"]) for (const name of ["--text", "--muted"]) expect(contrast(v[name]!, v[ground]!), `${p.name} ${name} on ${ground}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(v["--on-accent"]!, v["--accent"]!)).toBeGreaterThanOrEqual(3);
     }
   });

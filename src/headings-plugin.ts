@@ -10,7 +10,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { CONTENTS_HEADING, CONTENTS_RE, DEFAULT_DEPTH, bare, isContentsList, isNumbered, numberOf, outline, pushedDown, sectionText, slugs, type ListedHeading, type Outline } from "./headings";
+import { CONTENTS_HEADING, CONTENTS_RE, DEFAULT_DEPTH, bare, contentsMark, isContentsList, isNumbered, numberOf, outline, pushedDown, sectionText, slugs, type ListedHeading, type Outline } from "./headings";
 import { showMenu } from "./ui";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
@@ -31,9 +31,10 @@ interface Scan {
 interface Contents {
   /** Where it starts: its depth line (or the old marker) if it has one, else the list. */
   from: number;
-  /** The depth line's node, when there is one: `plain` when it says no
-   *  depth (the marker every list had before 0.2.1, taken out at the next change). */
-  mark: { pos: number; size: number; plain: boolean } | null;
+  /** The line above it (headings.ts `contentsMark`), when it has one. */
+  mark: { pos: number; size: number } | null;
+  /** Whether it is under a heading that reads "Contents". */
+  under: boolean;
   /** The list: where it is (where it would go, when there is none yet) and its size. */
   listPos: number;
   listSize: number;
@@ -78,6 +79,7 @@ function scan(doc: PMNode, on?: boolean): Scan {
   });
   let contents: Contents | null = null;
   let own = -1;
+  const readsContents = (h: number) => h >= 0 && CONTENTS_HEADING.test(bare(hs[h]!.text).trim());
   // A depth line (or the old marker): the list after it is the contents list.
   const marked = blocks.findIndex((b) => markOf(b.node));
   if (marked >= 0) {
@@ -85,16 +87,15 @@ function scan(doc: PMNode, on?: boolean): Scan {
     const m = markOf(b.node)!;
     const next = blocks[marked + 1];
     const list = next?.node.type.name === "bullet_list" ? next.node : null;
-    contents = { from: b.pos, mark: { pos: b.pos, size: b.node.nodeSize, plain: !m[1] }, listPos: b.pos + b.node.nodeSize, listSize: list?.nodeSize ?? 0, depth: Number(m[1] ?? DEFAULT_DEPTH) };
     own = blocks[marked - 1]?.heading ?? -1;
+    contents = { from: b.pos, mark: { pos: b.pos, size: b.node.nodeSize }, under: readsContents(own), listPos: b.pos + b.node.nodeSize, listSize: list?.nodeSize ?? 0, depth: Number(m[1] ?? DEFAULT_DEPTH) };
   } else {
     // Otherwise the first list that is one by what it holds.
     for (const [i, b] of blocks.entries()) {
       if (b.node.type.name !== "bullet_list") continue;
       const over = blocks[i - 1]?.heading ?? -1;
-      const under = over >= 0 && CONTENTS_HEADING.test(bare(hs[over]!.text).trim());
-      if (!isContentsList(listedHeadings(b.node), under, hs.filter((_, j) => j !== over).map((h) => h.text))) continue;
-      contents = { from: b.pos, mark: null, listPos: b.pos, listSize: b.node.nodeSize, depth: DEFAULT_DEPTH };
+      if (!isContentsList(listedHeadings(b.node), readsContents(over))) continue;
+      contents = { from: b.pos, mark: null, under: true, listPos: b.pos, listSize: b.node.nodeSize, depth: DEFAULT_DEPTH };
       own = over;
       break;
     }
@@ -193,9 +194,10 @@ function inStep(state: EditorState, on?: boolean): Transaction | null {
     if (want ? !old || !old.eq(want) : !!old) {
       edits.push({ from: c.listPos, to: listTo, apply: (a, b) => void (want ? tr.replaceWith(a, b, want) : tr.delete(a, b)) });
     }
-    // The marker of before 0.2.1 goes (the list is known without it), and
-    // a depth line with no list left to be about.
-    if (c.mark && (c.mark.plain || !want)) edits.push({ from: c.mark.pos, to: c.mark.pos + c.mark.size, apply: (a, b) => void tr.delete(a, b) });
+    // The line above goes where it says nothing: the list is known by its
+    // place (the line every list had before 0.2.1), or there is no list
+    // left for a depth to be about.
+    if (c.mark && !(want || !c.under ? contentsMark(c.depth, c.under) : null)) edits.push({ from: c.mark.pos, to: c.mark.pos + c.mark.size, apply: (a, b) => void tr.delete(a, b) });
   }
   const index = new Map<string, number>();
   before.forEach((sl, i) => !index.has(sl) && index.set(sl, i));

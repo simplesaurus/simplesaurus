@@ -123,9 +123,11 @@ describe("a contents list", () => {
     expect(rebuildContents(md)).toBe("# T\n\n## Table of contents\n\n- [A](#a)\n  - [B](#b)\n- [C](#c)\n\n## A\n\n### B\n\n## C\n");
     expect(findContents(md)).toMatchObject({ depth: 3, own: 1 });
   });
-  it("is known anywhere by naming the headings in order, one renamed heading aside", () => {
-    const md = "# T\n\nIn this paper:\n\n- [A](#a)\n- [Old name](#old-name)\n- [C](#c)\n\n## A\n\n## New name\n\n## C\n";
-    expect(rebuildContents(md)).toBe("# T\n\nIn this paper:\n\n- [A](#a)\n- [New name](#new-name)\n- [C](#c)\n\n## A\n\n## New name\n\n## C\n");
+  it("somewhere else is one only by the line above it, which stays", () => {
+    const md = "# T\n\nIn this paper:\n\n<!-- simplesaurus:contents -->\n\n- [A](#a)\n- [Old name](#old-name)\n\n## A\n\n## New name\n";
+    const out = rebuildContents(md);
+    expect(out).toBe("# T\n\nIn this paper:\n\n<!-- simplesaurus:contents -->\n\n- [A](#a)\n- [New name](#new-name)\n\n## A\n\n## New name\n");
+    expect(rebuildContents(out)).toBe(out);
   });
   it("leaves every other list alone", () => {
     for (const md of [
@@ -133,10 +135,8 @@ describe("a contents list", () => {
       "# T\n\n## Contents\n\n- one\n- two\n\n## A\n\n## B\n",
       // Links to headings and something else.
       "# T\n\n## Contents\n\n- [A](#a)\n- see [B](#b) too\n\n## A\n\n## B\n",
-      // Links to headings, not under Contents, that don't name the headings in order.
-      "# T\n\nSee:\n\n- [B](#b)\n- [A](#a)\n- [Elsewhere](#elsewhere)\n\n## A\n\n## B\n",
-      // One link is not a list of the headings.
-      "# T\n\n- [A](#a)\n\n## A\n\n## B\n",
+      // Links to the headings, in order, but not under Contents: the writer's own list.
+      "# T\n\nSee:\n\n- [A](#a)\n- [B](#b)\n\n## A\n\n## B\n\n## C\n",
       // In code.
       "# T\n\n## Contents\n\n```\n- [A](#a)\n- [B](#b)\n```\n\n## A\n\n## B\n",
     ]) {
@@ -162,7 +162,7 @@ describe("a contents list", () => {
   });
   it("keeps the text that follows the list", () => {
     const out = rebuildContents("<!-- simplesaurus:contents -->\n\n- x\n  - y\n\nAfter.\n\n## A\n");
-    expect(out).toBe("- [A](#a)\n\nAfter.\n\n## A\n");
+    expect(out).toBe("<!-- simplesaurus:contents -->\n\n- [A](#a)\n\nAfter.\n\n## A\n");
   });
 });
 
