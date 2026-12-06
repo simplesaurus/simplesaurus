@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { readBase16 } from "../src/theme/base16";
 import { contrast, mix, parseHex, readable } from "../src/theme/colour";
+import { BUILTIN_SCHEMES } from "../src/theme/builtin";
 import { THEME_FORMATS, paletteOf, schemeFromFile } from "../src/theme/formats";
 import { ROLES, applyPalette, vars } from "../src/theme/palette";
 
@@ -117,5 +118,19 @@ describe("a scheme file", () => {
   it("that no format reads is refused with the reason", () => {
     expect(() => schemeFromFile("{}", "theme.json")).toThrow(/isn't a Base16 scheme/);
     expect(THEME_FORMATS.map((f) => f.id)).toContain("base16");
+  });
+});
+
+describe("the schemes that come with Simplesaurus", () => {
+  it("are all read, light and dark among them, each with words that read on every background", () => {
+    expect(BUILTIN_SCHEMES.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(BUILTIN_SCHEMES.map((s) => s.name)).size).toBe(BUILTIN_SCHEMES.length);
+    const palettes = BUILTIN_SCHEMES.map((s) => paletteOf(s));
+    expect(new Set(palettes.map((p) => p?.variant))).toEqual(new Set(["light", "dark"]));
+    for (const p of palettes) {
+      expect(p).not.toBeNull();
+      const v = vars(p!);
+      for (const ground of ["--page", "--surface", "--canvas", "--app-bg"]) for (const name of ["--text", "--muted"]) expect(contrast(v[name]!, v[ground]!), `${p!.name} ${name} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

@@ -80,6 +80,15 @@ describe("Settings → What's new", () => {
     expect(list.querySelector("code")?.textContent).toBe("code");
   });
 
+  it("draws a change's Markdown: bold, code, a link's words", () => {
+    const list = whatsNewList("0.1.0", "## 0.1.0 (2026-11-01)\n\n- **Zen mode** (`Ctrl+Alt+Z`): see [the guide](https://example.org/guide), and **Settings → `zen`**.\n");
+    const li = list.querySelector("li")!;
+    expect(li.textContent).toBe("Zen mode (Ctrl+Alt+Z): see the guide, and Settings → zen.");
+    expect([...li.querySelectorAll("strong")].map((b) => b.textContent)).toEqual(["Zen mode", "Settings → zen"]);
+    expect([...li.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["Ctrl+Alt+Z", "zen"]);
+    expect(li.textContent).not.toContain("*");
+  });
+
   it("says so when nothing is released", () => {
     expect(whatsNewList("0.1.0", "## Unreleased\n\n- Soon.\n").textContent).toBe("Nothing has been released yet.");
   });

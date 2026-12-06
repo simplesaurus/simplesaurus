@@ -11,6 +11,7 @@
 //   - the Rust crates in the app and in the AI helper (normal dependencies,
 //     for this computer's platform; our own path crates aren't listed);
 //   - Node.js, which ships with the app (node-runtime/, scripts/fetch-node.mjs);
+//   - the colour schemes in Settings → General (src/theme/schemes/);
 //   - the system libraries inside the AppImage (GTK, WebKitGTK and others).
 // The AI models aren't shipped (people download them in Settings → Local AI).
 
@@ -91,6 +92,16 @@ if (fs.existsSync(nodeLicence)) {
   const version = fs.readFileSync(path.join(root, "node-runtime/version"), "utf8").split(" ")[0];
   add({ name: "Node.js", version, kind: "Shipped with the app", licence: "MIT, with its bundled parts' licences", texts: [fs.readFileSync(nodeLicence, "utf8")] });
 } else console.warn("notices: no node-runtime/LICENSE (run npm run fetch:node): Node.js isn't listed");
+
+// The colour schemes that come with the app (src/theme/builtin.ts).
+const schemes = path.join(root, "src/theme/schemes");
+add({
+  name: `Base16 colour schemes (${fs.readdirSync(schemes).filter((f) => f.endsWith(".yaml")).length}, from https://github.com/tinted-theming/schemes)`,
+  version: "",
+  kind: "Shipped with the app",
+  licence: "MIT",
+  texts: [fs.readFileSync(path.join(schemes, "LICENSE"), "utf8")],
+});
 
 // The AppImage carries the system's GTK and WebKitGTK libraries (Linux builds only).
 const lgpl = "/usr/share/common-licenses/LGPL-2.1";

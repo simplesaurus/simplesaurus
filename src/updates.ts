@@ -4,6 +4,7 @@
 // A build without an update address (development, built from source) never
 // checks, and Settings says so.
 
+import { inlineMarkdown } from "./inline-markdown";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { el } from "./ui";
@@ -72,7 +73,11 @@ export function showUpdateNotice(found: Found) {
   const notes = (found.notes ?? "").split("\n").map((l) => l.replace(/^\s*[-*]\s+/, "").trim()).filter(Boolean);
   if (notes.length) {
     const ul = el("ul", "update-notes");
-    for (const n of notes.slice(0, 3)) ul.append(el("li", undefined, n.replace(/`/g, "")));
+    for (const n of notes.slice(0, 3)) {
+      const li = el("li");
+      li.append(...inlineMarkdown(n));
+      ul.append(li);
+    }
     if (notes.length > 3) ul.append(el("li", undefined, `and ${notes.length - 3} more`));
     box.append(ul);
   }

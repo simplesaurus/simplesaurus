@@ -1,6 +1,7 @@
 // Preferences, stored by the backend in ~/.config/simplesaurus/config.json.
 
 import { applyPalette } from "./theme/palette";
+import { BUILTIN_SCHEMES } from "./theme/builtin";
 import { applyTheme, onSystemTheme, type ThemeChoice } from "./theme/appearance";
 import { THEME_FORMATS, paletteOf, schemeFromFile, type StoredScheme } from "./theme/formats";
 import { locationsBox } from "./sync-locations";
@@ -322,7 +323,7 @@ function applySettings(tell = true) {
   applyTheme(root, settings.theme);
   // A colour scheme, if one is chosen, over the theme (which it sets to
   // its own light or dark).
-  const scheme = settings.schemes.find((x) => x.name === settings.scheme);
+  const scheme = schemeNamed(settings, settings.scheme);
   applyPalette(root, scheme ? paletteOf(scheme) : null);
   root.dataset.docFont = settings.docFont;
   root.dataset.lineSpacing = settings.lineSpacing;
@@ -504,7 +505,12 @@ function layoutPicker(): HTMLElement {
   return pick;
 }
 
-/** The colour scheme: Simplesaurus's own, or one added from a file. */
+/** The scheme of a name: one the person added, else one that comes with
+ *  the app (theme/builtin.ts). */
+const schemeNamed = (s: Settings, name: string | null) => (name === null ? undefined : (s.schemes.find((x) => x.name === name) ?? BUILTIN_SCHEMES.find((x) => x.name === name)));
+
+/** The colour scheme: Simplesaurus's own, one that comes with it, or one
+ *  added from a file. */
 function schemePicker(): HTMLElement {
   const box = document.createElement("div");
   box.className = "scheme-picker";
@@ -524,9 +530,18 @@ function schemePicker(): HTMLElement {
   file.hidden = true;
   file.accept = [...new Set(THEME_FORMATS.flatMap((f) => f.extensions))].join(",");
   const draw = () => {
-    pick.replaceChildren(new Option("Simplesaurus", ""), ...chosen.schemes.map((x) => new Option(x.name, x.name)));
-    pick.value = chosen.schemes.some((x) => x.name === chosen.scheme) ? chosen.scheme! : "";
-    remove.hidden = !pick.value;
+    const group = (label: string, schemes: StoredScheme[]) => {
+      const g = document.createElement("optgroup");
+      g.label = label;
+      g.append(...schemes.map((x) => new Option(x.name, x.name)));
+      return g;
+    };
+    // (One added under an included scheme's name is shown once, as added.)
+    const included = BUILTIN_SCHEMES.filter((b) => !chosen.schemes.some((x) => x.name === b.name));
+    pick.replaceChildren(new Option("Simplesaurus", ""), group("Included", included), ...(chosen.schemes.length ? [group("Added", chosen.schemes)] : []));
+    pick.value = schemeNamed(chosen, chosen.scheme) ? chosen.scheme! : "";
+    // Only a scheme the person added can be removed.
+    remove.hidden = !chosen.schemes.some((x) => x.name === chosen.scheme);
   };
   draw();
   pick.addEventListener("change", async () => {
@@ -1018,7 +1033,7 @@ function buildSettings(section?: string) {
           aiRow(),
           row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
           row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
-          row("Colour scheme", `Other colours for Simplesaurus, from a ${THEME_FORMATS.map((f) => f.name).join(" or ")} scheme file. A scheme is light or dark itself, so it is used whatever Theme says. Colours too faint to read on the scheme's background are made stronger.`, schemePicker()),
+          row("Colour scheme", `Other colours for Simplesaurus: one of the schemes that come with it, or your own from a ${THEME_FORMATS.map((f) => f.name).join(" or ")} scheme file (Add…). A scheme is light or dark itself, so it is used whatever Theme says. Colours too faint to read on the scheme's background are made stronger.`, schemePicker()),
           row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
         ]),
       ],

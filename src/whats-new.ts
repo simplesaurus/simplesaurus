@@ -2,6 +2,7 @@
 // CHANGELOG.md (built into the app), and the first launch after an update
 // says so, with a way there. Loaded only when needed (settings.ts, main.ts).
 
+import { inlineMarkdown } from "./inline-markdown";
 import changelogText from "../CHANGELOG.md?raw";
 import { compareVersions, parseChangelog, type Release } from "./changelog";
 import { el } from "./ui";
@@ -18,10 +19,10 @@ export const releases = (text = changelogText): Release[] =>
 const longDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
-/** A change's text, with its `code` spans as code. */
+/** A change's text, with its Markdown (`code`, **bold**) drawn. */
 function itemText(text: string): HTMLElement {
   const li = el("li");
-  text.split(/(`[^`]+`)/).forEach((part, i) => li.append(i % 2 ? el("code", undefined, part.slice(1, -1)) : part));
+  li.append(...inlineMarkdown(text));
   return li;
 }
 
