@@ -295,6 +295,20 @@ async function renameFolder(folder: string, anchor: HTMLElement) {
   void nav.home();
 }
 
+/** A folder into another ("" for the library itself), with everything in it. */
+async function moveFolder(folder: string, into: string) {
+  try {
+    const path = await invoke<string>("move_folder", { path: folder, into });
+    void docMoved(folder, path);
+    // The chosen folder (or one inside it) follows the move, as a rename.
+    send({ kind: "folderRenamed", from: folderPath(folder), to: folderPath(path) });
+    toast(into ? `Moved ${folderName(folder)} into ${folderName(into)}` : `Moved ${folderName(folder)} out of its folder`);
+  } catch (e) {
+    toast(String(e));
+  }
+  void nav.home();
+}
+
 async function deleteFolder(folder: string, count: number) {
   const what = count ? `${folderName(folder)} and the ${count === 1 ? "document" : `${count} documents`} in it` : folderName(folder);
   // In the organisation's folder it leaves everyone's: asked as such.
@@ -345,7 +359,7 @@ async function moveTo(id: string, folder: string) {
 function docCard(d: DocSummary, viewing = ""): HTMLElement {
   const card = h("article", { class: "doc-card", tabIndex: 0 });
   // Drag a card onto a folder tab to move it there.
-  makeDraggable(card, d.id, () => document.querySelector<HTMLElement>(".home:not(.parked) .home-scroll"));
+  makeDraggable(card, { kind: "doc", id: d.id }, () => document.querySelector<HTMLElement>(".home:not(.parked) .home-scroll"));
   const here = d.id.includes("/") ? d.id.slice(0, d.id.lastIndexOf("/")) : "";
   // The card's menu: from its ⋮ button, or a right-click on the card.
   const menu = (at: HTMLElement | { x: number; y: number }) =>
@@ -542,10 +556,10 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
           setCurrentFolder(f);
           renderGrid();
         },
-        drop: (id, f) => {
-          const to = f === NEW ? "" : f;
-          const from = id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : "";
-          if (from !== to) void moveTo(id, to);
+        drop: (item, to) => {
+          if (item.kind === "folder") return void moveFolder(item.path, to);
+          const from = item.id.includes("/") ? item.id.slice(0, item.id.lastIndexOf("/")) : "";
+          if (from !== to) void moveTo(item.id, to);
         },
         peek: (f) => {
           setCurrentFolder(f);

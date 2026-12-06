@@ -2085,7 +2085,10 @@ body.dragging-doc .folder-tab:not(.folder-add) { border-style: dashed; }
 .doc-card.drag-placeholder { border: 2px dashed var(--muted); background: transparent; box-shadow: none; }
 .doc-card.drag-placeholder > * { visibility: hidden; }
 body.dragging-doc, body.dragging-doc * { cursor: grabbing !important; user-select: none; }
-body.dragging-doc .folder-tab[data-droppable="true"] { border-style: dashed; }
+/* A folder's tab in hand: its own size, tilted; where it was, faint. */
+.drag-ghost.drag-folder { width: auto !important; height: auto !important; white-space: nowrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.drag-ghost.drag-folder.lifted, .drag-ghost.drag-folder.lifted.over-target { transform: rotate(-3deg); opacity: 1; }
+.folder-tab.drag-placeholder { opacity: 0.35; }
 
 /* ---------------------------------------------------------- version history */
 .history-panel { display: grid; grid-template-rows: auto minmax(120px, 34%) 1fr; }

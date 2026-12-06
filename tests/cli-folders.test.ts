@@ -47,6 +47,27 @@ describe("folders from the command line", () => {
     for (const bad of ["", ".hidden", "Templates", "a/../b", "a:b"]) expect(run("folder", "new", bad).code).toBe(1);
   });
 
+  it("moves a folder into another and back out, keeping links to the documents inside working", () => {
+    const { run, read, lib } = library({
+      "Work/plan.md": "# Plan\n",
+      "Work/drafts/idea.md": "# Idea\n",
+      "Archive/note.md": "# Note\n",
+      "index.md": "# Index\n\n[The plan](Work/plan.md)\n",
+    });
+    // Never into itself, a folder inside it, or one that isn't there.
+    expect(run("folder", "move", "Work", "--to", "Work").code).toBe(1);
+    expect(run("folder", "move", "Work", "--to", "Work/drafts").code).toBe(1);
+    expect(run("folder", "move", "Work", "--to", "Nowhere").code).toBe(1);
+    expect(run("folder", "move", "Work").code).toBe(1);
+    expect(fs.existsSync(path.join(lib, "Work/plan.md"))).toBe(true);
+    expect(run("folder", "move", "Work", "--to", "Archive")).toMatchObject({ out: "Archive/Work\n", code: 0 });
+    expect(fs.existsSync(path.join(lib, "Archive/Work/drafts/idea.md"))).toBe(true);
+    expect(fs.existsSync(path.join(lib, "Work"))).toBe(false);
+    expect(read("index.md")).toContain("(Archive/Work/plan.md)");
+    expect(run("folder", "move", "Archive/Work", "--to", "")).toMatchObject({ out: "Work\n", code: 0 });
+    expect(read("index.md")).toContain("(Work/plan.md)");
+  });
+
   it("renames a folder, keeping links to the documents inside working", () => {
     const { run, read, lib } = library({
       "Clients/acme.md": "# Acme\n\n[Index](../index.md) [[beta]]\n",

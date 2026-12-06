@@ -75,6 +75,9 @@ DOCUMENTS
                                          prints its path
   simplesaurus folder rename <path> <name>  Rename a folder (its last part); prints its
                                          new path
+  simplesaurus folder move <path> --to <folder>  Move a folder into another ("" for the
+                                         library itself), with everything in it; prints
+                                         its new path
   simplesaurus move <doc> --to <folder>     Move a document into a folder ("" for the
                                          library itself); prints its new id
       Links to a document ([[Name]], [text](path/Name.md)) are kept working when
@@ -603,12 +606,36 @@ function renameFolder(from: string, newName: string): string {
   const to = parent ? `${parent}/${name}` : name;
   if (!folder || !validFolder(folder) || !name || !validFolder(to) || !portableName(name)) fail(BAD_FOLDER);
   if (!fs.statSync(path.join(lib, folder), { throwIfNoEntry: false })?.isDirectory()) fail(`no folder “${folder}” (try: simplesaurus folders)`);
+  return relocateFolder(lib, folder, to);
+}
+
+/** A folder at a new path, by a rename or a move (library.rs
+ *  `relocate_folder`): with everything in it and beside it, and the links
+ *  to its documents. */
+function relocateFolder(lib: string, folder: string, to: string): string {
   if (to === folder) return to;
-  if (fs.existsSync(path.join(lib, to))) fail(`there is already a folder called ${name} there`);
+  if (fs.existsSync(path.join(lib, to))) fail(`there is already a folder called ${to.slice(to.lastIndexOf("/") + 1)} there`);
   fs.renameSync(path.join(lib, folder), path.join(lib, to));
   sideFilesMoved(lib, folder, to);
   relinked(new Map(libraryIds(lib, to).map((id) => [folder + id.slice(to.length), id])));
   return to;
+}
+
+/** Move a folder into another ("" for the library itself), as the app does
+ *  (library.rs `move_folder_in`): never the organisation's folder, never
+ *  into itself or a folder inside it. */
+function moveFolder(from: string, intoFolder: string): string {
+  const lib = library();
+  const folder = from.trim().replace(/^\/+|\/+$/g, "");
+  const into = intoFolder.trim().replace(/^\/+|\/+$/g, "");
+  const org = orgFolder(lib);
+  if (org && (org === folder || org.startsWith(`${folder}/`))) fail("the organisation's folder can't be moved here: it is everyone's");
+  const isDir = (f: string) => !!fs.statSync(path.join(lib, f), { throwIfNoEntry: false })?.isDirectory();
+  if (!folder || !validFolder(folder) || !isDir(folder)) fail(`no folder “${folder}” (try: simplesaurus folders)`);
+  if (into && (!validFolder(into) || !isDir(into))) fail(`no folder “${into}” (try: simplesaurus folders)`);
+  if (into === folder || into.startsWith(`${folder}/`)) fail("a folder can't be moved into itself");
+  const name = folder.slice(folder.lastIndexOf("/") + 1);
+  return relocateFolder(lib, folder, into ? `${into}/${name}` : name);
 }
 
 function create(body: string, asTemplate = false, folder = ""): string {
@@ -1122,7 +1149,8 @@ async function main() {
       const [what, folder, name] = rest;
       if (what === "new" && folder !== undefined) return console.log(newFolder(folder));
       if (what === "rename" && folder !== undefined && name !== undefined) return console.log(renameFolder(folder, name));
-      return fail("folder new <path>, or folder rename <path> <new name>");
+      if (what === "move" && folder !== undefined) return console.log(moveFolder(folder, flag("to") ?? fail("folder move needs --to <folder> (\"\" for the library itself)")));
+      return fail("folder new <path>, folder rename <path> <new name>, or folder move <path> --to <folder>");
     }
 
     case "move": {

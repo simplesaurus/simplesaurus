@@ -96,6 +96,7 @@ Simplesaurus has 25 built-in templates in three groups:
 - **Choosing a folder** adds a row for its subfolders, starting with **All of** that folder, which shows everything inside it. **+** at the end of the last row makes a folder there.
 - **New documents** go in the chosen folder, or in **New** if none is chosen. The choice is remembered. A card shows its folder name when you are viewing a different folder. A new document you never type in isn't kept: leave it and it is gone.
 - **Moving a document:** drag its card onto a folder's tab, or use **Move to…** in its menu (**⋮** or right-click the card). **Move to…** lists New and every folder. Drop on **New** to take it out of all folders, or on **All of 2026** to put it in 2026 itself.
+- **Moving a folder:** drag its tab onto another folder's tab to put it inside that folder, with everything in it; links to its documents follow. Hold it over a folder's tab to open that folder and reach the ones inside. Drop it on **All files** to bring it out to the top, or on **All of 2026** to put it in 2026 itself. A folder can't go into itself or a folder inside it, and the organisation's shared folder stays where it is. Esc while dragging puts it back.
 - **While dragging**, hold the card near the top or bottom of the window to scroll. Hold it over a folder's tab for about a second to open that folder and drop into a subfolder.
 - **Rename** and **Delete** a folder by right-clicking its tab, or with **⋯** on the chosen one. Deleting asks first, then moves the folder and its contents to the trash.
 - **Links** to a document from other documents keep working when it moves or its folder is renamed (section 4.3).
@@ -866,6 +867,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | `simplesaurus folders` | List the library's folders, parents first. |
 | `simplesaurus folder new <path>` | Make a folder, with its parents (`Clients/Acme`). Prints its path. Names follow the app's rules: not empty, not starting with `.`, not `Templates`. |
 | `simplesaurus folder rename <path> <name>` | Rename a folder (its last part) and print its new path. The organisation's folder, or a folder holding it, can't be renamed. |
+| `simplesaurus folder move <path> --to <folder>` | Move a folder into another (`""` for the library itself), with everything in it, and print its new path. Links to its documents follow. Never into itself or a folder inside it; the organisation's folder can't be moved. |
 | `simplesaurus move <doc> --to <folder>` | Move a document into a folder. `""` is the top of the library. Prints the new id. |
 | `simplesaurus templates` | List template names for `new --template`, each with its purpose. |
 | `simplesaurus read <doc>` | Print the document's Markdown. |
