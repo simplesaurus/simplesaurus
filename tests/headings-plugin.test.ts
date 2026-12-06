@@ -149,6 +149,21 @@ describe("numbered headings in the editor", () => {
     expect(renumberHeadings(out)).toBe(out);
   });
 
+  it("typing in the contents list is refused; taking the whole list away is not", async () => {
+    const { view, file } = await app("# Paper\n\n## Contents\n\n- [Introduction](#introduction)\n- [Method](#method)\n\n## Introduction\n\nText.\n\n## Method\n\nText.\n");
+    const before = file();
+    let list = { pos: 0, size: 0 };
+    view.state.doc.forEach((n, p) => { if (n.type.name === "bullet_list") list = { pos: p, size: n.nodeSize }; });
+    // A character at the end of the first item, and a new item after the last.
+    view.dispatch(view.state.tr.insertText("x", list.pos + 3 + "Introduction".length));
+    view.dispatch(view.state.tr.split(list.pos + list.size - 3, 2));
+    expect(view.state.doc.textContent).not.toContain("Introductionx");
+    expect(file()).toBe(before);
+    view.dispatch(view.state.tr.delete(list.pos, list.pos + list.size));
+    expect(file()).not.toContain("- [Introduction]");
+    expect(file()).toContain("## Contents\n\n## Introduction");
+  });
+
   it("a depth other than three levels is kept on its hidden line, and the list stays that deep", async () => {
     const { view, root, file } = await app("# Paper\n\n## Contents\n\n<!-- simplesaurus:contents 1 -->\n\n- [Introduction](#introduction)\n\n## Introduction\n\n### Goals\n\nText.\n");
     view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.heading!.create({ level: 2 }, view.state.schema.text("Method"))));

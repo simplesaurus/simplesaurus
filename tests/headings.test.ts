@@ -119,7 +119,7 @@ describe("a contents list", () => {
     expect(renumberHeadings(out)).toBe(out);
   });
   it("is known without a marker: a list of links to headings under a heading that reads Contents", () => {
-    const md = "# T\n\n## Table of contents\n\n- [Gone](#gone)\n\n## A\n\n### B\n\n## C\n";
+    const md = "# T\n\n## Table of contents\n\n- [A](#a)\n- [Gone](#gone)\n\n## A\n\n### B\n\n## C\n";
     expect(rebuildContents(md)).toBe("# T\n\n## Table of contents\n\n- [A](#a)\n  - [B](#b)\n- [C](#c)\n\n## A\n\n### B\n\n## C\n");
     expect(findContents(md)).toMatchObject({ depth: 3, own: 1 });
   });
@@ -137,6 +137,10 @@ describe("a contents list", () => {
       "# T\n\n## Contents\n\n- [A](#a)\n- see [B](#b) too\n\n## A\n\n## B\n",
       // Links to the headings, in order, but not under Contents: the writer's own list.
       "# T\n\nSee:\n\n- [A](#a)\n- [B](#b)\n\n## A\n\n## B\n\n## C\n",
+      // Links to anchors that aren't this document's headings, in the writer's own words.
+      "# T\n\n## Contents\n\n- [Getting started](#start)\n- [Reference](#ref)\n\n<a name=\"start\"></a>\n\n## A\n\n## B\n",
+      // An item with more than its link under it.
+      "# T\n\n## Contents\n\n- [A](#a)\n  1. a step\n- [B](#b)\n\n## A\n\n## B\n",
       // In code.
       "# T\n\n## Contents\n\n```\n- [A](#a)\n- [B](#b)\n```\n\n## A\n\n## B\n",
     ]) {
@@ -159,6 +163,12 @@ describe("a contents list", () => {
     expect(removeContents(added)).toBe("# T\n\nWords.\n\n## Contents\n\n## 1 A\n\n## 2 B\n");
     expect(addContents("# T\n\nNo headings.\n")).toBeNull();
     expect(removeContents(md)).toBeNull();
+  });
+  it("takes a list whole: items with blank lines between them, and a link with a title", () => {
+    const md = "# T\n\n## Contents\n\n- [A](#a \"The first\")\n\n- [Old](#old)\n\nAfter.\n\n## A\n\n## B\n";
+    const out = rebuildContents(md);
+    expect(out).toBe("# T\n\n## Contents\n\n- [A](#a)\n- [B](#b)\n\nAfter.\n\n## A\n\n## B\n");
+    expect(rebuildContents(out)).toBe(out);
   });
   it("keeps the text that follows the list", () => {
     const out = rebuildContents("<!-- simplesaurus:contents -->\n\n- x\n  - y\n\nAfter.\n\n## A\n");

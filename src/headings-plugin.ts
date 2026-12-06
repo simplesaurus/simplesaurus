@@ -13,7 +13,7 @@ import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { CONTENTS_HEADING, CONTENTS_RE, DEFAULT_DEPTH, bare, contentsMark, isContentsList, isNumbered, numberOf, outline, pushedDown, sectionText, slugs, type ListedHeading, type Outline } from "./headings";
 import { showMenu } from "./ui";
 import { isRemote } from "./collab";
-import { markInternal } from "./meta-blocks";
+import { INTERNAL, markInternal } from "./meta-blocks";
 import { flash } from "./references";
 
 const SECTION_TEXT = /^Section\s+(?:\d+(?:\.\d+)*|\?)$/;
@@ -94,7 +94,7 @@ function scan(doc: PMNode, on?: boolean): Scan {
     for (const [i, b] of blocks.entries()) {
       if (b.node.type.name !== "bullet_list") continue;
       const over = blocks[i - 1]?.heading ?? -1;
-      if (!isContentsList(listedHeadings(b.node), readsContents(over))) continue;
+      if (!isContentsList(listedHeadings(b.node), readsContents(over), hs.filter((_, j) => j !== over).map((h) => h.text))) continue;
       contents = { from: b.pos, mark: null, under: true, listPos: b.pos, listSize: b.node.nodeSize, depth: DEFAULT_DEPTH };
       own = over;
       break;
@@ -314,6 +314,25 @@ export const headingsPlugin = $prose(
         // go by the menu (Remove heading numbers).
         const tr = inStep(state, headingsNumbered(old) && (isNumbered(body[0]) || pushedDown(body)) ? true : undefined);
         return tr ? markInternal(tr).setMeta("addToHistory", false) : null;
+      },
+      // The contents list isn't typed in: it is made from the headings. A
+      // change inside it by hand is refused (one that takes the whole list
+      // away, or more, is the person's to make); the app's own changes,
+      // another person's and undo go through.
+      filterTransaction(tr, state) {
+        if (!tr.docChanged || tr.getMeta(INTERNAL) || tr.getMeta("addToHistory") === false || tr.getMeta("history$") || isRemote(tr)) return true;
+        const c = scan(state.doc).contents;
+        if (!c?.listSize) return true;
+        let inside = false;
+        tr.steps.forEach((step, i) => {
+          const before = tr.mapping.slice(0, i);
+          const from = before.map(c.listPos, -1);
+          const to = before.map(c.listPos + c.listSize, 1);
+          step.getMap().forEach((start, end) => {
+            if (start > from && end < to) inside = true;
+          });
+        });
+        return !inside;
       },
       props: {
         // The marker is the app's, like the hidden lines at the end.

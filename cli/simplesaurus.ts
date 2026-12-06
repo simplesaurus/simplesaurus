@@ -1367,6 +1367,7 @@ async function main() {
         const id = rest[1] ?? fail("source check-ai <id> [--accurate] (simplesaurus source list)");
         const s = loadSource(id) ?? fail(`no source “${id}” (simplesaurus source list)`);
         if (s.code) fail(`${s.id} is code, not writing: there's nothing to check for AI writing`);
+        if (aiOff()) fail("AI is disabled in Settings → General, so the source evaluator is off");
         process.stderr.write(`Checking ${s.id} for AI writing on this computer (up to a minute${has("accurate") ? ", longer with --accurate" : ""})…\n`);
         // As the app: the kept text, without image markers.
         const e = evaluateText(s.text.replace(/⟦[^⟧]*⟧/g, " "), has("accurate"));
@@ -1676,7 +1677,8 @@ async function main() {
     case "claims": {
       const doc = resolveDoc(rest[0], true);
       const md = readDoc(doc.file);
-      const asked = sentencesForModel(md);
+      // (With AI disabled: the rules alone, as the app's Check claims.)
+      const asked = aiOff() ? [] : sentencesForModel(md);
       if (asked.length) process.stderr.write(`Asking the local model about ${asked.length} sentence${asked.length === 1 ? "" : "s"} the rules didn't flag…\n`);
       const chances = claimChances(asked);
       const found = modelClaims(md, new Map(asked.map((t, i) => [t, chances[i] ?? 0])));

@@ -408,7 +408,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   foot.append(el("span", "spacer"), cancel, go);
   if (inHeading) head.append(el("p", "cite-heading-note", "The cursor is in a heading, and a citation can't go there. Close this, click in the text where the citation belongs, and press Cite again."));
   // Settings → Local AI → Source evaluator: is this source AI-written?
-  const evaluator = !document.documentElement.classList.contains("guest") ? [evaluatorBox(() => (/^10\./.test(f.url.value.trim()) ? `https://doi.org/${f.url.value.trim()}` : f.url.value))] : [];
+  const evaluator = !document.documentElement.classList.contains("guest") && !settings.aiOff ? [evaluatorBox(() => (/^10\./.test(f.url.value.trim()) ? `https://doi.org/${f.url.value.trim()}` : f.url.value))] : [];
   dialog.append(head, ...(editing ? [] : [sourceBox]), details, preview, ...evaluator, foot);
   close = openOverlay(dialog, { window: { kind: "cite" }, cls: "cite-dialog-overlay", onClose: () => view.focus() });
 

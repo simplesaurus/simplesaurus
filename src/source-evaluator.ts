@@ -4,7 +4,7 @@
 // sign with the passages that scored highest, never as a verdict. Results
 // are remembered on this computer, per source.
 
-import { openSettings } from "./settings";
+import { openSettings, chosenSettings } from "./settings";
 import { invoke } from "@tauri-apps/api/core";
 import { htmlToText } from "./extract";
 import { sourceIdentity } from "./citestyle";
@@ -18,10 +18,11 @@ export type { Evaluation };
  *  (pressing the button is asking for it); otherwise, why not. */
 export async function evaluatorReady(): Promise<true | string> {
   if (document.documentElement.classList.contains("guest")) return "Checking sources runs on the computer that shared this document.";
+  if (settings.aiOff) return "AI is disabled in Settings → General.";
   const id = settings.aiEvaluatorAccurate ? "qwen-7b" : "qwen-1.5b";
   const models = (await invoke<{ id: string; downloaded: boolean }[] | null>("ai_models").catch(() => null)) ?? [];
   if (!models.some((m) => m.id === id && m.downloaded)) return "The source evaluator's model isn't downloaded yet.";
-  if (!settings.aiSourceEvaluator) await update({ aiSourceEvaluator: true });
+  if (!chosenSettings().aiSourceEvaluator) await update({ aiSourceEvaluator: true });
   return true;
 }
 

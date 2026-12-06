@@ -138,7 +138,8 @@ function modelControl(id: string, usedBy: string[], onChange: () => void): HTMLE
   return box;
 }
 
-/** The section's body. */
+/** The section's body. `settings`: as the person chose them (settings.ts `chosenSettings`), since
+ *  every switch here shows and changes a choice. */
 export function localAiSection(settings: Settings, update: (p: Partial<Settings>) => Promise<void>): HTMLElement {
   const wrap = el("div", "ai-tools");
   if (!aiSupported) {

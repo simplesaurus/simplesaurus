@@ -2560,11 +2560,15 @@ body.has-overlay .trash-bin { display: none; }
 :root[data-zen-hides~="formatting"] .milkdown .milkdown-top-bar,
 :root[data-zen-hides~="formatting"] .top-bar-placeholder { display: none; }
 /* The title bar, out of the way: it lies over the top of the document,
-   unseen until the pointer is there or the keyboard is in it. It shows
-   itself for a save that failed, and stays where there is no pointer to
-   bring it back (a touch screen). */
+   unseen and letting presses through to what is under it (the text, a
+   panel's own bar, the formatting bar if that is kept), but for a strip
+   along the window's top edge. The pointer there, or the keyboard in the
+   bar, brings it back until the pointer leaves it. It stays in its usual
+   place where it has something to say (a save that failed, a bar of
+   choices under it) and where there is no pointer to bring it back (a
+   touch screen). */
 @media (hover: hover) {
-  :root[data-zen-hides~="bar"] .doc-bar {
+  :root[data-zen-hides~="bar"] .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar)) {
     position: absolute;
     top: 0;
     left: 0;
@@ -2573,10 +2577,19 @@ body.has-overlay .trash-bin { display: none; }
     background: var(--app-bg);
     border-bottom: 1px solid var(--border);
     opacity: 0;
+    pointer-events: none;
     transition: opacity 0.12s;
   }
-  :root[data-zen-hides~="bar"] .doc-bar:is(:hover, :focus-within, :has(.status.failed), :has([aria-expanded="true"])) { opacity: 1; }
-  :root[data-zen-hides~="bar"] .editor-root { border-top: 0; }
+  :root[data-zen-hides~="bar"] .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar))::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 10px;
+    pointer-events: auto;
+  }
+  /* (The same selector and more, so that it wins over the rule above.) */
+  :root[data-zen-hides~="bar"] .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar)):is(:hover, :focus-within, :has([aria-expanded="true"])) { opacity: 1; pointer-events: auto; }
+  :root[data-zen-hides~="bar"] .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar)) ~ .editor-root { border-top: 0; }
 }
 /* (A save that failed is still said.) */
 :root[data-zen-hides~="status"] .doc-heading-sub > .status:not(.failed),

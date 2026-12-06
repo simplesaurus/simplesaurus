@@ -190,6 +190,10 @@ const acting = (chosen: Settings): Settings => withZen(withoutAi(chosen));
 let chosen: Settings = { ...DEFAULTS };
 /** The settings as the app acts on them (`withoutAi`). */
 export let settings: Settings = { ...DEFAULTS };
+/** The settings as the person chose them, for a control that shows or
+ *  changes a choice: `settings` is what they come to while Disable all AI
+ *  or Zen mode is on, and must never be written back. */
+export const chosenSettings = (): Readonly<Settings> => chosen;
 
 /** Whether this computer can run the local AI tools (their program needs a
  *  processor with AVX2). When not, they stay off and Settings says why. */
@@ -613,12 +617,12 @@ function seaSlider(): HTMLElement {
     name.textContent = called;
     range.setAttribute("aria-valuetext", called);
   };
-  range.value = String(seaLevel(settings.seaTheme));
-  show(seaLevel(settings.seaTheme));
+  range.value = String(seaLevel(chosen.seaTheme));
+  show(seaLevel(chosen.seaTheme));
   range.addEventListener("input", () => {
     const level = seaLevel(range.value);
     show(level);
-    if (level !== settings.seaTheme) void update({ seaTheme: level });
+    if (level !== chosen.seaTheme) void update({ seaTheme: level });
   });
   box.append(range, name);
   return box;
@@ -1168,7 +1172,7 @@ function buildSettings(section?: string) {
       name: "Local AI",
       gap: true,
       intro: "Writing tools that run small language models on this computer. Download a tool's model to use it; turn any of them off at any time.",
-      groups: [only(() => [localAiSection(settings, update)])],
+      groups: [only(() => [localAiSection(chosen, update)])],
     },
     {
       id: "agents",

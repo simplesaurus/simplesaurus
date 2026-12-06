@@ -65,9 +65,20 @@ export interface ListedHeading {
 
 /** Is a list with no line above it a contents list? `items`: its items,
  *  when every one of them is nothing but a link to a heading (null
- *  otherwise). Only under a heading that reads "Contents": a list of
- *  links to sections anywhere else is the writer's own. */
-export const isContentsList = (items: ListedHeading[] | null, underContentsHeading: boolean): boolean => !!items?.length && underContentsHeading;
+ *  otherwise). It is one only under a heading that reads "Contents" (a
+ *  list of links to sections anywhere else is the writer's own), and only
+ *  if it is about this document's headings (`headings`: their texts): at
+ *  least half its items name one, by its link name or by its words. (Not
+ *  all: headings renamed since the list was made are why it is made
+ *  again.) A list of links to other anchors, in the writer's own words,
+ *  is theirs. */
+export function isContentsList(items: ListedHeading[] | null, underContentsHeading: boolean, headings: string[]): boolean {
+  if (!items?.length || !underContentsHeading) return false;
+  const names = new Set(slugs(headings));
+  const words = new Set(headings.map((h) => plainHeading(bare(h)).trim().toLowerCase()));
+  const known = items.filter((it) => names.has(it.slug.toLowerCase()) || words.has(plainHeading(bare(it.text)).trim().toLowerCase())).length;
+  return known * 2 >= items.length;
+}
 
 /** A heading's words without its number. */
 export const bare = (text: string): string => text.replace(NUMBER, "");
@@ -146,7 +157,10 @@ export interface ContentsInFile {
 /** One line of a list: a bullet and its words. */
 const LIST_LINE = /^[ \t]*[-*+][ \t]+(.*)$/;
 /** A list item that is nothing but a link to a heading. */
-const HEADING_LINK = /^\[((?:[^\]\\\n]|\\.)*)\]\(#([^)\s]+)\)[ \t]*$/;
+const HEADING_LINK = /^\[((?:[^\]\\\n]|\\.)*)\]\(#([^)\s]*)(?:\s+(?:"[^"]*"|'[^']*'))?\)[ \t]*$/;
+/** A line that starts a numbered item, and one that carries an item on. */
+const NUMBERED_LINE = /^[ \t]*\d+[.)][ \t]+/;
+const INDENTED_LINE = /^(?: {2,}|\t)\S/;
 
 /** A file's contents list, if it has one (`isContentsList`): the first. */
 export function findContents(md: string, hs: HeadingInFile[] = headingsIn(md)): ContentsInFile | null {
@@ -155,18 +169,36 @@ export function findContents(md: string, hs: HeadingInFile[] = headingsIn(md)): 
   const ownOf = (at: number) => hs.findLastIndex((h) => h.end < at && !md.slice(h.end, at).trim());
   const reads = (own: number) => own >= 0 && CONTENTS_HEADING.test(plainHeading(bare(hs[own]?.text ?? "")).trim());
   /** The run of list lines starting at `at`, read as links to headings. */
+  // The list is the whole block, as Markdown reads it and as the editor
+  // holds it: items with blank lines between them are one list, and so
+  // are an item's further lines and the lists under it. Any of it that
+  // isn't a bullet with a link to a heading makes it not a contents list,
+  // but it is still where the list ends.
   const listAt = (at: number): { to: number; items: ListedHeading[] | null } => {
+    const lineAt = (from: number) => {
+      const end = md.indexOf("\n", from);
+      return { text: md.slice(from, end < 0 ? md.length : end).replace(/\r$/, ""), next: end < 0 ? md.length : end + 1 };
+    };
+    const inList = (text: string) => LIST_LINE.test(text) || NUMBERED_LINE.test(text) || INDENTED_LINE.test(text);
     let to = at;
     let items: ListedHeading[] | null = [];
     while (to < md.length) {
-      const end = md.indexOf("\n", to);
-      const line = md.slice(to, end < 0 ? md.length : end);
-      const item = LIST_LINE.exec(line);
-      if (!item) break;
-      const link = HEADING_LINK.exec(item[1] ?? "");
+      const line = lineAt(to);
+      if (!line.text.trim()) {
+        // A blank line ends the list unless the list goes on after it.
+        let after = line.next;
+        while (after < md.length && !lineAt(after).text.trim()) after = lineAt(after).next;
+        if (after >= md.length || !inList(lineAt(after).text)) break;
+        to = after;
+        continue;
+      }
+      const item = LIST_LINE.exec(line.text);
+      // (A line that isn't an item's first, right after one, carries it on.)
+      if (!item && to === at) break;
+      const link = item ? HEADING_LINK.exec(item[1] ?? "") : null;
       if (link && items) items.push({ text: (link[1] ?? "").replace(/\\([[\]])/g, "$1"), slug: decodeURIComponentSafe(link[2] ?? "") });
       else items = null;
-      to = end < 0 ? md.length : end + 1;
+      to = line.next;
     }
     return { to, items };
   };
@@ -191,7 +223,7 @@ export function findContents(md: string, hs: HeadingInFile[] = headingsIn(md)): 
     const before = md.slice(0, from).replace(/[ \t]+$/, "");
     const starts = from === 0 || before.endsWith("\n\n") || hs.some((h) => h.end === from - 1);
     const own = ownOf(from);
-    if (starts && !inCode(from) && isContentsList(list.items, reads(own))) return { from, listFrom: from, to: list.to, depth: DEFAULT_DEPTH, own, under: true };
+    if (starts && !inCode(from) && isContentsList(list.items, reads(own), hs.filter((_, i) => i !== own).map((h) => h.text))) return { from, listFrom: from, to: list.to, depth: DEFAULT_DEPTH, own, under: true };
     at = list.to;
   }
   return null;
@@ -370,9 +402,10 @@ export function addContents(md: string, depth = DEFAULT_DEPTH): string | null {
   }
   const first = hs[hasTitle(hs) ? 1 : 0];
   if (!first) return null;
-  // Its heading first, with a list of one item for the rule to know it
-  // by; then the whole list, as a save makes it.
-  const seed = `${"#".repeat(first.level)} Contents\n\n${[contentsMark(depth, true), "- [x](#x)"].filter(Boolean).join("\n\n")}\n\n`;
+  // Its heading first, and the line that says a contents list goes there;
+  // then the list, as a save makes it (and takes the line out again where
+  // the heading says enough).
+  const seed = `${"#".repeat(first.level)} Contents\n\n${contentsMark(depth, false)}\n\n`;
   return renumberHeadings(md.slice(0, first.at) + seed + md.slice(first.at));
 }
 
