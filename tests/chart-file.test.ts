@@ -27,6 +27,13 @@ describe("a progress chart", () => {
 });
 
 describe("a bar chart", () => {
+  it("draws a value far below the biggest as a sliver, never as nothing, and reads it back", () => {
+    const src = "Pancreas: 2325.26\nAdrenal_Gland: 0.473212\nNone: 0";
+    const art = render("bar", src);
+    expect(art.split("\n").map((l) => l.split("│")[1]!.trimEnd().replace(/ [\d.]+$/, "").trimEnd())).toEqual(["█".repeat(40), "▏", ""]);
+    expect(drawnChartSource("bar", art)).toBe(src);
+  });
+
   it("is read back from its drawing exactly, units and number formats too", () => {
     expect(parseBarArt(render("bar", BAR))).toBe(BAR);
     expect(render("bar", parseBarArt(render("bar", BAR))!)).toBe(render("bar", BAR));
