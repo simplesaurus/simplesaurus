@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- A new document you never type in isn't kept: go back to your documents, open another or close Simplesaurus and it is gone, where before every press of New left an untitled document behind. One you typed in, or that something else wrote to, stays.
 - In Settings, a set of choices is no longer cut off at its end where the window is narrow (**Canadian**, the last kind of English): it goes under its name when there isn't room beside it.
 - **Disable all AI**, the first thing in Settings → General, turns off everything in Simplesaurus that uses AI and hides its settings: the Local AI tools, the agent button, decisions and the AI use line, with the Local AI and Agents sections. **Enable AI** brings each back as you had it. Spelling, grammar and word completion never use AI and stay.
 - The links in a contents list work: press one to go to its heading. Any other link to a heading of the same document (“Section 2.1”) goes there with Ctrl held, or from the address in the link's popup, which did nothing before.

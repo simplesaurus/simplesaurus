@@ -742,6 +742,7 @@ pub fn run() {
             library::save_doc,
             library::heading_links,
             library::delete_doc,
+            library::discard_new_doc,
             archive::archive_url,
             public_check::check_public,
             figures::link_images,

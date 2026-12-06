@@ -182,6 +182,37 @@ describe("saving the open document", () => {
     expect(saves.unsaved).toBe(false);
   });
 
+  it("knows a document nobody changed from one that was typed in, however briefly", async () => {
+    let typed: string | null = null;
+    const calls: Call[] = [];
+    const saves: DocSaves = new DocSaves({
+      save: async (id, content) => (calls.push({ id, content }), { id }),
+      status: () => {},
+      // Typing not yet made into file text: made into an edit when asked.
+      catchUp: () => {
+        if (typed !== null) saves.edit(typed);
+        typed = null;
+      },
+    });
+    saves.open("untitled.md", "");
+    expect(saves.untouched).toBe(true);
+    // Left as it was opened: nothing is saved.
+    await saves.leave();
+    expect(calls).toEqual([]);
+    // Typed in a moment before it is asked: it counts.
+    saves.open("untitled.md", "");
+    typed = "A word.\n";
+    expect(saves.untouched).toBe(false);
+    // Typed and then put back as it was: still someone's document.
+    saves.open("other.md", "");
+    saves.edit("x");
+    saves.edit("");
+    expect(saves.untouched).toBe(false);
+    // The next document opened starts again.
+    saves.open("next.md", "# Next\n");
+    expect(saves.untouched).toBe(true);
+  });
+
   it("forgets what was waiting when the document closes", async () => {
     const { saves, calls } = setup();
     saves.open("a.md", "# A\n");

@@ -8,7 +8,7 @@ import { wordCounter } from "./word-count";
 import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, attempt, errorText, confirm, type LeavingQuestion, type MenuItem, whenPointerRests } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON, MATHS_ICON } from "./icons";
 import { localImages, imageUploads, setImageDocument, insertImageFromComputer } from "./local-images";
-import { renderHome, parkHome, showLastHome, setNav, newDocument, trash, localDate, settingsButton } from "./home";
+import { renderHome, parkHome, showLastHome, setNav, newDocument, newlyMade, trash, localDate, settingsButton } from "./home";
 import { guestToken } from "./guest-shim";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -42,7 +42,7 @@ import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { homeTab, isOutside } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, settings, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
+import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, docMoved, settings, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
 import { baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
 import { screenFits, type DocRole, type Made } from "./screens";
 import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
@@ -420,13 +420,31 @@ function roleFor(id: string, guest: GuestSession | null): DocRole {
   return "host";
 }
 
+/** The open document, when it was made just now (New document, or from a
+ *  template) and opened for the first time: its id and the text it was
+ *  made with. */
+let openedNew: { id: string; text: string } | null = null;
+
+/** Remove a new document that was never changed, as if it had never been
+ *  made. The backend removes it only while its file still holds `text`. */
+async function discardNew(made: { id: string; text: string }) {
+  const gone = await invoke<boolean>("discard_new_doc", made).catch(() => false);
+  if (gone) await docMoved(made.id, null);
+}
+
 async function closeEditor() {
   // Left at once: what its file hasn't got is saved behind what comes next
   // (doc-saves.ts `leave`), and its last state goes into the history then.
   const closed = saves.id;
   const keptText = hosting?.kept && closed ? currentText() : null;
+  // A new document nobody typed in was never used: not kept. (One shared
+  // on the network or open live with others is theirs too, and stays.)
+  const unused = openedNew && openedNew.id === closed && !hosting && !orgLive && saves.untouched ? openedNew : null;
+  openedNew = null;
   const left = saves.leave();
-  if (closed) void left.then(() => invoke("history_commit")).catch(() => null);
+  // Before the home page lists the library again, so it isn't drawn there.
+  if (unused) await discardNew(unused);
+  else if (closed) void left.then(() => invoke("history_commit")).catch(() => null);
   setImageDocument(null);
   for (const stop of whileOpen.splice(0)) stop();
   adoptOutside = null;
@@ -724,6 +742,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         await flush();
         const target = saves.id!;
         saves.discard();
+        // To the trash as asked, new or not.
+        openedNew = null;
         await closeEditor();
         await trash(target, isTemplate ? "Template" : "Document");
       } },
@@ -830,6 +850,8 @@ export function showOpening(title: string, template = false) {
 
 async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: string }, joined?: GuestSession) {
   const seq = navSeq;
+  // Made just now (home.ts `newDocument`), and so new only this once.
+  const made = !builtIn && !joined && newlyMade.delete(id);
   if (asked === "ask" && !(await answerQuestions())) return;
   await closeEditor();
   if (superseded(seq)) return;
@@ -874,6 +896,8 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     if (superseded(seq)) {
       // Not opened after all: its saving carries on behind again.
       if (left) saves.leaveText(id, left.text, left.base);
+      // A new document left before it had opened was never used either.
+      else if (made) void discardNew({ id, text: markdown });
       return;
     }
   } catch (e) {
@@ -888,6 +912,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     markdown = left.text;
     saves.edit(left.text);
   }
+  openedNew = made && !left && saves.id ? { id: saves.id, text: markdown } : null;
   setImageDocument(saves.id);
   tellFacts();
   if (!builtIn && !guest) void recordOpened(id);
@@ -1508,6 +1533,8 @@ void getCurrentWindow().onCloseRequested(async (event) => {
       send({ kind: "closingSaveFailed" });
       if (!(await answerQuestions())) return stay();
     }
+    // A new document open and never typed in goes with the window.
+    if (openedNew && openedNew.id === saves.id && !hosting && !orgLive && saves.untouched) await inTime(discardNew(openedNew), 5000, "Removing the unused document").catch(() => {});
     await invoke("history_commit").catch(() => null);
     // Ending sharing tells the others; if the network doesn't answer, the
     // window goes anyway (they see the connection drop).

@@ -127,6 +127,11 @@ export function settingsButton() {
 
 let search = "";
 
+/** Documents made here and not opened yet (`newDocument`): one left
+ *  without ever being changed is removed (app.ts `closeEditor`). Taken out
+ *  as each is opened, so an id is never thought new a second time. */
+export const newlyMade = new Set<string>();
+
 export async function newDocument(template: string | null, asTemplate = false) {
   if (template && !asTemplate) noteTemplateUse(template);
   // Its screen at once; the document once its file is made.
@@ -141,6 +146,7 @@ export async function newDocument(template: string | null, asTemplate = false) {
     send({ kind: "createFailed", tab: homeTab() });
     return nav.home();
   }
+  newlyMade.add(id);
   await nav.open(id);
 }
 

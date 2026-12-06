@@ -137,7 +137,20 @@ export class DocSaves {
    *  changes only by sync. */
   private readOnly = false;
 
+  /** This opening of the document has changed it: an edit, a change from
+   *  outside the app taken in, or its whole text written (Restore). */
+  private changedHere = false;
+
   constructor(private hooks: SaveHooks) {}
+
+  /** Whether the open document is as it was opened: nothing typed (typing
+   *  not yet made into file text is caught up first), nothing taken in
+   *  from outside, nothing written. A new document left like this was
+   *  never used, and is removed rather than kept (app.ts `closeEditor`). */
+  get untouched(): boolean {
+    this.hooks.catchUp?.();
+    return !this.changedHere;
+  }
 
   /** A document opened: `disk` is its file's text. */
   open(id: string | null, disk: string | null, o: { readOnly?: boolean } = {}) {
@@ -161,6 +174,7 @@ export class DocSaves {
     this.asked = null;
     this.lost = false;
     this.readOnly = false;
+    this.changedHere = false;
   }
 
   /** Documents left with changes not saved yet (`leave`), by id. */
@@ -360,6 +374,7 @@ export class DocSaves {
   /** The document's text changed: save it after a moment. */
   edit(text: string) {
     if (this.readOnly) return;
+    this.changedHere = true;
     this.pending = { session: this.session, text };
     if (this.lost) return this.hooks.status(`Not saved: ${GONE}`, true);
     this.hooks.status("Saving…");
@@ -497,6 +512,7 @@ export class DocSaves {
     const base = this.disk;
     const session = this.session;
     this.disk = text;
+    this.changedHere = true;
     this.takenIn++;
     try {
       await this.hooks.outside?.(id, text, base);
@@ -525,6 +541,7 @@ export class DocSaves {
       if (session !== this.session || this.id === null) return;
       const id = this.id;
       this.writing = text;
+      this.changedHere = true;
       try {
         const saved = await inTime(this.hooks.save(id, text, this.disk), SAVE_TIMEOUT_MS, "Saving");
         if (session !== this.session) return;

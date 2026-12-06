@@ -975,6 +975,27 @@ pub fn delete_doc(id: String) -> Result<(), String> {
     trash::put(&library_dir()?, &id)
 }
 
+/// A document made and then left without ever being changed: its file is
+/// removed, as if it had never been made (not to the trash: there is
+/// nothing of anyone's in it). Only while the file still holds `text`,
+/// what it was made with: anything written to it since (an agent, sync,
+/// another editor) is kept. Whether it was removed.
+#[tauri::command(async)]
+pub fn discard_new_doc(id: String, text: String) -> Result<bool, String> {
+    doc_path(&id)?; // a valid document id
+    Ok(discard_new_in(&library_dir()?, &id, &text))
+}
+
+fn discard_new_in(root: &Path, id: &str, text: &str) -> bool {
+    let path = root.join(id);
+    let _one = crate::lock(&DOC_WRITES);
+    if !read_text(&path).is_ok_and(|found| found == text) || fs::remove_file(&path).is_err() {
+        return false;
+    }
+    side_files_moved(root, id, None);
+    true
+}
+
 #[tauri::command(async)]
 #[specta::specta]
 pub fn list_trash() -> Result<Vec<trash::Item>, String> {
@@ -995,6 +1016,31 @@ pub fn purge_trash(name: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn empty_trash() -> Result<(), String> {
     trash::empty(&library_dir()?)
+}
+
+#[cfg(test)]
+mod discard_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_document_left_unchanged_is_removed_and_a_changed_one_is_kept() {
+        let dir = std::env::temp_dir().join(format!("simplesaurus-discard-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let root = dir.as_path();
+        fs::write(root.join("untitled.md"), "").unwrap();
+        assert!(discard_new_in(root, "untitled.md", ""));
+        assert!(!root.join("untitled.md").exists());
+
+        // Written to since it was made (by an agent, say): kept.
+        fs::write(root.join("plan.md"), "# Plan\n\nA line from elsewhere.\n").unwrap();
+        assert!(!discard_new_in(root, "plan.md", "# Plan\n"));
+        assert!(root.join("plan.md").exists());
+
+        // Already gone: nothing to remove.
+        assert!(!discard_new_in(root, "gone.md", ""));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
