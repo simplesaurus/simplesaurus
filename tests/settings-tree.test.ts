@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
-import { AI_FEATURES, matches, openSettings, settings, update } from "../src/settings";
+import { AI_FEATURES, ZEN_FEATURES, matches, openSettings, settings, update, zenHides } from "../src/settings";
 import { MINIMAP_WIDTHS, stripPlace, type Across } from "../src/minimap";
 import { onDocument } from "./on-screen";
 
@@ -103,7 +103,8 @@ describe("searching Settings", () => {
   it("finds a whole group by its name, and a section by its own", async () => {
     await openSettings("general");
     type("minimap");
-    expect(titles()).toEqual(["Show a minimap", "Side", "Width", "Show section titles", "Show marks", "Fade when not in use"]);
+    // (And what Zen mode can keep: its own row for the minimap.)
+    expect(titles()).toEqual(["Show a minimap", "Side", "Width", "Show section titles", "Show marks", "Fade when not in use", "Minimap"]);
     type("citations");
     expect(titles()).toEqual(expect.arrayContaining(["Citation style", "Look up URLs with Citoid", "Count in-text citations"]));
   });
@@ -237,5 +238,53 @@ describe("Disable all AI", () => {
     await update({ aiOff: true });
     await openSettings("agents");
     expect(dialog().querySelector(".settings-pane-title")?.textContent).toBe("General");
+  });
+});
+
+describe("Zen mode", () => {
+  afterEach(() => update({ zen: false, zenKeeps: [], grammar: true, wordCompletion: true, minimap: false, figurePreview: true, seaTheme: 0 }));
+
+  it("turns nearly everything off while it is on, and gives each back as it was chosen", async () => {
+    await update({ grammar: true, wordCompletion: true, minimap: true, figurePreview: true, seaTheme: 2 });
+    await update({ zen: true });
+    expect(settings).toMatchObject({ grammar: false, wordCompletion: false, minimap: false, figurePreview: false, seaTheme: 0 });
+    expect(document.documentElement.dataset.zenHides?.split(" ")).toEqual(Object.keys(ZEN_FEATURES));
+    // Only the mode is saved: the rest stays as chosen.
+    const saved = vi.mocked((await import("@tauri-apps/api/core")).invoke).mock.calls.filter(([cmd]) => cmd === "save_settings").at(-1)![1] as { settings: typeof settings };
+    expect(saved.settings).toMatchObject({ zen: true, grammar: true, wordCompletion: true, minimap: true, figurePreview: true, seaTheme: 2 });
+    await update({ zen: false });
+    expect(settings).toMatchObject({ grammar: true, wordCompletion: true, minimap: true, figurePreview: true, seaTheme: 2 });
+    expect(document.documentElement.dataset.zenHides).toBeUndefined();
+  });
+
+  it("keeps what Settings says to keep, and never turns on what was off", async () => {
+    await update({ grammar: true, wordCompletion: false, minimap: true, zenKeeps: ["spelling", "completion", "tools"], zen: true });
+    expect(settings).toMatchObject({ grammar: true, wordCompletion: false, minimap: false });
+    expect(zenHides("spelling")).toBe(false);
+    expect(zenHides("popups")).toBe(true);
+    expect(document.documentElement.dataset.zenHides?.split(" ")).toEqual(["formatting", "status", "popups", "minimap", "corners", "sea"]);
+  });
+
+  it("has a section in Settings with a switch for the mode and one for each thing it can keep", async () => {
+    await openSettings("zen");
+    expect(dialog().querySelector(".settings-pane-title")?.textContent).toBe("Zen mode");
+    expect(titles()).toEqual(["Zen mode", ...Object.values(ZEN_FEATURES).map((f) => f[0])]);
+    const boxes = [...dialog().querySelectorAll<HTMLInputElement>(".settings-pane .switch input")];
+    expect(boxes.map((b) => b.checked)).toEqual(boxes.map(() => false));
+    // Keep spelling, then turn the mode on: spelling stays.
+    boxes[4]!.click();
+    boxes[0]!.click();
+    await vi.waitFor(() => expect(settings.zen).toBe(true));
+    expect(settings.zenKeeps).toEqual(["spelling"]);
+    expect(settings.grammar).toBe(true);
+    expect(settings.wordCompletion).toBe(false);
+  });
+
+  it("shows a setting as it was chosen, not as the mode has made it for now", async () => {
+    await update({ grammar: true, zen: true });
+    await openSettings("writing");
+    const spelling = [...dialog().querySelectorAll<HTMLElement>(".settings-pane .setting")].find((r) => r.querySelector(".setting-title")?.textContent === "Check spelling and grammar")!;
+    expect(spelling.querySelector<HTMLInputElement>("input")!.checked).toBe(true);
+    expect(settings.grammar).toBe(false);
   });
 });

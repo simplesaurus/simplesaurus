@@ -2589,3 +2589,19 @@ body.has-overlay .trash-bin { display: none; }
 :root[data-frame="native"] body::before { box-shadow: none; border: 0; }
 :root[data-frame="native"] .window-controls, :root[data-frame="native"] .resize-handle { display: none; }
 :root[data-frame="native"] .app-bar, :root[data-frame="native"] .doc-bar { padding-left: 78px; }
+
+/* ---------------------------------------------------------------- Zen mode
+   What Zen mode has turned off (settings.ts `withZen`, `data-zen-hides`):
+   the parts of the document's screen that have no setting of their own.
+   The way back to your documents, the title, the ⋮ menu (which leaves Zen
+   mode) and the window's own buttons always stay. */
+:root[data-zen-hides~="tools"] .doc-bar > :not(.zen-stays, .doc-heading, .spacer, .window-controls) { display: none; }
+:root[data-zen-hides~="formatting"] .milkdown .milkdown-top-bar,
+:root[data-zen-hides~="formatting"] .top-bar-placeholder { display: none; }
+/* (A save that failed is still said.) */
+:root[data-zen-hides~="status"] .doc-heading-sub > .status:not(.failed),
+:root[data-zen-hides~="status"] .doc-heading-sub > .word-count { display: none; }
+:root[data-zen-hides~="popups"] .milkdown-block-handle,
+:root[data-zen-hides~="popups"] .milkdown-link-preview,
+:root[data-zen-hides~="popups"] .cite-card:not(.grammar-card) { display: none !important; }
+:root[data-zen-hides~="corners"] .corner-button { display: none; }

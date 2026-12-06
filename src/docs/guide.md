@@ -706,6 +706,8 @@ Settings are saved in `~/.config/simplesaurus/config.json` on Linux, and in the 
 
 The sections are listed at the left of the Settings window. A section with several groups of settings (Editor, Writing, Agents) lists them under its name when it is open: press one to go to it. **Search settings**, at the top, finds a setting by any words of its name or description, whichever section it is in, and says where each one found is.
 
+**Zen mode** (a document's ⋮ menu, Ctrl+Alt+Z, or **Settings → Zen mode**) shows a document with almost nothing around it: the way back to your documents, the title, the ⋮ menu and the text. It turns off the tools in the bar, the formatting bar, the word count and saving line, spelling and grammar, word completion, pop-ups, the minimap, the corner buttons and the sea theme. **Settings → Zen mode → Kept in Zen mode** has a switch for each, to keep it. Nothing else changes: each comes back as you had it when you leave Zen mode, and a save that fails is still said.
+
 | Section | Setting | Values |
 | --- | --- | --- |
 | General | Documents folder | Any folder |
@@ -814,6 +816,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | Keys | Action |
 | --- | --- |
 | Ctrl+N | New document |
+| Ctrl+Alt+Z | Zen mode, on or off |
 | Ctrl+S | Save now |
 | Ctrl+W | Back to the home page |
 | Ctrl+, | Settings |

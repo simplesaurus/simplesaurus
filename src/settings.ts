@@ -98,6 +98,11 @@ export interface Settings {
    *  features' own settings are kept as they were chosen, for when AI is
    *  enabled again (`withoutAi`). */
   aiOff: boolean;
+  /** Zen mode: a document with almost nothing around it (`withZen`). */
+  zen: boolean;
+  /** What Zen mode leaves on (ZEN_FEATURES); everything else it turns
+   *  off while it is on, whatever its own setting says. */
+  zenKeeps: ZenFeature[];
   /** How much of the plesiosaur's sea is around the documents (sea.ts):
    *  0, none, to 5, too much. */
   seaTheme: number;
@@ -110,7 +115,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -129,6 +134,43 @@ export function withoutAi(chosen: Settings): Settings {
   return off;
 }
 
+/** What Zen mode turns off, each of which Settings → Zen mode can keep:
+ *  its name there, and what it is. */
+export const ZEN_FEATURES = {
+  tools: ["Tools", "The buttons in the document's bar: Cite, Diagram, notes, Share, Export and the rest. Its menu (⋮) and the way back to your documents always stay."],
+  formatting: ["Formatting bar", "The row of buttons for bold, lists, tables and the rest. Their keys and the / menu work without it."],
+  status: ["Word count and saving", "The word count and the line that says how saving is going, under the title."],
+  spelling: ["Spelling and grammar", "Underlines as you write, if you have them on."],
+  completion: ["Word completion", "The rest of a word in grey, if you have it on."],
+  popups: ["Pop-ups", "What appears when the pointer rests on something: a link's bar, a citation's card, a figure's preview, and the handle beside a paragraph."],
+  minimap: ["Minimap", "The small picture of the document beside it, if you have it on."],
+  corners: ["Attachments and citations", "The two buttons in the corners of the document that open them."],
+  sea: ["Sea theme", "The sea around your documents, if you have it on."],
+} as const satisfies Record<string, readonly [string, string]>;
+export type ZenFeature = keyof typeof ZEN_FEATURES;
+
+/** Whether Zen mode is on and has turned `feature` off. */
+export const zenHides = (feature: ZenFeature, s: Settings = settings): boolean => s.zen && !s.zenKeeps.includes(feature);
+
+/** `chosen` as the app acts on it in Zen mode: what Zen mode turns off is
+ *  off, unless kept. Like `withoutAi`, only the mode and what it keeps are
+ *  stored; every other setting stays as it was chosen for when the mode is
+ *  left. (What has no setting of its own, such as the document's tools, is
+ *  hidden by the stylesheet from `data-zen-hides`: applySettings.) */
+export function withZen(chosen: Settings): Settings {
+  if (!chosen.zen) return chosen;
+  const s = { ...chosen };
+  if (zenHides("spelling", chosen)) s.grammar = false;
+  if (zenHides("completion", chosen)) Object.assign(s, { wordCompletion: false, aiTextPrediction: false });
+  if (zenHides("popups", chosen)) s.figurePreview = false;
+  if (zenHides("minimap", chosen)) s.minimap = false;
+  if (zenHides("sea", chosen)) s.seaTheme = 0;
+  return s;
+}
+
+/** The settings as the app acts on them, from those chosen. */
+const acting = (chosen: Settings): Settings => withZen(withoutAi(chosen));
+
 /** The settings as chosen, which is what is saved. */
 let chosen: Settings = { ...DEFAULTS };
 /** The settings as the app acts on them (`withoutAi`). */
@@ -145,7 +187,7 @@ export async function loadSettings() {
     chosen = { ...DEFAULTS, ...saved };
     aiSupported = supported;
     if (!supported) Object.assign(chosen, { aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false });
-    settings = withoutAi(chosen);
+    settings = acting(chosen);
     // The tools' models load once the app has settled.
     setTimeout(() => syncLocalAi(settings), 4000);
   } catch {
@@ -236,13 +278,13 @@ const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", 
 
 export async function update(patch: Partial<Settings>) {
   chosen = { ...chosen, ...patch };
-  settings = withoutAi(chosen);
-  if (Object.keys(patch).some((k) => k.startsWith("ai"))) syncLocalAi(settings);
+  settings = acting(chosen);
+  if (Object.keys(patch).some((k) => k.startsWith("ai") || k.startsWith("zen"))) syncLocalAi(settings);
   // The Settings window made ahead shows every setting.
   ready = null;
   applySettings(Object.keys(patch).some((k) => !QUIET.has(k)));
   // The minimap is drawn beside the document, not in it: only it hears.
-  if (Object.keys(patch).some((k) => k.startsWith("minimap"))) window.dispatchEvent(new Event("simplesaurus:minimap"));
+  if (Object.keys(patch).some((k) => k.startsWith("minimap") || k.startsWith("zen"))) window.dispatchEvent(new Event("simplesaurus:minimap"));
   // A code block measures itself again when the window's size changes: its
   // gutter and its wrapping change the room its lines have.
   if ("codeLineNumbers" in patch || "codeWrap" in patch) window.dispatchEvent(new Event("resize"));
@@ -268,6 +310,9 @@ function applySettings(tell = true) {
   root.dataset.textWidth = settings.textWidth;
   root.dataset.codeNumbers = String(settings.codeLineNumbers);
   root.dataset.codeWrap = String(settings.codeWrap);
+  // Zen mode: what it has turned off, for the stylesheet to hide.
+  if (settings.zen) root.dataset.zenHides = (Object.keys(ZEN_FEATURES) as ZenFeature[]).filter((f) => zenHides(f)).join(" ");
+  else delete root.dataset.zenHides;
   document.documentElement.style.setProperty("--font-scale", String(settings.fontScale));
   // The sea theme's code and styles come in only when it's on, or to take
   // it away again; the level is read once they're in (the newest wins).
@@ -423,8 +468,20 @@ function toggle(key: Flag): HTMLElement {
   label.className = "switch";
   label.innerHTML = `<input type="checkbox"><span></span>`;
   const box = label.querySelector("input")!;
-  box.checked = settings[key];
+  // (As chosen: a mode that has turned it off for now doesn't change it.)
+  box.checked = chosen[key];
   box.addEventListener("change", () => update({ [key]: box.checked } as Partial<Settings>));
+  return label;
+}
+
+/** A switch for one thing Zen mode can keep. */
+function zenKeep(feature: ZenFeature): HTMLElement {
+  const label = document.createElement("label");
+  label.className = "switch";
+  label.innerHTML = `<input type="checkbox"><span></span>`;
+  const box = label.querySelector("input")!;
+  box.checked = chosen.zenKeeps.includes(feature);
+  box.addEventListener("change", () => update({ zenKeeps: (Object.keys(ZEN_FEATURES) as ZenFeature[]).filter((f) => (f === feature ? box.checked : chosen.zenKeeps.includes(f))) }));
   return label;
 }
 
@@ -437,7 +494,7 @@ function choice<K extends keyof Settings>(key: K, options: [Settings[K], string]
     const b = document.createElement("button");
     b.textContent = label;
     b.setAttribute("role", "radio");
-    const sync = () => b.setAttribute("aria-checked", String(settings[key] === value));
+    const sync = () => b.setAttribute("aria-checked", String(chosen[key] === value));
     sync();
     b.addEventListener("click", async () => {
       await update({ [key]: value } as Partial<Settings>);
@@ -937,6 +994,23 @@ function buildSettings(section?: string) {
             row("Count in-text citations", "The words of citations such as (Smith, 2024). Numbered styles have none to count. Also under the word count in a document's bar.", toggle("countCitations")),
             row("Count the reference list", "The words of the references at the end of a document.", toggle("countReferences")),
           ],
+        },
+      ],
+    },
+    {
+      id: "zen",
+      name: "Zen mode",
+      intro: "A document with almost nothing around it, for writing without distraction. Turn it on here, from a document's ⋮ menu, or with Ctrl+Alt+Z. Everything it turns off comes back as you had it when you leave.",
+      groups: [
+        {
+          id: "mode",
+          name: "The mode",
+          rows: () => [row("Zen mode", "On: an open document shows its text, its title and little else.", toggle("zen"))],
+        },
+        {
+          id: "keeps",
+          name: "Kept in Zen mode",
+          rows: () => (Object.keys(ZEN_FEATURES) as ZenFeature[]).map((f) => row(ZEN_FEATURES[f][0], ZEN_FEATURES[f][1], zenKeep(f))),
         },
       ],
     },

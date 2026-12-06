@@ -42,7 +42,7 @@ import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { homeTab, isOutside } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, docMoved, settings, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
+import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, docMoved, settings, zenHides, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
 import { baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
 import { screenFits, type DocRole, type Made } from "./screens";
 import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
@@ -432,6 +432,14 @@ async function discardNew(made: { id: string; text: string }) {
   if (gone) await docMoved(made.id, null);
 }
 
+/** Zen mode on or off (the ⋮ menu, Ctrl+Alt+Z): a document with almost
+ *  nothing around it. What it keeps is chosen in Settings → Zen mode. */
+function toggleZen() {
+  const on = !settings.zen;
+  void updateSettings({ zen: on });
+  toast(on ? "Zen mode: Ctrl+Alt+Z, or the ⋮ menu, to leave it" : "Zen mode is off");
+}
+
 async function closeEditor() {
   // Left at once: what its file hasn't got is saved behind what comes next
   // (doc-saves.ts `leave`), and its last state goes into the history then.
@@ -718,7 +726,9 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       { label: "Export…", run: openExport },
       { label: "Copy as Markdown", run: copyMarkdown },
       // A view of the document, for everyone; remembered (Settings → Editor → Minimap).
-      { label: settings.minimap ? "Hide minimap" : "Show minimap", run: () => void updateSettings({ minimap: !settings.minimap }) },
+      // (Not offered while Zen mode has the minimap off: it wouldn't show.)
+      !zenHides("minimap") && { label: settings.minimap ? "Hide minimap" : "Show minimap", run: () => void updateSettings({ minimap: !settings.minimap }) },
+      { label: settings.zen ? "Leave Zen mode" : "Zen mode", hint: "Ctrl+Alt+Z", run: toggleZen },
       owns && !outside && { label: "Version history…", run: () => void showHistory() },
       outside && { label: "Show in folder", run: () => void revealItemInDir(id).catch((e) => toast(errorText(e))) },
       edits && "sep",
@@ -824,6 +834,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       // citations list on its right; corner buttons open them.
       h("div", { class: "editor-body" }, h("div", { class: "editor-center" }, root, ...(builtIn ? [] : outside ? [citesBtn] : [attachBtn, citesBtn]))),
     );
+  // What Zen mode leaves in the bar when it hides the tools (style.css).
+  for (const stays of [back, home, more, presence]) stays.classList.add("zen-stays");
   return { page, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport };
 }
 
@@ -1467,6 +1479,9 @@ document.addEventListener("keydown", (e) => {
   } else if (mod && e.altKey && e.key.toLowerCase() === "m" && crepe) {
     e.preventDefault();
     noteAtCursor();
+  } else if (mod && e.altKey && k === "z" && crepe && !guest) {
+    e.preventDefault();
+    toggleZen();
   } else if (e.key === "F1") {
     e.preventDefault();
     void openGuide();
