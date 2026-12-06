@@ -11,6 +11,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { STYLES, type CitationStyle } from "./citestyle";
 import { layoutNow, send } from "./layout-driver";
 import { settingsSection } from "./layout/kinds";
+import { LAYOUTS, setDefaultLayout, type Layout } from "./format/meta";
 import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
 
 export interface Settings {
@@ -103,6 +104,9 @@ export interface Settings {
   /** What Zen mode leaves on (ZEN_FEATURES); everything else it turns
    *  off while it is on, whatever its own setting says. */
   zenKeeps: ZenFeature[];
+  /** The page layout of a document that stores none (format/meta.ts
+   *  `setDefaultLayout`), and of the placeholder shown while one loads. */
+  defaultLayout: Layout;
   /** How much of the plesiosaur's sea is around the documents (sea.ts):
    *  0, none, to 5, too much. */
   seaTheme: number;
@@ -115,7 +119,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -310,6 +314,7 @@ function applySettings(tell = true) {
   root.dataset.textWidth = settings.textWidth;
   root.dataset.codeNumbers = String(settings.codeLineNumbers);
   root.dataset.codeWrap = String(settings.codeWrap);
+  setDefaultLayout(settings.defaultLayout);
   // Zen mode: what it has turned off, for the stylesheet to hide.
   if (settings.zen) root.dataset.zenHides = (Object.keys(ZEN_FEATURES) as ZenFeature[]).filter((f) => zenHides(f)).join(" ");
   else delete root.dataset.zenHides;
@@ -472,6 +477,16 @@ function toggle(key: Flag): HTMLElement {
   box.checked = chosen[key];
   box.addEventListener("change", () => update({ [key]: box.checked } as Partial<Settings>));
   return label;
+}
+
+/** The default page layout: a list of the layouts. */
+function layoutPicker(): HTMLElement {
+  const pick = document.createElement("select");
+  pick.className = "settings-select";
+  pick.replaceChildren(...LAYOUTS.map((l) => new Option(`${l.name}: ${l.hint.charAt(0).toLowerCase()}${l.hint.slice(1)}`, l.id)));
+  pick.value = chosen.defaultLayout;
+  pick.addEventListener("change", () => update({ defaultLayout: pick.value as Layout }));
+  return pick;
 }
 
 /** A switch for one thing Zen mode can keep. */
@@ -939,6 +954,13 @@ function buildSettings(section?: string) {
             row("Text size", "For every document. Page layout is set per document, from its top bar.", choice("fontScale", [[0.875, "Small"], [1, "Default"], [1.125, "Large"], [1.25, "Larger"]])),
             row("Line spacing", "The room between lines of text. On A4 pages, fewer or more lines fit a page than will print: an export has its own line spacing.", choice("lineSpacing", [["compact", "Compact"], ["normal", "Default"], ["relaxed", "Relaxed"]])),
             row("Line width", "How far a line of text runs in the full-width layout. Pages keep their own width.", choice("textWidth", [["narrow", "Narrow"], ["normal", "Default"], ["wide", "Wide"]])),
+          ],
+        },
+        {
+          id: "pages",
+          name: "Pages",
+          rows: () => [
+            row("Default page layout", "How a document is laid out when you haven't chosen a layout for it, and the shape of the page shown while a document loads. A document's own layout is set from its top bar and stays with its file.", layoutPicker()),
           ],
         },
         {

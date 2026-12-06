@@ -535,7 +535,7 @@ Two results are not blocked but need an extra confirmation: a page containing a 
 The check can't be certain. A page that is public only on your office or VPN network passes the anonymous fetch. The archive then can't reach the page, but it does receive the address.
 ## 13. Page layout
 
-The layout button in the top bar sets the document's layout. The file stores it as `<!-- simplesaurus:layout NAME -->` at the end. The default, Page, stores nothing.
+The layout button in the top bar sets the document's layout. The file stores it as `<!-- simplesaurus:layout NAME -->` at the end. A document that stores no layout has your default layout, which is Page unless you change it in **Settings → Editor → Pages → Default page layout**. Choosing your default layout for a document stores nothing, so it follows the default. The page shown while a document loads has the default layout's shape.
 
 | Layout | `NAME` | Display |
 | --- | --- | --- |

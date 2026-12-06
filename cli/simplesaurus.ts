@@ -35,7 +35,7 @@ import { strWidth } from "../src/diagrams/canvas";
 import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
-import { LAYOUTS, isLayout, keepHere, keptHere, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
+import { LAYOUTS, isLayout, setDefaultLayout, keepHere, keptHere, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
 import { sessionUrl } from "../src/format/ai-use";
 import { writingModel } from "./ai-session";
@@ -1038,6 +1038,8 @@ function describeDecision(d: Decision): string {
 const DIAGRAM_HELP = KINDS.map((k) => `${k.name} (${k.kind})\n  ${k.help}\n  Example:\n${k.example.split("\n").map((l) => "    " + l).join("\n")}`).join("\n\n");
 
 async function main() {
+  // A document that stores no layout has the one chosen in Settings.
+  setDefaultLayout(readConfig().defaultLayout);
   const [cmd, ...rest] = positional;
   switch (cmd) {
     case undefined:

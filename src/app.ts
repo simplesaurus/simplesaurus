@@ -93,7 +93,7 @@ import { onPanelsChange } from "./side-panel";
 
 import { markExit } from "./mark-exit";
 import { agentEdits, changeTo, showAgentEdit, agentPeople, onAgentPresence } from "./agent-edits";
-import { pagination, pageBreaks, withPageBreaks, isPaged, LAYOUTS, layoutOf, setLayout, onPagesMeasured } from "./pagination";
+import { pagination, pageBreaks, withPageBreaks, isPaged, LAYOUTS, layoutOf, setLayout, onPagesMeasured, assumeDefaultLayout } from "./pagination";
 import { pageMap } from "./page-map";
 import { citePreview, openExternal } from "./cite-preview";
 import { windowControls } from "./window";
@@ -857,6 +857,7 @@ export function showOpening(title: string, template = false) {
   const madeFor = template ? "Templates/new" : "";
   prepared = { id: "*", builtIn: false, role: roleFor(madeFor, null), screen: buildScreen(madeFor, { builtIn: false, guest: null, title }) };
   parkHome(app);
+  assumeDefaultLayout();
   app.append(prepared.screen.page);
 }
 
@@ -886,6 +887,9 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   presenceFor = showPresence;
   openExportNow = openExport;
   parkHome(app);
+  // Until its text is read, laid out as the default layout: the loading
+  // placeholder is the shape the document most likely has.
+  assumeDefaultLayout();
   app.append(screen.page);
   // A guest's document arrives from the host (through the shared document).
   let markdown: string;

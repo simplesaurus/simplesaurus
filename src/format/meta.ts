@@ -235,6 +235,18 @@ export const LAYOUTS: { id: Layout; name: string; hint: string }[] = [
 ];
 
 export const isLayout = (s: string | undefined): s is Layout => LAYOUTS.some((l) => l.id === s);
-/** layout: one line, `<!-- simplesaurus:layout a4 -->`; none means "page". */
-export const parseLayout = (m: Meta | undefined): Layout => (isLayout(m?.head) ? m!.head : "page") as Layout;
-export const layoutBlock = (l: Layout) => (l === "page" ? null : writeMeta("layout", l));
+
+/** The layout of a document that stores none: the person's own choice
+ *  (Settings → Editor → Pages; the app and the command each set it from
+ *  the settings file), "page" until then. A document stores a layout only
+ *  when one was chosen for it that isn't this, so it follows the default
+ *  wherever it is opened. */
+let defaultLayout: Layout = "page";
+export const getDefaultLayout = (): Layout => defaultLayout;
+export const setDefaultLayout = (l: unknown) => void (defaultLayout = isLayout(typeof l === "string" ? l : undefined) ? (l as Layout) : "page");
+
+/** layout: one line, `<!-- simplesaurus:layout a4 -->`; none means the default. */
+export const parseLayout = (m: Meta | undefined): Layout => (isLayout(m?.head) ? m!.head : defaultLayout) as Layout;
+/** The line that stores layout `l`: none for the default (so "page" is
+ *  written out when the default is something else). */
+export const layoutBlock = (l: Layout) => (l === defaultLayout ? null : writeMeta("layout", l));

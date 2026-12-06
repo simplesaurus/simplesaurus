@@ -461,6 +461,17 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 .doc-placeholder { box-sizing: border-box; width: min(816px, calc(100% - 32px)); min-height: 1056px; margin: 24px auto 64px; padding: 72px 88px; background: var(--page); box-shadow: var(--shadow-page); }
 :root[data-page-view="false"] .doc-placeholder { min-height: 0; max-width: var(--text-width); margin: 0 auto; padding: 48px 56px; background: none; box-shadow: none; }
 :root[data-page-view="false"] .editor-root { background: var(--page); }
+/* In an A4 layout: a sheet of that size with its margins (794 × 1123 px,
+   94 px margins: format/meta.ts), turned for landscape, and two side by
+   side for a book. Never wider than the window. */
+:root[data-paged="true"] .doc-placeholder, :root[data-book="true"] .doc-placeholder { width: min(794px, calc(100% - 32px)); min-height: 1123px; padding: 94px; }
+:root[data-paged="true"][data-orientation="landscape"] .doc-placeholder { width: min(1123px, calc(100% - 32px)); min-height: 794px; }
+:root[data-book="true"] .doc-placeholder {
+  width: min(1612px, calc(100% - 32px));
+  padding-right: calc(50% + 12px + 94px);
+  background: linear-gradient(to right, var(--page) 0 calc(50% - 12px), transparent calc(50% - 12px) calc(50% + 12px), var(--page) calc(50% + 12px));
+  box-shadow: none;
+}
 
 :root .milkdown {
   --crepe-color-background: var(--page);

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { metaToEnd, stripMeta } from "../src/format/meta";
+import { getDefaultLayout, metaToEnd, setDefaultLayout, stripMeta } from "../src/format/meta";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { Editor, rootCtx, defaultValueCtx, editorViewCtx } from "@milkdown/kit/core";
@@ -96,6 +96,57 @@ describe("layout is stored in the document", () => {
     expect(stripMeta(md())).not.toContain("layout");
     setLayout(view, "page");
     expect(md()).toBe("# Report\n\nText.");
+  });
+
+  it("a document that stores no layout follows the default layout, and stores a layout only when it isn't the default", async () => {
+    const root = document.createElement("div");
+    const e = await Editor.make()
+      .config((ctx) => {
+        ctx.set(rootCtx, root);
+        ctx.set(defaultValueCtx, "# Report\n\nText.");
+      })
+      .use(commonmark).use(gfm)
+      .create();
+    const view = e.action((ctx) => ctx.get(editorViewCtx));
+    const md = () => metaToEnd(e.action(getMarkdown())).trim();
+    const { layoutOf, setLayout } = await import("../src/pagination");
+    try {
+      setDefaultLayout("a4");
+      expect(layoutOf(view.state.doc).layout).toBe("a4");
+      // Page is no longer the default: chosen for this document, it is written.
+      setLayout(view, "page");
+      expect(md()).toBe("# Report\n\nText.\n\n<!-- simplesaurus:layout page -->");
+      expect(layoutOf(view.state.doc).layout).toBe("page");
+      // The default chosen for it: nothing stored, so it follows the default.
+      setLayout(view, "a4");
+      expect(md()).toBe("# Report\n\nText.");
+      setDefaultLayout("full");
+      expect(layoutOf(view.state.doc).layout).toBe("full");
+      // A layout the document stores stays its own, whatever the default.
+      setLayout(view, "a4-book");
+      setDefaultLayout("a4");
+      expect(layoutOf(view.state.doc).layout).toBe("a4-book");
+      // Anything that isn't a layout is the built-in default.
+      setDefaultLayout("nonsense");
+      expect(getDefaultLayout()).toBe("page");
+    } finally {
+      setDefaultLayout("page");
+    }
+  });
+
+  it("lays the window out as the default layout before a document is read", async () => {
+    const { assumeDefaultLayout } = await import("../src/pagination");
+    try {
+      setDefaultLayout("a4-landscape");
+      assumeDefaultLayout();
+      expect(document.documentElement.dataset).toMatchObject({ layout: "a4-landscape", paged: "true", orientation: "landscape", pageView: "true" });
+      setDefaultLayout("full");
+      assumeDefaultLayout();
+      expect(document.documentElement.dataset).toMatchObject({ layout: "full", paged: "false", pageView: "false" });
+    } finally {
+      setDefaultLayout("page");
+      assumeDefaultLayout();
+    }
   });
 });
 

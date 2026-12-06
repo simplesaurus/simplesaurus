@@ -31,7 +31,7 @@ import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/
 import { clearAllCodePages, editorOf, lineTops, setCodePages } from "./code-pages";
 import { Fragment, type Node as PMNode } from "@milkdown/kit/prose/model";
 import { pageZoom, setPageZoom } from "./page-zoom";
-import { LAYOUTS, layoutBlock, parseLayout, type Layout } from "./format/meta";
+import { LAYOUTS, getDefaultLayout, layoutBlock, parseLayout, type Layout } from "./format/meta";
 import { findMeta, replaceMeta } from "./meta-blocks";
 
 export { LAYOUTS, type Layout };
@@ -55,7 +55,7 @@ export function layoutOf(doc: PMNode): { layout: Layout; pos: number | null } {
   return { layout: parseLayout(found?.meta), pos: found?.pos ?? null };
 }
 
-/** Store a layout in the document: a tag at the end, or none for "page". */
+/** Store a layout in the document: a tag at the end, or none for the default. */
 export function setLayout(view: EditorView, layout: Layout) {
   view.dispatch(replaceMeta(view.state.tr, "layout", layoutBlock(layout)));
 }
@@ -64,7 +64,7 @@ export function setLayout(view: EditorView, layout: Layout) {
  *  drive the stylesheet). */
 function applyLayout(layout: Layout | null) {
   const root = document.documentElement.dataset;
-  const l = layout ?? "page";
+  const l = layout ?? getDefaultLayout();
   root.layout = l;
   root.pageView = String(l !== "full");
   root.paged = String(l === "a4" || l === "a4-landscape");
@@ -75,6 +75,11 @@ function applyLayout(layout: Layout | null) {
 /** A screen too narrow for pages (a phone). */
 const NARROW: Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener"> =
   typeof matchMedia === "function" ? matchMedia("(max-width: 760px)") : { matches: false, addEventListener: () => {}, removeEventListener: () => {} };
+
+/** Before a document has been read: its screen and loading placeholder
+ *  are laid out as the default layout, which it most likely has (the
+ *  window keeps the last document's layout otherwise). */
+export const assumeDefaultLayout = () => applyLayout(NARROW.matches ? "full" : null);
 
 const current = () => (document.documentElement.dataset.layout ?? "page") as Layout;
 export const isPaged = () => ["a4", "a4-landscape", "a4-book"].includes(current());
