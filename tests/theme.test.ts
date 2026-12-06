@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from "vitest";
+import { readBase16 } from "../src/theme/base16";
+import { contrast, mix, parseHex, readable } from "../src/theme/colour";
+import { THEME_FORMATS, paletteOf, schemeFromFile } from "../src/theme/formats";
+import { ROLES, applyPalette, vars } from "../src/theme/palette";
+
+const GRUVBOX = `system: "base16"
+name: "Gruvbox dark, hard"
+author: "Dawid Kurek"
+variant: "dark"
+palette:
+  base00: "#1d2021" # ----
+  base01: "#3c3836"
+  base02: "#504945"
+  base03: "#665c54"
+  base04: "#bdae93"
+  base05: "#d5c4a1"
+  base06: "#ebdbb2"
+  base07: "#fbf1c7"
+  base08: "#fb4934"
+  base09: "#fe8019"
+  base0A: "#fabd2f"
+  base0B: "#b8bb26"
+  base0C: "#8ec07c"
+  base0D: "#83a598"
+  base0E: "#d3869b"
+  base0F: "#d65d0e"
+`;
+// The older shape: no palette key, no "#", no variant.
+const SOLARIZED_LIGHT = `scheme: "Solarized Light"
+author: "Ethan Schoonover"
+base00: "fdf6e3"
+base01: "eee8d5"
+base02: "93a1a1"
+base03: "839496"
+base04: "657b83"
+base05: "586e75"
+base06: "073642"
+base07: "002b36"
+base08: "dc322f"
+base09: "cb4b16"
+base0A: "b58900"
+base0B: "859900"
+base0C: "2aa198"
+base0D: "268bd2"
+base0E: "6c71c4"
+base0F: "d33682"
+`;
+
+describe("colours", () => {
+  it("are read, mixed and compared", () => {
+    expect(parseHex("#fff")).toEqual([255, 255, 255]);
+    expect(parseHex("1d2021")).toEqual([29, 32, 33]);
+    expect(parseHex("blue")).toBeNull();
+    expect(mix("#000000", "#ffffff", 0.5)).toBe("#808080");
+    expect(contrast("#000000", "#ffffff")).toBeCloseTo(21);
+  });
+  it("a colour too faint for its background is made to read; one that reads is left", () => {
+    expect(readable("#665c54", "#1d2021", 4.5)).not.toBe("#665c54");
+    expect(contrast(readable("#665c54", "#1d2021", 4.5), "#1d2021")).toBeGreaterThanOrEqual(4.5);
+    expect(readable("#d5c4a1", "#1d2021", 4.5)).toBe("#d5c4a1");
+  });
+});
+
+describe("a Base16 scheme", () => {
+  it("is read in the current shape", () => {
+    const p = readBase16(GRUVBOX);
+    expect(p).toMatchObject({ name: "Gruvbox dark, hard", variant: "dark" });
+    expect(p.colours).toMatchObject({ page: "#1d2021", text: "#d5c4a1", accent: "#83a598", insert: "#b8bb26", remove: "#fb4934", note: "#fabd2f" });
+    expect(Object.keys(p.colours).sort()).toEqual([...ROLES].sort());
+  });
+  it("is read in the older shape, light or dark by its colours", () => {
+    expect(readBase16(SOLARIZED_LIGHT)).toMatchObject({ name: "Solarized Light", variant: "light", colours: { page: "#fdf6e3" } });
+  });
+  it("says what is wrong with a file that isn't one", () => {
+    expect(() => readBase16("# Notes\n\nNot a scheme.\n")).toThrow(/isn't a Base16 scheme/);
+    expect(() => readBase16(GRUVBOX.replace(/.*base0F.*\n/, ""))).toThrow(/missing base0F/);
+  });
+});
+
+describe("a palette", () => {
+  it("gives the stylesheet colours that read on the page, whatever the scheme's own contrast", () => {
+    for (const src of [GRUVBOX, SOLARIZED_LIGHT]) {
+      const p = readBase16(src);
+      const v = vars(p);
+      for (const name of ["--text", "--muted", "--code-comment", "--code-keyword"]) expect(contrast(v[name], v["--page"]), `${p.name} ${name}`).toBeGreaterThanOrEqual(4.5);
+      for (const name of ["--accent", "--danger", "--suggest", "--faint"]) expect(contrast(v[name], v["--page"]), `${p.name} ${name}`).toBeGreaterThanOrEqual(3);
+      expect(contrast(v["--on-accent"], v["--accent"])).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it("is put on the window and taken off again, leaving nothing behind", () => {
+    const root = document.documentElement;
+    root.style.setProperty("--font-scale", "1");
+    applyPalette(root, readBase16(GRUVBOX));
+    expect(root.style.getPropertyValue("--page")).toBe("#1d2021");
+    expect(root.dataset.theme).toBe("dark");
+    expect(root.dataset.scheme).toBe("Gruvbox dark, hard");
+    expect(JSON.parse(localStorage.getItem("simplesaurus-scheme")!).vars["--page"]).toBe("#1d2021");
+    applyPalette(root, null);
+    expect(root.style.getPropertyValue("--page")).toBe("");
+    expect(root.style.getPropertyValue("--font-scale")).toBe("1");
+    expect(root.dataset.scheme).toBeUndefined();
+    expect(localStorage.getItem("simplesaurus-scheme")).toBeNull();
+  });
+});
+
+describe("a scheme file", () => {
+  it("is kept as the file itself, under the scheme's name, and read back", () => {
+    const kept = schemeFromFile(GRUVBOX, "gruvbox-dark-hard.yaml");
+    expect(kept).toEqual({ name: "Gruvbox dark, hard", format: "base16", source: GRUVBOX });
+    expect(paletteOf(kept)?.colours.page).toBe("#1d2021");
+    expect(paletteOf({ name: "x", format: "from-a-newer-version", source: "?" })).toBeNull();
+  });
+  it("that no format reads is refused with the reason", () => {
+    expect(() => schemeFromFile("{}", "theme.json")).toThrow(/isn't a Base16 scheme/);
+    expect(THEME_FORMATS.map((f) => f.id)).toContain("base16");
+  });
+});

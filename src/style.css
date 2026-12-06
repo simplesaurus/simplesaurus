@@ -2640,3 +2640,9 @@ body.has-overlay .trash-bin { display: none; }
 }
 .milkdown .ProseMirror ul.contents-box a { cursor: pointer; text-decoration: none; }
 .milkdown .ProseMirror ul.contents-box a:hover { text-decoration: underline; }
+
+/* Settings → General → Colour scheme (settings.ts schemePicker). */
+.scheme-picker { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.scheme-picker .settings-select { max-width: 200px; }
+.scheme-said { flex-basis: 100%; text-align: right; color: var(--danger); font-size: 12.5px; }
+.scheme-said:empty { display: none; }

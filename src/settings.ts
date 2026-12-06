@@ -1,5 +1,7 @@
 // Preferences, stored by the backend in ~/.config/simplesaurus/config.json.
 
+import { applyPalette } from "./theme/palette";
+import { THEME_FORMATS, paletteOf, schemeFromFile, type StoredScheme } from "./theme/formats";
 import { locationsBox } from "./sync-locations";
 import { inOrder } from "./in-order";
 import { moveAttachmentFlags, movedKeys } from "./doc-moves";
@@ -16,6 +18,10 @@ import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
 
 export interface Settings {
   theme: "system" | "light" | "dark";
+  /** Colour schemes added from files (theme/formats.ts), and the name of
+   *  the one in use (null: Simplesaurus's own colours, by `theme`). */
+  schemes: StoredScheme[];
+  scheme: string | null;
   docFont: "sans" | "serif";
   /** Text size in documents, as a multiple of the default. */
   fontScale: number;
@@ -119,7 +125,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -303,6 +309,10 @@ function applySettings(tell = true) {
   const root = document.documentElement;
   if (settings.theme === "system") delete root.dataset.theme;
   else root.dataset.theme = settings.theme;
+  // A colour scheme, if one is chosen, over the theme (which it sets to
+  // its own light or dark).
+  const scheme = settings.schemes.find((x) => x.name === settings.scheme);
+  applyPalette(root, scheme ? paletteOf(scheme) : null);
   // For the next launch's first frame (index.html), before settings are read.
   try {
     localStorage.setItem("simplesaurus-theme", settings.theme);
@@ -487,6 +497,58 @@ function layoutPicker(): HTMLElement {
   pick.value = chosen.defaultLayout;
   pick.addEventListener("change", () => update({ defaultLayout: pick.value as Layout }));
   return pick;
+}
+
+/** The colour scheme: Simplesaurus's own, or one added from a file. */
+function schemePicker(): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "scheme-picker";
+  const pick = document.createElement("select");
+  pick.className = "settings-select";
+  const add = document.createElement("button");
+  add.className = "secondary";
+  add.textContent = "Add…";
+  const remove = document.createElement("button");
+  remove.className = "secondary";
+  remove.textContent = "Remove";
+  const said = document.createElement("div");
+  said.className = "scheme-said";
+  said.setAttribute("role", "status");
+  const file = document.createElement("input");
+  file.type = "file";
+  file.hidden = true;
+  file.accept = [...new Set(THEME_FORMATS.flatMap((f) => f.extensions))].join(",");
+  const draw = () => {
+    pick.replaceChildren(new Option("Simplesaurus", ""), ...chosen.schemes.map((x) => new Option(x.name, x.name)));
+    pick.value = chosen.schemes.some((x) => x.name === chosen.scheme) ? chosen.scheme! : "";
+    remove.hidden = !pick.value;
+  };
+  draw();
+  pick.addEventListener("change", async () => {
+    await update({ scheme: pick.value || null });
+    draw();
+  });
+  add.addEventListener("click", () => file.click());
+  file.addEventListener("change", async () => {
+    const f = file.files?.[0];
+    file.value = "";
+    if (!f) return;
+    try {
+      const scheme = schemeFromFile(await f.text(), f.name);
+      // (One of the same name is replaced.)
+      await update({ schemes: [...chosen.schemes.filter((x) => x.name !== scheme.name), scheme], scheme: scheme.name });
+      said.textContent = "";
+    } catch (e) {
+      said.textContent = e instanceof Error ? e.message : String(e);
+    }
+    draw();
+  });
+  remove.addEventListener("click", async () => {
+    await update({ schemes: chosen.schemes.filter((x) => x.name !== chosen.scheme), scheme: null });
+    draw();
+  });
+  box.append(pick, add, remove, file, said);
+  return box;
 }
 
 /** A switch for one thing Zen mode can keep. */
@@ -937,6 +999,7 @@ function buildSettings(section?: string) {
           aiRow(),
           row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
           row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
+          row("Colour scheme", `Other colours for Simplesaurus, from a ${THEME_FORMATS.map((f) => f.name).join(" or ")} scheme file. A scheme is light or dark itself, so it is used whatever Theme says. Colours too faint to read on the scheme's background are made stronger.`, schemePicker()),
           row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
         ]),
       ],

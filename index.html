@@ -12,6 +12,15 @@
       try {
         const theme = localStorage.getItem("simplesaurus-theme");
         if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+        // A colour scheme chosen in Settings (theme/palette.ts applyPalette).
+        const scheme = JSON.parse(localStorage.getItem("simplesaurus-scheme") || "null");
+        if (scheme) {
+          const root = document.documentElement;
+          for (const name in scheme.vars) root.style.setProperty(name, scheme.vars[name]);
+          root.dataset.schemeVars = Object.keys(scheme.vars).join(" ");
+          root.dataset.scheme = scheme.name;
+          root.dataset.theme = scheme.variant;
+        }
       } catch {}
       if (location.pathname.startsWith("/s/")) document.documentElement.classList.add("guest-link");
       requestAnimationFrame(() => Promise.resolve(window.__TAURI_INTERNALS__?.invoke("launch_mark", { name: "first-frame", last: false })).catch(() => {}));
