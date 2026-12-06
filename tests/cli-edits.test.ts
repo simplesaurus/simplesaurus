@@ -69,6 +69,23 @@ describe("a diagram replaced by rewriting its section", () => {
   });
 });
 
+describe("sections with the same heading", () => {
+  const DOC = normalise("# Binder\n\n## Sequence liabilities\n\nFirst run.\n\n### Detail\n\nA.\n\n## Sequence liabilities\n\nSecond run.\n\n## End\n\nDone.\n");
+  it("are named with their line numbers when one is asked for, and chosen with nth", async () => {
+    const { findHeading, readSection, writeSection } = await import("../cli/core");
+    expect(() => findHeading(DOC, "Sequence liabilities")).toThrow(/matches 2 headings, some the same all the way up:\n {2}1\. line 3: "Binder > Sequence liabilities"\n {2}2\. line 11: "Binder > Sequence liabilities"\nChoose one with --nth N\./);
+    expect(readSection(DOC, "Sequence liabilities", 2)).toBe("## Sequence liabilities\n\nSecond run.\n");
+    expect(writeSection(DOC, "Sequence liabilities", "Redone.", "replace", 2)).toContain("## Sequence liabilities\n\nRedone.\n\n## End");
+    expect(() => findHeading(DOC, "Sequence liabilities", 3)).toThrow(/matches 2 headings, so there is no 3/);
+  });
+
+  it("can be taken out, one at a time, with their subsections", async () => {
+    const { deleteSection } = await import("../cli/core");
+    expect(deleteSection(DOC, "Sequence liabilities", 1).md).toBe("# Binder\n\n## Sequence liabilities\n\nSecond run.\n\n## End\n\nDone.\n");
+    expect(deleteSection(DOC, "End").md).toBe("# Binder\n\n## Sequence liabilities\n\nFirst run.\n\n### Detail\n\nA.\n\n## Sequence liabilities\n\nSecond run.\n");
+  });
+});
+
 describe("a heading named by the heading above it", () => {
   const md = "# Guide\n\n## Editor\n\n### Its job\n\nDraws.\n\n## Native app\n\n### Its job\n\nSaves.\n\n### A > B\n\nBoth.\n";
   const body = (name: string) => {

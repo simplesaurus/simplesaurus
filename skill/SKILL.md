@@ -26,6 +26,7 @@ The library is the user's record of earlier work, so read it before writing or d
 | Start one | `simplesaurus new --title "…" [--template NAME] [--folder F]` (`simplesaurus templates` lists them) |
 | Write | `simplesaurus section <doc> "Heading" --write` (stdin) · `simplesaurus append <doc>` · `simplesaurus write <doc>` |
 | Change text | `simplesaurus replace <doc> --from-file F` (JSON list of `{"old", "new"}`) |
+| Take out a section | `simplesaurus section <doc> "Heading" --delete` (two with the same heading: add `--nth N`) |
 | Add a source | `simplesaurus source add <url\|doi\|file>` then `simplesaurus source read <id>`, every page |
 | Cite it | `simplesaurus cite <source-id> --into <doc> --after "claim" --quote "passage" --receipt R` |
 | Draw | `simplesaurus diagram <kind> --into <doc> --section "Heading" --caption "…"` (stdin; `diagram --help` for each kind's syntax) |
@@ -81,6 +82,8 @@ When asked to review, comment or suggest, leave the user's text in their hands: 
 When asked to deal with notes and suggestions on a document (yours or the user's), `simplesaurus review <doc>` lists them, numbered; `review <doc> accept <n>` or `reject <n>` settles a suggested edit, and `review <doc> resolve <n>` removes a note once you've made the change it asks for. Leave a note you can't settle (a question only the user can answer) and say why.
 
 `--on`, `--replace`, `--delete`, `--after` take text copied exactly from `simplesaurus read` output (prose, not code or comments); the first occurrence is used, so pick a phrase that is unique.
+
+**Text with backticks, `$` or `!` never goes in a command-line argument.** The shell runs `` `…` `` and `$(…)` and expands `$NAME` before Simplesaurus sees them, so code spans vanish with no error. Put such text in a file: `replace --from-file F` (JSON) for edits, and stdin from a quoted heredoc (`<<'EOF'`) for `section --write` and `write`.
 
 ## Conventions
 

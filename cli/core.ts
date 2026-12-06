@@ -569,8 +569,10 @@ export function headings(md: string): Heading[] {
 
 /** The heading called `name`: its text, or the start of it. Where several
  *  headings share their words (each part's "Its job"), `name` says which by
- *  the headings above it: "Editor > Its job". */
-export function findHeading(md: string, name: string): Heading {
+ *  the headings above it: "Editor > Its job". Two the same all the way up
+ *  (an add-on's result inserted twice) are told apart by `nth`, counting
+ *  from 1 in the order they come. */
+export function findHeading(md: string, name: string, nth?: number): Heading {
   const hs = headings(md);
   const clean = (t: string) => t.replace(/^#+\s*/, "").trim().toLowerCase();
   const among = (from: Heading[], want: string) => {
@@ -585,8 +587,21 @@ export function findHeading(md: string, name: string): Heading {
     const steps = name.split(/\s+>\s+/).map(clean);
     found = steps.reduce<Heading[]>((under, want, i) => among(i === 0 ? hs : hs.filter((h) => under.some((p) => p.start < h.start && h.start < p.end)), want), []);
   }
+  if (nth !== undefined) {
+    if (!Number.isInteger(nth) || nth < 1) throw new Error("--nth is a number from 1");
+    const h = found[nth - 1];
+    if (h) return h;
+    throw new Error(found.length ? `“${name}” matches ${found.length} heading${found.length === 1 ? "" : "s"}, so there is no ${nth}` : `no heading “${name}”`);
+  }
   if (found.length === 1) return found[0]!;
-  if (found.length) throw new Error(`“${name}” matches ${found.length} headings; say which by the heading above it:\n  ${found.map((h) => `"${path(h)}"`).join("\n  ")}`);
+  if (found.length) {
+    const paths = found.map(path);
+    // Told apart by the headings above them; else, by where they are.
+    if (new Set(paths).size === paths.length) throw new Error(`“${name}” matches ${found.length} headings; say which by the heading above it:\n  ${paths.map((p) => `"${p}"`).join("\n  ")}\n(or choose one with --nth N, counting from 1)`);
+    const body = stripSources(md);
+    const lineOf = (at: number) => body.slice(0, at).split("\n").length;
+    throw new Error(`“${name}” matches ${found.length} headings, some the same all the way up:\n  ${found.map((h, i) => `${i + 1}. line ${lineOf(h.start)}: "${paths[i]}"`).join("\n  ")}\nChoose one with --nth N.`);
+  }
   throw new Error(`no heading “${name}”. Headings:\n  ${hs.map((h) => `${"#".repeat(h.level)} ${h.text}`).join("\n  ")}`);
 }
 
@@ -602,8 +617,8 @@ export function outline(md: string): string {
     .join("\n");
 }
 
-export function readSection(md: string, name: string): string {
-  const h = findHeading(md, name);
+export function readSection(md: string, name: string, nth?: number): string {
+  const h = findHeading(md, name, nth);
   return stripSources(md).slice(h.start, h.end).trim() + "\n";
 }
 
@@ -622,8 +637,15 @@ export function createSection(md: string, name: string, content: string, after?:
   return normalise(`${body.slice(0, h.end).trimEnd()}\n\n${block}\n\n${body.slice(h.end).replace(/^\n+/, "")}\n\n${hiddenBlocks(md)}`);
 }
 
-export function writeSection(md: string, name: string, content: string, mode: "replace" | "append"): string {
-  const h = findHeading(md, name);
+/** Take out a section: its heading, its text and its subsections. */
+export function deleteSection(md: string, name: string, nth?: number): { md: string; heading: Heading } {
+  const h = findHeading(md, name, nth);
+  const body = stripSources(md);
+  return { md: normalise(`${body.slice(0, h.start).trimEnd()}\n\n${body.slice(h.end).replace(/^\n+/, "")}\n\n${hiddenBlocks(md)}`), heading: h };
+}
+
+export function writeSection(md: string, name: string, content: string, mode: "replace" | "append", nth?: number): string {
+  const h = findHeading(md, name, nth);
   const body = stripSources(md);
   // The section's heading stays; text that starts with the same heading
   // (a common way to write a section) would otherwise repeat it.

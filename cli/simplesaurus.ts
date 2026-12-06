@@ -44,7 +44,7 @@ import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./revi
 import { reviewIn, reviewOut } from "../src/review/file-form";
 import { decide, decisionMarkdown, parseDecisions, parseOptionsText, reopen, upgradeDecisions, type Decision } from "../src/decisions/format";
 import {
-  TREE_SKIP, dropOrphanSources, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
+  TREE_SKIP, deleteSection, dropOrphanSources, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
@@ -243,6 +243,11 @@ LONG DOCUMENTS
                                          heading is dropped. A section runs to the
                                          next heading of its level or higher, so
                                          --write replaces its subsections too
+  simplesaurus section <doc> "Heading" --delete
+                                         Take out a section: its heading, text and
+                                         subsections
+                                         Two headings the same? Add --nth N (from 1)
+                                         to read, write or delete the Nth
   simplesaurus section <doc> "New heading" --create [--after "Heading"] [--level N] [--file F]
                                          Add a section (stdin: its body): after
                                          that section and its subsections, at the
@@ -366,7 +371,7 @@ for (let i = 0; i < argv.length; i++) {
     const v = eq < 0 ? undefined : a.slice(eq + 1);
     const next = argv[i + 1];
     if (v !== undefined) flags.set(k, v);
-    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all"].includes(k)) {
+    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all", "delete"].includes(k)) {
       flags.set(k, next);
       i++;
     } else flags.set(k, true);
@@ -1777,10 +1782,18 @@ async function main() {
         process.stderr.write(`Added the section “${name}”${flag("after") ? ` after “${findHeading(md, flag("after")!).text}”` : " at the end"} in ${id}\n`);
         return console.log(id);
       }
-      if (!writing) return void process.stdout.write(readSection(md, name));
+      // Which of several with the same heading (counting from 1).
+      const nth = flag("nth") === undefined ? undefined : Number(flag("nth"));
+      if (has("delete")) {
+        const { md: next, heading } = deleteSection(md, name, nth);
+        const id = save(doc, next, md);
+        process.stderr.write(`Took out the section “${heading.text}” (its text and subsections) from ${id}\n`);
+        return console.log(id);
+      }
+      if (!writing) return void process.stdout.write(readSection(md, name, nth));
       if (!text.trim()) fail("nothing to write into the section (stdin or --file)");
-      const id = save(doc, writeSection(md, name, text, has("append") ? "append" : "replace"), md);
-      process.stderr.write(`${has("append") ? "Added to" : "Rewrote"} “${findHeading(md, name).text}” in ${id}\n`);
+      const id = save(doc, writeSection(md, name, text, has("append") ? "append" : "replace", nth), md);
+      process.stderr.write(`${has("append") ? "Added to" : "Rewrote"} “${findHeading(md, name, nth).text}” in ${id}\n`);
       return console.log(id);
     }
 

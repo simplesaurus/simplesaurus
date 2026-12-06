@@ -138,6 +138,15 @@ describe("an add-on's command line", () => {
   });
 });
 
+describe("section --delete and --nth", () => {
+  it("takes out the second of two sections with the same heading", () => {
+    const { run, read } = library({ "d.md": "# D\n\n## Liabilities\n\nOne.\n\n## Liabilities\n\nTwo.\n" });
+    expect(run("", "section", "d", "Liabilities").err).toMatch(/matches 2 headings/);
+    expect(run("", "section", "d", "Liabilities", "--delete", "--nth", "2").code).toBe(0);
+    expect(read("d.md")).toBe("# D\n\n## Liabilities\n\nOne.\n");
+  });
+});
+
 describe("check --file", () => {
   it("checks a Markdown file outside the library, or standard input, as it would be saved", () => {
     const { run } = library({});

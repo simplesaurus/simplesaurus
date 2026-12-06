@@ -892,6 +892,8 @@ Links between documents are kept working when a document's path changes: `move`,
 | --- | --- |
 | `simplesaurus outline <doc>` | Headings with word counts. |
 | `simplesaurus section <doc> "Heading"` | Print one section: the heading and everything up to the next heading of the same or higher level. |
+| `simplesaurus section <doc> "Heading" --delete` | Take out a section: its heading, its text and its subsections. |
+| `simplesaurus section … --nth N` | With two or more headings the same (a result inserted twice), read, write or delete the Nth, counting from 1. Without it, the command lists them with their line numbers. |
 | `simplesaurus section <doc> "Heading" --write [--file F]` | Replace a section's body, subsections included (a section runs to the next heading of its level or higher). If the text starts with the same heading, that line is dropped. |
 | `simplesaurus section <doc> "Heading" --append [--file F]` | Add to the end of a section. |
 | `simplesaurus section <doc> "New heading" --create [--after "Heading"] [--level N]` | Add a section, with its body from standard input. `--after` puts it after that section and its subsections, at the same level. Otherwise it goes at the end, at level 2. |
