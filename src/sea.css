@@ -23,17 +23,7 @@
   --sea-deep: 4%;
   --sea-show: 0.3;
 }
-/* Dark, as in style.css: the two blocks the same. */
-@media (prefers-color-scheme: dark) {
-  :root[data-sea]:not([data-theme="light"]) {
-    --sea-base: #17181a;
-    --sea-band-base: #232428;
-    --sea-water: #0f4c5c;
-    --sea-ink: #5fb3b3;
-    --sea-floor: #020d10;
-    --sea-glow: #f7dc85;
-  }
-}
+/* Dark (theme/appearance.ts says which the window is showing). */
 :root[data-sea][data-theme="dark"] {
   --sea-base: #17181a;
   --sea-band-base: #232428;

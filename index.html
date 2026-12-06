@@ -10,8 +10,10 @@
       // guest's share link (/s/…) has no home page, so no frame of one.
       // The first frame's time goes in the launch log (launch_log.rs).
       try {
-        const theme = localStorage.getItem("simplesaurus-theme");
-        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+        // Light or dark (theme/appearance.ts): the Theme setting, or the system's.
+        let theme = null;
+        try { theme = localStorage.getItem("simplesaurus-theme"); } catch {}
+        document.documentElement.dataset.theme = theme === "light" || theme === "dark" ? theme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         // A colour scheme chosen in Settings (theme/palette.ts applyPalette).
         const scheme = JSON.parse(localStorage.getItem("simplesaurus-scheme") || "null");
         if (scheme) {

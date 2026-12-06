@@ -1,5 +1,5 @@
 // The style sheet keeps STYLE.md's rules that can be counted
-// (src/style.css): the two dark blocks say the same, every token used is
+// (src/style.css): there is one dark block, every token used is
 // one that exists, and status colours come from tokens.
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
@@ -20,11 +20,10 @@ function block(selector: string): string[] {
 }
 
 describe("the style sheet's tokens", () => {
-  it("has the same dark values whether dark follows the system or was chosen in Settings", () => {
-    const system = block(':root:not([data-theme="light"])');
-    const chosen = block(':root[data-theme="dark"]');
-    expect(new Set(system).size, "a declaration written twice").toBe(system.length);
-    expect(chosen).toEqual(system);
+  it("has one block of dark colours, and never asks the system itself (theme/appearance.ts does)", () => {
+    const dark = block(':root[data-theme="dark"]');
+    expect(new Set(dark).size, "a declaration written twice").toBe(dark.length);
+    for (const f of ["style.css", "sea.css"]) expect(src(f), f).not.toContain("prefers-color-scheme");
   });
 
   it("uses no token that isn't defined", () => {

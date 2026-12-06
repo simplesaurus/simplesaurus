@@ -62,58 +62,8 @@
   color-scheme: light;
 }
 
-/* Dark: following the system (no theme chosen), or chosen in Settings. The
-   two blocks must stay identical; CSS can't share one block between a media
-   query and a selector. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --app-bg: #1e1f22;
-    --canvas: #17181a;
-    --band: #232428;
-    --page: #232427;
-    --surface: #2a2b2f;
-    --surface-2: #33353a;
-    --hover: rgb(232 234 237 / 0.08);
-    --scrollbar: rgb(232 234 237 / 0.28);
-    --scrollbar-hover: rgb(232 234 237 / 0.45);
-    --text: #e8eaed;
-    --muted: #a8acb1;
-    --faint: #8a8f95;
-    --border: #3c3f44;
-    --accent: #5fb3b3;
-    --accent-soft: #1c3a41;
-    --accent-soft-strong: #2e5d66;
-    --logo: #f4f8f7;
-    --on-accent: #06262e;
-    --danger: #f28b82;
-    --shadow-page: 0 1px 3px rgb(0 0 0 / 0.5);
-    --shadow-pop: 0 4px 16px rgb(0 0 0 / 0.5);
-    --window-edge: rgb(255 255 255 / 0.1);
-    --suggest: #81c995;
-    --note-bg: rgb(253 214 99 / 0.22);
-    --note-active: rgb(253 214 99 / 0.45);
-    --frame-shadow: 0 3px 9px 1px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(0 0 0 / 0.7);
-    --frame-shadow-backdrop: 0 2px 6px 1px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.55);
-    --frame-edge: rgb(255 255 255 / 0.08);
-    --suggest-del: #f28b82;
-    --agent: #a35cf0;
-    --warning: #e3b341;
-    --code-bg: #1b1c1f;
-    --issue-red: #f28b82;
-    --issue-blue: #8ab4f8;
-    --code-keyword: #8ab4f8;
-    --code-literal: #fbbc5e;
-    --code-comment: #a0a6ad;
-    --code-type: #c9a6ff;
-    --ink: 255 200 40;
-    --ink-strong: 0.38;
-    --ink-soft: 0.2;
-    --stroke-ink: 190 145 0;
-    --stroke-ink-strong: 0.6;
-    --stroke-ink-soft: 0.42;
-    color-scheme: dark;
-  }
-}
+/* Dark: the system's, or chosen in Settings. The window says which it is
+   showing (theme/appearance.ts), so this is the only block. */
 :root[data-theme="dark"] {
   --app-bg: #1e1f22;
   --canvas: #17181a;

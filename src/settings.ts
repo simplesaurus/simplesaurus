@@ -1,6 +1,7 @@
 // Preferences, stored by the backend in ~/.config/simplesaurus/config.json.
 
 import { applyPalette } from "./theme/palette";
+import { applyTheme, onSystemTheme, type ThemeChoice } from "./theme/appearance";
 import { THEME_FORMATS, paletteOf, schemeFromFile, type StoredScheme } from "./theme/formats";
 import { locationsBox } from "./sync-locations";
 import { inOrder } from "./in-order";
@@ -17,7 +18,7 @@ import { LAYOUTS, setDefaultLayout, type Layout } from "./format/meta";
 import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
 
 export interface Settings {
-  theme: "system" | "light" | "dark";
+  theme: ThemeChoice;
   /** Colour schemes added from files (theme/formats.ts), and the name of
    *  the one in use (null: Simplesaurus's own colours, by `theme`). */
   schemes: StoredScheme[];
@@ -304,21 +305,17 @@ export async function update(patch: Partial<Settings>) {
   await inOrder("settings", () => invoke("save_settings", { settings: saved }));
 }
 
+// "System" follows the system as it changes.
+onSystemTheme(() => applySettings(false));
+
 /** Apply the settings to the window; `tell`: and to open documents. */
 function applySettings(tell = true) {
   const root = document.documentElement;
-  if (settings.theme === "system") delete root.dataset.theme;
-  else root.dataset.theme = settings.theme;
+  applyTheme(root, settings.theme);
   // A colour scheme, if one is chosen, over the theme (which it sets to
   // its own light or dark).
   const scheme = settings.schemes.find((x) => x.name === settings.scheme);
   applyPalette(root, scheme ? paletteOf(scheme) : null);
-  // For the next launch's first frame (index.html), before settings are read.
-  try {
-    localStorage.setItem("simplesaurus-theme", settings.theme);
-  } catch {
-    /* the first frame follows the system's theme */
-  }
   root.dataset.docFont = settings.docFont;
   root.dataset.lineSpacing = settings.lineSpacing;
   root.dataset.textWidth = settings.textWidth;
