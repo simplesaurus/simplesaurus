@@ -187,6 +187,8 @@ describe("the laws of saving the open document", () => {
           [[{ do: "type" }, { do: "slow", ms: 150 }, { do: "wait", ms: 101 }, { do: "type" }, { do: "wait", ms: 100 }, { do: "leave" }]],
           // Left while the disk was failing: saved once it works.
           [[{ do: "disk", fails: true }, { do: "type" }, { do: "wait", ms: 101 }, { do: "leave" }, { do: "type" }]],
+          // Left with a slow save in flight that was merging an outside change.
+          [[{ do: "type" }, { do: "outside" }, { do: "flush" }, { do: "slow", ms: 6000 }, { do: "type" }, { do: "flush" }, { do: "wait", ms: 0 }, { do: "leave" }]],
           // Left with a slow save in flight, and returned to.
           [[{ do: "slow", ms: 6000 }, { do: "type" }, { do: "wait", ms: 101 }, { do: "type" }, { do: "leave" }, { do: "return" }, { do: "type" }]],
         ],

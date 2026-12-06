@@ -119,6 +119,10 @@ export class DocSaves {
   /** The text of a save asked for and not finished: waiting its turn, or
    *  being written. */
   private asked: string | null = null;
+  /** How many outside changes had been taken in (`takenIn`) when `asked`
+   *  was set: text asked for before the latest is from before that merge,
+   *  and when its turn comes it is not what gets written (see `flush`). */
+  private askedAt = 0;
   /** Which opening of a document this is: a save asked for in one is never
    *  made in another. */
   private session = 0;
@@ -191,7 +195,13 @@ export class DocSaves {
     this.hooks.catchUp?.();
     const id = this.id;
     const waiting = this.pending?.session === this.session ? this.pending.text : null;
-    const text = waiting ?? (this.failure !== null ? (this.hooks.text?.() ?? null) : null) ?? this.asked ?? this.writing;
+    // A save still waiting its turn that was asked for before a change from
+    // outside was taken in holds text from before that merge: left to be
+    // saved as it is, it would write the file back without the outside
+    // change. The editor's text as it is now has it (as `flush` would use
+    // when that save's turn came; tests/doc-saves.law.test.ts found this).
+    const asked = this.asked !== null && this.askedAt !== this.takenIn ? (this.hooks.text?.() ?? this.asked) : this.asked;
+    const text = waiting ?? (this.failure !== null ? (this.hooks.text?.() ?? null) : null) ?? asked ?? this.writing;
     const job = id === null || text === null || this.lost || this.readOnly || (text === this.disk && this.writing === null) ? null : { id, text, base: this.disk, wrote: this.writing };
     const after = this.chain;
     this.close();
@@ -432,6 +442,7 @@ export class DocSaves {
     const session = this.session;
     const takenIn = this.takenIn;
     this.asked = content;
+    this.askedAt = takenIn;
     this.chain = this.chain.then(() => this.saveInTurn(content, session, takenIn));
     return this.chain;
   }
@@ -442,7 +453,10 @@ export class DocSaves {
   private async saveInTurn(content: string, session: number, takenIn: number): Promise<void> {
     let mine: string | null = content;
     const now = (text: string | null) => {
-      if (session === this.session && this.asked === mine) this.asked = text;
+      if (session === this.session && this.asked === mine) {
+        this.asked = text;
+        this.askedAt = this.takenIn;
+      }
       mine = text;
       return text;
     };
