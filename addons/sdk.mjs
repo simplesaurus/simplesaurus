@@ -18,13 +18,16 @@
 //   await ctx.read()    { name, text, version } (needs document:read)
 //   await ctx.edit(version, [{ from, to, insert }])   (needs document:edit)
 //   await ctx.replace(read, newText)   the whole text, as one edit
-//   await ctx.insert(markdown, { sources, diagrams, at })   (needs document:edit)
+//   await ctx.insert(markdown, { sources, diagrams, at | section | after })   (needs document:edit)
 //                       put in Markdown that cites [^ref] for each
 //                       sources[ref] = { url or doi, title, authors: [],
 //                       container, publisher, date, version }: each becomes a
 //                       proper reference entry (an existing one if it cites
 //                       the same address). `at`: an offset in the text;
-//                       leave it out for the end, above the references.
+//                       or `section`: a heading's text, to go at the end of
+//                       its section; or `after`: text in a paragraph, to go
+//                       after that paragraph. None: the end, above the
+//                       references.
 //                       A line [[diagram:name]] is Simplesaurus's diagram
 //                       diagrams[name] = { kind: "flow" | "tree" | "bar" |
 //                       …, source, caption }: with a caption, a numbered
@@ -124,9 +127,9 @@ export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
     read: () => ask("document/read", {}),
     edit: (version, edits) => ask("document/edit", { version, edits }),
     replace: (read, text) => ask("document/edit", { version: read.version, edits: [{ from: 0, to: read.text.length, insert: text }] }),
-    insert: async (markdown, { sources = {}, diagrams = {}, at = null } = {}) => {
+    insert: async (markdown, { sources = {}, diagrams = {}, at = null, section, after } = {}) => {
       const d = await ask("document/read", {});
-      return ask("document/insert", { version: d.version, markdown, sources, diagrams, at });
+      return ask("document/insert", { version: d.version, markdown, sources, diagrams, at, section, after });
     },
     notify: (message) => ask("notify", { message }),
     post: (data) => write({ method: "panel/post", params: { data: data === undefined ? null : data } }),

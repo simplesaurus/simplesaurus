@@ -32,7 +32,7 @@ function library(files: Record<string, string>) {
   };
   const read = (id: string) => fs.readFileSync(path.join(lib, id), "utf8");
   const write = (id: string, text: string) => fs.writeFileSync(path.join(lib, id), text);
-  return { run, read, write };
+  return { run, read, write, home };
 }
 
 const key = (caption: string) => captionKey(plainCaption(caption));
@@ -121,6 +121,20 @@ describe("figures from the command line", () => {
     );
     // Without --pandoc, as before.
     expect(run("", "export", "report", "--style", "apa").out).toContain(`![Latency](${IMG})\n\n*Figure 1.* Latency by size. From *Valkey*, Linux Foundation (2024)[^valkey].`);
+  });
+});
+
+describe("an add-on's command line", () => {
+  it("refuses an option the command doesn't take, before running anything, and passes words after a lone --", () => {
+    const { run, home } = library({ "plan.md": "# Plan\n" });
+    fs.cpSync(new URL("../addons/gantt", import.meta.url), path.join(homeFor(home).config, "addons", "gantt"), { recursive: true });
+    const r = run("", "addon", "gantt", "add-task", "--doc", "plan", "--section", "Later", "Review");
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/doesn't take --section \(it takes --doc\)\. Nothing was run\./);
+    // After a lone --, "--x" is the task's name: it reaches the add-on, which
+    // then finds no chart to add it to.
+    const passed = run("", "addon", "gantt", "add-task", "--doc", "plan", "--", "--x", "2027-01-01", "2027-01-02");
+    expect(passed.err).toMatch(/no gantt chart/);
   });
 });
 

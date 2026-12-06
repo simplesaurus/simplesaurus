@@ -90,3 +90,30 @@ describe("inserting diagrams and figures", () => {
     expect(go("See [[fig:nope]].", {})).toThrow(/is no figure/);
   });
 });
+
+describe("where an insert goes", () => {
+  const DOC = "# Binder\n\n## The target\n\nIL-6.\n\n### Notes\n\nShort.\n\n## Prior art\n\nNone yet.\n\n```text\n## Not a heading\n```\n\n[^x]: X. <https://x.org>\n";
+  it("at the end of a named section, subsections and all, or after a paragraph", async () => {
+    const { insertMarkdown } = await import("../src/format/insert");
+    expect(insertMarkdown(DOC, "Domains.", { section: "The target" }).text).toContain("Short.\n\nDomains.\n\n## Prior art");
+    expect(insertMarkdown(DOC, "Domains.", { section: "the tar" }).text).toContain("Short.\n\nDomains.\n\n## Prior art");
+    expect(insertMarkdown(DOC, "Domains.", { after: "IL-6" }).text).toContain("IL-6.\n\nDomains.\n\n### Notes");
+    // The last section ends above the reference list.
+    expect(insertMarkdown(DOC, "Papers.", { section: "Prior art" }).text).toContain("```\n\nPapers.\n\n[^x]:");
+  });
+
+  it("says which headings there are when it can't find one, and takes one way only", async () => {
+    const { insertMarkdown } = await import("../src/format/insert");
+    expect(() => insertMarkdown(DOC, "A.", { section: "Not a heading" })).toThrow(/no heading “Not a heading” \(# Binder; ## The target; ### Notes; ## Prior art\)/);
+    expect(() => insertMarkdown(DOC, "A.", { section: "" + "#" })).toThrow(/matches 4 headings/);
+    expect(() => insertMarkdown(DOC, "A.", { after: "nowhere" })).toThrow(/no paragraph has “nowhere”/);
+    expect(() => insertMarkdown(DOC, "A.", { section: "Prior art", after: "IL-6" })).toThrow(/one of at, section and after/);
+  });
+
+  it("gives a DOI's source a key of its own, not its journal's", async () => {
+    const { keyForUrl } = await import("../src/citestyle");
+    const { freeKey } = await import("../cli/core");
+    expect(freeKey("", keyForUrl("https://doi.org/10.1126/science.aaz1776"))).toBe("doi-science-aaz1776");
+    expect(freeKey("", keyForUrl("https://example.com/report.pdf"))).toBe("example-report");
+  });
+});

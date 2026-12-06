@@ -353,6 +353,11 @@ const flags = new Map<string, string | true>();
 const positional: string[] = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
+  // After a bare "--", every word is a word, "--like-this" too.
+  if (a === "--") {
+    positional.push(...argv.slice(i + 1));
+    break;
+  }
   if (a.startsWith("--")) {
     // --key=value: the value is everything after the first "=" (code
     // quoted with --quote= is full of them).
@@ -1267,6 +1272,12 @@ async function main() {
         const b = broken.find((x) => path.basename(x.dir) === id);
         fail(b ? `the add-on ${id} isn't working: ${b.error}` : `no add-on ${id} (simplesaurus addons lists them)`);
       }
+      // Only the options each takes: an unknown one would take the word
+      // after it and be ignored, so the add-on ran without either.
+      const takes = what === "skill" ? [] : what === "render" ? ["file", "dark", "svg", "markdown"] : what === "source" ? ["doc"] : what === "set" ? ["doc", "file"] : ["doc"];
+      const unknown = [...flags.keys()].filter((k) => !takes.includes(k));
+      if (unknown.length)
+        fail(`simplesaurus addon ${id} ${what} doesn't take ${unknown.map((k) => `--${k}`).join(", ")}${takes.length ? ` (it takes ${takes.map((k) => `--${k}`).join(", ")})` : ""}. Nothing was run. To give the add-on a word starting with --, put it after a lone --.`);
       if (what === "skill") return void process.stdout.write(addonSkill(addon));
       const doc = flag("doc") ? resolveDoc(flag("doc"), true) : null;
       let seen = doc ? readDoc(doc.file) : "";

@@ -79,7 +79,7 @@ addon({
 
 **`ctx` in a command or the panel:**
 
-- `ctx.args`: the words after the command (on the command line; empty from the menu).
+- `ctx.args`: the words after the command (on the command line; empty from the menu). The command line refuses options a command doesn't take (only `--doc`); a word starting with `--` goes after a lone `--`.
 - `ctx.document`: the open document's name, or null.
 - `ctx.read()` gives `{ name, text, version }`.
 - `ctx.edit(version, [{ from, to, insert }])`: offsets in UTF-16 code units. An edit against an old version is refused; read again and redo it.
@@ -110,7 +110,9 @@ await ctx.insert("P68871 is haemoglobin beta[^uniprot].", {
       version: "release 2026_04",  // in place of the date it was accessed
     },
   },
-  // at: an offset in the text; left out, it goes at the end, above the references.
+  // Where: section: "The target" (the end of that heading's section), or
+  // after: "text in a paragraph" (after that paragraph), or at: an offset.
+  // None: the end of the text, above the references.
 });
 ```
 

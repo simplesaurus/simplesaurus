@@ -77,7 +77,47 @@ const linksIn = (entry: string) => [...entry.matchAll(/<([^>]+)>|\]\(([^)\s]+)\)
 export interface InsertParts {
   sources?: Record<string, unknown>;
   diagrams?: Record<string, unknown>;
-  at?: number | null;
+  /** Where: an offset in the text; or the end of the section under this
+   *  heading; or after the paragraph holding this text. None: the end. */
+  at?: number | null | undefined;
+  section?: string | undefined;
+  after?: string | undefined;
+}
+
+/** Where code blocks and HTML comments are: no heading or text is found there. */
+function hiddenRanges(text: string): [number, number][] {
+  const out: [number, number][] = [];
+  for (const re of [/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, /<!--[\s\S]*?-->/g]) for (const m of text.matchAll(re)) out.push([m.index!, m.index! + m[0].length]);
+  return out;
+}
+
+/** The end of the section under the heading `name` (its exact text, or the
+ *  start of just one heading's), before the next heading of its level or
+ *  higher, or `bodyEnd`. */
+export function sectionEnd(text: string, name: string, bodyEnd: number): number {
+  const skip = hiddenRanges(text);
+  const hs = [...text.matchAll(/^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/gm)]
+    .filter((m) => m.index! < bodyEnd && !skip.some(([a, b]) => m.index! >= a && m.index! < b))
+    .map((m) => ({ level: m[1]!.length, text: m[2]!.trim(), at: m.index! }));
+  const want = name.replace(/^#+\s*/, "").trim().toLowerCase();
+  const exact = hs.filter((h) => h.text.toLowerCase() === want);
+  const found = exact.length ? exact : hs.filter((h) => h.text.toLowerCase().startsWith(want));
+  const list = hs.map((h) => `${"#".repeat(h.level)} ${h.text}`).join("; ") || "it has none";
+  if (found.length !== 1) throw new InsertError(found.length ? `“${name}” matches ${found.length} headings: use the full heading text (${list})` : `no heading “${name}” (${list})`);
+  const h = found[0]!;
+  const next = hs.find((n) => n.at > h.at && n.level <= h.level);
+  return Math.min(next ? next.at : bodyEnd, bodyEnd);
+}
+
+/** The end of the paragraph holding `phrase` (outside code and comments). */
+export function paragraphEnd(text: string, phrase: string, bodyEnd: number): number {
+  const skip = hiddenRanges(text);
+  for (let i = text.indexOf(phrase); i >= 0 && i < bodyEnd; i = text.indexOf(phrase, i + 1)) {
+    if (skip.some(([a, b]) => i < b && i + phrase.length > a)) continue;
+    const end = text.indexOf("\n\n", i);
+    return Math.min(end < 0 ? bodyEnd : end, bodyEnd);
+  }
+  throw new InsertError(`no paragraph has “${phrase}”`);
 }
 
 export interface Inserted {
@@ -133,9 +173,27 @@ export function insertMarkdown(text: string, markdown: string, parts: InsertPart
       throw new InsertError(Object.hasOwn(given, ref) ? `[[fig:${ref}]]: diagram ${ref} has no caption, so it isn't a figure` : `[[fig:${ref}]] is no figure: name a captioned diagram given here, or a figure id in the document (${taken.join(", ") || "it has none"})`);
   }
   const body = markdown.replace(FIG_REF, (_, ref: string) => `[[fig:${figures[ref] ?? ref}]]`).replace(DIAGRAM_LINE, (_, name: string) => blocks.get(name)!);
-  const r = insertWithCitations(text, body, parts.sources ?? {}, parts.at ?? null);
+  const r = insertWithCitations(text, body, parts.sources ?? {}, placeOf(text, parts));
   // Numbered, and the references made links, as a save does.
   return { text: renumberFigures(r.text), keys: r.keys, figures, warnings };
+}
+
+/** The offset `parts` asks for (one way only), or null for the end. */
+function placeOf(text: string, parts: InsertParts): number | null {
+  const ways = [parts.at !== undefined && parts.at !== null, !!parts.section, !!parts.after].filter(Boolean).length;
+  if (ways > 1) throw new InsertError("give one of at, section and after");
+  if (typeof parts.section === "string" && parts.section.trim()) return sectionEnd(text, parts.section, mainEndOf(text));
+  if (typeof parts.after === "string" && parts.after.trim()) return paragraphEnd(text, parts.after, mainEndOf(text));
+  return parts.at ?? null;
+}
+
+/** Where the text before the reference list (and the hidden blocks) ends. */
+function mainEndOf(text: string): number {
+  const hidden = metaBlocks(text);
+  const hiddenAt = hidden.length ? Math.min(...hidden.map((h) => text.lastIndexOf(h)).filter((i) => i >= 0), text.length) : text.length;
+  const body = text.slice(0, hiddenAt).trimEnd();
+  const tail = refsTail(body);
+  return tail ? tail.index : body.length;
 }
 
 /** `text` with `markdown` put in at `at` (null: the end of the text, above

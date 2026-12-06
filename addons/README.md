@@ -195,7 +195,9 @@ await ctx.insert("P68871 is haemoglobin beta[^uniprot].", {
       version: "release 2026_04",  // in place of the date it was accessed
     },
   },
-  // at: an offset in the text; left out, it goes at the end, above the references.
+  // Where: section: "The target" (the end of that heading's section), or
+  // after: "text in a paragraph" (after that paragraph), or at: an offset.
+  // None: the end of the text, above the references.
 });
 ```
 
@@ -302,7 +304,7 @@ message, with its version. In version 1:
 | Simplesaurus | `shutdown` | | `{}` |
 | The add-on | `document/read` | | `name`, `text`, `version` |
 | The add-on | `document/edit` | `version`, `edits` | `version` |
-| The add-on | `document/insert` | `version`, `markdown`, `sources`, `diagrams`, `at` | `version`, `keys`, `figures`, `warnings` |
+| The add-on | `document/insert` | `version`, `markdown`, `sources`, `diagrams`, `at` or `section` or `after` | `version`, `keys`, `figures`, `warnings` |
 | The add-on | `notify` | `message` | `{}` |
 | The add-on | `panel/post` (a notification) | `data` | |
 
