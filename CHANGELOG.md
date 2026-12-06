@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Zen mode hides the bar at the top of a document too: it appears when the pointer is at the top of the window. Settings → Zen mode → Title bar keeps it.
 - **Word packs** in Settings → Writing stop the spelling checker underlining the words of your field: Physics, Chemistry, Biology, Medicine, Mathematics, Software engineering, and Data science and machine learning. Switch on the ones you write about. Chemistry, Biology and Medicine work words out from their parts, so long names such as phosphofructokinase, 2-methylpropan-1-ol and cholecystectomy are known without being listed; Biology knows species names (Saccharomyces cerevisiae, E. coli); Software engineering lets camelCase, snake_case and names like utf8 through. Typos of everyday words are still underlined, and word completion suggests the packs' words.
 - Colour schemes: Settings → General → Colour scheme takes a Base16 scheme file (there are hundreds, for most well-known editor themes) and puts Simplesaurus, your documents and their code in its colours.
 - A contents list is shown in a box while you edit, since it is made from the headings and not typed. Under a heading that reads Contents its file no longer has a hidden `<!-- simplesaurus:contents -->` line: the list is an ordinary list of links, known by what it is, so one written in another editor works too. Documents that have the line keep their list and lose the line at their next change.

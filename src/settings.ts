@@ -151,6 +151,7 @@ export function withoutAi(chosen: Settings): Settings {
 /** What Zen mode turns off, each of which Settings → Zen mode can keep:
  *  its name there, and what it is. */
 export const ZEN_FEATURES = {
+  bar: ["Title bar", "The bar at the top of a document, with its name. Without it the bar appears when the pointer is at the top of the window, or when Tab reaches it."],
   tools: ["Tools", "The buttons in the document's bar: Cite, Diagram, notes, Share, Export and the rest. Its menu (⋮) and the way back to your documents always stay."],
   formatting: ["Formatting bar", "The row of buttons for bold, lists, tables and the rest. Their keys and the / menu work without it."],
   status: ["Word count and saving", "The word count and the line that says how saving is going, under the title."],

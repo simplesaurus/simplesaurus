@@ -2559,6 +2559,25 @@ body.has-overlay .trash-bin { display: none; }
 :root[data-zen-hides~="tools"] .doc-bar > :not(.zen-stays, .doc-heading, .spacer, .window-controls) { display: none; }
 :root[data-zen-hides~="formatting"] .milkdown .milkdown-top-bar,
 :root[data-zen-hides~="formatting"] .top-bar-placeholder { display: none; }
+/* The title bar, out of the way: it lies over the top of the document,
+   unseen until the pointer is there or the keyboard is in it. It shows
+   itself for a save that failed, and stays where there is no pointer to
+   bring it back (a touch screen). */
+@media (hover: hover) {
+  :root[data-zen-hides~="bar"] .doc-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 30;
+    background: var(--app-bg);
+    border-bottom: 1px solid var(--border);
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  :root[data-zen-hides~="bar"] .doc-bar:is(:hover, :focus-within, :has(.status.failed), :has([aria-expanded="true"])) { opacity: 1; }
+  :root[data-zen-hides~="bar"] .editor-root { border-top: 0; }
+}
 /* (A save that failed is still said.) */
 :root[data-zen-hides~="status"] .doc-heading-sub > .status:not(.failed),
 :root[data-zen-hides~="status"] .doc-heading-sub > .word-count { display: none; }

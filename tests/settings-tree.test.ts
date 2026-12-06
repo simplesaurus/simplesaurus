@@ -262,7 +262,7 @@ describe("Zen mode", () => {
     expect(settings).toMatchObject({ grammar: true, wordCompletion: false, minimap: false });
     expect(zenHides("spelling")).toBe(false);
     expect(zenHides("popups")).toBe(true);
-    expect(document.documentElement.dataset.zenHides?.split(" ")).toEqual(["formatting", "status", "popups", "minimap", "corners", "sea"]);
+    expect(document.documentElement.dataset.zenHides?.split(" ")).toEqual(Object.keys(ZEN_FEATURES).filter((f) => !["spelling", "completion", "tools"].includes(f)));
   });
 
   it("has a section in Settings with a switch for the mode and one for each thing it can keep", async () => {
@@ -272,7 +272,8 @@ describe("Zen mode", () => {
     const boxes = [...dialog().querySelectorAll<HTMLInputElement>(".settings-pane .switch input")];
     expect(boxes.map((b) => b.checked)).toEqual(boxes.map(() => false));
     // Keep spelling, then turn the mode on: spelling stays.
-    boxes[4]!.click();
+    // (The first switch is the mode's; then one for each feature, in order.)
+    boxes[1 + Object.keys(ZEN_FEATURES).indexOf("spelling")]!.click();
     boxes[0]!.click();
     await vi.waitFor(() => expect(settings.zen).toBe(true));
     expect(settings.zenKeeps).toEqual(["spelling"]);
