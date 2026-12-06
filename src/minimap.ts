@@ -1,10 +1,11 @@
-// The minimap (Settings → General → Show a minimap, or the ⋮ menu): a
-// narrow strip at the right of the window with a small picture of the whole
+// The minimap (Settings → Editor → Minimap, or the ⋮ menu): a narrow strip
+// at the right of the window, or the left, with a small picture of the whole
 // document (headings, text, code, figures, tables) and a box over the part
 // on screen. Press it to go there, drag the box, or turn the wheel over it.
-// Marks along its right edge: claims flagged by the uncited-claims check,
+// Marks along its outer edge: claims flagged by the uncited-claims check,
 // notes, suggestions (clashes from a merge arrive as suggestions) and find
-// results.
+// results. Settings choose its side, its width, whether it has titles and
+// marks, and whether it fades out when it isn't in use.
 //
 // Speed: off, it costs nothing (its plugin view has no update hook, and no
 // listeners are added). On, it is never drawn while typing: a change only
@@ -108,13 +109,14 @@ export function shapesOf(doc: PMNode): Shape[] {
 
 /** The largest the picture is drawn: a short document isn't blown up. */
 export const MAX_SCALE = 0.15;
-const MAX_WIDTH = 96;
+/** The widest the strip is, for each width in Settings. */
+export const MINIMAP_WIDTHS = { small: 64, normal: 96, large: 136 } as const;
 const MIN_WIDTH = 40;
 /** Room left on each side of the strip. */
 const GAP = 12;
 /** Room kept clear under it for the citations corner button. */
 const BOTTOM = 56;
-/** The marks' lane at the strip's right edge. */
+/** The marks' lane at the strip's outer edge. */
 const LANE = 4;
 
 /** Minimap pixels per document pixel: the whole document fits the strip. */
@@ -153,9 +155,28 @@ export function yAt(blocks: readonly { pos: number; size: number; top: number; h
 
 /** The strip's width given the room between the page and the scrollbar:
  *  narrower in a narrow window, none when it would crowd the page. */
-export function stripWidth(free: number): number {
-  const w = Math.min(MAX_WIDTH, Math.floor(free - 2 * GAP));
+export function stripWidth(free: number, max: number = MINIMAP_WIDTHS.normal): number {
+  const w = Math.min(max, Math.floor(free - 2 * GAP));
   return w >= MIN_WIDTH ? w : 0;
+}
+
+/** Where things are across the window, in pixels from its left. */
+export interface Across {
+  /** The scroller's edges, and its scrollbar's width (at its right). */
+  left: number;
+  right: number;
+  scrollbar: number;
+  /** The page's edges, with the notes beside it. */
+  pageLeft: number;
+  pageRight: number;
+}
+
+/** The strip's width on `side` of the page, and how far it is from that
+ *  side of the scroller: beside the scrollbar on the right, against the
+ *  window's edge on the left. Width 0: no room there. */
+export function stripPlace(side: "left" | "right", a: Across, max: number = MINIMAP_WIDTHS.normal): { width: number; inset: number } {
+  const free = side === "left" ? a.pageLeft - a.left : a.right - a.scrollbar - a.pageRight;
+  return { width: stripWidth(free, max), inset: GAP + (side === "left" ? 0 : a.scrollbar) };
 }
 
 /** The section a point of the document is in: the last heading at or
@@ -234,6 +255,7 @@ class Minimap {
     this.strip.addEventListener("pointerleave", this.unhover);
     this.strip.addEventListener("wheel", this.wheel, { passive: true });
     this.root.addEventListener("scroll", this.scrolled, { passive: true });
+    this.strip.classList.toggle("fades", settings.minimapFade);
     window.addEventListener("simplesaurus:settings", this.schedule);
     this.dark.addEventListener("change", this.schedule);
     this.phone.addEventListener("change", this.schedule);
@@ -245,6 +267,7 @@ class Minimap {
 
   destroy() {
     clearTimeout(this.timer);
+    clearTimeout(this.wake);
     cancelIdle(this.job);
     cancelAnimationFrame(this.frame);
     this.ro.disconnect();
@@ -264,6 +287,7 @@ class Minimap {
   /** Redraw once things have settled: 300 ms after the last change, when
    *  the window is idle. */
   schedule = () => {
+    this.strip.classList.toggle("fades", settings.minimapFade);
     clearTimeout(this.timer);
     cancelIdle(this.job);
     this.timer = window.setTimeout(() => (this.job = idle(this.redraw)), 300);
@@ -326,20 +350,26 @@ class Minimap {
     // The pages' right edge: in book layout the right-hand pages are moved
     // beside the left ones, outside the editor's own box.
     const rects = pageRects(this.view);
-    let right = rects?.length ? Math.max(...rects.map((r) => r.right)) : this.view.dom.getBoundingClientRect().right;
+    const page = this.view.dom.getBoundingClientRect();
+    let right = rects?.length ? Math.max(...rects.map((r) => r.right)) : page.right;
+    const pageLeft = rects?.length ? Math.min(...rects.map((r) => r.left)) : page.left;
     const margin = root.querySelector<HTMLElement>(".review-margin:not(.drawer)");
     if (margin?.querySelector(".rcard")) right = Math.max(right, margin.getBoundingClientRect().right);
     const scrollbar = root.offsetWidth - root.clientWidth;
     // Two pages side by side (book) or a page wider than the window: no room.
     // (Not when the pages are scaled down to fit: then nothing scrolls sideways.)
     const sideways = root.scrollWidth > root.clientWidth + 1 && getComputedStyle(root).overflowX !== "hidden";
-    const w = this.phone.matches || sideways ? 0 : stripWidth(rr.right - scrollbar - right);
+    const side = settings.minimapSide;
+    const at = stripPlace(side, { left: rr.left, right: rr.right, scrollbar, pageLeft, pageRight: right }, MINIMAP_WIDTHS[settings.minimapSize]);
+    const w = this.phone.matches || sideways ? 0 : at.width;
     this.strip.hidden = !w;
+    this.strip.dataset.side = side;
     if (!w) return false;
     const bar = root.querySelector<HTMLElement>(".milkdown-top-bar")?.offsetHeight ?? 0;
     const top = rr.top - hr.top + bar + GAP;
     const bottom = hr.bottom - rr.bottom + BOTTOM;
-    Object.assign(this.strip.style, { right: `${hr.right - (rr.right - scrollbar) + GAP}px`, top: `${top}px`, bottom: `${bottom}px`, width: `${w}px` });
+    const edge = side === "left" ? { left: `${rr.left - hr.left + at.inset}px`, right: "" } : { right: `${hr.right - rr.right + at.inset}px`, left: "" };
+    Object.assign(this.strip.style, { ...edge, top: `${top}px`, bottom: `${bottom}px`, width: `${w}px` });
     return true;
   }
 
@@ -373,11 +403,13 @@ class Minimap {
       title: colour("--mm-title"),
       sheet: colour("--mm-sheet"),
     };
-    const x0 = 3;
-    const textW = W - x0 - LANE - 4;
+    // The marks' lane is at the outer edge: the picture is beside it.
+    const onLeft = settings.minimapSide === "left";
+    const x0 = onLeft ? LANE + 4 : 3;
+    const textW = W - LANE - 7;
     // Paged: across, the pages stretched to the strip; everything where it
     // is on its page, margins included.
-    const ox = 1;
+    const ox = onLeft ? LANE + 2 : 1;
     const across = sheets ? (W - LANE - 3) / pagesWidth : 0;
     const xOf = (b: Placed) => (sheets ? ox + b.px * across : x0 + b.left * textW);
     const wOf = (b: Placed) => (sheets ? Math.max(1, b.pw * across) : Math.max(2, b.width * textW));
@@ -402,7 +434,7 @@ class Minimap {
       }
     };
 
-    // Main sections' titles (Settings → General), where there's room for
+    // Main sections' titles (Settings → Editor → Minimap), where there's room for
     // them to read. Chosen first: the lines they'd sit on are left out.
     const titles = new Map<Placed, { text: string; mid: number; size: number }>();
     const font = (b: Placed, size: number) => `${b.level === 1 ? 600 : 500} ${size}px ${css.fontFamily}`;
@@ -521,8 +553,8 @@ class Minimap {
     }
 
     // Marks, in the lane at the right edge.
-    const marks = this.marks(state);
-    const laneX = W - LANE;
+    const marks = settings.minimapMarks ? this.marks(state) : [];
+    const laneX = onLeft ? 1 : W - LANE;
     const MARK = { claim: colour("--mm-claim"), note: colour("--mm-note"), suggest: colour("--mm-suggest"), find: colour("--mm-find") };
     ctx.globalAlpha = 1;
     bands = [];
@@ -546,7 +578,15 @@ class Minimap {
 
   // ------------------------------------------------------------ the box
 
+  /** Until when a minimap that fades stays in sight after a scroll. */
+  private wake = 0;
+
   private scrolled = () => {
+    if (settings.minimapFade) {
+      this.strip.classList.add("awake");
+      clearTimeout(this.wake);
+      this.wake = window.setTimeout(() => this.strip.classList.remove("awake"), 1200);
+    }
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(() => this.showBox());
   };
@@ -603,7 +643,9 @@ class Minimap {
     if (this.label.textContent !== text) this.label.textContent = text;
     const host = this.strip.parentElement!.getBoundingClientRect();
     const sr = this.strip.getBoundingClientRect();
-    this.label.style.right = `${host.right - sr.left + 6}px`;
+    // Beside the strip, on the page's side of it.
+    if (settings.minimapSide === "left") Object.assign(this.label.style, { left: `${sr.right - host.left + 6}px`, right: "" });
+    else Object.assign(this.label.style, { right: `${host.right - sr.left + 6}px`, left: "" });
     this.label.style.top = `${sr.top - host.top + Math.max(0, Math.min(sr.height - 20, y - 10))}px`;
     this.label.hidden = false;
   }
@@ -633,7 +675,7 @@ export function syncMinimap() {
     c.map = map;
     c.hook.update = (view, prev) => map.changed(view.state, prev);
   } else if (settings.minimap && c.map) {
-    // Shown already: a setting of its own changed (titles).
+    // Shown already: a setting of its own changed (its side, its titles).
     c.map.schedule();
   } else if (!settings.minimap && c.map) {
     c.map.destroy();

@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+// The Settings window (src/settings.ts): its sections as a tree, with the
+// groups of the section shown listed under it; the search across every
+// section; and the editor's settings reaching the window and the minimap.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (cmd: string) => (cmd === "library_path" ? "/library" : cmd === "update_status" ? { version: "1.0.0", enabled: false, managed: false } : cmd === "diagram_skill_on" ? true : [])),
+}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
+import { matches, openSettings, settings, update } from "../src/settings";
+import { MINIMAP_WIDTHS, stripPlace, type Across } from "../src/minimap";
+import { onDocument } from "./on-screen";
+
+const dialog = () => document.querySelector<HTMLElement>(".settings-dialog")!;
+const navButtons = () => [...dialog().querySelectorAll<HTMLButtonElement>(".settings-nav button")];
+const current = () => navButtons().filter((b) => b.getAttribute("aria-current") === "true");
+const titles = () => [...dialog().querySelectorAll(".settings-pane .setting-title")].map((t) => t.textContent);
+const press = (text: string) => navButtons().find((b) => b.textContent === text && !b.closest("[hidden]"))!.click();
+const type = (q: string) => {
+  const box = dialog().querySelector<HTMLInputElement>(".settings-search")!;
+  box.value = q;
+  box.dispatchEvent(new Event("input"));
+};
+
+// A window is drawn only where the layout has a place for it: over a document.
+beforeEach(() => onDocument());
+
+afterEach(() => {
+  document.body.replaceChildren();
+  localStorage.clear();
+});
+
+describe("the Settings window's tree", () => {
+  it("opens every section there was before the tree by its old name", async () => {
+    for (const [id, name] of Object.entries({ general: "General", writing: "Writing", citations: "Citations", history: "History & sync", sharing: "Sharing", organisation: "Organisation", "local-ai": "Local AI", updates: "Updates", "whats-new": "What's new", help: "Help", agents: "Agents" })) {
+      await openSettings(id);
+      expect(dialog().querySelector(".settings-pane-title")?.textContent, id).toBe(name);
+      document.body.replaceChildren();
+      onDocument();
+    }
+  });
+
+  it("lists a section's groups under it only while it is shown", async () => {
+    await openSettings("general");
+    const groups = () => [...dialog().querySelectorAll<HTMLElement>(".settings-nav-groups")].filter((g) => !g.hidden).map((g) => [...g.querySelectorAll("button")].map((b) => b.textContent));
+    expect(groups()).toEqual([]);
+    press("Editor");
+    expect(groups()).toEqual([["Text", "Minimap", "Code blocks", "Previews"]]);
+    expect(navButtons().find((b) => b.textContent === "Editor")!.getAttribute("aria-expanded")).toBe("true");
+    press("Writing");
+    expect(groups()).toEqual([["Spelling and grammar", "Completion", "Word count"]]);
+    expect(navButtons().find((b) => b.textContent === "Editor")!.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("marks one place as where you are: the group, or a section without groups", async () => {
+    await openSettings("general");
+    expect(current().map((b) => b.textContent)).toEqual(["General"]);
+    press("Editor");
+    expect(current().map((b) => b.textContent)).toEqual(["Text"]);
+    press("Minimap");
+    expect(current().map((b) => b.textContent)).toEqual(["Minimap"]);
+    // The whole section is on its page, each group under its heading.
+    expect([...dialog().querySelectorAll(".settings-pane .settings-group")].map((h) => h.textContent)).toEqual(["Text", "Minimap", "Code blocks", "Previews"]);
+    expect(titles()).toContain("Side");
+  });
+
+  it("has no two settings of the same name in a group", async () => {
+    await openSettings("general");
+    for (const b of navButtons().filter((x) => !x.dataset.group)) {
+      b.click();
+      const seen = new Set<string>();
+      let group = "";
+      for (const node of dialog().querySelectorAll(".settings-pane .settings-group, .settings-pane .setting-title")) {
+        if (node.classList.contains("settings-group")) group = node.textContent ?? "";
+        else {
+          const key = `${group}/${node.textContent}`;
+          expect(seen.has(key), `${b.textContent}: ${key}`).toBe(false);
+          seen.add(key);
+        }
+      }
+    }
+  });
+});
+
+describe("searching Settings", () => {
+  it("matches every word, in any order and case", () => {
+    expect(matches("minimap side", "Editor", "Minimap", "Side Which side of the window")).toBe(true);
+    expect(matches("SIDE mini", "Editor", "Minimap", "Side")).toBe(true);
+    expect(matches("minimap theme", "Editor", "Minimap", "Side")).toBe(false);
+  });
+
+  it("finds a setting in whichever section it is, and says where", async () => {
+    await openSettings("general");
+    type("wrap lines");
+    expect(titles()).toEqual(["Wrap long lines"]);
+    expect([...dialog().querySelectorAll(".settings-crumb")].map((c) => c.textContent)).toEqual(["Editor › Code blocks"]);
+    expect(dialog().querySelector(".settings-pane-intro")?.textContent).toBe("1 result for “wrap lines”.");
+    // Nothing in the list is marked while results are shown.
+    expect(current()).toEqual([]);
+  });
+
+  it("finds a whole group by its name, and a section by its own", async () => {
+    await openSettings("general");
+    type("minimap");
+    expect(titles()).toEqual(["Show a minimap", "Side", "Width", "Show section titles", "Show marks", "Fade when not in use"]);
+    type("citations");
+    expect(titles()).toEqual(expect.arrayContaining(["Citation style", "Look up URLs with Citoid", "Count in-text citations"]));
+  });
+
+  it("says when nothing matches", async () => {
+    await openSettings("general");
+    type("zzzz");
+    expect(titles()).toEqual([]);
+    expect(dialog().querySelector(".settings-pane-intro")?.textContent).toBe("Nothing in Settings matches “zzzz”.");
+  });
+
+  it("goes to where a result is, and back to the section when the search is emptied", async () => {
+    await openSettings("general");
+    type("fade");
+    dialog().querySelector<HTMLButtonElement>(".settings-crumb")!.click();
+    expect(dialog().querySelector(".settings-pane-title")?.textContent).toBe("Editor");
+    expect(current().map((b) => b.textContent)).toEqual(["Minimap"]);
+    expect(dialog().querySelector<HTMLInputElement>(".settings-search")!.value).toBe("");
+    // The same rows, back on their page with the rest.
+    expect(titles()).toEqual(expect.arrayContaining(["Document font", "Fade when not in use", "Preview figures"]));
+    type("fade");
+    type("");
+    expect(dialog().querySelector(".settings-pane-title")?.textContent).toBe("Editor");
+  });
+});
+
+describe("the editor's settings", () => {
+  it("reach the window, where the stylesheet reads them", async () => {
+    await update({ lineSpacing: "relaxed", textWidth: "wide", codeLineNumbers: true, codeWrap: true });
+    expect({ ...document.documentElement.dataset }).toMatchObject({ lineSpacing: "relaxed", textWidth: "wide", codeNumbers: "true", codeWrap: "true" });
+    await update({ lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false });
+    expect({ ...document.documentElement.dataset }).toMatchObject({ lineSpacing: "normal", codeNumbers: "false" });
+  });
+
+  it("tell only the minimap about the minimap's own", async () => {
+    const heard: string[] = [];
+    const note = (e: Event) => heard.push(e.type);
+    for (const t of ["simplesaurus:settings", "simplesaurus:minimap", "resize"]) window.addEventListener(t, note);
+    await update({ minimapSide: "left" });
+    await update({ minimapSize: "large", minimapMarks: false, minimapFade: true });
+    expect(heard).toEqual(["simplesaurus:minimap", "simplesaurus:minimap"]);
+    expect(settings.minimapSide).toBe("left");
+    heard.length = 0;
+    // A code block measures its lines again; the document checks its pages.
+    await update({ codeWrap: true });
+    expect(heard.sort()).toEqual(["resize", "simplesaurus:settings"]);
+    for (const t of ["simplesaurus:settings", "simplesaurus:minimap", "resize"]) window.removeEventListener(t, note);
+  });
+
+  it("are changed by their rows in Settings", async () => {
+    await update({ minimapSide: "right" });
+    await openSettings("editor");
+    const side = [...dialog().querySelectorAll(".setting")].find((r) => r.querySelector(".setting-title")?.textContent === "Side")!;
+    [...side.querySelectorAll("button")].find((b) => b.textContent === "Left")!.click();
+    await Promise.resolve();
+    expect(settings.minimapSide).toBe("left");
+  });
+});
+
+describe("the minimap's side", () => {
+  // A 1200px window: a 16px scrollbar at the right, the page from 250 to 1050.
+  const window1200: Across = { left: 0, right: 1200, scrollbar: 16, pageLeft: 250, pageRight: 1050 };
+
+  it("takes the room on its side of the page, clear of the scrollbar on the right", () => {
+    expect(stripPlace("right", window1200)).toEqual({ width: 96, inset: 28 });
+    expect(stripPlace("left", window1200)).toEqual({ width: 96, inset: 12 });
+  });
+
+  it("is as wide as Settings allows, and no wider than the room", () => {
+    expect(stripPlace("right", window1200, MINIMAP_WIDTHS.small).width).toBe(64);
+    expect(stripPlace("left", window1200, MINIMAP_WIDTHS.large).width).toBe(136);
+    // Notes beside the page push it left: less room there, the same on the right.
+    const withNotes: Across = { ...window1200, pageLeft: 90, pageRight: 890 };
+    expect(stripPlace("left", withNotes).width).toBe(66);
+    expect(stripPlace("right", withNotes).width).toBe(96);
+  });
+
+  it("is hidden on a side with no room for it", () => {
+    expect(stripPlace("left", { ...window1200, pageLeft: 40 }).width).toBe(0);
+    expect(stripPlace("right", { ...window1200, pageRight: 1150 }).width).toBe(0);
+  });
+});

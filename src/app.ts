@@ -698,7 +698,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     const items: (MenuItem | false)[] = [
       { label: "Export…", run: openExport },
       { label: "Copy as Markdown", run: copyMarkdown },
-      // A view of the document, for everyone; remembered (Settings → General).
+      // A view of the document, for everyone; remembered (Settings → Editor → Minimap).
       { label: settings.minimap ? "Hide minimap" : "Show minimap", run: () => void updateSettings({ minimap: !settings.minimap }) },
       owns && !outside && { label: "Version history…", run: () => void showHistory() },
       outside && { label: "Show in folder", run: () => void revealItemInDir(id).catch((e) => toast(errorText(e))) },

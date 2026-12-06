@@ -57,6 +57,26 @@ export interface Settings {
   minimap: boolean;
   /** The minimap names the main sections in its picture (minimap.ts). */
   minimapTitles: boolean;
+  /** Which side of the window the minimap is on. */
+  minimapSide: "left" | "right";
+  /** How wide the minimap may be (minimap.ts `MINIMAP_WIDTHS`). */
+  minimapSize: "small" | "normal" | "large";
+  /** The minimap marks notes, suggestions, flagged claims and find results along its edge. */
+  minimapMarks: boolean;
+  /** The minimap fades out until the pointer is over it or the document scrolls. */
+  minimapFade: boolean;
+  /** What the developer views show on screen (dev-panel.ts). */
+  devLayout: boolean;
+  devContent: boolean;
+  devSpeed: boolean;
+  /** The room between lines of text in a document, on screen. */
+  lineSpacing: "compact" | "normal" | "relaxed";
+  /** How wide the text runs in the full-width layout. */
+  textWidth: "narrow" | "normal" | "wide";
+  /** Code blocks number their lines. */
+  codeLineNumbers: boolean;
+  /** Code blocks wrap a line too long to fit, where otherwise they scroll sideways. */
+  codeWrap: boolean;
   /** Resting on "Figure 2" shows the figure (figure-preview.ts). */
   figurePreview: boolean;
   /** The Claude button in a document's bar: review, address suggestions (ai-actions.ts). */
@@ -84,7 +104,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, seaTheme: 0 };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 export let settings: Settings = { ...DEFAULTS };
 
@@ -105,6 +125,7 @@ export async function loadSettings() {
     settings = { ...DEFAULTS };
   }
   applySettings();
+  window.dispatchEvent(new Event("simplesaurus:dev"));
 }
 
 /** Remember that a document was opened (for "Last opened" ordering).
@@ -183,7 +204,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed"]);
 
 export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
@@ -192,8 +213,12 @@ export async function update(patch: Partial<Settings>) {
   ready = null;
   applySettings(Object.keys(patch).some((k) => !QUIET.has(k)));
   // The minimap is drawn beside the document, not in it: only it hears.
-  if ("minimap" in patch || "minimapTitles" in patch) window.dispatchEvent(new Event("simplesaurus:minimap"));
+  if (Object.keys(patch).some((k) => k.startsWith("minimap"))) window.dispatchEvent(new Event("simplesaurus:minimap"));
+  // A code block measures itself again when the window's size changes: its
+  // gutter and its wrapping change the room its lines have.
+  if ("codeLineNumbers" in patch || "codeWrap" in patch) window.dispatchEvent(new Event("resize"));
   if ("claudeButton" in patch || "docAgent" in patch) window.dispatchEvent(new Event("simplesaurus:claude-button"));
+  if (Object.keys(patch).some((k) => k.startsWith("dev"))) window.dispatchEvent(new Event("simplesaurus:dev"));
   const saved = settings;
   await inOrder("settings", () => invoke("save_settings", { settings: saved }));
 }
@@ -210,6 +235,10 @@ function applySettings(tell = true) {
     /* the first frame follows the system's theme */
   }
   root.dataset.docFont = settings.docFont;
+  root.dataset.lineSpacing = settings.lineSpacing;
+  root.dataset.textWidth = settings.textWidth;
+  root.dataset.codeNumbers = String(settings.codeLineNumbers);
+  root.dataset.codeWrap = String(settings.codeWrap);
   document.documentElement.style.setProperty("--font-scale", String(settings.fontScale));
   // The sea theme's code and styles come in only when it's on, or to take
   // it away again; the level is read once they're in (the newest wins).
@@ -356,8 +385,11 @@ export function syncSummary(r: { result: string; changed: string[]; with_suggest
   }
 }
 
+/** The settings that are on or off. */
+type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+
 /** An on/off switch for one setting. */
-function toggle(key: "grammar" | "useCitoid" | "history" | "wordCompletion" | "autoUpdate" | "minimap" | "minimapTitles" | "figurePreview" | "claudeButton" | "claudeDecisions" | "claudeAiUse" | "claudeAiStatement"): HTMLElement {
+function toggle(key: Flag): HTMLElement {
   const label = document.createElement("label");
   label.className = "switch";
   label.innerHTML = `<input type="checkbox"><span></span>`;
@@ -503,6 +535,35 @@ function row(title: string, detail: string | null, control: HTMLElement): HTMLEl
   el.append(text, control);
   return el;
 }
+
+/** A group of settings in a section of the Settings window. One with a name
+ *  is listed under its section, and headed by it on the section's page. */
+interface Group {
+  id: string;
+  name: string;
+  rows: () => HTMLElement[];
+}
+
+interface Section {
+  id: string;
+  name: string;
+  intro: string;
+  groups: Group[];
+  /** A new cluster of sections starts here: a gap above it in the list. */
+  gap?: boolean;
+}
+
+/** A section's only group: no name, nothing listed under the section. */
+const only = (rows: () => HTMLElement[]): Group => ({ id: "", name: "", rows });
+
+/** Whether every word of `query` is somewhere in `texts`, whatever the case. */
+export function matches(query: string, ...texts: string[]): boolean {
+  const all = texts.join(" ").toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((w) => all.includes(w));
+}
+
+/** What a row of Settings says: its settings' names and descriptions. */
+const rowText = (r: HTMLElement) => [...r.querySelectorAll(".setting-title, .setting-detail")].map((x) => x.textContent).join(" ");
 
 /** What to do once the library folder has moved (app.ts: show the home page). */
 let libraryMoved = () => {};
@@ -762,150 +823,372 @@ function buildSettings(section?: string) {
   nameBox.value = settings.shareName;
   nameBox.addEventListener("change", () => void update({ shareName: nameBox.value.trim() }));
 
-  // One section at a time, chosen from the list on the left.
-  const sections: { id: string; name: string; intro: string; rows: () => HTMLElement[] }[] = [
+  // The sections, in the list on the left: each is a page, and one with
+  // several groups of settings lists them under its name, as a code editor's
+  // settings do (Editor → Minimap). `gap`: a new cluster of sections starts.
+  const sections: Section[] = [
     {
       id: "general",
       name: "General",
-      intro: "Your documents folder, and how Simplesaurus looks.",
-      rows: () => [
-        row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
-        row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
-        row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
-        row("Document font", null, choice("docFont", [["sans", "Sans"], ["serif", "Serif"]])),
-        row("Text size", "For every document. Page layout is set per document, from its top bar.", choice("fontScale", [[0.875, "Small"], [1, "Default"], [1.125, "Large"], [1.25, "Larger"]])),
-        row("Show a minimap", "A small picture of the whole document at the right of the window, with headings, figures, tables and notes marked. Click or drag it to move through the document. Also in a document's ⋮ menu.", toggle("minimap")),
-        row("Show section titles in the minimap", "The main headings' words in the minimap's picture, to find a section at a glance. Off, the picture is shapes only, and the section under the pointer is named as you move over it.", toggle("minimapTitles")),
-        row("Preview figures", "Rest the pointer on a reference to a figure (“Figure 2”) to see the figure and its caption without scrolling to it.", toggle("figurePreview")),
+      intro: "Where your documents are kept, and how Simplesaurus looks.",
+      groups: [
+        only(() => [
+          row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
+          row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
+          row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
+        ]),
+      ],
+    },
+    {
+      id: "editor",
+      name: "Editor",
+      intro: "How a document looks while you write, on this computer. None of it changes a file or an export.",
+      groups: [
+        {
+          id: "text",
+          name: "Text",
+          rows: () => [
+            row("Document font", null, choice("docFont", [["sans", "Sans"], ["serif", "Serif"]])),
+            row("Text size", "For every document. Page layout is set per document, from its top bar.", choice("fontScale", [[0.875, "Small"], [1, "Default"], [1.125, "Large"], [1.25, "Larger"]])),
+            row("Line spacing", "The room between lines of text. On A4 pages, fewer or more lines fit a page than will print: an export has its own line spacing.", choice("lineSpacing", [["compact", "Compact"], ["normal", "Default"], ["relaxed", "Relaxed"]])),
+            row("Line width", "How far a line of text runs in the full-width layout. Pages keep their own width.", choice("textWidth", [["narrow", "Narrow"], ["normal", "Default"], ["wide", "Wide"]])),
+          ],
+        },
+        {
+          id: "minimap",
+          name: "Minimap",
+          rows: () => [
+            row("Show a minimap", "A small picture of the whole document beside it, with headings, figures, tables and notes marked. Click or drag it to move through the document. Also in a document's ⋮ menu.", toggle("minimap")),
+            row("Side", "Which side of the page it is on: against the window's left edge, or beside the scrollbar on the right.", choice("minimapSide", [["left", "Left"], ["right", "Right"]])),
+            row("Width", "The most room it takes. It is narrower, or hidden, when the window has less to spare.", choice("minimapSize", [["small", "Narrow"], ["normal", "Default"], ["large", "Wide"]])),
+            row("Show section titles", "The main headings' words in the picture, to find a section at a glance. Off, the picture is shapes only, and the section under the pointer is named as you move over it.", toggle("minimapTitles")),
+            row("Show marks", "Coloured marks along its edge for notes, suggestions, find results and sentences flagged as needing a source.", toggle("minimapMarks")),
+            row("Fade when not in use", "The minimap stays out of sight until the pointer is over it or the document scrolls.", toggle("minimapFade")),
+          ],
+        },
+        {
+          id: "code",
+          name: "Code blocks",
+          rows: () => [
+            row("Number lines", "A line number beside each line of a code block. Diagrams have none.", toggle("codeLineNumbers")),
+            row("Wrap long lines", "A line too long for the page continues on the next. Off, the block scrolls sideways. Diagrams never wrap.", toggle("codeWrap")),
+          ],
+        },
+        {
+          id: "previews",
+          name: "Previews",
+          rows: () => [row("Preview figures", "Rest the pointer on a reference to a figure (“Figure 2”) to see the figure and its caption without scrolling to it.", toggle("figurePreview"))],
+        },
       ],
     },
     {
       id: "writing",
       name: "Writing",
-      intro: "Spelling, grammar and word completion, all on this computer.",
-      rows: () => [
-        row("Check spelling and grammar", "Underlines problems as you write. Runs on this computer (Harper); nothing is sent anywhere.", toggle("grammar")),
-        row("Complete words as you type", "Shows the rest of a word in grey; press Tab to take it. Words come from this document, your library and the dictionary.", toggle("wordCompletion")),
-        row("English", null, choice("dialect", [["british", "British"], ["american", "American"], ["australian", "Australian"], ["canadian", "Canadian"]])),
-        row("Dictionary", "Words never marked as misspelt: names, product terms, identifiers. Remove one with ✕; add several at once, separated by spaces.", dict),
+      intro: "Spelling, grammar and word completion, all on this computer, and what the word count includes.",
+      groups: [
+        {
+          id: "checking",
+          name: "Spelling and grammar",
+          rows: () => [
+            row("Check spelling and grammar", "Underlines problems as you write. Runs on this computer (Harper); nothing is sent anywhere.", toggle("grammar")),
+            row("English", null, choice("dialect", [["british", "British"], ["american", "American"], ["australian", "Australian"], ["canadian", "Canadian"]])),
+            row("Dictionary", "Words never marked as misspelt: names, product terms, identifiers. Remove one with ✕; add several at once, separated by spaces.", dict),
+          ],
+        },
+        {
+          id: "completion",
+          name: "Completion",
+          rows: () => [row("Complete words as you type", "Shows the rest of a word in grey; press Tab to take it. Words come from this document, your library and the dictionary.", toggle("wordCompletion"))],
+        },
+        {
+          id: "word-count",
+          name: "Word count",
+          rows: () => [
+            row("Count in-text citations", "The words of citations such as (Smith, 2024). Numbered styles have none to count. Also under the word count in a document's bar.", toggle("countCitations")),
+            row("Count the reference list", "The words of the references at the end of a document.", toggle("countReferences")),
+          ],
+        },
       ],
     },
     {
       id: "citations",
       name: "Citations",
       intro: "How sources are looked up and how citations read.",
-      rows: () => [
-        row("Citation style", "How citations read in the editor and in exports. Files keep only the footnote marker. Hover a citation to switch between (Smith, 2024) and Smith (2024).", style),
-        row("Look up URLs with Citoid", "Sends cited URLs to Wikipedia's citation service for authors, dates and titles. When off, Simplesaurus reads only the page itself.", toggle("useCitoid")),
+      groups: [
+        only(() => [
+          row("Citation style", "How citations read in the editor and in exports. Files keep only the footnote marker. Hover a citation to switch between (Smith, 2024) and Smith (2024).", style),
+          row("Look up URLs with Citoid", "Sends cited URLs to Wikipedia's citation service for authors, dates and titles. When off, Simplesaurus reads only the page itself.", toggle("useCitoid")),
+        ]),
       ],
     },
     {
       id: "history",
       name: "History & sync",
+      gap: true,
       intro: "Earlier versions of every document, and keeping the library backed up and the same on every computer.",
-      rows: () => [
-        row("Keep version history", "Saves a version of each document a minute after you stop typing and when you close it, on this computer (in the library's hidden .simplesaurus folder). See them with Version history in a document's ⋮ menu.", toggle("history")),
-        row("Sync with", "Git locations: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. The library is backed up there and kept the same on every computer that syncs with it. A folder can have a location of its own (a work folder with the company's repository): it then syncs there and nowhere else. Uses this computer's git sign-in (an SSH key, or gh auth login).", locationsBox()),
+      groups: [
+        only(() => [
+          row("Keep version history", "Saves a version of each document a minute after you stop typing and when you close it, on this computer (in the library's hidden .simplesaurus folder). See them with Version history in a document's ⋮ menu.", toggle("history")),
+          row("Sync with", "Git locations: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. The library is backed up there and kept the same on every computer that syncs with it. A folder can have a location of its own (a work folder with the company's repository): it then syncs there and nowhere else. Uses this computer's git sign-in (an SSH key, or gh auth login).", locationsBox()),
+        ]),
       ],
     },
     {
       id: "sharing",
       name: "Sharing",
       intro: "Working on a document with people on this network, in their browsers.",
-      rows: () => [row("Your name", "As people you work with see it, beside your cursor; and on the versions in a document's history.", nameBox)],
+      groups: [only(() => [row("Your name", "As people you work with see it, beside your cursor; and on the versions in a document's history.", nameBox)])],
     },
     {
       id: "organisation",
       name: "Organisation",
       intro: "Working together through a Simplesaurus Server: your organisation's shared folder is in everyone's library, kept in sync, and edited live when two people have a document open. It works offline too; changes sync when you're back.",
-      rows: () => {
-        // Connecting or disconnecting redraws what's known of the organisation.
-        const holder = el("div");
-        const redraw = () => holder.replaceChildren(orgBox(redraw));
-        redraw();
-        return [row("Server", "Its address, and the access key your admin gave you.", serverBox(redraw)), row("Your organisation", null, holder)];
-      },
+      groups: [
+        only(() => {
+          // Connecting or disconnecting redraws what's known of the organisation.
+          const holder = el("div");
+          const redraw = () => holder.replaceChildren(orgBox(redraw));
+          redraw();
+          return [row("Server", "Its address, and the access key your admin gave you.", serverBox(redraw)), row("Your organisation", null, holder)];
+        }),
+      ],
     },
     {
       id: "local-ai",
       name: "Local AI",
+      gap: true,
       intro: "Writing tools that run small language models on this computer. Download a tool's model to use it; turn any of them off at any time.",
-      rows: () => [localAiSection(settings, update)],
-    },
-    {
-      id: "updates",
-      name: "Updates",
-      intro: "New versions of Simplesaurus, downloaded and installed from here.",
-      rows: () => [updatesBox(() => show("whats-new"))],
-    },
-    {
-      id: "whats-new",
-      name: "What's new",
-      intro: "The changes in each version of Simplesaurus, newest first.",
-      rows: () => [whatsNewBox()],
-    },
-    {
-      id: "help",
-      name: "Help",
-      intro: "Something wrong? Tell us, and it gets looked at.",
-      rows: () => [
-        row("Report a problem", "Opens a report to send from your mail app: what you were doing, the version and system, and recent errors. You see all of it first, and nothing is sent by itself.", reportButton()),
-        row("Open-source licences", "Simplesaurus is free software under the GNU GPL, version 3 or later, built with hundreds of open-source packages. Their licences, and its own.", licencesButton()),
-      ],
+      groups: [only(() => [localAiSection(settings, update)])],
     },
     {
       id: "agents",
       name: "Agents",
       intro: "Let AI coding agents write and review documents in your library.",
-      rows: () => [
-        row("Connect your agents", "Simplesaurus looks for Claude Code, Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp. Connect checks the simplesaurus command works (installing it if needed) and puts the Simplesaurus skill in the agent's skills folder, where it finds it in new sessions.", agentsControl()),
-        row("Copy the skill", "For an agent not listed here: copies the Simplesaurus skill's text, to paste into its instructions or save as a SKILL.md in its skills folder.", copySkill),
-        row("Agent button", "Request review and Address suggestions in a document's bar: the agent reviews the document, leaving notes and suggested edits, or deals with them, in the background. Claude Code goes back to the session that wrote the document when there is one. Works with Claude Code and Kiro once connected; with both, choose which it starts.", agentButtonControl),
-        row("Decisions", "When an agent plans software for you, it puts each big choice to you as a box of options to choose from. Off: the agent makes those choices itself and lists them in the plan for you to check.", toggle("claudeDecisions")),
-        row("AI use line", "Documents an agent writes or reviews end with a line saying so, citing each session with a way to open it again. Only Claude Code sessions are recorded for now. Off: the simplesaurus command stops adding and updating it (lines already in documents stay).", toggle("claudeAiUse")),
-        row("Ask for my AI statement", "After the AI use line's sentence you can say how you used the agent and that you checked its work, as journals and universities ask. On: an agent's checks list a document as waiting for you until you have written it.", toggle("claudeAiStatement")),
-        row("Diagrams in chat", "A second skill for the agents you have connected, installed with the Simplesaurus skill: when a picture would help in its replies (a flow, states, a sequence of calls, a tree, a chart), the agent draws it with the simplesaurus command, so the boxes and arrows line up. Off takes the skill out of each agent's skills folder and keeps it out.", diagramSkill),
+      groups: [
+        {
+          id: "connect",
+          name: "Connecting",
+          rows: () => [
+            row("Connect your agents", "Simplesaurus looks for Claude Code, Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp. Connect checks the simplesaurus command works (installing it if needed) and puts the Simplesaurus skill in the agent's skills folder, where it finds it in new sessions.", agentsControl()),
+            row("Copy the skill", "For an agent not listed here: copies the Simplesaurus skill's text, to paste into its instructions or save as a SKILL.md in its skills folder.", copySkill),
+          ],
+        },
+        {
+          id: "documents",
+          name: "In documents",
+          rows: () => [
+            row("Agent button", "Request review and Address suggestions in a document's bar: the agent reviews the document, leaving notes and suggested edits, or deals with them, in the background. Claude Code goes back to the session that wrote the document when there is one. Works with Claude Code and Kiro once connected; with both, choose which it starts.", agentButtonControl),
+            row("Decisions", "When an agent plans software for you, it puts each big choice to you as a box of options to choose from. Off: the agent makes those choices itself and lists them in the plan for you to check.", toggle("claudeDecisions")),
+            row("AI use line", "Documents an agent writes or reviews end with a line saying so, citing each session with a way to open it again. Only Claude Code sessions are recorded for now. Off: the simplesaurus command stops adding and updating it (lines already in documents stay).", toggle("claudeAiUse")),
+            row("Ask for my AI statement", "After the AI use line's sentence you can say how you used the agent and that you checked its work, as journals and universities ask. On: an agent's checks list a document as waiting for you until you have written it.", toggle("claudeAiStatement")),
+          ],
+        },
+        {
+          id: "chat",
+          name: "In chat",
+          rows: () => [
+            row("Diagrams in chat", "A second skill for the agents you have connected, installed with the Simplesaurus skill: when a picture would help in its replies (a flow, states, a sequence of calls, a tree, a chart), the agent draws it with the simplesaurus command, so the boxes and arrows line up. Off takes the skill out of each agent's skills folder and keeps it out.", diagramSkill),
+          ],
+        },
+      ],
+    },
+    {
+      id: "updates",
+      name: "Updates",
+      gap: true,
+      intro: "New versions of Simplesaurus, downloaded and installed from here.",
+      groups: [only(() => [updatesBox(() => show("whats-new"))])],
+    },
+    {
+      id: "whats-new",
+      name: "What's new",
+      intro: "The changes in each version of Simplesaurus, newest first.",
+      groups: [only(() => [whatsNewBox()])],
+    },
+    {
+      id: "help",
+      name: "Help",
+      intro: "Something wrong? Tell us, and it gets looked at.",
+      groups: [
+        only(() => [
+          row("Report a problem", "Opens a report to send from your mail app: what you were doing, the version and system, and recent errors. You see all of it first, and nothing is sent by itself.", reportButton()),
+          row("Open-source licences", "Simplesaurus is free software under the GNU GPL, version 3 or later, built with hundreds of open-source packages. Their licences, and its own.", licencesButton()),
+        ]),
+      ],
+    },
+    {
+      id: "developers",
+      name: "Developers",
+      gap: true,
+      intro: "For people working on Simplesaurus itself: what the app is doing inside, written over the window while you use it. All off unless you turn them on. None of it can be pressed, and nothing is measured while it is off.",
+      groups: [
+        only(() => [
+          row("Layout transitions", "Beside each button, the layout event it sends and what that would change, for every event the layout machine would act on now. In the corner: the layout before, the event that changed it, the layout now, and the events with no button of their own.", toggle("devLayout")),
+          row("Content scheduler", "In the corner: what the layout on screen needs loaded, and the scheduler at work: its places for loads, each task and where it has got to, its last slices as a strip of bars, and the tasks that ended last, with how long each took.", toggle("devContent")),
+          row("Speed", "In the corner: frames drawn each second and the longest gap between two, the size of the page, memory, and the slowest commands to the Native app.", toggle("devSpeed")),
+        ]),
       ],
     },
   ];
+
   const nav = document.createElement("nav");
   nav.className = "settings-nav";
   nav.setAttribute("aria-label", "Settings sections");
   const pane = document.createElement("div");
   pane.className = "settings-pane";
+
+  // Each group's rows are made the first time they're shown, and kept.
   const made = new Map<string, HTMLElement[]>();
-  /** The section showing. */
-  let shown = "";
-  const show = (id: string) => {
-    const sec = sections.find((x) => x.id === id) ?? sections[0];
-    if (!sec) return;
-    shown = sec.id;
+  const rowsOf = (sec: Section, g: Group): HTMLElement[] => {
+    const key = `${sec.id}/${g.id}`;
+    let rows = made.get(key);
+    if (!rows) made.set(key, (rows = g.rows()));
+    return rows;
+  };
+  const heading = (text: string, id: string) => {
+    const h = document.createElement("h4");
+    h.className = "settings-group";
+    h.textContent = text;
+    h.dataset.group = id;
+    return h;
+  };
+
+  let shown = sections[0]!;
+  /** The one place in the list marked as where you are: a group of the
+   *  section shown, or the section itself when it has no groups listed. */
+  const mark = (group?: string) => {
+    const at = group ?? nav.querySelector<HTMLElement>(`.settings-nav-groups[data-id="${shown.id}"] button`)?.dataset.group;
+    for (const b of nav.querySelectorAll("button")) {
+      const mine = b.dataset.id === shown.id;
+      const here = mine && (b.dataset.group ?? undefined) === at;
+      b.setAttribute("aria-current", String(here));
+      if (b.hasAttribute("aria-expanded")) b.setAttribute("aria-expanded", String(mine && !search.value.trim()));
+    }
+    for (const list of nav.querySelectorAll<HTMLElement>(".settings-nav-groups")) list.hidden = list.dataset.id !== shown.id || !!search.value.trim();
+  };
+
+  /** Show a section's page, at one of its groups when `group` is given. */
+  const show = (id: string, group?: string) => {
+    const sec = sections.find((x) => x.id === id) ?? sections[0]!;
+    shown = sec;
     // The layout's Settings window follows (nothing, while this is only
     // being made ahead).
     send({ kind: "showSettingsSection", section: settingsSection(sec.id) });
-    nav.querySelectorAll("button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.id === sec.id)));
+    search.value = "";
+    nav.classList.remove("searching");
+    for (const b of nav.querySelectorAll(".no-match")) b.classList.remove("no-match");
     const title = document.createElement("h3");
     title.className = "settings-pane-title";
     title.textContent = sec.name;
     const intro = document.createElement("p");
     intro.className = "settings-pane-intro";
     intro.textContent = sec.intro;
-    let rows = made.get(sec.id);
-    if (!rows) made.set(sec.id, (rows = sec.rows()));
-    pane.replaceChildren(title, intro, ...rows);
-    pane.scrollTop = 0;
+    pane.replaceChildren(title, intro, ...sec.groups.flatMap((g) => [...(g.name ? [heading(g.name, g.id)] : []), ...rowsOf(sec, g)]));
+    const to = group ? pane.querySelector<HTMLElement>(`.settings-group[data-group="${group}"]`) : null;
+    // Its heading at the top of the pane (a first group: the section's own top).
+    following = false;
+    pane.scrollTop = to && to !== pane.querySelector(".settings-group") ? pane.scrollTop + to.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12 : 0;
+    mark(to ? group : undefined);
     try {
       localStorage.setItem("simplesaurus-settings-section", sec.id);
     } catch {
       /* no storage */
     }
   };
+
+  // Scrolling the page marks the group now at its top. (Not the scroll a
+  // press in the list made: a last, short group can't reach the top, and
+  // the list would mark the one before it.)
+  let following = true;
+  let frame = 0;
+  pane.addEventListener("scroll", () => {
+    if (!following) return void (following = true);
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      if (search.value.trim()) return;
+      const top = pane.getBoundingClientRect().top + 24;
+      let at: string | undefined;
+      for (const h of pane.querySelectorAll<HTMLElement>(".settings-group")) if (h.getBoundingClientRect().top <= top) at = h.dataset.group;
+      mark(at);
+    });
+  });
+
+  // Search: every setting whose name, description, section or group has all
+  // the words typed, whichever section it is in.
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "settings-search";
+  search.placeholder = "Search settings";
+  search.setAttribute("aria-label", "Search settings");
+  search.spellcheck = false;
+  const find = () => {
+    const q = search.value.trim();
+    if (!q) return show(shown.id);
+    const found: HTMLElement[] = [];
+    const hit = new Set<string>();
+    for (const sec of sections) {
+      for (const g of sec.groups) {
+        const rows = rowsOf(sec, g).filter((r) => matches(q, sec.name, g.name, rowText(r) || sec.intro));
+        if (!rows.length) continue;
+        hit.add(sec.id);
+        // Where they are, and a way there.
+        const crumb = document.createElement("button");
+        crumb.className = "settings-crumb";
+        crumb.textContent = g.name ? `${sec.name} › ${g.name}` : sec.name;
+        crumb.title = `Show ${crumb.textContent} in Settings`;
+        crumb.addEventListener("click", () => show(sec.id, g.id || undefined));
+        found.push(crumb, ...rows);
+      }
+    }
+    const title = document.createElement("h3");
+    title.className = "settings-pane-title";
+    title.textContent = "Search";
+    const intro = document.createElement("p");
+    intro.className = "settings-pane-intro";
+    intro.setAttribute("role", "status");
+    const n = found.filter((x) => !x.classList.contains("settings-crumb")).length;
+    intro.textContent = n ? `${n} ${n === 1 ? "result" : "results"} for “${q}”.` : `Nothing in Settings matches “${q}”.`;
+    pane.replaceChildren(title, intro, ...found);
+    pane.scrollTop = 0;
+    nav.classList.add("searching");
+    for (const b of nav.querySelectorAll("button")) {
+      b.setAttribute("aria-current", "false");
+      b.classList.toggle("no-match", !hit.has(b.dataset.id ?? ""));
+    }
+    mark("");
+  };
+  search.addEventListener("input", find);
+  // Escape empties the search first; the next closes Settings.
+  search.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !search.value) return;
+    e.stopPropagation();
+    show(shown.id);
+  });
+  head.insertBefore(search, closeBtn);
+
   for (const sec of sections) {
     const b = document.createElement("button");
     b.textContent = sec.name;
     b.dataset.id = sec.id;
+    if (sec.gap) b.classList.add("gap");
     b.addEventListener("click", () => show(sec.id));
     nav.append(b);
+    const named = sec.groups.filter((g) => g.name);
+    if (named.length < 2) continue;
+    b.setAttribute("aria-expanded", "false");
+    const list = document.createElement("div");
+    list.className = "settings-nav-groups";
+    list.dataset.id = sec.id;
+    list.hidden = true;
+    for (const g of named) {
+      const c = document.createElement("button");
+      c.textContent = g.name;
+      c.dataset.id = sec.id;
+      c.dataset.group = g.id;
+      c.addEventListener("click", () => show(sec.id, g.id));
+      list.append(c);
+    }
+    nav.append(list);
   }
   let first = "general";
   try {
@@ -919,7 +1202,7 @@ function buildSettings(section?: string) {
   body.append(nav, pane);
 
   dialog.append(head, body);
-  return { dialog, closeBtn, show, section: () => shown };
+  return { dialog, closeBtn, show, section: () => shown.id };
 }
 
 /** Settings made ahead (prepareSettings), until shown or a setting changes. */

@@ -107,6 +107,23 @@ export interface SchedulerStats {
   underPressure: boolean;
 }
 
+/** Something the scheduler did, told to whoever is watching (`watch`):
+ *  a task asked for or ended, or a slice run (how long it held the
+ *  thread, how many steps it ran, and how late it started). */
+export type Seen = { is: "asked" | "done" | "failed" | "dropped"; key: string; priority: Priority } | { is: "slice"; ms: number; steps: number; late: number };
+
+/** The scheduler as it is now: for drawing it (src/dev-panel.ts). */
+export interface SchedulerPicture {
+  mode: "idle" | "yielded" | "probing" | "slice";
+  sliceMs: number;
+  maxLoads: number;
+  /** Keys with a load under way, counting those whose answer will be thrown away. */
+  loading: string[];
+  /** The tasks under way, in the order they would run. */
+  tasks: { key: string; priority: Priority; at: "ready" | "wantsLoad" | "loading" }[];
+  underPressure: boolean;
+}
+
 /** What a load gave: its answer, or why it failed. */
 type Answer = { value: unknown } | { error: unknown };
 
@@ -172,6 +189,10 @@ export class Scheduler {
   private onTimeRun = 0;
   private pressure = false;
 
+  /** Who is watching, if anyone: nothing is told, or worked out to tell,
+   *  while this is null. */
+  private seen: ((s: Seen) => void) | null = null;
+
   private longestSlice = 0;
   private mostLoads = 0;
   private stepsRun = 0;
@@ -215,6 +236,7 @@ export class Scheduler {
       done: (result) => task.done?.(result as T),
       failed: (error) => task.failed?.(error),
     });
+    this.seen?.({ is: "asked", key: task.key, priority: task.priority });
     this.wake();
     return true;
   }
@@ -229,6 +251,7 @@ export class Scheduler {
       task.wanted = false;
       this.tasks.delete(task.key);
       this.tasksDropped++;
+      this.seen?.({ is: "dropped", key: task.key, priority: task.priority });
     }
   }
 
@@ -237,6 +260,17 @@ export class Scheduler {
    *  more work. */
   pressed(): void {
     this.stop = true;
+  }
+
+  /** Be told of what the scheduler does from now on, or with null, stop. */
+  watch(hear: ((s: Seen) => void) | null): void {
+    this.seen = hear;
+  }
+
+  /** The scheduler as it is now. */
+  picture(): SchedulerPicture {
+    const tasks = [...this.tasks.values()].sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.asked - b.asked);
+    return { mode: this.mode, sliceMs: this.sliceMs, maxLoads: this.maxLoads, loading: [...this.loading], tasks: tasks.map((t) => ({ key: t.key, priority: t.priority, at: t.at.is })), underPressure: this.pressure };
   }
 
   stats(): SchedulerStats {
@@ -333,8 +367,10 @@ export class Scheduler {
     this.mode = "slice";
     this.timer = null;
     const start = this.now();
-    this.notePressure(start - this.askedAt - this.expected);
+    const late = start - this.askedAt - this.expected;
+    this.notePressure(late);
     this.stop = false;
+    const before = this.stepsRun;
     try {
       while (!this.stop && this.now() - start < this.sliceMs) {
         const task = this.next();
@@ -344,7 +380,9 @@ export class Scheduler {
         else this.step(task);
       }
     } finally {
-      this.longestSlice = Math.max(this.longestSlice, this.now() - start);
+      const ms = this.now() - start;
+      this.longestSlice = Math.max(this.longestSlice, ms);
+      this.seen?.({ is: "slice", ms, steps: this.stepsRun - before, late });
       this.request();
     }
   };
@@ -359,11 +397,17 @@ export class Scheduler {
       result = answer && "error" in answer ? task.steps.throw(answer.error) : task.steps.next(answer?.value);
     } catch (error) {
       // The step may itself have said the key is no longer wanted.
-      if (this.finish(task)) task.failed(error);
+      if (this.finish(task)) {
+        this.seen?.({ is: "failed", key: task.key, priority: task.priority });
+        task.failed(error);
+      }
       return;
     }
     if (result.done) {
-      if (this.finish(task)) task.done(result.value);
+      if (this.finish(task)) {
+        this.seen?.({ is: "done", key: task.key, priority: task.priority });
+        task.done(result.value);
+      }
     } else if (typeof result.value === "function") {
       task.at = { is: "wantsLoad", start: result.value };
     }

@@ -8,6 +8,10 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Settings → Developers**, for people working on Simplesaurus itself, all off unless turned on: beside each button, the layout event it sends and what that would change; and in the corner of the window the layout the app is in, the one before and the event between, what is being loaded, and how fast the app is drawing and its commands are answering.
+- Settings is a tree, as in a code editor: Editor, Writing and Agents list their groups of settings under their name (Editor → Minimap), and **Search settings** finds a setting by any words of its name or description, wherever it is. The font, text size, minimap and figure previews moved from General to the new Editor section.
+- New in Settings → Editor: the minimap on the left or the right, narrower or wider, without its marks, or fading out until you use it; line spacing and line width for the text on screen; and line numbers and wrapped lines in code blocks.
+
 ## 0.2.0 (2026-12-05)
 
 - **Settings → Agents** connects more than Claude Code: Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp get the Simplesaurus skill in their own skills folder, so they can write documents here with the `simplesaurus` command. Simplesaurus finds the ones on your computer (the welcome offers to connect them), and **Diagrams in chat** and `simplesaurus skill diagrams` cover every agent you've connected. Settings → Claude is now part of Agents.
