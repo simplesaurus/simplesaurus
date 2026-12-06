@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- In Settings, a set of choices is no longer cut off at its end where the window is narrow (**Canadian**, the last kind of English): it goes under its name when there isn't room beside it.
 - **Disable all AI**, the first thing in Settings → General, turns off everything in Simplesaurus that uses AI and hides its settings: the Local AI tools, the agent button, decisions and the AI use line, with the Local AI and Agents sections. **Enable AI** brings each back as you had it. Spelling, grammar and word completion never use AI and stay.
 - The links in a contents list work: press one to go to its heading. Any other link to a heading of the same document (“Section 2.1”) goes there with Ctrl held, or from the address in the link's popup, which did nothing before.
 - The agent button is no longer an empty button in a document's bar: it showed, with nothing in it, when no agent it can start was connected or the button was turned off in Settings, and in a narrow window, where the tools show their icons without their words. It now has an icon, and is hidden when it should be.

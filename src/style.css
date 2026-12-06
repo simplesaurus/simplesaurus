@@ -2156,6 +2156,12 @@ body.dragging-doc .folder-tab[data-droppable="true"] { border-style: dashed; }
 .settings-pane .setting { align-items: flex-start; padding: 16px 0; }
 .settings-pane .setting > div:first-child { flex: 1 1 50%; max-width: 440px; }
 .settings-pane .setting > :last-child { flex: 0 1 auto; }
+/* A set of choices is never squeezed (it hides what doesn't fit, so its
+   last choice was cut off: "Canadian"). Where there isn't room for it
+   beside its name the row wraps and it goes underneath; in a very narrow
+   window its choices wrap too. */
+.settings-pane .setting:has(> .segmented) { flex-wrap: wrap; }
+.settings-pane .setting > .segmented { flex: none; max-width: 100%; flex-wrap: wrap; }
 .settings-pane .setting-detail { line-height: 1.45; }
 body.has-overlay .trash-bin { display: none; }
 .source-frame-hint { position: sticky; top: 0; z-index: 1; padding: 6px 12px; font-size: 12px; color: var(--muted); background: var(--surface); border-bottom: 1px solid var(--border); }
