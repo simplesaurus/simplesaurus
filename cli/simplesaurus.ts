@@ -299,6 +299,9 @@ LONG DOCUMENTS
                                          placeholders, template text, empty sections,
                                          citation gaps, broken diagrams, and claims
                                          that may need a source. Exit 1 if any.
+  simplesaurus check --file F               The same for a Markdown file anywhere (- for
+                                         stdin), as it would be saved: for testing
+                                         what a program or add-on writes.
   simplesaurus attachments <doc>            Files attached to the document in the app (an
                                          assignment brief, a rubric…): their names,
                                          and with --read, their text (the brief
@@ -1771,9 +1774,12 @@ async function main() {
     }
 
     case "check": {
-      const doc = resolveDoc(rest[0], true);
-      const md = readDoc(doc.file);
-      const templates = listDocs(true).map((t) => fs.readFileSync(t.file, "utf8"));
+      // A Markdown file anywhere (or "-": standard input), as it would be
+      // saved, for testing what a program writes: not compared with templates.
+      const file = flag("file");
+      const doc = file ? { id: file === "-" ? "standard input" : file, file: "" } : resolveDoc(rest[0], true);
+      const md = file ? normalise(file === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(file, "utf8")) : readDoc(doc.file);
+      const templates = file ? [] : listDocs(true).map((t) => fs.readFileSync(t.file, "utf8"));
       const problems = checkDocument(md, doc.id.startsWith("Templates/") ? [] : templates, (both) => {
         const [kind, ...src] = both.split("\n");
         const source = src.join("\n");

@@ -124,6 +124,18 @@ describe("figures from the command line", () => {
   });
 });
 
+describe("check --file", () => {
+  it("checks a Markdown file outside the library, or standard input, as it would be saved", () => {
+    const { run } = library({});
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-out-")), "out.md");
+    fs.writeFileSync(file, NEW);
+    expect(run("", "check", "--file", file)).toMatchObject({ code: 0, out: `OK: ${file} has no problems.\n` });
+    const bad = run("# T\n\nSee [[fig:nope]].\n", "check", "--file", "-");
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(/^- figure: .*Figure \?/m);
+  });
+});
+
 describe("diagram --art", () => {
   it("prints the drawing alone, for a chat or a terminal, with plain characters on asking", () => {
     const { run } = library({});
