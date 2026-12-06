@@ -4,6 +4,7 @@
 // enter + itis, hepat + o + megaly). The pieces cover thousands of words a
 // list would miss.
 import type { PackData } from "../word-packs";
+import { speciesNames } from "./species";
 
 const pack: PackData = {
   words: `
@@ -67,6 +68,16 @@ const pack: PackData = {
     thyroid parathyroid adrenal pituitary hypothalamus hypothalamic
     cerebellum cerebellar cerebral cortical subcortical hippocampus hippocampal amygdala thalamus thalamic
     meninges meningeal
+    mellitus percutaneous transmural biventricular cardiogenic malabsorption autoinflammatory granulomatous granuloma+s mucosa mucosal metaplasia ulcerative calculous acalculous
+    myocarditis pericarditis pleuropericarditis tamponade bronchiectasis bronchiolitis empyema cholangitis cholangiocarcinoma cholelithiasis hydronephrosis
+    hyponatremia hyponatraemia hypernatremia hypernatraemia hyperkalemia hyperkalaemia hypokalemia hypokalaemia proteinuria creatinine troponin+s angiotensin renin aldosterone vasopressin
+    catecholamine+s homocysteine lipoprotein+s neprilysin erythropoietin hepcidin fibrinolysis thromboembolic hypercoagulable
+    radiograph+s radiography angiography fluoroscopy cannulation ileus odynophagia photophobia sclera episclera hepatobiliary retroperitoneal parenchymal subclinical seronegative
+    enthesitis sacroiliitis ankylosing panniculitis cheilitis candidiasis amyloidosis myopathy myopathies neuropathies sensorineural subarachnoid ostomy strictureplasty fistula fistulae fistulas
+    immunocompromised immunomodulator+s multidrug multifactorial pathologic arteriovenous resynchronization resynchronisation cardioverter+s readmission+s comorbid
+    clopidogrel ticagrelor sulfasalazine mesalamine mesalazine azathioprine mercaptopurine thiopurine+s infliximab adalimumab certolizumab natalizumab etanercept ustekinumab vedolizumab
+    spironolactone eplerenone digoxin hydralazine thiazide+s doxycycline amoxicillin azithromycin clarithromycin ceftriaxone vancomycin metformin atorvastatin rosuvastatin simvastatin
+    furosemide bisoprolol metoprolol ramipril lisinopril enalapril losartan valsartan sacubitril apixaban rivaroxaban warfarin heparin enoxaparin isotretinoin
   `,
   parts: {
     greek: true,
@@ -93,6 +104,8 @@ const pack: PackData = {
       al ic ac ous ary eal ial
     `,
   },
+  // Infections are named by their species (Streptococcus pneumoniae).
+  allows: speciesNames,
 };
 
 export default pack;

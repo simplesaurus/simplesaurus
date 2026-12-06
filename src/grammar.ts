@@ -133,9 +133,11 @@ export function touchesSkipped(i: { start: number; end: number }, skipped: [numb
  *  capitals inside it (DataMasque, PostgreSQL), is all capitals or has
  *  digits or underscores (SQL, utf8), is capitalised in mid-sentence
  *  (Infomix), or is capitalised at the start of a sentence and appears
- *  capitalised in mid-sentence elsewhere in the document (`names`). */
+ *  capitalised in mid-sentence elsewhere in the document (`names`), there
+ *  or in its possessive (Crohn's). */
 export function isLikelyName(text: string, start: number, end: number, names: Set<string>): boolean {
-  const word = text.slice(start, end);
+  // A name's possessive is the name (Crohn's, Hilbert's).
+  const word = text.slice(start, end).replace(/['’]s$/u, "");
   if (!/^\p{Lu}/u.test(word)) return false;
   if (/\p{Ll}\p{Lu}/u.test(word) || /^[\p{Lu}\d_-]{2,}$/u.test(word) || /[\d_]/.test(word)) return true;
   if (!sentenceStart(text, start)) return true;

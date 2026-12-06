@@ -77,6 +77,7 @@ const pack: PackData = {
     readonly read-only writable
     roundtrip+s runtime+s compile-time
     viewport+s responsive accessibility a11y i18n l10n
+    packfile+s antipattern+s gitmodules gitweb fsck svn zlib backpointer+s interservice typestate+s bindgen rustfmt usize isize signedness println stdlib impl impls dyn mut repr extern
   `,
   allows: [
     // camelCase and PascalCase-with-a-lower-start: getElementById, useEffect.

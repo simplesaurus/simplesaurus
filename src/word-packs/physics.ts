@@ -82,6 +82,7 @@ const pack: PackData = {
     rotational rotationally translational vibrational vibronic rovibrational
     kinematic+s kinematical dynamical dynamically statics elastodynamics
     tribology tribological rheology rheological
+    massless multiplet+s adjoint+s semiclassical discretize+v discretization pointlike antifermion+s invariance+s invariant+s eightfold anticolour anticolor colourless colorless quartic collinear
   `,
 };
 

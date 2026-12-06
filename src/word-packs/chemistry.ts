@@ -68,6 +68,10 @@ const pack: PackData = {
     büchner buchner erlenmeyer+s
     isotope+s isotopic isotopically deuterate+v deuterated deuteration tritiated
     allotrope+s allotropic
+    chiral achiral stereogenic substituent+s heteroatom+s interconvert+v interconversion multiplet+s intermolecular intramolecular dihedral anisotropic isotropic inequivalent inequivalence
+    levorotatory dextrorotatory polarimeter+s polarimetry atropisomerism dissymmetric scalemic homochirality heterochiral enantioenriched meso helicene+s
+    ortho meta para ipso triflate+s mesylate+s tosylate+s pivalate+s carbamate+s tartrate+s diazonium transmetallation transmetalation organopalladium organonickel organotin
+    functionalize+v functionalization transamidation heteronuclear homonuclear deuterochloroform glycosidic kcal kda dalton+s ppm ppb benchtop
   `,
   parts: {
     prefixes: `
@@ -79,7 +83,7 @@ const pack: PackData = {
       tolyl naphthyl trityl mesityl tosyl mesyl triflyl boc fmoc trimethylsilyl silyl
       hydro dihydro tetrahydro perhydro dehydro deoxy anhydro
       aza oxa thia phospha sila bora
-      carb carbo
+      carb carbo organo keto
       chlor brom iod fluor
     `,
     roots: `
@@ -93,7 +97,8 @@ const pack: PackData = {
       carboxyl hydroxyl carbonyl sulfonyl sulfinyl phosphoryl nitril azid diazo hydrazin hydrazon oxim
       amid imid amin ammon azo
       sulf sulph phosph sil bor ars selen tellur
-      ferr cupr argent aur plumb stann
+      ferr cupr argent aur plumb stann pallad platin rhod ruthen irid osm nickel cobalt zinc lithi magnesi titan zircon
+      citr mal pyruv fumar oxaloacet glycerald
     `,
     suffixes: `
       ane ene yne an en yn diene triene diyne

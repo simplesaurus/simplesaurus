@@ -3,16 +3,15 @@
 // parts for enzymes and molecules (phospho + fructo + kinase, deoxy + ribo +
 // nucleotide, glycosyl + transfer + ase), which no list could hold; and a
 // rule for species names, which are Latin and come in pairs (Saccharomyces
-// cerevisiae, E. coli).
-import { wordAfter, wordBefore, type PackData } from "../word-packs";
+// cerevisiae, E. coli), and one for gene names (recA, crRNA, p53).
+import type { PackData } from "../word-packs";
+import chemistry from "./chemistry";
+import { speciesNames } from "./species";
 
-/** Endings a species' second name (its epithet) has: Latin and Greek
- *  adjectives and genitives (coli, sapiens, melanogaster, elegans,
- *  thaliana, aureus, cerevisiae, tuberculosis, pneumoniae). */
-const EPITHET = /^\p{Ll}{3,}(?:a|ae|i|ii|us|um|is|es|ens|ans|ensis|oides|ica|icum|icus|ata|atus|atum|ana|anus|anum|ina|inus|osa|osus|alis|ale|ster|iae|orum|arum|ix|ax|ex|or|on|um)$/u;
-
-/** A genus: a capitalised word, or its first letter and a full stop (E.). */
-const GENUS = /^(?:\p{Lu}\p{Ll}{2,}|\p{Lu}\.)$/u;
+/** Genes and nucleic acids, written the way biologists write them: a
+ *  bacterial gene (recA, endA), a kind of RNA or DNA (crRNA, tracrRNA,
+ *  dsDNA, ssRNA), a protein by its weight (p53, p21). */
+const GENE = /^(?:\p{Ll}{3}\p{Lu}\d*|\p{Ll}{1,5}(?:RNA|DNA)s?|p\d{2,3})$/u;
 
 const pack: PackData = {
   words: `
@@ -89,9 +88,18 @@ const pack: PackData = {
     pluripotent pluripotency totipotent multipotent stem-cell
     in vitro in vivo ex vivo in situ in silico
     sp spp ssp cf
+    caspase+s procaspase+s apoptosome+s effector+s subunit+s cytochrome+s histone+s cyclin+s allosteric allostery isozyme+s isoenzyme+s cofactor+s coenzyme+s
+    catabolism catabolic anabolism anabolic catabolite+s anaplerotic cataplerotic processivity replisome+s preinitiation proapoptotic antiapoptotic nonapoptotic prosurvival
+    blebbing bleb+s efferocytosis pyknosis karyorrhexis permeabilization scramblase lamellipodia filopodia intermembrane transmembrane perinuclear proteolytic proteolysis proteolytically
+    dimerization oligomerization homodimer+s heterodimer+s hexamer+s superfamily superfamilies overexpression overexpress+v
+    protospacer+s spacer+s casposon+s serotype+s serogroup+s coliform+s enterobacterium enterobacteria pangenome+s commensal+s facultative hemolytic haemolytic
+    cytometry nucleobase+s pyrophosphate phosphatidylserine phosphatidylcholine glyceraldehyde dihydroxyacetone phosphoenolpyruvate ketoglutarate oxoglutarate semialdehyde
+    tricarboxylic pentose+s hexose+s ketose+s aldose+s angiogenesis lamin+s chemostat+s extrachromosomal antisense intragenic intergenic ectopic hemimethylated
   `,
+  // Biology's pieces and chemistry's together: metabolites are named the
+  // chemical way (oxal-o-acet-ate, phospho-glycer-ate, keto-glutar-ate).
   parts: {
-    prefixes: `
+    prefixes: `${chemistry.parts?.prefixes ?? ""}
       phospho dephospho deoxy oxy hydroxy amino nitro methyl acetyl glycosyl glucosyl galactosyl fucosyl mannosyl
       sialyl ribosyl adenylyl uridylyl prenyl farnesyl geranylgeranyl palmitoyl myristoyl ubiquityl
       di tri tetra poly oligo mono
@@ -104,7 +112,7 @@ const pack: PackData = {
       nucleo ribonucleo deoxyribonucleo
       apo holo
     `,
-    roots: `
+    roots: `${chemistry.parts?.roots ?? ""}
       kin phosph glyc gluc fruct galact mann sacchar lact malt suc
       prote protein peptid amin acyl acetyl lip ester amid aden guan cyt thym ur
       nucle nucleot nucleos rib ribonucle deoxyribonucle
@@ -113,23 +121,13 @@ const pack: PackData = {
       gen genes genesis lysis lytic
       phag troph cyt blast plasm som zym
     `,
-    suffixes: `
+    suffixes: `${chemistry.parts?.suffixes ?? ""}
       ase ases ose oses ide ides ine ate ates yl
       some somes plast plasts cyte cytes blast blasts phage phages
       genic genesis lysis lytic trophic phil philic phobic
     `,
   },
-  allows: [
-    // An abbreviated genus: the "E." of "E. coli".
-    (text, start, end) => GENUS.test(text.slice(start, end)) && text.slice(start, end).endsWith(".") && EPITHET.test(wordAfter(text, end) ?? ""),
-    // A genus, then its epithet: either of the pair.
-    (text, start, end) => {
-      const word = text.slice(start, end);
-      if (/^\p{Lu}/u.test(word)) return EPITHET.test(wordAfter(text, end) ?? "");
-      const genus = wordBefore(text, start);
-      return !!genus && GENUS.test(genus) && EPITHET.test(word);
-    },
-  ],
+  allows: [...speciesNames, (text, start, end) => GENE.test(text.slice(start, end))],
 };
 
 export default pack;

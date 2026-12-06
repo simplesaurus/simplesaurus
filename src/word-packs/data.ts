@@ -49,6 +49,7 @@ const pack: PackData = {
     retrain+v retraining
     explainability interpretability
     shap lime
+    unpooling depthwise pointwise equivariant equivariance sublayer+s autoregressively prefill+v warmup+s spectrogram+s variational overtraining unigram+s bigram+s trigram+s n-gram+s atrous neocognitron dilated hyperscaler+s rematerialize+v rematerialization parallelizability misestimation preselect+v subsample+v subsampling
   `,
 };
 

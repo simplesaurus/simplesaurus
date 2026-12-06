@@ -136,6 +136,23 @@ describe("misspellings stay underlined with every pack on", () => {
   }, 60000);
 });
 
+describe("species names", () => {
+  it("are let through in Biology and Medicine, and typos after ordinary words aren't", async () => {
+    const both = await loadPacks(["biology", "medicine"]);
+    const names = "Infection with Streptococcus pneumoniae or Mycobacterium tuberculosis is common. Saccharomyces cerevisiae was grown. The strain of E. coli and H. influenzae was typed. Haemophilus influenzae and Moraxella catarrhalis followed.";
+    expect(await underlined(names, both)).toEqual([]);
+    const typos = "This pnuemonia spread. Severe pnuemonia followed. Also bronchitus was seen. Data analysys was done.";
+    expect(await underlined(typos, both)).toEqual(expect.arrayContaining(["pnuemonia", "bronchitus", "analysys"]));
+    expect((await underlined(typos, both)).filter((w) => w === "pnuemonia")).toHaveLength(2);
+  }, 30000);
+});
+
+describe("gene names in Biology", () => {
+  it("lets recA, crRNA, dsDNA and p53 through", async () => {
+    expect(await underlined("The recA gene, crRNA and tracrRNA guide it; dsDNA breaks raise p53.", await loadPacks(["biology"]))).toEqual([]);
+  }, 30000);
+});
+
 describe("loading packs", () => {
   it("leaves out ids it doesn't know, and loads nothing for none", async () => {
     expect((await loadPacks(["nonsense"])).words).toEqual([]);

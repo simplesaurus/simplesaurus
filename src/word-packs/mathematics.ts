@@ -57,6 +57,7 @@ const pack: PackData = {
     trigonometric trigonometry sinusoid+s sinusoidal hyperbolic arcsin arccos arctan sinh cosh tanh
     logarithmic exponentiation exponentiate+v
     modulo moduli congruent congruence+s
+    holomorphic meromorphic biholomorphic adjoint+s self-adjoint projective bilinear sesquilinear multilinear functional+s pointwise normed summable solvability toric toroidal antilinear finiteness projectivization pseudodifferential intertwiner+s sawtooth sinc multivariable subcase+s periodicity periodicities allpass
   `,
 };
 
