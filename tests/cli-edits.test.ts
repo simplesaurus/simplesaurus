@@ -2,7 +2,7 @@
 // (cli/core.ts): renaming everywhere, many edits at once, and diagrams
 // whose drawing was changed outside Simplesaurus.
 import { describe, expect, it } from "vitest";
-import { diagramBlock, diagramsIn, normalise, redrawDiagrams, replaceAll, replaceMany } from "../cli/core";
+import { diagramBlock, diagramsIn, findHeading, normalise, redrawDiagrams, replaceAll, replaceMany } from "../cli/core";
 
 const flow = diagramBlock("flow", "Offload CLI -> Offload daemon\nOffload daemon -> EC2");
 const DOC = normalise(`# Offload\n\nOffload runs builds on EC2. Offload is configured per repository.\n\n${flow.markdown}\n\nThe \`offload\` command stays the same.\n`);
@@ -80,5 +80,28 @@ describe("a diagram replaced by rewriting its section", () => {
     const { dropOrphanSources } = await import("../cli/core");
     const broken = DOC.split("Offload").join("Broncio");
     expect(dropOrphanSources(broken).dropped).toBe(0);
+  });
+});
+
+describe("a heading named by the heading above it", () => {
+  const md = "# Guide\n\n## Editor\n\n### Its job\n\nDraws.\n\n## Native app\n\n### Its job\n\nSaves.\n\n### A > B\n\nBoth.\n";
+  const body = (name: string) => {
+    const h = findHeading(md, name);
+    return md.slice(h.bodyStart, h.end).trim();
+  };
+
+  it("picks out one of several headings with the same words", () => {
+    expect(body("Editor > Its job")).toBe("Draws.");
+    expect(body("native > its")).toBe("Saves.");
+    expect(body("Guide > Native app > Its job")).toBe("Saves.");
+  });
+
+  it("says how to name each one when the words alone match several", () => {
+    expect(() => findHeading(md, "Its job")).toThrow('"Guide > Editor > Its job"\n  "Guide > Native app > Its job"');
+  });
+
+  it("still finds a heading with > in its own words, and refuses a path that leads nowhere", () => {
+    expect(body("A > B")).toBe("Both.");
+    expect(() => findHeading(md, "Editor > Missing")).toThrow("no heading");
   });
 });

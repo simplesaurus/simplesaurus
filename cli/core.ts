@@ -561,14 +561,27 @@ export function headings(md: string): Heading[] {
   return out;
 }
 
+/** The heading called `name`: its text, or the start of it. Where several
+ *  headings share their words (each part's "Its job"), `name` says which by
+ *  the headings above it: "Editor > Its job". */
 export function findHeading(md: string, name: string): Heading {
-  const want = name.replace(/^#+\s*/, "").trim().toLowerCase();
   const hs = headings(md);
-  const exact = hs.filter((h) => h.text.toLowerCase() === want);
-  const found = exact.length ? exact : hs.filter((h) => h.text.toLowerCase().startsWith(want));
-  if (found.length === 1) return found[0];
-  const list = hs.map((h) => `${"#".repeat(h.level)} ${h.text}`).join("\n  ");
-  throw new Error(found.length ? `“${name}” matches ${found.length} headings; use the full heading text:\n  ${list}` : `no heading “${name}”. Headings:\n  ${list}`);
+  const clean = (t: string) => t.replace(/^#+\s*/, "").trim().toLowerCase();
+  const among = (from: Heading[], want: string) => {
+    const exact = from.filter((h) => h.text.toLowerCase() === want);
+    return exact.length ? exact : from.filter((h) => h.text.toLowerCase().startsWith(want));
+  };
+  /** The headings above `h`, outermost first, and `h`. */
+  const path = (h: Heading) => [...hs.filter((p) => p.start < h.start && h.start < p.end), h].map((p) => p.text).join(" > ");
+  let found = among(hs, clean(name));
+  // (A heading may have " > " in its own words: that reading comes first.)
+  if (found.length !== 1 && /\s>\s/.test(name)) {
+    const steps = name.split(/\s+>\s+/).map(clean);
+    found = steps.reduce<Heading[]>((under, want, i) => among(i === 0 ? hs : hs.filter((h) => under.some((p) => p.start < h.start && h.start < p.end)), want), []);
+  }
+  if (found.length === 1) return found[0]!;
+  if (found.length) throw new Error(`“${name}” matches ${found.length} headings; say which by the heading above it:\n  ${found.map((h) => `"${path(h)}"`).join("\n  ")}`);
+  throw new Error(`no heading “${name}”. Headings:\n  ${hs.map((h) => `${"#".repeat(h.level)} ${h.text}`).join("\n  ")}`);
 }
 
 /** The outline: one line per heading, indented, with its word count. */
