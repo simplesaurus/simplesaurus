@@ -1,5 +1,5 @@
 10 cli/code-source.ts
-28 cli/core.ts
+27 cli/core.ts
 1 cli/find.ts
 11 cli/guide-check.ts
 1 cli/images.ts
@@ -51,7 +51,7 @@
 1 src/grammar.ts
 1 src/guest-shim.ts
 8 src/hand-citations.ts
-25 src/headings-plugin.ts
+21 src/headings-plugin.ts
 16 src/headings.ts
 16 src/history-panel.ts
 5 src/home.ts

@@ -132,7 +132,7 @@ describe("numbered headings in the editor", () => {
     const old = "# Paper\n\nSome words first.\n\n<!-- simplesaurus:contents -->\n\n- [Introduction](#introduction)\n- [Method](#method)\n\n## Introduction\n\nText.\n\n## Method\n\nText.\n";
     const { view, root, file } = await app(old);
     expect(root.querySelectorAll("ul.contents-box")).toHaveLength(1);
-    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.heading.create({ level: 2 }, view.state.schema.text("Results"))));
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.heading!.create({ level: 2 }, view.state.schema.text("Results"))));
     const out = file();
     expect(out).not.toContain("simplesaurus:contents");
     expect(out).toContain("Some words first.\n\n- [Introduction](#introduction)\n- [Method](#method)\n- [Results](#results)\n\n## Introduction");
@@ -142,7 +142,7 @@ describe("numbered headings in the editor", () => {
 
   it("a depth other than three levels is kept on its hidden line, and the list stays that deep", async () => {
     const { view, root, file } = await app("# Paper\n\n## Contents\n\n<!-- simplesaurus:contents 1 -->\n\n- [Introduction](#introduction)\n\n## Introduction\n\n### Goals\n\nText.\n");
-    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.heading.create({ level: 2 }, view.state.schema.text("Method"))));
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.heading!.create({ level: 2 }, view.state.schema.text("Method"))));
     expect(file()).toContain("<!-- simplesaurus:contents 1 -->\n\n- [Introduction](#introduction)\n- [Method](#method)\n\n## Introduction");
     expect(root.querySelectorAll(".simplesaurus-meta")).toHaveLength(1);
   });

@@ -53,7 +53,7 @@ export function readBase16(text: string): Palette {
     // `key: value`, at any indent (the colours may be under `palette:`),
     // the value in quotes or not, with a comment after it or not.
     const m = /^\s*([A-Za-z][\w-]*)\s*:\s*(?:"([^"]*)"|'([^']*)'|([^#\s][^#]*?))?\s*(?:#.*)?$/.exec(line);
-    if (m) fields.set(m[1].toLowerCase(), (m[2] ?? m[3] ?? m[4] ?? "").trim());
+    if (m?.[1]) fields.set(m[1].toLowerCase(), (m[2] ?? m[3] ?? m[4] ?? "").trim());
   }
   const slots = {} as Record<Slot, string>;
   const missing: string[] = [];

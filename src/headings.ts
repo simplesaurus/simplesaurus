@@ -173,8 +173,8 @@ export function findContents(md: string, hs: HeadingInFile[] = headingsIn(md)): 
       const line = md.slice(to, end < 0 ? md.length : end);
       const item = LIST_LINE.exec(line);
       if (!item) break;
-      const link = HEADING_LINK.exec(item[1]);
-      if (link && items) items.push({ text: link[1].replace(/\\([[\]])/g, "$1"), slug: decodeURIComponentSafe(link[2]) });
+      const link = HEADING_LINK.exec(item[1] ?? "");
+      if (link && items) items.push({ text: (link[1] ?? "").replace(/\\([[\]])/g, "$1"), slug: decodeURIComponentSafe(link[2] ?? "") });
       else items = null;
       to = end < 0 ? md.length : end + 1;
     }
@@ -202,7 +202,7 @@ export function findContents(md: string, hs: HeadingInFile[] = headingsIn(md)): 
     const before = md.slice(0, from).replace(/[ \t]+$/, "");
     const starts = from === 0 || before.endsWith("\n\n") || hs.some((h) => h.end === from - 1);
     const own = ownOf(from);
-    const under = own >= 0 && CONTENTS_HEADING.test(plainHeading(bare(hs[own].text)).trim());
+    const under = own >= 0 && CONTENTS_HEADING.test(plainHeading(bare(hs[own]?.text ?? "")).trim());
     if (starts && !inCode(from) && isContentsList(list.items, under, texts.filter((_, i) => i !== own))) return { from, listFrom: from, to: list.to, depth: DEFAULT_DEPTH, own };
     at = list.to;
   }

@@ -164,16 +164,12 @@ function setEntry(view: EditorView, label: string, nodes: PMNode[]) {
  *  null from the backend, and left out here. */
 export async function lookUp(url: string): Promise<Citation> {
   const c = await commands.citeUrl(url, settings.useCitoid);
-  return {
-    title: c.title ?? undefined,
-    authors: c.authors,
-    container: c.container ?? undefined,
-    publisher: c.publisher ?? undefined,
-    date: c.date ?? undefined,
-    url: c.url,
-    doi: c.doi ?? undefined,
-    source: c.source as Citation["source"],
-  };
+  const found: Citation = { authors: c.authors, url: c.url, source: c.source as NonNullable<Citation["source"]> };
+  for (const key of ["title", "container", "publisher", "date", "doi"] as const) {
+    const value = c[key];
+    if (value != null) found[key] = value;
+  }
+  return found;
 }
 
 /** Look a URL up and fill entry `label` with the result. */

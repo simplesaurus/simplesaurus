@@ -84,9 +84,9 @@ describe("a palette", () => {
     for (const src of [GRUVBOX, SOLARIZED_LIGHT]) {
       const p = readBase16(src);
       const v = vars(p);
-      for (const name of ["--text", "--muted", "--code-comment", "--code-keyword"]) expect(contrast(v[name], v["--page"]), `${p.name} ${name}`).toBeGreaterThanOrEqual(4.5);
-      for (const name of ["--accent", "--danger", "--suggest", "--faint"]) expect(contrast(v[name], v["--page"]), `${p.name} ${name}`).toBeGreaterThanOrEqual(3);
-      expect(contrast(v["--on-accent"], v["--accent"])).toBeGreaterThanOrEqual(3);
+      for (const name of ["--text", "--muted", "--code-comment", "--code-keyword"]) expect(contrast(v[name]!, v["--page"]!), `${p.name} ${name}`).toBeGreaterThanOrEqual(4.5);
+      for (const name of ["--accent", "--danger", "--suggest", "--faint"]) expect(contrast(v[name]!, v["--page"]!), `${p.name} ${name}`).toBeGreaterThanOrEqual(3);
+      expect(contrast(v["--on-accent"]!, v["--accent"]!)).toBeGreaterThanOrEqual(3);
     }
   });
   it("is put on the window and taken off again, leaving nothing behind", () => {
