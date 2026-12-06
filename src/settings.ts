@@ -16,6 +16,7 @@ import { layoutNow, send } from "./layout-driver";
 import { settingsSection } from "./layout/kinds";
 import { LAYOUTS, setDefaultLayout, type Layout } from "./format/meta";
 import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
+import { PACKS } from "./word-packs";
 
 export interface Settings {
   theme: ThemeChoice;
@@ -33,6 +34,8 @@ export interface Settings {
   dialect: "british" | "american" | "australian" | "canadian";
   /** Words added with "Add to dictionary". */
   dictionary: string[];
+  /** Word packs switched on: a field's words the checker knows (word-packs.ts). */
+  wordPacks: string[];
   /** How the home page orders documents. */
   sortBy: "edited" | "opened" | "created";
   /** When each document was last opened (id -> ms). */
@@ -126,7 +129,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -556,6 +559,20 @@ function zenKeep(feature: ZenFeature): HTMLElement {
   const box = label.querySelector("input")!;
   box.checked = chosen.zenKeeps.includes(feature);
   box.addEventListener("change", () => update({ zenKeeps: (Object.keys(ZEN_FEATURES) as ZenFeature[]).filter((f) => (f === feature ? box.checked : chosen.zenKeeps.includes(f))) }));
+  return label;
+}
+
+/** The switch for one word pack. */
+function packToggle(id: string): HTMLElement {
+  const label = document.createElement("label");
+  label.className = "switch";
+  label.innerHTML = `<input type="checkbox"><span></span>`;
+  const box = label.querySelector("input")!;
+  box.checked = chosen.wordPacks.includes(id);
+  box.addEventListener("change", () => {
+    const others = chosen.wordPacks.filter((p) => p !== id);
+    void update({ wordPacks: box.checked ? [...others, id] : others });
+  });
   return label;
 }
 
@@ -1063,6 +1080,12 @@ function buildSettings(section?: string) {
             row("English", null, choice("dialect", [["british", "British"], ["american", "American"], ["australian", "Australian"], ["canadian", "Canadian"]])),
             row("Dictionary", "Words never marked as misspelt: names, product terms, identifiers. Remove one with ✕; add several at once, separated by spaces.", dict),
           ],
+        },
+        {
+          id: "word-packs",
+          name: "Word packs",
+          // A field's words, so the checker doesn't underline them.
+          rows: () => PACKS.map((p) => row(`${p.name} words`, `Not marked as misspelt: ${p.about.charAt(0).toLowerCase()}${p.about.slice(1)}`, packToggle(p.id))),
         },
         {
           id: "completion",

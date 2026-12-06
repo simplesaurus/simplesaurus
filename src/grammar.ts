@@ -7,6 +7,7 @@
 // entries, web addresses and struck-out suggested text are skipped.
 // Problems are underlined (red: correctness, blue: clarity); resting on one
 // opens a card with the explanation, fixes, Ignore and Add to dictionary.
+// Word packs (word-packs.ts) add a field's words when they're switched on.
 
 import { mathSpans } from "./format/maths";
 import { toast } from "./ui";
@@ -18,6 +19,7 @@ import { Dialect, LocalLinter, WorkerLinter, type Linter } from "harper.js";
 import { binary } from "harper.js/binary";
 import { DEL } from "./review/model";
 import { descend, perBlock } from "./per-block";
+import { loadPacks, type PackSet } from "./word-packs";
 
 export interface Issue {
   start: number;
@@ -31,6 +33,8 @@ export interface GrammarOptions {
   enabled: boolean;
   dialect: "british" | "american" | "australian" | "canadian";
   dictionary: string[];
+  /** The word packs that are on (word-packs.ts ids). */
+  packs: string[];
 }
 
 const DIALECTS = { british: Dialect.British, american: Dialect.American, australian: Dialect.Australian, canadian: Dialect.Canadian };
@@ -46,6 +50,9 @@ let ready: Promise<Linter> | null = null;
 let currentDialect: Dialect | null = null;
 let dictionaryKey: string | null = null;
 let warned = false;
+/** The word packs that are on, once loaded: what they settle is left out
+ *  of the underlines. */
+let packs: PackSet | null = null;
 
 async function getLinter(opts: GrammarOptions): Promise<Linter> {
   const dialect = DIALECTS[opts.dialect];
@@ -73,13 +80,17 @@ async function getLinter(opts: GrammarOptions): Promise<Linter> {
     dictionaryKey = null;
   }
   linter = await ready;
+  const set = await loadPacks(opts.packs);
   // Reloaded whenever the words change (not only their number: removing one
-  // word and adding another must count).
-  if (opts.dictionary.join("\n") !== dictionaryKey) {
+  // word and adding another must count), or the packs that are on.
+  const key = `${set.key}|${opts.dictionary.join("\n")}`;
+  if (key !== dictionaryKey) {
     await linter.clearWords();
-    if (opts.dictionary.length) await linter.importWords(opts.dictionary);
-    dictionaryKey = opts.dictionary.join("\n");
+    const words = [...opts.dictionary, ...set.words];
+    if (words.length) await linter.importWords(words);
+    dictionaryKey = key;
   }
+  packs = set;
   return linter;
 }
 
@@ -122,9 +133,11 @@ export function touchesSkipped(i: { start: number; end: number }, skipped: [numb
  *  capitals inside it (DataMasque, PostgreSQL), is all capitals or has
  *  digits or underscores (SQL, utf8), is capitalised in mid-sentence
  *  (Infomix), or is capitalised at the start of a sentence and appears
- *  capitalised in mid-sentence elsewhere in the document (`names`). */
+ *  capitalised in mid-sentence elsewhere in the document (`names`), there
+ *  or in its possessive (Crohn's). */
 export function isLikelyName(text: string, start: number, end: number, names: Set<string>): boolean {
-  const word = text.slice(start, end);
+  // A name's possessive is the name (Crohn's, Hilbert's).
+  const word = text.slice(start, end).replace(/['’]s$/u, "");
   if (!/^\p{Lu}/u.test(word)) return false;
   if (/\p{Ll}\p{Lu}/u.test(word) || /^[\p{Lu}\d_-]{2,}$/u.test(word) || /[\d_]/.test(word)) return true;
   if (!sentenceStart(text, start)) return true;
@@ -216,6 +229,7 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
       for (const i of issuesFor(text)) {
         if (touchesSkipped(i, skipped)) continue;
         if (i.kind === "Spelling" && isLikelyName(text, i.start, i.end, names)) continue;
+        if (packs?.settles(i.kind, text, i.start, i.end)) continue;
         decos.push(Decoration.inline(pos + i.start, pos + i.end, { class: `grammar-issue ${severity(i.kind)}` }, { issue: i, text } satisfies Spec));
       }
     }

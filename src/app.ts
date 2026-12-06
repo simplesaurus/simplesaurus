@@ -47,6 +47,7 @@ import { baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive, whenF
 import { screenFits, type DocRole, type Made } from "./screens";
 import { clashesIn, conflictBar, openConflictEditor } from "./conflicts";
 import { grammar } from "./grammar";
+import { loadPacks, packWordsNow } from "./word-packs";
 import guide from "./docs/guide.md?raw";
 import { reviewSchema, stripReview } from "./review/model";
 import { docFromFile, reviewPlugin, fileMarkdown, isSuggesting, setSuggesting, addNote, resolveAll, resolvedDoc } from "./review/plugin";
@@ -493,6 +494,21 @@ async function closeEditor() {
   titleEl = null;
   document.querySelectorAll(".suggest-popup").forEach((p) => p.remove());
   // (Its windows and panels went when the layout left it: ui.ts, side-panel.ts.)
+}
+
+/** Words word completion always offers: the dictionary, and the word
+ *  packs' words once they've loaded (asked for here too, for when spelling
+ *  is off). Joined once per change. */
+let completionFrom: [string[], string[]] | null = null;
+let completion: string[] = [];
+function completionWords(): string[] {
+  void loadPacks(settings.wordPacks ?? []);
+  const [dict, packs] = [settings.dictionary, packWordsNow()];
+  if (completionFrom?.[0] !== dict || completionFrom[1] !== packs) {
+    completionFrom = [dict, packs];
+    completion = packs.length ? [...dict, ...packs] : dict;
+  }
+  return completion;
 }
 
 function editorView() {
@@ -1033,7 +1049,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
   crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(citePreview).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
-    .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary }), (w) => void addToDictionary(w)))
+    .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary, packs: settings.wordPacks ?? [] }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)
     .use(minimap)
@@ -1047,7 +1063,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     .use(wordCompletion(() => {
       // Touch keyboards predict for themselves; read-only documents take no typing.
       const on = !readOnly && !guest && !matchMedia("(pointer: coarse)").matches;
-      return { enabled: on && settings.wordCompletion !== false, phrases: on && settings.aiTextPrediction, dictionary: settings.dictionary };
+      return { enabled: on && settings.wordCompletion !== false, phrases: on && settings.aiTextPrediction, dictionary: completionWords() };
     }));
   // Baseline set once the document has finished loading (including turning
   // review markers into marks), so merely opening a file never rewrites it.

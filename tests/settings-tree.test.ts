@@ -49,7 +49,7 @@ describe("the Settings window's tree", () => {
     expect(groups()).toEqual([["Text", "Pages", "Minimap", "Code blocks", "Previews"]]);
     expect(navButtons().find((b) => b.textContent === "Editor")!.getAttribute("aria-expanded")).toBe("true");
     press("Writing");
-    expect(groups()).toEqual([["Spelling and grammar", "Completion", "Word count"]]);
+    expect(groups()).toEqual([["Spelling and grammar", "Word packs", "Completion", "Word count"]]);
     expect(navButtons().find((b) => b.textContent === "Editor")!.getAttribute("aria-expanded")).toBe("false");
   });
 
