@@ -152,6 +152,9 @@ export interface OrgInfo {
   role: "edit" | "suggest" | "view";
   org_admin: boolean;
   server_admin: boolean;
+  /** The label of the access key this computer uses ("Admin key", "Laptop");
+   *  absent from servers before keys had labels. */
+  key?: string | null;
 }
 
 /** How the organisation's folder last synced (not kept between runs).
@@ -331,7 +334,7 @@ function orgBox(redraw: () => void): HTMLElement {
   }
   box.append(
     el("div", "org-name", `${org.organisation} · “${org.folder}” folder`),
-    el("div", "sync-status", ROLE_TEXT[org.role] + (org.server_admin ? " You administer this server." : org.org_admin ? " You administer this organisation." : "")),
+    el("div", "sync-status", ROLE_TEXT[org.role] + (org.server_admin ? " You administer this server." : org.org_admin ? " You administer this organisation." : "") + (org.key ? ` Connected with the key “${org.key}”.` : "")),
     status,
     actions,
   );

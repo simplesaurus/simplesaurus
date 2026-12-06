@@ -229,7 +229,7 @@ function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTo
       return screen.kind === "document" && (top === null || top.kind === "figure");
     case "removeConflictPart":
       return top?.kind === "conflicts";
-    case "newMemberKey":
+    case "removeKey":
     case "removeMember":
     case "closeForEveryone":
       return top?.kind === "admin";

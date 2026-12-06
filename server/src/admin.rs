@@ -6,7 +6,7 @@
 //! documents themselves or their titles.
 
 use crate::backup;
-use crate::state::{Member, Role};
+use crate::state::{Key, Member, Role};
 use crate::App;
 use axum::{
     extract::{Path, State},
@@ -25,6 +25,8 @@ pub fn routes() -> Router<App> {
         .route("/api/admin/members", get(members).post(add_member))
         .route("/api/admin/members/{name}", axum::routing::patch(update_member).delete(remove_member))
         .route("/api/admin/members/{name}/key", post(new_key))
+        .route("/api/admin/members/{name}/keys", post(add_key))
+        .route("/api/admin/members/{name}/keys/{id}", axum::routing::patch(update_key).delete(remove_key))
         .route("/api/admin/live", get(live))
         .route("/api/admin/live/{id}", axum::routing::delete(close_live))
 }
@@ -50,7 +52,12 @@ fn refuse(status: StatusCode, why: &str) -> Response {
 
 /// The admin making this request, and what they may reach.
 fn admin(app: &App, headers: &HeaderMap) -> Result<(Member, Scope), Response> {
-    let m = app.member(headers)?;
+    admin_and_key(app, headers).map(|(m, s, _)| (m, s))
+}
+
+/// The admin, what they may reach, and the key they're using.
+fn admin_and_key(app: &App, headers: &HeaderMap) -> Result<(Member, Scope, Key), Response> {
+    let (m, key) = app.member_and_key(headers)?;
     let scope = if m.server_admin {
         Scope::Server
     } else if m.org_admin {
@@ -58,7 +65,7 @@ fn admin(app: &App, headers: &HeaderMap) -> Result<(Member, Scope), Response> {
     } else {
         return Err(refuse(StatusCode::FORBIDDEN, "Only admins can do that."));
     };
-    Ok((m, scope))
+    Ok((m, scope, key))
 }
 
 macro_rules! admin_or_return {
@@ -198,6 +205,22 @@ async fn add_org(State(app): State<App>, headers: HeaderMap, Json(req): Json<New
     }
 }
 
+/// A key as admins see it: never the key or its hash.
+#[derive(Serialize)]
+struct KeyInfo {
+    id: String,
+    label: String,
+    enabled: bool,
+    created: u64,
+    last_used: u64,
+}
+
+impl From<&Key> for KeyInfo {
+    fn from(k: &Key) -> KeyInfo {
+        KeyInfo { id: k.id.clone(), label: k.label.clone(), enabled: k.enabled, created: k.created, last_used: k.last_used }
+    }
+}
+
 #[derive(Serialize)]
 struct MemberInfo {
     name: String,
@@ -210,6 +233,7 @@ struct MemberInfo {
     last_seen: u64,
     library_bytes: u64,
     library_last_sync: u64,
+    keys: Vec<KeyInfo>,
 }
 
 async fn members(State(app): State<App>, headers: HeaderMap) -> Response {
@@ -220,11 +244,12 @@ async fn members(State(app): State<App>, headers: HeaderMap) -> Response {
     let out = tokio::task::spawn_blocking(move || {
         list.into_iter()
             .map(|m| {
-                let repo = backup::repo_root(&data, &m.key_sha256).join("library.git");
+                let repo = backup::repo_root(&data, &m.id).join("library.git");
                 MemberInfo {
                     organisation: orgs.iter().find(|o| o.id == m.org).map(|o| o.name.clone()).unwrap_or_default(),
                     library_bytes: dir_size(&repo),
                     library_last_sync: last_change(&repo),
+                    keys: m.keys.iter().map(KeyInfo::from).collect(),
                     name: m.name,
                     org: m.org,
                     role: m.role,
@@ -250,6 +275,8 @@ struct NewMember {
     role: Role,
     #[serde(default)]
     org_admin: bool,
+    /// Their first key's label (default "Key 1").
+    label: Option<String>,
 }
 
 async fn add_member(State(app): State<App>, headers: HeaderMap, Json(req): Json<NewMember>) -> Response {
@@ -258,7 +285,7 @@ async fn add_member(State(app): State<App>, headers: HeaderMap, Json(req): Json<
         Scope::Server => req.org.unwrap_or(me.org),
         Scope::Org(o) => o,
     };
-    match app.store.add_member(&req.name, &org, req.role, req.org_admin, false) {
+    match app.store.add_member(&req.name, &org, req.role, req.org_admin, false, req.label.as_deref()) {
         Ok(key) => Json(serde_json::json!({ "key": key })).into_response(),
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
@@ -300,8 +327,67 @@ async fn new_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<St
     if let Err(r) = managed(&app, &scope, &name) {
         return r;
     }
-    match app.store.new_member_key(&name) {
+    match app.store.new_member_key(&name, None) {
         Ok(key) => Json(serde_json::json!({ "key": key })).into_response(),
+        Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+#[derive(Deserialize)]
+struct NewKey {
+    label: Option<String>,
+}
+
+/// Another key for a member: their other keys keep working.
+async fn add_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>, Json(req): Json<NewKey>) -> Response {
+    let (_, scope) = admin_or_return!(app, headers);
+    if let Err(r) = managed(&app, &scope, &name) {
+        return r;
+    }
+    match app.store.add_key(&name, req.label.as_deref()) {
+        Ok((key, k)) => Json(serde_json::json!({ "key": key, "id": k.id, "label": k.label })).into_response(),
+        Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+#[derive(Deserialize)]
+struct KeyUpdate {
+    enabled: Option<bool>,
+    label: Option<String>,
+}
+
+/// Switch a key off or on, or relabel it. Not the key making the request:
+/// an admin can't lock themselves out.
+async fn update_key(State(app): State<App>, headers: HeaderMap, Path((name, id)): Path<(String, String)>, Json(req): Json<KeyUpdate>) -> Response {
+    let (_, scope, mine) = match admin_and_key(&app, &headers) {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    if let Err(r) = managed(&app, &scope, &name) {
+        return r;
+    }
+    if req.enabled == Some(false) && mine.id == id {
+        return refuse(StatusCode::BAD_REQUEST, "That's the key you're using now: switch it off from another admin key.");
+    }
+    match app.store.set_key(&name, &id, req.enabled, req.label.as_deref()) {
+        Ok(k) => Json(KeyInfo::from(&k)).into_response(),
+        Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+async fn remove_key(State(app): State<App>, headers: HeaderMap, Path((name, id)): Path<(String, String)>) -> Response {
+    let (_, scope, mine) = match admin_and_key(&app, &headers) {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    if let Err(r) = managed(&app, &scope, &name) {
+        return r;
+    }
+    if mine.id == id {
+        return refuse(StatusCode::BAD_REQUEST, "That's the key you're using now: remove it from another admin key.");
+    }
+    match app.store.remove_key(&name, &id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
 }
@@ -348,8 +434,9 @@ fn live_rooms(app: &App, scope: &Scope) -> Vec<LiveRoom> {
             let (kind, org, member) = if let Some(rest) = key.strip_prefix("org:") {
                 ("organisation", rest.split(':').next().unwrap_or("").to_owned(), String::new())
             } else {
+                // A link room's key starts with its member's id.
                 let hash = key.split('\u{0}').next().unwrap_or("");
-                let m = members.iter().find(|m| m.key_sha256 == hash)?;
+                let m = members.iter().find(|m| m.id == hash)?;
                 ("link", m.org.clone(), m.name.clone())
             };
             if !scope.covers(&org) {
@@ -390,10 +477,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
         let store = Store::open(&data).unwrap();
         let ollie = store.setup("Acme", "Ollie").unwrap();
-        let ada = store.add_member("Ada", "Acme", Role::Edit, true, false).unwrap();
-        let sam = store.add_member("Sam", "Acme", Role::Suggest, false, false).unwrap();
+        let ada = store.add_member("Ada", "Acme", Role::Edit, true, false, None).unwrap();
+        let sam = store.add_member("Sam", "Acme", Role::Suggest, false, false, None).unwrap();
         store.add_org("Globex").unwrap();
-        let gus = store.add_member("Gus", "Globex", Role::Edit, false, false).unwrap();
+        let gus = store.add_member("Gus", "Globex", Role::Edit, false, false, None).unwrap();
         let app = App { relay: Default::default(), data, store: Arc::new(store), public_url: Arc::new(Mutex::new(None)), started: std::time::Instant::now() };
         (app, [ollie, ada, sam, gus])
     }
@@ -446,11 +533,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn admins_manage_each_members_keys() {
+        let (app, [ollie, ada, sam, gus]) = app("keys");
+        // Listed by label, never by key or hash.
+        let (_, list) = ask(&app, &ollie, Method::GET, "/api/admin/members", None).await;
+        let text = list.to_string();
+        assert!(!text.contains(&crate::state::sha256(&sam)) && !text.contains(&sam));
+        assert_eq!(list[0]["keys"][0]["label"], "Admin key");
+        // Another key for Sam; both work.
+        let (status, added) = ask(&app, &ada, Method::POST, "/api/admin/members/Sam/keys", Some(serde_json::json!({ "label": "Phone" }))).await;
+        assert_eq!(status, StatusCode::OK);
+        let phone = added["key"].as_str().unwrap().to_owned();
+        let id = added["id"].as_str().unwrap().to_owned();
+        assert_eq!(ask(&app, &phone, Method::GET, "/api/me", None).await.1["key"], "Phone");
+        // Switched off: refused until switched on.
+        assert_eq!(ask(&app, &ada, Method::PATCH, &format!("/api/admin/members/Sam/keys/{id}"), Some(serde_json::json!({ "enabled": false }))).await.0, StatusCode::OK);
+        assert_eq!(ask(&app, &phone, Method::GET, "/api/me", None).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(ask(&app, &sam, Method::GET, "/api/me", None).await.0, StatusCode::OK);
+        assert_eq!(ask(&app, &ada, Method::PATCH, &format!("/api/admin/members/Sam/keys/{id}"), Some(serde_json::json!({ "enabled": true }))).await.0, StatusCode::OK);
+        assert_eq!(ask(&app, &phone, Method::GET, "/api/me", None).await.0, StatusCode::OK);
+        // Nobody switches off or removes the key they're using.
+        let (_, me) = ask(&app, &ollie, Method::GET, "/api/admin/members", None).await;
+        let mine = me[0]["keys"][0]["id"].as_str().unwrap().to_owned();
+        assert_eq!(ask(&app, &ollie, Method::PATCH, &format!("/api/admin/members/Ollie/keys/{mine}"), Some(serde_json::json!({ "enabled": false }))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(ask(&app, &ollie, Method::DELETE, &format!("/api/admin/members/Ollie/keys/{mine}"), None).await.0, StatusCode::BAD_REQUEST);
+        // An organisation admin can't touch a server admin's keys or another organisation's.
+        assert_eq!(ask(&app, &ada, Method::POST, "/api/admin/members/Ollie/keys", Some(serde_json::json!({}))).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(ask(&app, &ada, Method::POST, "/api/admin/members/Gus/keys", Some(serde_json::json!({}))).await.0, StatusCode::NOT_FOUND);
+        // Members who aren't admins manage nothing, their own keys included.
+        assert_eq!(ask(&app, &gus, Method::POST, "/api/admin/members/Gus/keys", Some(serde_json::json!({}))).await.0, StatusCode::FORBIDDEN);
+        // Removed for good.
+        assert_eq!(ask(&app, &ollie, Method::DELETE, &format!("/api/admin/members/Sam/keys/{id}"), None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(ask(&app, &phone, Method::GET, "/api/me", None).await.0, StatusCode::UNAUTHORIZED);
+        std::fs::remove_dir_all(&app.data).unwrap();
+    }
+
+    #[tokio::test]
     async fn live_documents_show_no_titles() {
         let (app, [ollie, ada, ..]) = app("live");
-        let doc = |key: &str| (crate::state::sha256(key), key.to_owned());
-        let (hash, _) = doc(&ada);
-        app.relay.open(&format!("{hash}\u{0}secret-plans.md"), "Secret plans");
+        let _ = &ada;
+        let id = app.store.member("Ada").unwrap().id;
+        app.relay.open(&format!("{id}\u{0}secret-plans.md"), "Secret plans");
         let (_, live) = ask(&app, &ollie, Method::GET, "/api/admin/live", None).await;
         let text = live.to_string();
         assert!(!text.contains("Secret") && !text.contains("secret"), "{text}");

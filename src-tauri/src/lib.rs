@@ -1,6 +1,7 @@
 //! Simplesaurus's backend: a folder of Markdown files (library.rs), its
 //! history and sync, and the app's commands.
 
+mod tls;
 mod archive;
 mod cite;
 mod agent_targets;
@@ -393,7 +394,7 @@ async fn org_join() -> Result<serde_json::Value, String> {
     history::set_org_folder(&root, Some(&folder))?;
     let org_hist = history::Hist::org(&root).ok_or("no organisation folder")?;
     sync::set_remote_at(&org_hist, &format!("{url}/git/org.git"))?;
-    Ok(serde_json::json!({ "organisation": org, "folder": folder, "role": me["role"], "org_admin": me["org_admin"], "server_admin": me["server_admin"] }))
+    Ok(serde_json::json!({ "organisation": org, "folder": folder, "role": me["role"], "org_admin": me["org_admin"], "server_admin": me["server_admin"], "key": me["key"] }))
 }
 
 /// Stop syncing the organisation's folder (the server was removed from
@@ -511,6 +512,8 @@ fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: S
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Post-quantum key agreement for every HTTPS request (before any client).
+    tls::install();
     // A panic is logged where it can be found (freeze.log), as well as on
     // standard error, which nobody sees in an installed app.
     let default = std::panic::take_hook();

@@ -1,6 +1,7 @@
 // Administering the Simplesaurus Server (Settings → Organisation →
 // Administer), for its admins: how the server is, its organisations, their
-// members and roles, and the documents open live. A server admin sees
+// members and roles, each member's access keys (labelled, switched on or
+// off), and the documents open live. A server admin sees
 // everything; an organisation admin, their own organisation. It shows names,
 // sizes and dates, never documents or their titles (server/src/admin.rs).
 
@@ -30,6 +31,15 @@ interface Org {
   last_change: number;
 }
 
+/** One of a member's access keys: never the key itself. */
+interface Key {
+  id: string;
+  label: string;
+  enabled: boolean;
+  created: number;
+  last_used: number;
+}
+
 interface Member {
   name: string;
   org: string;
@@ -40,6 +50,8 @@ interface Member {
   last_seen: number;
   library_bytes: number;
   library_last_sync: number;
+  /** Absent from servers before keys had labels. */
+  keys?: Key[];
 }
 
 interface Live {
@@ -89,8 +101,16 @@ function uptime(secs: number): string {
   return d ? `${d} day${d === 1 ? "" : "s"}` : h ? `${h} hour${h === 1 ? "" : "s"}` : `${Math.max(1, Math.floor(secs / 60))} minutes`;
 }
 
+/** "Admin key", "Laptop, Phone", "2 keys, 1 off": a member's keys at a glance. */
+export function keysSummary(keys: { label: string; enabled: boolean }[]): string {
+  if (!keys.length) return "No keys";
+  const off = keys.filter((k) => !k.enabled).length;
+  if (keys.length <= 2) return keys.map((k) => (k.enabled ? k.label : `${k.label} (off)`)).join(", ");
+  return `${keys.length} keys${off ? `, ${off} off` : ""}`;
+}
+
 /** A new access key, shown once, with Copy. */
-async function showKey(name: string, key: string) {
+async function showKey(name: string, key: string, label?: string) {
   const dialog = el("div", "dialog confirm-dialog admin-key-dialog");
   const code = el("code", "admin-key", key);
   const copy = el("button", "secondary", "Copy");
@@ -102,7 +122,7 @@ async function showKey(name: string, key: string) {
   const actions = el("div", "dialog-actions");
   actions.append(copy, done);
   dialog.append(
-    el("h2", undefined, `${name}'s access key`),
+    el("h2", undefined, label ? `${name}'s key “${label}”` : `${name}'s access key`),
     el("p", undefined, "Give it to them privately. They enter it in Settings → Organisation, with this server's address. It's shown only now: if it's lost, make a new one."),
     code,
     actions,
@@ -192,15 +212,18 @@ export async function openAdmin() {
     const role = el("select");
     role.setAttribute("aria-label", "Role");
     for (const [r, label] of ROLES) role.append(new Option(label, r));
+    const label = el("input");
+    label.placeholder = "Key label (optional)";
+    label.setAttribute("aria-label", "Their first key's label");
     const add = el("button", "primary", "Add member");
     add.type = "submit";
-    form.append(name, org, role, add);
+    form.append(name, org, role, label, add);
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       void (async () => {
         try {
-          const r = await ask<{ key: string }>("POST", "members", { name: name.value.trim(), org: org.value, role: role.value });
-          await showKey(name.value.trim(), r.key);
+          const r = await ask<{ key: string }>("POST", "members", { name: name.value.trim(), org: org.value, role: role.value, label: label.value.trim() || undefined });
+          await showKey(name.value.trim(), r.key, label.value.trim() || "Key 1");
           redraw();
         } catch (err) {
           toast(errorText(err));
@@ -210,7 +233,7 @@ export async function openAdmin() {
 
     const table = el("table", "admin-table");
     const head = el("tr");
-    for (const t of ["Name", ...(orgs.length > 1 ? ["Organisation"] : []), "Role", "Last seen", "Own library", ""]) head.append(el("th", undefined, t));
+    for (const t of ["Name", ...(orgs.length > 1 ? ["Organisation"] : []), "Role", "Keys", "Last seen", "Own library", ""]) head.append(el("th", undefined, t));
     table.append(head);
     for (const m of members) {
       const tr = el("tr");
@@ -227,22 +250,20 @@ export async function openAdmin() {
       pick.value = m.role;
       pick.addEventListener("change", () => void ask("PATCH", `members/${encodeURIComponent(m.name)}`, { role: pick.value }).then(() => toast(`${m.name}: ${pick.selectedOptions[0].text.toLowerCase()}`), (e) => toast(errorText(e))));
       roleCell.append(pick);
-      tr.append(roleCell, el("td", undefined, ago(m.last_seen)), el("td", undefined, m.library_bytes ? `${bytes(m.library_bytes)} · synced ${ago(m.library_last_sync).toLowerCase()}` : "Not backed up here"));
+      const keysCell = el("td");
+      const keysBtn = el("button", "text-button", m.keys ? keysSummary(m.keys) : "Keys…");
+      keysBtn.title = `${m.name}'s access keys`;
+      keysBtn.setAttribute("aria-expanded", "false");
+      onPress(keysBtn, () => toggleKeys(m.name, tr, keysBtn));
+      keysCell.append(keysBtn);
+      tr.append(roleCell, keysCell, el("td", undefined, ago(m.last_seen)), el("td", undefined, m.library_bytes ? `${bytes(m.library_bytes)} · synced ${ago(m.library_last_sync).toLowerCase()}` : "Not backed up here"));
       const actions = el("td", "admin-row-actions");
       const more = el("button", "icon-button", "⋯");
       more.title = `More for ${m.name}`;
       more.setAttribute("aria-label", more.title);
       onPress(more, () =>
         showMenu({ kind: "member" }, more, [
-          {
-            label: "New access key…",
-            run: () =>
-              void (async () => {
-                if (!(await confirm({ title: `A new key for ${m.name}?`, body: ["Their current key stops working at once; they'll need the new one to connect."], ok: "Make a new key", about: "newMemberKey" }))) return;
-                const r = await ask<{ key: string }>("POST", `members/${encodeURIComponent(m.name)}/key`).catch((e) => void toast(errorText(e)));
-                if (r) await showKey(m.name, r.key);
-              })(),
-          },
+          { label: "Keys…", run: () => toggleKeys(m.name, tr, keysBtn) },
           { label: m.org_admin ? "Stop being an admin" : "Make an admin of the organisation", disabled: m.server_admin && !serverAdmin, run: () => void ask("PATCH", `members/${encodeURIComponent(m.name)}`, { org_admin: !m.org_admin }).then(redraw, (e) => toast(errorText(e))) },
           ...(serverAdmin ? [{ label: m.server_admin ? "Stop being a server admin" : "Make a server admin", run: () => void ask("PATCH", `members/${encodeURIComponent(m.name)}`, { server_admin: !m.server_admin }).then(redraw, (e) => toast(errorText(e))) }] : []),
           "sep",
@@ -263,6 +284,119 @@ export async function openAdmin() {
     }
     box.append(form, table);
     return box;
+  }
+
+  // ----------------------------------------------------------------- keys
+
+  /** A member's keys, in a row under theirs (the administration already
+   *  sits over Settings: a window more would be one too many): each key's
+   *  label (edited in place), a switch, when it was last used, Remove; and
+   *  Add key. A switch flips at the press, and flips back if the server
+   *  says no. Pressing the member's keys again folds the row away. */
+  function toggleKeys(member: string, row: HTMLTableRowElement, button: HTMLElement) {
+    const open = row.nextElementSibling?.classList.contains("admin-keys-row");
+    if (open) {
+      row.nextElementSibling!.remove();
+      button.setAttribute("aria-expanded", "false");
+      return;
+    }
+    button.setAttribute("aria-expanded", "true");
+    const keysRow = el("tr", "admin-keys-row");
+    const cell = el("td");
+    cell.colSpan = row.children.length;
+    keysRow.append(cell);
+    row.after(keysRow);
+    const list = el("div", "admin-keys");
+    list.append(placeholder("admin-placeholder", [80, 70]));
+    const form = el("form", "admin-add");
+    const label = el("input");
+    label.placeholder = "New key's label: Laptop, Phone…";
+    label.setAttribute("aria-label", `A label for ${member}'s new key`);
+    const add = el("button", "secondary", "Add key");
+    add.type = "submit";
+    form.append(label, add);
+    cell.append(el("p", "admin-note", `${member}'s keys. A key switched off stops working until it's switched on again. Label each one so you know whose it is and where it's used.`), list, form);
+    const path = `members/${encodeURIComponent(member)}`;
+
+    const draw = async () => {
+      const all = await ask<Member[]>("GET", "members");
+      const keys = all.find((m) => m.name === member)?.keys ?? [];
+      const table = el("table", "admin-table");
+      const head = el("tr");
+      for (const t of ["Key", "On", "Made", "Last used", ""]) head.append(el("th", undefined, t));
+      table.append(head);
+      for (const k of keys) {
+        const tr = el("tr");
+        const sw = el("label", "switch");
+        sw.innerHTML = `<input type="checkbox"><span></span>`;
+        const box = sw.querySelector("input")!;
+        box.checked = k.enabled;
+        box.setAttribute("aria-label", `“${k.label}” switched on`);
+        box.addEventListener("change", () => {
+          const on = box.checked;
+          void ask("PATCH", `${path}/keys/${k.id}`, { enabled: on }).then(
+            () => toast(`${member}'s key “${k.label}” is ${on ? "on" : "off"}`),
+            (e) => {
+              box.checked = !on;
+              toast(errorText(e));
+            },
+          );
+        });
+        const onCell = el("td");
+        onCell.append(sw);
+        // The label: edited where it is (Enter or leaving the field saves it).
+        const name = el("input", "admin-key-label");
+        name.value = k.label;
+        name.setAttribute("aria-label", `Label of the key “${k.label}”`);
+        name.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") name.blur();
+          if (e.key === "Escape") {
+            name.value = k.label;
+            name.blur();
+          }
+        });
+        name.addEventListener("change", () => {
+          const to = name.value.trim();
+          if (!to || to === k.label) return void (name.value = k.label);
+          void ask("PATCH", `${path}/keys/${k.id}`, { label: to }).then(
+            () => (k.label = to),
+            (e) => {
+              name.value = k.label;
+              toast(errorText(e));
+            },
+          );
+        });
+        const nameCell = el("td");
+        nameCell.append(name);
+        const remove = el("button", "ghost", "Remove");
+        remove.title = `Remove the key “${k.label}”`;
+        onPress(remove, async () => {
+          if (!(await confirm({ title: `Remove ${member}'s key “${k.label}”?`, body: ["It stops working for good. To stop it for a while, switch it off instead."], ok: "Remove", cls: "danger", about: "removeKey" }))) return;
+          await ask("DELETE", `${path}/keys/${k.id}`).then(draw, (e) => toast(errorText(e)));
+        });
+        const removeCell = el("td", "admin-row-actions");
+        removeCell.append(remove);
+        tr.append(nameCell, onCell, el("td", undefined, ago(k.created)), el("td", undefined, ago(k.last_used)), removeCell);
+        table.append(tr);
+      }
+      list.replaceChildren(keys.length ? table : el("p", "admin-note", "No keys: add one so they can connect."));
+    };
+    draw().catch((e) => list.replaceChildren(el("p", "admin-error", `Couldn't reach the server: ${errorText(e)}`)));
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void (async () => {
+        try {
+          const r = await ask<{ key: string; label: string }>("POST", `${path}/keys`, { label: label.value.trim() || undefined });
+          label.value = "";
+          await showKey(member, r.key, r.label);
+          await draw();
+          button.textContent = keysSummary((await ask<Member[]>("GET", "members")).find((m) => m.name === member)?.keys ?? []);
+        } catch (err) {
+          toast(errorText(err));
+        }
+      })();
+    });
   }
 
   // ------------------------------------------------------- organisations

@@ -26,6 +26,10 @@ simplesaurus-ai = { path = "../ai", default-features = false }
 serde_json = "1"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "stream"] }
+# TLS with aws-lc-rs, installed as the default in tls.rs: it has ML-KEM, so
+# connections agree their keys post-quantum (X25519MLKEM768). ring has no
+# ML-KEM; reqwest falls back to it only if no default is installed.
+rustls = { version = "0.23.27", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 urlencoding = "2"
 tauri-plugin-dialog = "2"
 ignore = "0.4"

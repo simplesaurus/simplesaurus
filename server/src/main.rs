@@ -16,10 +16,13 @@
 //!   simplesaurus-server setup "Organisation" "Your name"   the first organisation and its admin
 //!   simplesaurus-server serve [--listen 0.0.0.0:8080] [--data ./data] [--public-url https://simplesaurus.example.nz]
 //!   simplesaurus-server add-org "Name"
-//!   simplesaurus-server add-member "Name" [--org "Organisation"] [--role edit|suggest|view] [--admin]
-//!   simplesaurus-server new-key "Name"          a new access key (the old one stops working)
+//!   simplesaurus-server add-member "Name" [--org "Organisation"] [--role edit|suggest|view] [--admin] [--label "Laptop"]
+//!   simplesaurus-server add-key "Name" [--label "Phone"]      another key for a member
+//!   simplesaurus-server disable-key "Name" "Label"            switch a key off (enable-key: on again)
+//!   simplesaurus-server remove-key "Name" "Label"
+//!   simplesaurus-server new-key "Name" [--label "Laptop"]     one new key in place of all of theirs
 //!   simplesaurus-server remove-member "Name"
-//!   simplesaurus-server members
+//!   simplesaurus-server members                               organisations, members and their keys
 //!
 //! Access keys are printed once and stored only as their SHA-256.
 //!
@@ -81,12 +84,17 @@ struct App {
 impl App {
     /// The member whose key this request carries.
     fn member(&self, headers: &HeaderMap) -> Result<Member, Response> {
+        self.member_and_key(headers).map(|(m, _)| m)
+    }
+
+    /// The member making this request, and which of their keys they used.
+    fn member_and_key(&self, headers: &HeaderMap) -> Result<(Member, state::Key), Response> {
         let auth = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("");
         // "Bearer <key>", as the app sends it.
         let key = auth.strip_prefix("Bearer ").unwrap_or("").trim();
         self.store
-            .member_by_key(key)
-            .ok_or_else(|| (StatusCode::UNAUTHORIZED, "That access key isn't one this server knows. Ask its administrator for one.").into_response())
+            .member_and_key(key)
+            .ok_or_else(|| (StatusCode::UNAUTHORIZED, "That access key isn't one this server knows, or it has been switched off. Ask its administrator.").into_response())
     }
 
     /// The address links are made from: --public-url, else the request's own.
@@ -123,14 +131,14 @@ struct RoomLinks {
 }
 
 fn room_key(member: &Member, doc: &str) -> String {
-    format!("{}\u{0}{doc}", member.key_sha256)
+    format!("{}\u{0}{doc}", member.id)
 }
 
 async fn me(State(app): State<App>, headers: HeaderMap) -> Response {
-    match app.member(&headers) {
-        Ok(m) => {
+    match app.member_and_key(&headers) {
+        Ok((m, k)) => {
             let org = app.store.org(&m.org).map(|o| o.name).unwrap_or_default();
-            Json(serde_json::json!({ "name": m.name, "organisation": org, "role": m.role, "org_admin": m.org_admin, "server_admin": m.server_admin, "server": env!("CARGO_PKG_VERSION") })).into_response()
+            Json(serde_json::json!({ "name": m.name, "organisation": org, "role": m.role, "org_admin": m.org_admin, "server_admin": m.server_admin, "key": k.label, "server": env!("CARGO_PKG_VERSION") })).into_response()
         }
         Err(r) => r,
     }
@@ -142,7 +150,7 @@ async fn open_room(State(app): State<App>, headers: HeaderMap, Json(req): Json<O
         Err(r) => return r,
     };
     let key = room_key(&member, &req.doc);
-    let mine = app.relay.room_keys().iter().filter(|k| k.starts_with(&format!("{}\u{0}", member.key_sha256))).count();
+    let mine = app.relay.room_keys().iter().filter(|k| k.starts_with(&format!("{}\u{0}", member.id))).count();
     if mine >= ROOMS_PER_MEMBER && !app.relay.room_keys().contains(&key) {
         return (StatusCode::TOO_MANY_REQUESTS, "Too many documents shared at once: stop sharing one first.").into_response();
     }
@@ -242,7 +250,7 @@ async fn git(State(app): State<App>, method: axum::http::Method, uri: axum::http
     let repo = if uri.path().starts_with("/git/org.git/") {
         backup::Repo { root: backup::org_root(&app.data, &member.org), name: "org.git", member: &member.name, may_push: member.role != Role::View }
     } else {
-        backup::Repo { root: backup::repo_root(&app.data, &member.key_sha256), name: "library.git", member: &member.name, may_push: true }
+        backup::Repo { root: backup::repo_root(&app.data, &member.id), name: "library.git", member: &member.name, may_push: true }
     };
     backup::serve(repo, method, uri, headers, body).await
 }
@@ -268,7 +276,7 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 
 /// The access key, with where it goes.
 fn show_key(name: &str, key: &str) {
-    println!("{name}'s access key (shown only now; enter it in Simplesaurus → Settings → Server):\n\n  {key}\n");
+    println!("{name}'s access key (shown only now; enter it in Simplesaurus → Settings → Organisation):\n\n  {key}\n");
 }
 
 fn open_store(data: &std::path::Path) -> Store {
@@ -276,6 +284,17 @@ fn open_store(data: &std::path::Path) -> Store {
         eprintln!("{e}");
         std::process::exit(1)
     })
+}
+
+/// "5 minutes ago", "3 days ago": for the command line.
+fn ago(secs: u64) -> String {
+    let m = state::now().saturating_sub(secs) / 60;
+    match m {
+        0 => "just now".into(),
+        1..=59 => format!("{m} minutes ago"),
+        60..=2879 => format!("{} hours ago", m / 60),
+        _ => format!("{} days ago", m / 1440),
+    }
 }
 
 /// Run a command's result: print it, or the error and exit 1.
@@ -320,15 +339,37 @@ async fn main() {
             };
             let role = arg(&args, "--role").map(|r| Role::parse(&r)).transpose()?.unwrap_or_default();
             let admin = args.iter().any(|a| a == "--admin");
-            let key = store.add_member(&person, &org, role, admin, false)?;
+            let label = arg(&args, "--label");
+            let key = store.add_member(&person, &org, role, admin, false, label.as_deref())?;
             println!("Added {person}.");
             show_key(&person, &key);
             Ok(())
         })()),
+        Some("add-key") => done((|| {
+            let person = name().ok_or("add-key needs a name: simplesaurus-server add-key \"Sam\" --label \"Phone\"")?;
+            let (key, k) = open_store(&data).add_key(&person, arg(&args, "--label").as_deref())?;
+            println!("Added the key \"{}\" for {person}; their other keys still work.", k.label);
+            show_key(&person, &key);
+            Ok(())
+        })()),
+        Some(cmd @ ("disable-key" | "enable-key" | "remove-key")) => done((|| {
+            let (Some(person), Some(which)) = (name(), args.get(2).filter(|n| !n.starts_with("--"))) else {
+                return Err(format!("{cmd} needs a name and the key's label: simplesaurus-server {cmd} \"Sam\" \"Phone\""));
+            };
+            let store = open_store(&data);
+            if cmd == "remove-key" {
+                store.remove_key(&person, which)?;
+                println!("Removed {person}'s key \"{which}\".");
+            } else {
+                let k = store.set_key(&person, which, Some(cmd == "enable-key"), None)?;
+                println!("{person}'s key \"{}\" is {}.", k.label, if k.enabled { "switched on" } else { "switched off" });
+            }
+            Ok(())
+        })()),
         Some("new-key") => done((|| {
             let person = name().ok_or("new-key needs a name")?;
-            let key = open_store(&data).new_member_key(&person)?;
-            println!("{person}'s old key no longer works.");
+            let key = open_store(&data).new_member_key(&person, arg(&args, "--label").as_deref())?;
+            println!("{person}'s old keys no longer work.");
             show_key(&person, &key);
             Ok(())
         })()),
@@ -345,11 +386,15 @@ async fn main() {
                 for m in store.members(Some(&o.id)) {
                     let roles = [m.server_admin.then_some("server admin"), m.org_admin.then_some("admin")].into_iter().flatten().collect::<Vec<_>>();
                     println!("  {}  ({}{}{})", m.name, m.role.as_str(), if roles.is_empty() { "" } else { ", " }, roles.join(", "));
+                    for k in &m.keys {
+                        let used = if k.last_used == 0 { "never used".to_owned() } else { format!("last used {}", ago(k.last_used)) };
+                        println!("    key \"{}\": {}, {used}", k.label, if k.enabled { "on" } else { "OFF" });
+                    }
                 }
             }
         }
         Some("serve") | None => serve(&args, data).await,
-        Some(other) => eprintln!("Unknown command {other}. Commands: setup, serve, add-org, add-member, new-key, remove-member, members"),
+        Some(other) => eprintln!("Unknown command {other}. Commands: setup, serve, add-org, add-member, add-key, disable-key, enable-key, remove-key, new-key, remove-member, members"),
     }
 }
 
@@ -425,9 +470,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
         let store = Store::open(&data).unwrap();
         let ollie = store.setup("Acme", "Ollie").unwrap();
-        let vic = store.add_member("Vic", "Acme", Role::View, false, false).unwrap();
+        let vic = store.add_member("Vic", "Acme", Role::View, false, false, None).unwrap();
         store.add_org("Globex").unwrap();
-        let gus = store.add_member("Gus", "Globex", Role::Edit, false, false).unwrap();
+        let gus = store.add_member("Gus", "Globex", Role::Edit, false, false, None).unwrap();
         let app = App { relay: Relay::default(), data: data.clone(), store: Arc::new(store), public_url: Arc::new(Mutex::new(None)), started: std::time::Instant::now() };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = format!("http://{}", listener.local_addr().unwrap());

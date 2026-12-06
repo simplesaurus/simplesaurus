@@ -124,9 +124,9 @@ export type ConfirmTopic =
   | "deleteModel"
   /** Restarting to update while something still isn't saved. */
   | "restartUnsaved"
-  /** The server's administration: a member's new key, a member removed,
-   *  a live document closed for everyone. */
-  | "newMemberKey"
+  /** The server's administration: a member's key removed, a member
+   *  removed, a live document closed for everyone. */
+  | "removeKey"
   | "removeMember"
   | "closeForEveryone";
 

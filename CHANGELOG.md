@@ -9,6 +9,8 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - **Word packs** in Settings → Writing stop the spelling checker underlining the words of your field: Physics, Chemistry, Biology, Medicine, Mathematics, Software engineering, and Data science and machine learning. Switch on the ones you write about. Chemistry, Biology and Medicine work words out from their parts, so long names such as phosphofructokinase, 2-methylpropan-1-ol and cholecystectomy are known without being listed; Biology knows species names (Saccharomyces cerevisiae, E. coli); Software engineering lets camelCase, snake_case and names like utf8 through. Typos of everyday words are still underlined, and word completion suggests the packs' words.
+- **Access keys per person, with labels.** On a Simplesaurus Server each member can have several keys, each labelled so you know whose it is ("Laptop", "Sam's phone"), and an admin can switch a key off and on again in **Administer** (press a member's keys). The server's first key is labelled **Admin key**. Making a new key no longer moves a member's library history on the server. **Settings → Organisation** shows which key you're connected with.
+- **Post-quantum connections.** Every HTTPS request Simplesaurus makes now agrees its encryption keys with ML-KEM as well as X25519, so traffic recorded today can't be decrypted later by a quantum computer, wherever the other end supports it. New access keys are 256 bits.
 
 ## 0.2.0 (2026-12-05)
 
