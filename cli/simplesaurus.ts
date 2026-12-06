@@ -4,7 +4,7 @@
 //
 // Run `simplesaurus help` for the commands.
 
-import { CONTENTS_MARK, CONTENTS_RE, anchorChanges, bare, contentsHeading, headingsIn, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
+import { addContents, removeContents, anchorChanges, bare, contentsHeading, headingsIn, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
 import { PREFIX, readNumbered } from "../src/numbered";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -1559,20 +1559,9 @@ async function main() {
       const md = readDoc(doc.file);
       const depth = flag("depth");
       if (depth && !/^[1-5]$/.test(depth)) fail("--depth is 1 to 5");
-      const mark = depth ? `<!-- simplesaurus:contents ${depth} -->` : CONTENTS_MARK;
-      if (flags.has("remove")) {
-        if (!CONTENTS_RE.test(md)) fail(`${doc.id} has no contents list`);
-        const m = CONTENTS_RE.exec(md)!;
-        const rest2 = md.slice(m.index + m[0].length).replace(/^\n*(?:[ \t]*[-*+][ \t]+.*(?:\n|$))*/, "");
-        return console.log(save(doc, `${md.slice(0, m.index).trimEnd()}\n\n${rest2.replace(/^\n+/, "")}`, md));
-      }
-      if (CONTENTS_RE.test(md)) return console.log(save(doc, md.replace(CONTENTS_RE, mark), md));
-      // Before the first heading below the title, under a heading of its own.
-      const hs = headingsIn(md);
-      const first = hs[hs[0]?.level === 1 ? 1 : 0];
-      if (!first) fail(`${doc.id} has no headings below its title to list`);
-      const block = `${"#".repeat(first.level)} Contents\n\n${mark}\n\n`;
-      return console.log(save(doc, md.slice(0, first.at) + block + md.slice(first.at), md));
+      if (flags.has("remove")) return console.log(save(doc, removeContents(md) ?? fail(`${doc.id} has no contents list`), md));
+      // (One it has already is made again, as deep as asked: three levels unless said.)
+      return console.log(save(doc, addContents(md, depth ? Number(depth) : undefined) ?? fail(`${doc.id} has no headings below its title to list`), md));
     }
 
     case "layout": {

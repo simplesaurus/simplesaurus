@@ -111,9 +111,13 @@ describe("numbered headings in the editor", () => {
     view.dispatch(view.state.tr.setSelection((view.state.selection.constructor as never as { near(p: unknown): never }).near(view.state.doc.resolve(pos + 1))));
     insertContents(view);
     let out = file();
-    expect(out).toContain("## Contents\n\n<!-- simplesaurus:contents -->\n\n- [1 Introduction](#1-introduction)\n  - [1.1 Goals](#11-goals)\n- [2 Method](#2-method)\n\n## 1 Introduction");
+    expect(out).toContain("## Contents\n\n- [1 Introduction](#1-introduction)\n  - [1.1 Goals](#11-goals)\n- [2 Method](#2-method)\n\n## 1 Introduction");
+    // Nothing marks it in the file: it is known by what it is.
+    expect(out).not.toContain("simplesaurus:contents");
     expect(renumberHeadings(out)).toBe(out);
-    expect(root.querySelectorAll(".simplesaurus-meta")).toHaveLength(1);
+    // In a box, since it is made from the headings and not typed.
+    expect(root.querySelectorAll("ul.contents-box")).toHaveLength(1);
+    expect(root.querySelector("ul.contents-box")!.getAttribute("data-label")).toContain("made from the headings");
     const { schema } = view.state;
     view.dispatch(view.state.tr.insert(view.state.doc.content.size, schema.nodes.heading.create({ level: 2 }, schema.text("Results"))));
     out = file();
@@ -122,6 +126,30 @@ describe("numbered headings in the editor", () => {
     // Opened again, nothing changes.
     const again = await app(out);
     expect(again.file()).toBe(out);
+  });
+
+  it("a document saved before 0.2.1 keeps its contents list, and loses the marker at the first change", async () => {
+    const old = "# Paper\n\nSome words first.\n\n<!-- simplesaurus:contents -->\n\n- [Introduction](#introduction)\n- [Method](#method)\n\n## Introduction\n\nText.\n\n## Method\n\nText.\n";
+    const { view, root, file } = await app(old);
+    expect(root.querySelectorAll("ul.contents-box")).toHaveLength(1);
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.heading.create({ level: 2 }, view.state.schema.text("Results"))));
+    const out = file();
+    expect(out).not.toContain("simplesaurus:contents");
+    expect(out).toContain("Some words first.\n\n- [Introduction](#introduction)\n- [Method](#method)\n- [Results](#results)\n\n## Introduction");
+    expect(root.querySelectorAll("ul.contents-box")).toHaveLength(1);
+    expect(renumberHeadings(out)).toBe(out);
+  });
+
+  it("a depth other than three levels is kept on its hidden line, and the list stays that deep", async () => {
+    const { view, root, file } = await app("# Paper\n\n## Contents\n\n<!-- simplesaurus:contents 1 -->\n\n- [Introduction](#introduction)\n\n## Introduction\n\n### Goals\n\nText.\n");
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.heading.create({ level: 2 }, view.state.schema.text("Method"))));
+    expect(file()).toContain("<!-- simplesaurus:contents 1 -->\n\n- [Introduction](#introduction)\n- [Method](#method)\n\n## Introduction");
+    expect(root.querySelectorAll(".simplesaurus-meta")).toHaveLength(1);
+  });
+
+  it("a list of links that isn't the headings' is an ordinary list", async () => {
+    const { root } = await app("# Paper\n\nSee:\n\n- [Method](#method)\n- [Elsewhere](#elsewhere)\n- [Another](#another)\n\n## Introduction\n\n## Method\n");
+    expect(root.querySelectorAll("ul.contents-box")).toHaveLength(0);
   });
 
   it("a heading that reads Contents is offered a contents list; accepting adds one that matches the headings", async () => {
@@ -136,7 +164,7 @@ describe("numbered headings in the editor", () => {
     expect(root.querySelectorAll("h2 .typed-fence")).toHaveLength(1);
     addContentsUnder(view, prompts[0].after);
     const out = file();
-    expect(out).toContain("## Table of contents\n\n<!-- simplesaurus:contents -->\n\n- [1 Introduction](#1-introduction)\n  - [1.1 Goals](#11-goals)\n- [2 Method](#2-method)\n\n## 1 Introduction");
+    expect(out).toContain("## Table of contents\n\n- [1 Introduction](#1-introduction)\n  - [1.1 Goals](#11-goals)\n- [2 Method](#2-method)\n\n## 1 Introduction");
     expect(out).toContain("See [Section 2](#2-method)");
     expect(renumberHeadings(out)).toBe(out);
     expect(contentsPrompts(view.state.doc)).toEqual([]);

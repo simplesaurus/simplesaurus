@@ -2616,3 +2616,27 @@ body.has-overlay .trash-bin { display: none; }
 :root[data-zen-hides~="popups"] .milkdown-link-preview,
 :root[data-zen-hides~="popups"] .cite-card:not(.grammar-card) { display: none !important; }
 :root[data-zen-hides~="corners"] .corner-button { display: none; }
+
+/* The contents list (headings-plugin.ts): in a box with a label, because
+   it is made from the headings and not typed, as a diagram is drawn from
+   its source. Its links go to their headings at a press. */
+.milkdown .ProseMirror ul.contents-box {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 34px 18px 12px 34px;
+  margin: 12px 0 18px;
+  caret-color: transparent;
+}
+.milkdown .ProseMirror ul.contents-box::before {
+  content: attr(data-label);
+  position: absolute;
+  top: 9px;
+  left: 16px;
+  font: 500 11.5px/1.4 var(--font-sans);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.milkdown .ProseMirror ul.contents-box a { cursor: pointer; text-decoration: none; }
+.milkdown .ProseMirror ul.contents-box a:hover { text-decoration: underline; }

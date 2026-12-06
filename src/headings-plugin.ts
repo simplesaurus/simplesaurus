@@ -10,24 +10,56 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { CONTENTS_MARK, CONTENTS_RE, bare, isNumbered, numberOf, outline, pushedDown, sectionText, slugs, type Outline } from "./headings";
+import { CONTENTS_HEADING, CONTENTS_RE, DEFAULT_DEPTH, bare, isContentsList, isNumbered, numberOf, outline, pushedDown, sectionText, slugs, type ListedHeading, type Outline } from "./headings";
 import { showMenu } from "./ui";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
 import { flash } from "./references";
 
-const DEFAULT_DEPTH = 3;
 const SECTION_TEXT = /^Section\s+(?:\d+(?:\.\d+)*|\?)$/;
 
 interface Scan {
   hs: { level: number; text: string; pos: number; node: PMNode }[];
   title: boolean;
-  /** The contents marker's node, the heading over it, and its depth. */
-  mark: { pos: number; size: number; depth: number; index: number } | null;
+  /** The contents list (headings.ts `isContentsList`), if there is one. */
+  contents: Contents | null;
+  /** The heading the contents list is right under (-1: none). */
   own: number;
   o: Outline;
 }
+/** The document's contents list. */
+interface Contents {
+  /** Where it starts: its depth line (or the old marker) if it has one, else the list. */
+  from: number;
+  /** The depth line's node, when there is one: `plain` when it says no
+   *  depth (the marker every list had before 0.2.1, taken out at the next change). */
+  mark: { pos: number; size: number; plain: boolean } | null;
+  /** The list: where it is (where it would go, when there is none yet) and its size. */
+  listPos: number;
+  listSize: number;
+  depth: number;
+}
 const cache = new WeakMap<PMNode, Scan>();
+
+/** A list's items, when every one is nothing but a link to a heading
+ *  (with only a list of the same kind under it); null otherwise. */
+function listedHeadings(list: PMNode): ListedHeading[] | null {
+  const out: ListedHeading[] = [];
+  let ok = list.type.name === "bullet_list";
+  const walk = (l: PMNode) =>
+    l.forEach((item) => {
+      item.forEach((kid, _, i) => {
+        if (!ok) return;
+        const text = kid.type.name === "paragraph" && kid.childCount === 1 && kid.firstChild!.isText ? kid.firstChild! : null;
+        const href = String(text?.marks.find((m) => m.type.name === "link")?.attrs.href ?? "");
+        if (i === 0 && text && href.startsWith("#")) out.push({ text: text.text!, slug: href.slice(1) });
+        else if (i > 0 && kid.type.name === "bullet_list") walk(kid);
+        else ok = false;
+      });
+    });
+  if (ok) walk(list);
+  return ok && out.length ? out : null;
+}
 
 const markOf = (node: PMNode): RegExpExecArray | null => {
   const html = node.type.name === "html" ? node : node.type.name === "paragraph" && node.childCount === 1 && node.firstChild!.type.name === "html" ? node.firstChild! : null;
@@ -38,22 +70,37 @@ function scan(doc: PMNode, on?: boolean): Scan {
   const hit = on === undefined ? cache.get(doc) : undefined;
   if (hit) return hit;
   const hs: Scan["hs"] = [];
-  let mark: Scan["mark"] = null;
-  let own = -1;
-  let last: PMNode | null = null;
-  doc.forEach((node, pos, index) => {
+  // The top-level blocks, to look among for the contents list.
+  const blocks: { node: PMNode; pos: number; heading: number }[] = [];
+  doc.forEach((node, pos) => {
     if (node.type.name === "heading" && node.textContent.trim()) hs.push({ level: Number(node.attrs.level), text: node.textContent, pos, node });
-    else if (!mark) {
-      const m = markOf(node);
-      if (m) {
-        mark = { pos, size: node.nodeSize, depth: Number(m[1] ?? DEFAULT_DEPTH), index };
-        if (last && hs.at(-1)?.node === last) own = hs.length - 1;
-      }
-    }
-    last = node;
+    blocks.push({ node, pos, heading: node.type.name === "heading" && node.textContent.trim() ? hs.length - 1 : -1 });
   });
+  let contents: Contents | null = null;
+  let own = -1;
+  // A depth line (or the old marker): the list after it is the contents list.
+  const marked = blocks.findIndex((b) => markOf(b.node));
+  if (marked >= 0) {
+    const b = blocks[marked]!;
+    const m = markOf(b.node)!;
+    const next = blocks[marked + 1];
+    const list = next?.node.type.name === "bullet_list" ? next.node : null;
+    contents = { from: b.pos, mark: { pos: b.pos, size: b.node.nodeSize, plain: !m[1] }, listPos: b.pos + b.node.nodeSize, listSize: list?.nodeSize ?? 0, depth: Number(m[1] ?? DEFAULT_DEPTH) };
+    own = blocks[marked - 1]?.heading ?? -1;
+  } else {
+    // Otherwise the first list that is one by what it holds.
+    for (const [i, b] of blocks.entries()) {
+      if (b.node.type.name !== "bullet_list") continue;
+      const over = blocks[i - 1]?.heading ?? -1;
+      const under = over >= 0 && CONTENTS_HEADING.test(bare(hs[over]!.text).trim());
+      if (!isContentsList(listedHeadings(b.node), under, hs.filter((_, j) => j !== over).map((h) => h.text))) continue;
+      contents = { from: b.pos, mark: null, listPos: b.pos, listSize: b.node.nodeSize, depth: DEFAULT_DEPTH };
+      own = over;
+      break;
+    }
+  }
   const title = hs[0]?.level === 1;
-  const found = { hs, title, mark, own, o: outline(hs, title, on, own) };
+  const found = { hs, title, contents, own, o: outline(hs, title, on, own) };
   if (on === undefined) cache.set(doc, found);
   return found;
 }
@@ -94,24 +141,21 @@ export function goToHeading(view: EditorView, href: string): boolean {
 
 /** Is `pos` in the contents list (the list under the contents marker)? */
 function inContentsList(doc: PMNode, pos: number): boolean {
-  const s = scan(doc);
-  if (!s.mark) return false;
-  const from = s.mark.pos + s.mark.size;
-  const list = doc.nodeAt(from);
-  return list?.type.name === "bullet_list" && pos >= from && pos <= from + list.nodeSize;
+  const c = scan(doc).contents;
+  return !!c?.listSize && pos >= c.listPos && pos <= c.listPos + c.listSize;
 }
 
 /** Does the document number its headings? */
 export const headingsNumbered = (doc: PMNode): boolean => scan(doc).o.numbers.some(Boolean);
 
-/** The contents list for a scan, as a node. */
-function listNode(state: EditorState, s: Scan): PMNode | null {
+/** The contents list for a scan, as a node (`depth` levels of headings). */
+function listNode(state: EditorState, s: Scan, depth = s.contents?.depth ?? DEFAULT_DEPTH): PMNode | null {
   const { schema } = state;
   const from = s.title ? 1 : 0;
   const top = Math.min(...s.hs.slice(from).map((h) => h.level), 6);
   const items = s.hs
     .map((h, i) => ({ depth: h.level - top, text: s.o.texts[i], slug: s.o.slugs[i], i }))
-    .filter((x) => x.i >= from && x.i !== s.own && x.depth < (s.mark?.depth ?? DEFAULT_DEPTH));
+    .filter((x) => x.i >= from && x.i !== s.own && x.depth < depth);
   if (!items.length) return null;
   const build = (at: number, depth: number): [PMNode, number] => {
     const lis: PMNode[] = [];
@@ -141,20 +185,22 @@ function inStep(state: EditorState, on?: boolean): Transaction | null {
   // headings' numbers: each from the end of the document back.
   const edits: { from: number; to: number; apply: (from: number, to: number) => void }[] = [];
   let listTo = -1;
-  if (s.mark) {
-    const after = s.mark.pos + s.mark.size;
-    const next = state.doc.nodeAt(after);
-    const old = next?.type.name === "bullet_list" ? next : null;
+  const c = s.contents;
+  if (c) {
+    const old = c.listSize ? state.doc.nodeAt(c.listPos) : null;
     const want = listNode(state, s);
-    listTo = after + (old?.nodeSize ?? 0);
+    listTo = c.listPos + c.listSize;
     if (want ? !old || !old.eq(want) : !!old) {
-      edits.push({ from: after, to: after + (old?.nodeSize ?? 0), apply: (a, b) => void (want ? tr.replaceWith(a, b, want) : tr.delete(a, b)) });
+      edits.push({ from: c.listPos, to: listTo, apply: (a, b) => void (want ? tr.replaceWith(a, b, want) : tr.delete(a, b)) });
     }
+    // The marker of before 0.2.1 goes (the list is known without it), and
+    // a depth line with no list left to be about.
+    if (c.mark && (c.mark.plain || !want)) edits.push({ from: c.mark.pos, to: c.mark.pos + c.mark.size, apply: (a, b) => void tr.delete(a, b) });
   }
   const index = new Map<string, number>();
   before.forEach((sl, i) => !index.has(sl) && index.set(sl, i));
   s.o.slugs.forEach((sl, i) => !index.has(sl) && index.set(sl, i));
-  const listFrom = s.mark ? s.mark.pos + s.mark.size : -1;
+  const listFrom = c ? c.listPos : -1;
   state.doc.descendants((node, pos) => {
     if (!node.isText) return;
     if (pos >= listFrom && pos < listTo) return;
@@ -202,23 +248,25 @@ export function setHeadingNumbers(view: EditorView, on: boolean) {
 export function insertContents(view: EditorView) {
   const { state } = view;
   const s = scan(state.doc);
-  if (s.mark) return void view.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(s.mark.pos + s.mark.size))).scrollIntoView());
+  if (s.contents) return void view.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(s.contents.listPos))).scrollIntoView());
   const { schema } = state;
   const $from = state.selection.$from;
   const at = $from.depth ? $from.before(1) : $from.pos;
   const level = Math.min(...s.hs.slice(s.title ? 1 : 0).map((h) => h.level), 6);
-  const nodes = [schema.nodes.heading.create({ level: level > 5 ? 2 : level }, schema.text("Contents")), schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: CONTENTS_MARK }))];
-  view.dispatch(state.tr.insert(at, nodes).scrollIntoView());
+  // Its heading and the list as it reads now; the change puts the two in
+  // step with the headings (the heading it is under takes no number).
+  const list = listNode(state, s);
+  if (!list) return;
+  view.dispatch(state.tr.insert(at, [schema.nodes.heading.create({ level: level > 5 ? 2 : level }, schema.text("Contents")), list]).scrollIntoView());
 }
 
 /** A heading that reads "Contents" in a document with no contents list:
  *  it is offered one (underlined, like a code block typed out as text). */
-const PROMPT = /^(?:table of )?contents$/i;
 export function contentsPrompts(doc: PMNode): { from: number; to: number; after: number }[] {
   const s = scan(doc);
-  if (s.mark) return [];
+  if (s.contents) return [];
   return s.hs
-    .filter((h, i) => !(s.title && i === 0) && PROMPT.test(bare(h.text).trim()))
+    .filter((h, i) => !(s.title && i === 0) && CONTENTS_HEADING.test(bare(h.text).trim()))
     .map((h) => ({ from: h.pos + 1, to: h.pos + h.node.nodeSize - 1, after: h.pos + h.node.nodeSize }));
 }
 
@@ -238,8 +286,12 @@ export function numberPrompt(doc: PMNode): { from: number; to: number; many: boo
 
 /** The contents list under the heading that ends at `after`. */
 export function addContentsUnder(view: EditorView, after: number) {
-  const { schema } = view.state;
-  view.dispatch(view.state.tr.insert(after, schema.nodes.paragraph.create(null, schema.nodes.html.create({ value: CONTENTS_MARK }))).scrollIntoView());
+  const { state } = view;
+  const s = scan(state.doc);
+  // (Without the heading it goes under: that one isn't listed.)
+  const over = s.hs.findIndex((h) => h.pos + h.node.nodeSize === after);
+  const list = listNode(state, { ...s, own: over });
+  if (list) view.dispatch(state.tr.insert(after, list).scrollIntoView());
 }
 
 const decos = new WeakMap<PMNode, DecorationSet | null>();
@@ -266,9 +318,14 @@ export const headingsPlugin = $prose(
         decorations(state) {
           let set = decos.get(state.doc);
           if (set === undefined) {
-            const m = scan(state.doc).mark;
-            const all = m
-              ? [Decoration.node(m.pos, m.pos + m.size, { class: "simplesaurus-meta" })]
+            const c = scan(state.doc).contents;
+            // The contents list in a box: it is made from the headings, not
+            // typed (what is typed in it is replaced). Its depth line is hidden.
+            const all = c
+              ? [
+                  ...(c.mark ? [Decoration.node(c.mark.pos, c.mark.pos + c.mark.size, { class: "simplesaurus-meta" })] : []),
+                  ...(c.listSize ? [Decoration.node(c.listPos, c.listPos + c.listSize, { class: "contents-box", "data-label": "Contents list · made from the headings", title: "Press a heading to go to it. The list follows the headings: what you type in it is replaced." })] : []),
+                ]
               : contentsPrompts(state.doc).map((p) => Decoration.inline(p.from, p.to, { class: "typed-fence", title: "Click to add a contents list under this heading: links to the headings, kept in step" }));
             const n = numberPrompt(state.doc);
             if (n) all.push(Decoration.inline(n.from, n.to, { class: "typed-fence", title: "Click to number every heading: 1, 1.1, 2, kept right as sections are added and moved" }));

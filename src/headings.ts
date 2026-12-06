@@ -15,13 +15,21 @@
 // number changes the heading's name, so every link to it in the document
 // is rewritten with it. An author (or agent) writes [[sec:Goals]].
 //
-// A contents list is an ordinary list of links to the headings, after a
-// comment line, and rebuilt on save:
+// A contents list is an ordinary list of links to the headings, rebuilt on
+// save:
 //
-//   <!-- simplesaurus:contents -->
+//   ## Contents
 //
 //   - [1 Introduction](#1-introduction)
 //     - [1.1 Goals](#11-goals)
+//
+// Nothing marks it: it is known by what it is (`isContentsList`): a list
+// whose every item is a link to a heading, under a heading that reads
+// "Contents", or naming the document's headings in order. Only a depth
+// other than three levels is stored, on a comment line above the list:
+// `<!-- simplesaurus:contents 2 -->`. (Until 0.2.1 a line without a depth,
+// `<!-- simplesaurus:contents -->`, marked every list: it is still read,
+// and taken out by the next save.)
 
 import { codeSpans, mapProse } from "./format/prose";
 
@@ -30,11 +38,49 @@ import { codeSpans, mapProse } from "./format/prose";
 const NUMBER = /^(\d{1,3}(?:\.\d{1,3})*)(\.?)\s+(?=\S)/;
 /** A reference to a section by its number. */
 const SECTION_TEXT = /^Section\s+(?:\d+(?:\.\d+)*|\?)$/;
-/** The contents list's marker, on a line of its own; an optional depth. */
+/** The line above a contents list that says how deep it goes (and, before
+ *  0.2.1, the line that marked every contents list, with no depth). */
 export const CONTENTS_RE = /^<!--\s*simplesaurus:contents(?:\s+([1-5]))?\s*-->[ \t]*$/m;
-export const CONTENTS_MARK = "<!-- simplesaurus:contents -->";
+/** That line for a depth; none for the default, which is not stored. */
+export const contentsMark = (depth: number): string | null => (depth === DEFAULT_DEPTH ? null : `<!-- simplesaurus:contents ${depth} -->`);
+/** A heading over a contents list (and one that is offered a list). */
+export const CONTENTS_HEADING = /^(?:table of )?contents$/i;
 export const SECTION_PLACEHOLDER = /\[\[sec:\s*([^\]\n]+?)\s*\]\]/g;
-const DEFAULT_DEPTH = 3;
+export const DEFAULT_DEPTH = 3;
+
+// ------------------------------------------------- what a contents list is
+// One rule, asked of a list in a file (`findContents`) and of one in the
+// editor (headings-plugin.ts), each of which reads its own list into items.
+
+/** An item of a list that may be a contents list: a link to a heading. */
+export interface ListedHeading {
+  /** The link's words. */
+  text: string;
+  /** The heading's name it links to (no "#"). */
+  slug: string;
+}
+
+/** Is a list a contents list? `items`: its items, when every one of them
+ *  is nothing but a link to a heading (null otherwise). Under a heading
+ *  that reads "Contents" that is enough. Anywhere else it must also name
+ *  the document's headings: two or more items whose words are headings'
+ *  words (`headings`: each heading's text), in the headings' order, with
+ *  at most one that isn't (a heading renamed a moment ago, whose item
+ *  hasn't followed yet). */
+export function isContentsList(items: ListedHeading[] | null, underContentsHeading: boolean, headings: string[]): boolean {
+  if (!items?.length) return false;
+  if (underContentsHeading) return true;
+  if (items.length < 2) return false;
+  const words = headings.map((h) => plainHeading(bare(h)).toLowerCase());
+  let at = -1;
+  let strangers = 0;
+  for (const it of items) {
+    const i = words.indexOf(plainHeading(bare(it.text)).toLowerCase(), at + 1);
+    if (i < 0) strangers++;
+    else at = i;
+  }
+  return strangers <= 1;
+}
 
 /** A heading's words without its number. */
 export const bare = (text: string): string => text.replace(NUMBER, "");
@@ -95,11 +141,76 @@ export interface Outline {
   slugs: string[];
 }
 
-/** The heading a contents list is under, if it is right under one. */
-export function contentsHeading(md: string, hs: HeadingInFile[]): number {
-  const m = CONTENTS_RE.exec(md);
-  return m ? hs.findLastIndex((h) => h.end < m.index && !md.slice(h.end, m.index).trim()) : -1;
+/** A file's contents list. */
+export interface ContentsInFile {
+  /** Where it starts: its depth line (or old marker) if it has one, else the list. */
+  from: number;
+  /** Where its list starts and ends (the same place when it has no list yet). */
+  listFrom: number;
+  to: number;
+  /** How many levels of headings it lists. */
+  depth: number;
+  /** The heading it is right under (-1: none), which it doesn't list. */
+  own: number;
 }
+
+/** One line of a list: a bullet and its words. */
+const LIST_LINE = /^[ \t]*[-*+][ \t]+(.*)$/;
+/** A list item that is nothing but a link to a heading. */
+const HEADING_LINK = /^\[((?:[^\]\\\n]|\\.)*)\]\(#([^)\s]+)\)[ \t]*$/;
+
+/** A file's contents list, if it has one (`isContentsList`): the first. */
+export function findContents(md: string, hs: HeadingInFile[] = headingsIn(md)): ContentsInFile | null {
+  const code = md.includes("`") || md.includes("~~~") ? codeSpans(md) : [];
+  const inCode = (at: number) => code.some(([from, to]) => at >= from && at < to);
+  const ownOf = (at: number) => hs.findLastIndex((h) => h.end < at && !md.slice(h.end, at).trim());
+  /** The run of list lines starting at `at`, read as links to headings. */
+  const listAt = (at: number): { to: number; items: ListedHeading[] | null } => {
+    let to = at;
+    let items: ListedHeading[] | null = [];
+    while (to < md.length) {
+      const end = md.indexOf("\n", to);
+      const line = md.slice(to, end < 0 ? md.length : end);
+      const item = LIST_LINE.exec(line);
+      if (!item) break;
+      const link = HEADING_LINK.exec(item[1]);
+      if (link && items) items.push({ text: link[1].replace(/\\([[\]])/g, "$1"), slug: decodeURIComponentSafe(link[2]) });
+      else items = null;
+      to = end < 0 ? md.length : end + 1;
+    }
+    return { to, items };
+  };
+  // A depth line (or the old marker): the list after it is the contents list.
+  const m = CONTENTS_RE.exec(md);
+  if (m && !inCode(m.index)) {
+    const afterMark = m.index + m[0].length;
+    const listFrom = afterMark + /^\n*/.exec(md.slice(afterMark))![0].length;
+    const list = listAt(listFrom);
+    return { from: m.index, listFrom: list.to > listFrom ? listFrom : afterMark, to: list.to > listFrom ? list.to : afterMark, depth: Number(m[1] ?? DEFAULT_DEPTH), own: ownOf(m.index) };
+  }
+  // Otherwise the first list that is one by what it holds.
+  const texts = hs.map((h) => h.text);
+  const line = /^(?=[ \t]*[-*+][ \t]+)/gm;
+  for (let at = 0; at < md.length; ) {
+    line.lastIndex = at;
+    const found = line.exec(md);
+    if (!found) break;
+    const from = found.index;
+    const list = listAt(from);
+    if (list.to === from) break;
+    // (A list's first line: the line before it is blank, or a heading.)
+    const before = md.slice(0, from).replace(/[ \t]+$/, "");
+    const starts = from === 0 || before.endsWith("\n\n") || hs.some((h) => h.end === from - 1);
+    const own = ownOf(from);
+    const under = own >= 0 && CONTENTS_HEADING.test(plainHeading(bare(hs[own].text)).trim());
+    if (starts && !inCode(from) && isContentsList(list.items, under, texts.filter((_, i) => i !== own))) return { from, listFrom: from, to: list.to, depth: DEFAULT_DEPTH, own };
+    at = list.to;
+  }
+  return null;
+}
+
+/** The heading a contents list is under, if it is right under one. */
+export const contentsHeading = (md: string, hs: HeadingInFile[]): number => findContents(md, hs)?.own ?? -1;
 
 /** What a document's headings should read. `headings`: every heading in
  *  order, the title first if it has one (`title`: whether headings[0] is
@@ -231,25 +342,50 @@ function decodeURIComponentSafe(s: string): string {
   }
 }
 
-/** The contents list after its marker, made again from the headings. */
+/** A file with its contents list written as `list` at `depth` (an empty
+ *  list: none), in place of the one `c` found. */
+function withContents(md: string, c: ContentsInFile, list: string, depth: number): string {
+  const mark = list ? contentsMark(depth) : null;
+  const block = [mark, list].filter(Boolean).join("\n\n");
+  const head = md.slice(0, c.from).replace(/\n+$/, "");
+  const tail = md.slice(c.to).replace(/^\n+/, "");
+  return [head, block, tail].filter(Boolean).join("\n\n") + (tail || !md.endsWith("\n") ? "" : "\n");
+}
+
+/** The contents list, made again from the headings. */
 export function rebuildContents(md: string): string {
-  const m = CONTENTS_RE.exec(md);
-  if (!m) return md;
-  const code = md.includes("`") || md.includes("~~~") ? codeSpans(md) : [];
-  if (code.some(([from, to]) => m.index >= from && m.index < to)) return md;
   const hs = headingsIn(md);
+  const c = findContents(md, hs);
+  if (!c) return md;
   const title = hasTitle(hs);
   // The heading the list is under ("Contents") isn't in it.
-  const own = contentsHeading(md, hs);
-  const o = outline(hs, title, undefined, own);
-  const list = contentsList(hs, o, title, Number(m[1] ?? DEFAULT_DEPTH), own);
-  const after = m.index + m[0].length;
-  // What follows the marker: the list as it was (list lines, to the first
-  // line that isn't one).
-  const rest = md.slice(after);
-  const old = /^\n*((?:[ \t]*[-*+][ \t]+.*(?:\n|$))*)/.exec(rest)!;
-  const tail = rest.slice(old[0].length).replace(/^\n+/, "");
-  return `${md.slice(0, after)}\n\n${list}${list ? "\n" : ""}${tail ? `\n${tail}` : ""}`;
+  const o = outline(hs, title, undefined, c.own);
+  return withContents(md, c, contentsList(hs, o, title, c.depth, c.own), c.depth);
+}
+
+/** A contents list added to a file that has none, `depth` levels deep,
+ *  before the first heading below the title and under a heading of its
+ *  own; or, in one that has a list, its depth changed. Null: there are no
+ *  headings to list. */
+export function addContents(md: string, depth = DEFAULT_DEPTH): string | null {
+  const hs = headingsIn(md);
+  const c = findContents(md, hs);
+  if (c) {
+    const title = hasTitle(hs);
+    return withContents(md, c, contentsList(hs, outline(hs, title, undefined, c.own), title, depth, c.own), depth);
+  }
+  const first = hs[hasTitle(hs) ? 1 : 0];
+  if (!first) return null;
+  // Its heading first, with a list of one item for the rule to know it
+  // by; then the whole list, as a save makes it.
+  const seed = `${"#".repeat(first.level)} Contents\n\n${[contentsMark(depth), "- [x](#x)"].filter(Boolean).join("\n\n")}\n\n`;
+  return renumberHeadings(md.slice(0, first.at) + seed + md.slice(first.at));
+}
+
+/** A file without its contents list (its heading stays). Null: it has none. */
+export function removeContents(md: string): string | null {
+  const c = findContents(md);
+  return c ? withContents(md, c, "", DEFAULT_DEPTH) : null;
 }
 
 /** The headings whose link name changed between two texts of a document
@@ -276,7 +412,7 @@ export function anchorChanges(before: string, after: string): Map<string, string
   return out;
 }
 
-/** The contents list's marker out, for export: the list is ordinary Markdown. */
+/** The contents list's depth line out, for export: the list is ordinary Markdown. */
 export const stripContentsMark = (md: string): string => md.replace(new RegExp(`${CONTENTS_RE.source}\\n*`, "m"), "");
 
 /** Problems for `check`: links to a heading that isn't there. */

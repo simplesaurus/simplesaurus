@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- A contents list is shown in a box while you edit, since it is made from the headings and not typed. Its file no longer has a hidden `<!-- simplesaurus:contents -->` line: the list is an ordinary list of links, known by what it is, so one written in another editor works too. Documents that have the line keep their list and lose the line at their next change.
 - **Settings → Editor → Pages → Default page layout**: the layout of every document you haven't chosen one for (Page, Full width, A4 portrait, A4 landscape or A4 book). The page shown while a document loads has that shape too. A layout you choose for a document from its top bar stays with its file, as before.
 - **Zen mode** (a document's ⋮ menu, or Ctrl+Alt+Z): the document with almost nothing around it. The tools, the formatting bar, the word count, spelling and grammar marks, word completion, pop-ups, the minimap and the corner buttons all go, and come back as you had them when you leave. **Settings → Zen mode** chooses what it keeps.
 - A new document you never type in isn't kept: go back to your documents, open another or close Simplesaurus and it is gone, where before every press of New left an untitled document behind. One you typed in, or that something else wrote to, stays.

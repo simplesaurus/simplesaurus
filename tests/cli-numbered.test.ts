@@ -89,14 +89,20 @@ describe("simplesaurus refs, headings and contents", () => {
   it("a contents list is added, kept in step, and removed", () => {
     const { run, read } = library({ "paper.md": DOC });
     expect(run("", "contents", "paper").code).toBe(0);
-    expect(read("paper.md")).toContain("## Contents\n\n<!-- simplesaurus:contents -->\n\n- [Method](#method)\n- [Results](#results)\n\n## Method");
+    expect(read("paper.md")).toContain("## Contents\n\n- [Method](#method)\n- [Results](#results)\n\n## Method");
+    expect(read("paper.md")).not.toContain("simplesaurus:contents");
     run("", "headings", "paper", "number");
-    expect(read("paper.md")).toContain("## Contents\n\n<!-- simplesaurus:contents -->\n\n- [1 Method](#1-method)\n- [2 Results](#2-results)\n\n## 1 Method");
+    expect(read("paper.md")).toContain("## Contents\n\n- [1 Method](#1-method)\n- [2 Results](#2-results)\n\n## 1 Method");
     run("## 3 Discussion\n\nMore.\n", "append", "paper");
     expect(read("paper.md")).toContain("- [3 Discussion](#3-discussion)");
     const exported = run("", "export", "paper").out;
     expect(exported).toContain("- [1 Method](#1-method)");
     expect(exported).not.toContain("simplesaurus:");
+    // Only a depth that isn't three levels is written into the file.
+    run("", "contents", "paper", "--depth", "1");
+    expect(read("paper.md")).toContain("## Contents\n\n<!-- simplesaurus:contents 1 -->\n\n- [1 Method](#1-method)");
+    run("", "contents", "paper");
+    expect(read("paper.md")).not.toContain("simplesaurus:contents");
     run("", "contents", "paper", "--remove");
     expect(read("paper.md")).not.toContain("simplesaurus:contents");
     expect(read("paper.md")).not.toContain("- [1 Method]");

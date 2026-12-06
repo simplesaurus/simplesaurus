@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { headingProblems, headingsIn, isNumbered, outline, rebuildContents, renumberHeadings, slugs } from "../src/headings";
+import { addContents, findContents, headingProblems, headingsIn, isNumbered, outline, rebuildContents, removeContents, renumberHeadings, slugs } from "../src/headings";
 
 describe("heading link names, as GitHub gives them", () => {
   it("lower case, punctuation dropped, spaces to hyphens, repeats counted", () => {
@@ -111,18 +111,58 @@ describe("a contents list", () => {
 
 ## Method
 `;
-  it("is rebuilt from the headings, three levels deep, without its own heading", () => {
+  const LIST = "- [1 Intro](#1-intro)\n  - [1.1 Goals](#11-goals)\n    - [1.1.1 Deep](#111-deep)\n- [2 Method](#2-method)";
+  it("is rebuilt from the headings, three levels deep, without its own heading; the marker of before 0.2.1 is taken out", () => {
     const out = renumberHeadings(WITH);
-    expect(out).toContain("<!-- simplesaurus:contents -->\n\n- [1 Intro](#1-intro)\n  - [1.1 Goals](#11-goals)\n    - [1.1.1 Deep](#111-deep)\n- [2 Method](#2-method)\n\n## 1 Intro");
-    expect(out).toContain("## Contents\n");
+    expect(out).toContain(`## Contents\n\n${LIST}\n\n## 1 Intro`);
+    expect(out).not.toContain("simplesaurus:contents");
     expect(renumberHeadings(out)).toBe(out);
   });
-  it("takes a depth, and works with nothing after it", () => {
+  it("is known without a marker: a list of links to headings under a heading that reads Contents", () => {
+    const md = "# T\n\n## Table of contents\n\n- [Gone](#gone)\n\n## A\n\n### B\n\n## C\n";
+    expect(rebuildContents(md)).toBe("# T\n\n## Table of contents\n\n- [A](#a)\n  - [B](#b)\n- [C](#c)\n\n## A\n\n### B\n\n## C\n");
+    expect(findContents(md)).toMatchObject({ depth: 3, own: 1 });
+  });
+  it("is known anywhere by naming the headings in order, one renamed heading aside", () => {
+    const md = "# T\n\nIn this paper:\n\n- [A](#a)\n- [Old name](#old-name)\n- [C](#c)\n\n## A\n\n## New name\n\n## C\n";
+    expect(rebuildContents(md)).toBe("# T\n\nIn this paper:\n\n- [A](#a)\n- [New name](#new-name)\n- [C](#c)\n\n## A\n\n## New name\n\n## C\n");
+  });
+  it("leaves every other list alone", () => {
+    for (const md of [
+      // Not links to headings.
+      "# T\n\n## Contents\n\n- one\n- two\n\n## A\n\n## B\n",
+      // Links to headings and something else.
+      "# T\n\n## Contents\n\n- [A](#a)\n- see [B](#b) too\n\n## A\n\n## B\n",
+      // Links to headings, not under Contents, that don't name the headings in order.
+      "# T\n\nSee:\n\n- [B](#b)\n- [A](#a)\n- [Elsewhere](#elsewhere)\n\n## A\n\n## B\n",
+      // One link is not a list of the headings.
+      "# T\n\n- [A](#a)\n\n## A\n\n## B\n",
+      // In code.
+      "# T\n\n## Contents\n\n```\n- [A](#a)\n- [B](#b)\n```\n\n## A\n\n## B\n",
+    ]) {
+      expect(findContents(md), md).toBeNull();
+      expect(renumberHeadings(md), md).toBe(md);
+    }
+  });
+  it("stores a depth only when it isn't three levels, on a line above the list", () => {
     expect(rebuildContents("# T\n\n## A\n\n### B\n\n<!-- simplesaurus:contents 1 -->\n")).toBe("# T\n\n## A\n\n### B\n\n<!-- simplesaurus:contents 1 -->\n\n- [A](#a)\n");
+    const two = addContents("# T\n\n## A\n\n### B\n\n#### C\n", 2)!;
+    expect(two).toBe("# T\n\n## Contents\n\n<!-- simplesaurus:contents 2 -->\n\n- [A](#a)\n  - [B](#b)\n\n## A\n\n### B\n\n#### C\n");
+    expect(renumberHeadings(two)).toBe(two);
+    // Back to three levels: the line goes.
+    expect(addContents(two)).toBe("# T\n\n## Contents\n\n- [A](#a)\n  - [B](#b)\n    - [C](#c)\n\n## A\n\n### B\n\n#### C\n");
+  });
+  it("is added under a heading of its own and removed, leaving the heading", () => {
+    const md = "# T\n\nWords.\n\n## 1 A\n\n## 2 B\n";
+    const added = addContents(md)!;
+    expect(added).toBe("# T\n\nWords.\n\n## Contents\n\n- [1 A](#1-a)\n- [2 B](#2-b)\n\n## 1 A\n\n## 2 B\n");
+    expect(removeContents(added)).toBe("# T\n\nWords.\n\n## Contents\n\n## 1 A\n\n## 2 B\n");
+    expect(addContents("# T\n\nNo headings.\n")).toBeNull();
+    expect(removeContents(md)).toBeNull();
   });
   it("keeps the text that follows the list", () => {
     const out = rebuildContents("<!-- simplesaurus:contents -->\n\n- x\n  - y\n\nAfter.\n\n## A\n");
-    expect(out).toBe("<!-- simplesaurus:contents -->\n\n- [A](#a)\n\nAfter.\n\n## A\n");
+    expect(out).toBe("- [A](#a)\n\nAfter.\n\n## A\n");
   });
 });
 
