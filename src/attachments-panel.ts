@@ -42,6 +42,15 @@ async function pdfjs() {
   return lib;
 }
 
+/** Fetch what shows the kinds of file attached to the document in `view`
+ *  (the PDF viewer, the Word reader), ahead of the panel opening: each is
+ *  a large piece of the app, loaded only when first needed. */
+export function warmAttachments(view: EditorView): void {
+  const kinds = new Set(readAttachments(view.state.doc).map((a) => kindOf(a.path)));
+  if (kinds.has("pdf")) void pdfjs().catch(() => {});
+  if (kinds.has("docx")) void import("mammoth").catch(() => {});
+}
+
 /** The text of an attachment, for agents and search (empty if it has none). */
 export async function attachmentText(path: string, bytes: ArrayBuffer): Promise<string> {
   const kind = kindOf(path);
