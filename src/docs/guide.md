@@ -94,7 +94,7 @@ Simplesaurus has 25 built-in templates in three groups:
 - **Folders** are tabs along the top of the document list. The first row is **All files**, **New** and the library's top-level folders. Each tab shows how many documents it holds.
 - **New** holds documents in no folder, which on disk are at the top of the library.
 - **Choosing a folder** adds a row for its subfolders, starting with **All of** that folder, which shows everything inside it. **+** at the end of the last row makes a folder there.
-- **New documents** go in the chosen folder, or in **New** if none is chosen. The choice is remembered. A card shows its folder name when you are viewing a different folder.
+- **New documents** go in the chosen folder, or in **New** if none is chosen. The choice is remembered. A card shows its folder name when you are viewing a different folder. A new document you never type in isn't kept: leave it and it is gone.
 - **Moving a document:** drag its card onto a folder's tab, or use **Move to…** in its menu (**⋮** or right-click the card). **Move to…** lists New and every folder. Drop on **New** to take it out of all folders, or on **All of 2026** to put it in 2026 itself.
 - **While dragging**, hold the card near the top or bottom of the window to scroll. Hold it over a folder's tab for about a second to open that folder and drop into a subfolder.
 - **Rename** and **Delete** a folder by right-clicking its tab, or with **⋯** on the chosen one. Deleting asks first, then moves the folder and its contents to the trash.
@@ -249,7 +249,7 @@ Nothing about this is stored. A document numbers its headings while the first he
 
 To refer to a section, type `[^` and some of its heading's words, and choose it: the text reads **Section 2.1** in a numbered document and the heading's words in one that isn't, and follows the heading when its number changes. It is an ordinary link to the heading, as GitHub names it. Other links to a heading follow it too, in the same document and in the others in your library (`Paper.md#2-method`).
 
-**⋮ → Insert contents list** (or **Contents list** in the `/` menu) puts a list of links to the headings before the block the cursor is in, under a heading of its own, three levels deep. It is rebuilt as the headings change, so don't edit it: what you type in the list is replaced. A heading you type yourself that reads **Contents** or **Table of contents** is underlined while the document has no contents list: click it and choose **Add a contents list here**.
+**⋮ → Insert contents list** (or **Contents list** in the `/` menu) puts a list of links to the headings before the block the cursor is in, under a heading of its own, three levels deep. It is rebuilt as the headings change, so don't edit it: what you type in the list is replaced. Press a link in the list to go to its heading. A link to a heading anywhere else (a reference to a section) goes there with Ctrl held, or from the address in the link's popup. A heading you type yourself that reads **Contents** or **Table of contents** is underlined while the document has no contents list: click it and choose **Add a contents list here**.
 
 ## 5. Find and replace
 
@@ -755,6 +755,8 @@ The sections are listed at the left of the Settings window. A section with sever
 The same file also holds your dictionary, the home-page ordering and when each document was last opened.
 
 ## 19. Local AI tools
+
+**Settings → General → Disable all AI** turns off everything in Simplesaurus that uses AI: the tools in this section, and the agent button, decisions and the AI use line (section 22). The Local AI and Agents sections leave Settings while it is off. **Enable AI** brings each back as you had it. Spelling, grammar and word completion don't use AI and aren't affected. Agents you have connected keep the Simplesaurus skill and can still use the `simplesaurus` command.
 
 **Settings → Local AI** has writing tools that run small language models on this computer. They send nothing you write or read anywhere. Each tool needs its model downloaded once and can be turned on or off. Downloads can be paused and resumed. The tools need a processor with AVX2 (most from 2015 on); without one they stay off, and Settings says why. Models (Qwen2.5, Apache 2.0, from Hugging Face) are kept in Simplesaurus's data folder (`~/.local/share/simplesaurus/models` on Linux), outside your library, so they are not synced or put in version history. **Delete** removes a model.
 
