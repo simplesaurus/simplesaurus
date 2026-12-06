@@ -426,15 +426,54 @@ fn rename_folder_in(root: &Path, path: &str, name: &str) -> Result<String, Strin
     if path.is_empty() || !valid_folder(&path) || name.is_empty() || !valid_folder(&to) || !portable_name(&name) {
         return Err(NOT_A_FOLDER_NAME.into());
     }
-    if to != path && root.join(&to).exists() {
+    relocate_folder(root, &path, &to)
+}
+
+/// A folder at a new path, by a rename or a move: with everything in it,
+/// what is kept beside it (side files), and the links to its documents.
+/// Both paths are valid folder paths; `to` is refused if something is there.
+fn relocate_folder(root: &Path, path: &str, to: &str) -> Result<String, String> {
+    if to != path && root.join(to).exists() {
+        let name = to.rsplit('/').next().unwrap_or(to);
         return Err(format!("There is already a folder called {name} there."));
     }
-    fs::rename(root.join(&path), root.join(&to)).map_err(|e| e.to_string())?;
-    side_files_moved(root, &path, Some(&to));
+    fs::rename(root.join(path), root.join(to)).map_err(|e| e.to_string())?;
+    side_files_moved(root, path, Some(to));
     // Links to the documents inside keep working (links.rs).
-    let moves: Vec<_> = crate::links::ids_under(root, &to).into_iter().map(|id| (format!("{path}{}", &id[to.len()..]), id)).collect();
+    let moves: Vec<_> = crate::links::ids_under(root, to).into_iter().map(|id| (format!("{path}{}", &id[to.len()..]), id)).collect();
     crate::links::relink_library(root, &moves);
-    Ok(to)
+    Ok(to.to_owned())
+}
+
+/// Move a folder into another ("" for the library itself), with everything
+/// in it; returns its new path. Never into itself or a folder inside it.
+#[tauri::command(async)]
+pub fn move_folder(path: String, into: String) -> Result<String, String> {
+    move_folder_in(&library_dir()?, &path, &into)
+}
+
+fn move_folder_in(root: &Path, path: &str, into: &str) -> Result<String, String> {
+    let path = path.trim_matches('/').to_owned();
+    let into = into.trim_matches('/').to_owned();
+    if holds_org_folder(root, &path) {
+        return Err("The organisation's folder can't be moved here: it is everyone's.".into());
+    }
+    if path.is_empty() || !valid_folder(&path) || !root.join(&path).is_dir() {
+        return Err("That isn't a folder in the library.".into());
+    }
+    if !into.is_empty() && (!valid_folder(&into) || !root.join(&into).is_dir()) {
+        return Err("That isn't a folder in the library.".into());
+    }
+    if into == path || into.starts_with(&format!("{path}/")) {
+        return Err("A folder can't be moved into itself.".into());
+    }
+    let name = path.rsplit('/').next().unwrap_or(&path);
+    let to = if into.is_empty() { name.to_owned() } else { format!("{into}/{name}") };
+    // Where it already is: nothing to do.
+    if to == path {
+        return Ok(to);
+    }
+    relocate_folder(root, &path, &to)
 }
 
 /// Delete a folder: it moves, with everything in it, to the library's
@@ -1165,6 +1204,40 @@ mod folder_tests {
         assert!(d.join("Work/plan.md").exists());
         assert_eq!(rename_folder_in(&d, "Work", "Office").unwrap(), "Office");
         assert!(d.join("Office/plan-2.md").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_folder_moves_into_another_with_everything_in_it_and_links_follow() {
+        let d = library("move-folder");
+        fs::create_dir_all(d.join("Work/drafts")).unwrap();
+        fs::create_dir_all(d.join("Archive")).unwrap();
+        fs::write(d.join("Work/plan.md"), "# Plan\n\nHere.\n").unwrap();
+        fs::write(d.join("Work/drafts/idea.md"), "# Idea\n").unwrap();
+        fs::write(d.join("index.md"), "# Index\n\n[The plan](Work/plan.md)\n").unwrap();
+        // Into itself, into a folder inside it, into one that isn't there: refused, nothing moves.
+        assert!(move_folder_in(&d, "Work", "Work").is_err());
+        assert!(move_folder_in(&d, "Work", "Work/drafts").is_err());
+        assert!(move_folder_in(&d, "Work", "Nowhere").is_err());
+        assert!(move_folder_in(&d, "Nowhere", "Archive").is_err());
+        assert!(d.join("Work/plan.md").exists());
+        // Where it already is: itself, and nothing changes.
+        assert_eq!(move_folder_in(&d, "Work", "").unwrap(), "Work");
+        assert_eq!(move_folder_in(&d, "Work/drafts", "Work").unwrap(), "Work/drafts");
+        // Into another folder.
+        assert_eq!(move_folder_in(&d, "Work", "Archive").unwrap(), "Archive/Work");
+        assert!(d.join("Archive/Work/plan.md").exists());
+        assert!(d.join("Archive/Work/drafts/idea.md").exists());
+        assert!(!d.join("Work").exists());
+        assert!(fs::read_to_string(d.join("index.md")).unwrap().contains("(Archive/Work/plan.md)"));
+        // One of the same name there is never joined or overwritten.
+        fs::create_dir_all(d.join("drafts")).unwrap();
+        assert!(move_folder_in(&d, "Archive/Work/drafts", "").is_err());
+        assert!(d.join("Archive/Work/drafts/idea.md").exists());
+        // Back out to the library itself.
+        assert_eq!(move_folder_in(&d, "Archive/Work", "").unwrap(), "Work");
+        assert!(d.join("Work/drafts/idea.md").exists());
+        assert!(fs::read_to_string(d.join("index.md")).unwrap().contains("(Work/plan.md)"));
         fs::remove_dir_all(&d).unwrap();
     }
 

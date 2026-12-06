@@ -679,6 +679,7 @@ pub fn run() {
             library::create_folder,
             library::move_doc,
             library::rename_folder,
+            library::move_folder,
             history_commit,
             agent_wrote,
             import::import_read,

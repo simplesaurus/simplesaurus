@@ -1,29 +1,44 @@
-// Dragging a document card onto a folder tab, drawn by the app itself (the
-// browser's own drag and drop can't scroll the page in WebKitGTK, and looks
-// like a faded screenshot). The card is lifted and tilted as if held, a
-// dashed outline keeps its place, holding it near the top or bottom of the
-// window scrolls, and holding it over a folder's tab opens that folder.
+// Dragging a document card, or a folder's tab, onto a folder tab, drawn by
+// the app itself (the browser's own drag and drop can't scroll the page in
+// WebKitGTK, and looks like a faded screenshot). What is dragged is lifted
+// and tilted as if held, a dashed outline keeps its place, holding it near
+// the top or bottom of the window scrolls, and holding it over a folder's
+// tab opens that folder.
+//
+// To make another kind of thing draggable onto the tabs: add it to
+// `Dragged`, and say in folder-tabs.ts (`accepts`) which tabs take it.
 
-/** What the folder tabs on screen do with a dropped card (set by folderTabs). */
+/** What is in hand. */
+export type Dragged = { kind: "doc"; id: string } | { kind: "folder"; path: string };
+
+/** What the folder tabs on screen do with what is dragged (set by folderTabs). */
 export const dropTargets = {
-  drop: (_id: string, _folder: string) => {},
+  /** Would this tab take it? */
+  accepts: (_item: Dragged, _tab: HTMLElement): boolean => false,
+  /** Let go over this tab. */
+  drop: (_item: Dragged, _tab: HTMLElement) => {},
   peek: (_folder: string) => {},
 };
 
 const EDGE = 90; // px from the top or bottom of the scrolling area
 const SPRING = 900; // ms held over a folder before it opens
 
-/** Let `card` (document `id`) be dragged with the mouse. */
-export function makeDraggable(card: HTMLElement, id: string, scroller: () => HTMLElement | null) {
+/** Let `card` (which shows `item`) be dragged with the mouse. */
+export function makeDraggable(card: HTMLElement, item: Dragged, scroller: () => HTMLElement | null) {
+  // A button that can be dragged acts when let go, not at the press (ui.ts installFastPress).
+  card.dataset.handDrag = "";
   card.addEventListener("pointerdown", (down) => {
     if (down.button !== 0 || down.pointerType === "touch") return;
-    if ((down.target as HTMLElement).closest("button, a, input")) return;
+    // A press on something of its own inside it (a button, a field) is
+    // that thing's. (A folder's tab is itself a button.)
+    const inner = (down.target as HTMLElement).closest("button, a, input, [role=button]");
+    if (inner && inner !== card) return;
     let drag: ReturnType<typeof begin> | null = null;
     const move = (e: PointerEvent) => {
       if (!drag) {
         // A click, until the mouse has really moved.
         if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 6) return;
-        drag = begin(card, id, down, scroller);
+        drag = begin(card, item, down, scroller);
       }
       drag.move(e.clientX, e.clientY);
     };
@@ -54,7 +69,7 @@ export function makeDraggable(card: HTMLElement, id: string, scroller: () => HTM
   });
 }
 
-function begin(card: HTMLElement, id: string, down: PointerEvent, scroller: () => HTMLElement | null) {
+function begin(card: HTMLElement, item: Dragged, down: PointerEvent, scroller: () => HTMLElement | null) {
   const rect = card.getBoundingClientRect();
   // In hand, the card rides small, just below and to the right of the
   // pointer, so the pointer and the tab under it stay in sight.
@@ -62,7 +77,7 @@ function begin(card: HTMLElement, id: string, down: PointerEvent, scroller: () =
   const dy = -18;
   // The card in hand: a copy that follows the mouse.
   const ghost = card.cloneNode(true) as HTMLElement;
-  ghost.classList.add("drag-ghost");
+  ghost.classList.add("drag-ghost", `drag-${item.kind}`);
   ghost.removeAttribute("tabindex");
   Object.assign(ghost.style, { width: `${rect.width}px`, height: `${rect.height}px`, left: "0px", top: "0px", transformOrigin: "0 0", translate: `${rect.left}px ${rect.top}px` });
   document.body.append(ghost);
@@ -89,7 +104,7 @@ function begin(card: HTMLElement, id: string, down: PointerEvent, scroller: () =
   let spring = 0;
   const hit = () => {
     const tab = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>(".folder-tab[data-folder]") ?? null;
-    const target = tab?.dataset.droppable === "true" ? tab : null;
+    const target = tab && dropTargets.accepts(item, tab) ? tab : null;
     if (target === over) return;
     over?.classList.remove("drop-target");
     clearTimeout(spring);
@@ -145,7 +160,7 @@ function begin(card: HTMLElement, id: string, down: PointerEvent, scroller: () =
         const t = target.getBoundingClientRect();
         ghost.classList.add("dropping");
         ghost.style.translate = `${t.left + t.width / 2}px ${t.top + t.height / 2}px`;
-        dropTargets.drop(id, target.dataset.folder!);
+        dropTargets.drop(item, target);
       } else {
         // Back where it came from.
         const r = card.getBoundingClientRect();

@@ -77,7 +77,9 @@ export function installFastPress() {
       // tab's ⋯) is pressed itself, not the tab around it, which would
       // choose the tab again and redraw it before the click arrived.
       const b = (e.target as Element).closest?.<HTMLElement>("button, [role='button']");
-      if (!b || (b as HTMLButtonElement).disabled || b.closest(".milkdown, [draggable='true']")) return;
+      // (What can be picked up and dragged (card-drag.ts) is pressed when
+      // it is let go: at the press it isn't known yet which is meant.)
+      if (!b || (b as HTMLButtonElement).disabled || b.closest(".milkdown, [draggable='true'], [data-hand-drag]")) return;
       e.preventDefault();
       handled = true;
       b.click();

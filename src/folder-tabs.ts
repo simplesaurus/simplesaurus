@@ -1,4 +1,4 @@
-import { dropTargets } from "./card-drag";
+import { dropTargets, makeDraggable, type Dragged } from "./card-drag";
 import { el } from "./ui";
 import { guestToken } from "./guest-shim";
 import { layoutNow, onLayout, putLayout, send } from "./layout-driver";
@@ -86,6 +86,27 @@ export function childrenOf(folders: string[], parent: string): string[] {
 export const name = (folder: string) => folder.slice(folder.lastIndexOf("/") + 1);
 
 
+/** The folder a folder is in ("" for the library itself). */
+export const parentOf = (folder: string) => folder.slice(0, Math.max(0, folder.lastIndexOf("/")));
+
+/** Where something dropped on a tab goes: the tab's folder ("All of 2026":
+ *  2026 itself; New and All files: the library itself, out of every
+ *  folder); null where a tab isn't a place for it. */
+export function dropPlace(item: Dragged, tab: { folder: string; all: boolean }): string | null {
+  if (tab.folder === OTHER) return null;
+  if (item.kind === "doc") {
+    // (All files shows every document: it isn't a place to put one.)
+    if (tab.all && !tab.folder) return null;
+    return tab.folder === NEW ? "" : tab.folder;
+  }
+  // A folder: anywhere but New (which lists documents), itself, a folder
+  // inside it, and where it already is.
+  if (tab.folder === NEW) return null;
+  const into = tab.folder;
+  if (into === item.path || into.startsWith(`${item.path}/`) || into === parentOf(item.path)) return null;
+  return into;
+}
+
 /** The rows of tabs for `current`, given every folder in the library. */
 export function folderTabs(opts: {
   folders: string[];
@@ -93,8 +114,9 @@ export function folderTabs(opts: {
   counts: (folder: string) => number;
   choose: (folder: string) => void;
   create: (parent: string, name: string) => Promise<void>;
-  /** A document dropped on a tab: move it into that folder. */
-  drop: (id: string, folder: string) => void;
+  /** A document or a folder dropped on a tab: move it into `into` ("" for
+   *  the library itself). */
+  drop: (item: Dragged, into: string) => void;
   /** Open a folder while a document is dragged over its tab (the tabs
    *  only: the dragged card stays where it is). */
   peek: (folder: string) => void;
@@ -111,7 +133,12 @@ export function folderTabs(opts: {
   place?: (folder: string) => string | undefined;
 }): HTMLElement {
   const { folders, current } = opts;
-  dropTargets.drop = opts.drop;
+  const tabOfEl = (t: HTMLElement) => ({ folder: t.dataset.folder ?? "", all: t.classList.contains("all") });
+  dropTargets.accepts = (item, t) => dropPlace(item, tabOfEl(t)) !== null;
+  dropTargets.drop = (item, t) => {
+    const into = dropPlace(item, tabOfEl(t));
+    if (into !== null) opts.drop(item, into);
+  };
   dropTargets.peek = opts.peek;
   const box = el("nav", "folder-tabs");
   box.setAttribute("aria-label", "Folders");
@@ -168,9 +195,10 @@ export function folderTabs(opts: {
       // "All files" isn't a place. Held over a folder that isn't open yet,
       // the folder opens to show the ones inside it.
       b.dataset.folder = folder;
-      b.dataset.droppable = String(!(all && !folder) && folder !== OTHER);
       b.dataset.spring = String(!all && !active && folder !== NEW && folder !== OTHER);
       if (!all && folder !== NEW && folder !== OTHER && !shared) {
+        // Dragged onto another tab, it goes into that folder (card-drag.ts).
+        makeDraggable(b, { kind: "folder", path: folder }, () => null);
         b.addEventListener("contextmenu", (e) => {
           e.preventDefault();
           opts.menu(folder, b);
