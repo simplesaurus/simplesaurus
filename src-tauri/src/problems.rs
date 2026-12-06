@@ -69,6 +69,7 @@ pub fn take_crash() -> Option<String> {
 
 /// The report, as it will be sent.
 #[tauri::command(async)]
+#[specta::specta]
 pub fn problem_report() -> String {
     let log = dir().and_then(|d| std::fs::read_to_string(d.join("problems.log")).ok()).unwrap_or_default();
     let home = dirs::home_dir().map(|h| h.display().to_string());

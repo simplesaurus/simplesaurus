@@ -22,6 +22,7 @@ mod local_ai;
 mod freeze_log;
 mod launch_log;
 mod attachments;
+mod bindings;
 mod images;
 mod import;
 mod outside;
@@ -533,6 +534,12 @@ pub fn run() {
     config::note_first_run();
     launch_log::start();
     launch_log::mark("process");
+    let typed = bindings::builder();
+    // Debug builds write src/bindings.ts again when the commands changed.
+    #[cfg(debug_assertions)]
+    if let Err(e) = bindings::export(&typed) {
+        eprintln!("bindings.ts: {e}");
+    }
     tauri::Builder::default()
         .manage(share::Share::default())
         .manage(local_ai::LocalAi::default())
@@ -624,7 +631,9 @@ pub fn run() {
             launch_log::mark("setup-done");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        // The commands with generated bindings (bindings.rs) are answered
+        // by `typed`; the rest are matched by name, as before.
+        .invoke_handler(bindings::handler(&typed, tauri::generate_handler![
             org_cite_version,
             launch_log::launch_mark,
             freeze_log::freeze_watch,
@@ -680,7 +689,6 @@ pub fn run() {
             outside::forget_other_doc,
             config::first_run,
             problems::problem_note,
-            problems::problem_report,
             problems::take_crash,
             agents::runnable_agents,
             agents::start_agent,
@@ -728,20 +736,18 @@ pub fn run() {
             history_versions,
             history_read,
             library::delete_folder,
-            library::list_trash,
             library::restore_trash,
             library::purge_trash,
             library::empty_trash,
             library::save_doc,
             library::heading_links,
             library::delete_doc,
-            cite::cite_url,
             archive::archive_url,
             public_check::check_public,
             figures::link_images,
             table_import::fetch_table,
             tree::folder_tree
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("error while running Simplesaurus")
         .run(|app, event| {

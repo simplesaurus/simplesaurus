@@ -6,7 +6,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { invoke } from "@tauri-apps/api/core";
+import { commands } from "./bindings";
 import { settings } from "./settings";
 import { toast } from "./ui";
 import { descend, perBlock } from "./per-block";
@@ -138,7 +138,7 @@ export const bareLinks = $prose(
             titled.disabled = true;
             titled.textContent = "Looking up…";
             try {
-              const c = await invoke<{ title?: string }>("cite_url", { url: link.href, useCitoid: settings.useCitoid });
+              const c = await commands.citeUrl(link.href, settings.useCitoid);
               // Positions may have moved while waiting: find the address again.
               const again = findBareLinks(view.state.doc).find((l) => l.url === link.url);
               if (!again) return hide();

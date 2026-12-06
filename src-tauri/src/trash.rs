@@ -23,7 +23,9 @@ pub struct Entry {
     pub deleted: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
+// The name of its type in src/bindings.ts (JSON has no use for it).
+#[serde(rename = "TrashItem")]
 pub struct Item {
     /// Its name in the trash (what restore and delete take).
     pub name: String,

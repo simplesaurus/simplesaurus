@@ -976,6 +976,7 @@ pub fn delete_doc(id: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+#[specta::specta]
 pub fn list_trash() -> Result<Vec<trash::Item>, String> {
     Ok(trash::list(&library_dir()?))
 }

@@ -3,6 +3,7 @@
 
 import { syncLocations, locationOf, shortAddress, openLocationDialog, withChange, type SyncLocation } from "./sync-locations";
 import { invoke } from "@tauri-apps/api/core";
+import { commands } from "./bindings";
 import { h, iconButton, toast, showMenu, confirm, whenPointerRests, scrolling } from "./ui";
 import { ICON } from "./icons";
 import { docMoved, openSettings, prepareSettings, setSortBy, settings } from "./settings";
@@ -467,7 +468,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     loadFor({ kind: "documentList" }, () => invoke<DocSummary[]>("list_docs", { templates: false })),
     loadFor({ kind: "templateList" }, () => invoke<DocSummary[]>("list_docs", { templates: true })),
     loadFor({ kind: "folderList" }, () => invoke<string[]>("list_folders")),
-    loadFor({ kind: "trashList" }, () => invoke<TrashItem[]>("list_trash")),
+    loadFor({ kind: "trashList" }, () => commands.listTrash()),
     loadFor({ kind: "keptFolders" }, () => invoke<string[]>("kept_folders")),
     // Files outside the library opened with Simplesaurus (outside.rs).
     loadFor({ kind: "otherFiles" }, () => invoke<DocSummary[]>("list_other_docs")),

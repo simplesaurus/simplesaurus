@@ -12,7 +12,7 @@ use serde_json::Value;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-#[derive(Serialize, Default, Debug)]
+#[derive(Serialize, Default, Debug, specta::Type)]
 pub struct Citation {
     pub title: Option<String>,
     /// Display names, e.g. "Ada Lovelace" or an organisation name.
@@ -236,6 +236,7 @@ fn doi_of_link(url: &str) -> Option<String> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn cite_url(url: String, use_citoid: bool) -> Result<Citation, String> {
     cite_with(&client(), url, use_citoid).await
 }
