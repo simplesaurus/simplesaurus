@@ -12,7 +12,7 @@ import { numberedProblems, pandocNumbered, renumberNumbered, tieNumbered } from 
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { applyArchiveBlock, archiveLinks, archivedLinks } from "../src/format/archive";
-import { chartBlock, chartsIn, lineTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
+import { chartBlock, chartTable, chartsIn, hasTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { forTarget, type Compat } from "../src/format/targets";
 import { guideProblems } from "./guide-check";
 import { cleanMarkdown, keepHere, keptHere, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
@@ -343,10 +343,10 @@ function likeness(a: string, b: string): number {
 export function diagramBlock(kind: DiagramKind, source: string): { art: string; markdown: string } {
   const art = render(kind, source);
   if (!art) throw new Error("That source draws nothing: see `simplesaurus diagram --help` for the syntax");
-  // A chart is plain Markdown: a bar chart its drawing, a line chart its
-  // drawing and a table of its data (chart-file.ts).
+  // A chart is plain Markdown: a bar chart its drawing, a line chart or a
+  // heatmap its drawing and a table of its data (chart-file.ts).
   // So is a diagram whose drawing reads back exactly (read-art.ts).
-  if (plainOk(kind, art)) return { art, markdown: chartBlock(kind, source) + (kind === "line" ? `\n\n${lineTable(source)}` : "") };
+  if (plainOk(kind, art)) return { art, markdown: chartBlock(kind, source) + (hasTable(kind) ? `\n\n${chartTable(kind, source)}` : "") };
   return { art, markdown: "```text\n" + art + "\n```\n\n" + makeComment(kind, art, source) };
 }
 
@@ -437,10 +437,11 @@ export function replaceAll(md: string, old: string, next: string): { md: string;
     from = at + next.length;
     count++;
   }
-  // A bar chart's labels are in its drawing (a line chart's are in its
-  // table, prose replaced above): renamed there, and drawn again on save.
+  // A bar chart's labels are in its drawing (a line chart's and a heatmap's
+  // are in its table, prose replaced above): renamed there, and drawn again
+  // on save.
   for (const c of chartsIn(out).reverse()) {
-    if (c.kind === "line" || !c.art.includes(old)) continue;
+    if (hasTable(c.kind) || !c.art.includes(old)) continue;
     // A diagram read from its drawing: renamed in its source and drawn again.
     const art = c.kind === "bar" ? c.art.split(old).join(next) : c.source ? render(c.kind, c.source.split(old).join(next)) : null;
     if (!art) continue;
@@ -738,8 +739,10 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
       problems.push({
         kind: "diagram",
         detail:
-          c.kind === "line"
-            ? "A line chart has no table of its data (under it, or for a figure in the appendix as “Data for Figure N”), so it can't be drawn again."
+          hasTable(c.kind)
+            ? c.kind === "heatmap"
+              ? "A heatmap has no table of its data (under it, or for a figure in the appendix as “Data for Figure N”), so it can't be drawn again."
+              : "A line chart has no table of its data (under it, or for a figure in the appendix as “Data for Figure N”), so it can't be drawn again."
             : c.kind === "bar"
               ? "A bar chart's drawing has a line that isn't a bar (“Label │███ value”)."
               : c.kind === "progress"

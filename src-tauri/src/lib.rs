@@ -30,6 +30,7 @@ mod pdf;
 mod sync;
 mod source_view;
 mod figures;
+mod table_import;
 mod public_check;
 mod quiet;
 mod tree;
@@ -736,6 +737,7 @@ pub fn run() {
             archive::archive_url,
             public_check::check_public,
             figures::link_images,
+            table_import::fetch_table,
             tree::folder_tree
         ])
         .build(tauri::generate_context!())

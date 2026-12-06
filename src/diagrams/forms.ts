@@ -585,24 +585,31 @@ function barForm(root: HTMLElement, src: string, change: Change, words = { title
 
 // ------------------------------------------------------------------ line
 
-function lineForm(root: HTMLElement, src: string, change: Change) {
+/** The x values and a row for each series: a line chart's, or (with its own
+ *  wording) a heatmap's columns and rows. */
+function lineForm(
+  root: HTMLElement,
+  src: string,
+  change: Change,
+  words = { xs: "X values", xsHint: "Comma-separated, in order: 1, 2, 4, 8 or Jan, Feb, Mar.", xsEg: "1, 2, 4, 8", rows: "Series", rowsHint: "One per row: a name, then one value per x value, comma-separated.", add: "Add series", name: "Series" },
+) {
   const ls = lines(src);
   let xs = ls.find((l) => /^x\s*:/i.test(l))?.replace(/^x\s*:/i, "").trim() ?? "";
   let m = ls.filter((l) => !/^x\s*:/i.test(l) && l.includes(":")).map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]);
   if (m.length === 0) m = [["", ""]];
-  const emit = () => change([`x: ${clean(xs)}`, ...m.filter(([a, b]) => a.trim() || b.trim()).map(([a, b]) => `${clean(a).replace(/:/g, "") || "Series"}: ${clean(b)}`)].join("\n"));
+  const emit = () => change([`x: ${clean(xs)}`, ...m.filter(([a, b]) => a.trim() || b.trim()).map(([a, b]) => `${clean(a).replace(/:/g, "") || words.name}: ${clean(b)}`)].join("\n"));
   const draw = () => {
     root.replaceChildren();
-    const ax = section("X values", "Comma-separated, in order: 1, 2, 4, 8 or Jan, Feb, Mar.");
-    ax.append(input(xs, "1, 2, 4, 8", (v) => ((xs = v), emit()), "f-input"));
+    const ax = section(words.xs, words.xsHint);
+    ax.append(input(xs, words.xsEg, (v) => ((xs = v), emit()), "f-input"));
     root.append(ax);
-    const s = section("Series", "One per row: a name, then one value per x value, comma-separated.");
+    const s = section(words.rows, words.rowsHint);
     m.forEach((ser, i) => {
       const row = el("div", "f-row");
       row.append(input(ser[0], "Name", (v) => ((ser[0] = v), emit()), "f-input f-when f-label"), input(ser[1], "1, 1.9, 3.4, 5.8", (v) => ((ser[1] = v), emit())), rowTools(m, i, () => (draw(), emit())));
       s.append(row);
     });
-    s.append(addBtn("Add series", () => {
+    s.append(addBtn(words.add, () => {
       m.push(["", ""]);
       draw();
       focusLast(root, ".f-label");
@@ -623,6 +630,8 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
   timeline: timelineForm,
   progress: (root, src, change) => barForm(root, src, change, { title: "Bars", hint: "One per row, each out of its own total: 60%, 3/5 or 3 of 5. Words after it are shown: 3/5 tasks.", value: "60% or 3/5" }),
   events: eventsForm,
+  heatmap: (root, src, change) =>
+    lineForm(root, src, change, { xs: "Columns", xsHint: "Their labels, comma-separated, in order: Mon, Tue, Wed or 9am, 12pm, 3pm.", xsEg: "Mon, Tue, Wed", rows: "Rows", rowsHint: "One per row: a name, then one number per column, comma-separated.", add: "Add row", name: "Row" }),
 };
 
 // Exported for tests.

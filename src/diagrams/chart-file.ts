@@ -25,6 +25,10 @@
 // is the source: change a number in it, anywhere, and the chart is drawn
 // again from it (`redrawCharts`, when a file is opened or saved).
 //
+// A heatmap (a code block marked `heatmap`) keeps its numbers in a table
+// the same way, laid out as the drawing is: a row for each row of the
+// heatmap, a column for each of its columns.
+//
 // Files from before 1 December 2026 have charts like other diagrams, a
 // ```text block and a hidden source; `upgradeCharts` writes them this way.
 
@@ -36,8 +40,8 @@ import { metaBlocks } from "../format/meta";
 import { figuresIn, figureRef } from "../figures";
 import { parseProgressArt } from "./charts";
 
-export type ChartKind = "bar" | "line" | "progress";
-export const CHART_KINDS: ChartKind[] = ["bar", "line", "progress"];
+export type ChartKind = "bar" | "line" | "progress" | "heatmap";
+export const CHART_KINDS: ChartKind[] = ["bar", "line", "progress", "heatmap"];
 export const isChartKind = (k: string): k is ChartKind => (CHART_KINDS as string[]).includes(k);
 
 /** Kinds kept in the file as their drawing alone, no hidden source: the
@@ -50,6 +54,9 @@ export const isPlainKind = (k: string): k is DiagramKind => (PLAIN_KINDS as stri
 export const plainOk = (kind: DiagramKind, art: string) => isChartKind(kind) || (isPlainKind(kind) && sourceOfArt(kind, art) !== null);
 
 export const APPENDIX = "Appendix: Data for figures";
+
+/** The charts whose data is a table (their drawing can't give it back). */
+export const hasTable = (kind: string): kind is "line" | "heatmap" => kind === "line" || kind === "heatmap";
 
 // ------------------------------------------------------------------ bar
 
@@ -104,8 +111,20 @@ const cell = (s: string) => s.replace(/\|/g, "\\|").trim();
 /** The table for a line chart's source. `x`: the first column's heading. */
 export function lineTable(source: string, x = "x"): string {
   const c = sourceCells(source);
-  const head = [x, ...c.series.map((s) => s.name)];
-  const rows = c.xs.map((xv, i) => [xv, ...c.series.map((s) => s.vals[i] ?? "")]);
+  return tableOf([x, ...c.series.map((s) => s.name)], c.xs.map((xv, i) => [xv, ...c.series.map((s) => s.vals[i] ?? "")]));
+}
+
+/** The table for a heatmap's source, laid out as it is drawn: its columns
+ *  across the top, and a row for each of its rows. */
+export function heatTable(source: string): string {
+  const c = sourceCells(source);
+  return tableOf(["", ...c.xs], c.series.map((s) => [s.name, ...c.xs.map((_, i) => s.vals[i] ?? "")]));
+}
+
+/** The table a chart's data is kept in. */
+export const chartTable = (kind: "line" | "heatmap", source: string) => (kind === "line" ? lineTable(source) : heatTable(source));
+
+function tableOf(head: string[], rows: string[][]): string {
   // Laid out as the app writes tables (each column as wide as its widest
   // cell, left-aligned), so the app saving it changes nothing.
   const all = [head, ...rows].map((r) => r.map(cell));
@@ -140,6 +159,18 @@ export function tableSource(cells: string[][]): string {
   return lines.join("\n");
 }
 
+/** A heatmap's source from its table's cells: the heading row its columns,
+ *  each other row a row of the heatmap, named by its first cell. */
+export function heatSource(cells: string[][]): string {
+  if (cells.length < 2) return "";
+  const head = cells[0] ?? [];
+  const rows = cells.slice(1);
+  return [`x: ${head.slice(1).join(", ")}`, ...rows.map((r, i) => `${r[0] || `Row ${i + 1}`}: ${r.slice(1).join(", ")}`.replace(/(, )+$/, ""))].join("\n");
+}
+
+/** A chart's source from the cells of the table its data is kept in. */
+export const chartTableSource = (kind: "line" | "heatmap", cells: string[][]) => (kind === "line" ? tableSource(cells) : heatSource(cells));
+
 // --------------------------------------------------------------- finding
 
 export interface ChartInFile {
@@ -152,7 +183,7 @@ export interface ChartInFile {
   end: number;
   /** The figure it is, if it has a caption. */
   figure: string | null;
-  /** A line chart's table, and the "Data for Figure N" line above it if any. */
+  /** A line chart's or heatmap's table, and the "Data for Figure N" line above it if any. */
   table: { start: number; end: number; md: string; caption: { start: number; end: number } | null } | null;
 }
 
@@ -181,7 +212,7 @@ export function chartsIn(md: string): ChartInFile[] {
     const end = start + m[0].length;
     const fig = figures.find((f) => f.caption.aboveAt === start) ?? null;
     let table: ChartInFile["table"] = null;
-    if (kind === "line") {
+    if (hasTable(kind)) {
       const cap = fig ? dataCaption(fig.id).exec(md) : null;
       if (cap) {
         const t = tableAfter(md, cap.index! + cap[0].length);
@@ -192,7 +223,7 @@ export function chartsIn(md: string): ChartInFile[] {
         if (t) table = { ...t, caption: null };
       }
     }
-    const source = kind === "bar" || kind === "progress" ? (drawnChartSource(kind, art) ?? "") : kind === "line" ? (table ? tableSource(tableCells(table.md)) : "") : (sourceOfArt(kind, art) ?? "");
+    const source = kind === "bar" || kind === "progress" ? (drawnChartSource(kind, art) ?? "") : hasTable(kind) ? (table ? chartTableSource(kind, tableCells(table.md)) : "") : (sourceOfArt(kind, art) ?? "");
     out.push({ kind, art, source, start, end, figure: fig?.id ?? null, table });
   }
   return out;
@@ -292,9 +323,9 @@ export function upgradeCharts(md: string): string {
     if (!block) continue;
     const start = out.indexOf(block[0]);
     out = out.slice(0, start) + chartBlock(src.kind, src.source) + out.slice(start + block[0].length);
-    if (src.kind !== "line") continue;
+    if (!hasTable(src.kind)) continue;
     const c = chartsIn(out).find((x) => x.start === start)!;
-    const table = lineTable(src.source);
+    const table = chartTable(src.kind, src.source);
     if (c.figure) out = addChartData(out, c.figure, table);
     else out = out.slice(0, c.end) + "\n\n" + table + out.slice(c.end);
   }

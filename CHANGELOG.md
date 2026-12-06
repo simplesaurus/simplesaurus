@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- A new chart: the heatmap. Give it columns and rows of numbers and each number is a cell, darker the larger it is (░ ▒ ▓ █), with what each shade stands for listed under it. Like a line chart, its numbers are a table in the file: change one there, in any editor, and the heatmap is drawn again.
+- A bar chart, line chart or heatmap can import its data: from a CSV or TSV file, or from a link to a Google Sheet (the whole tab, or a range of its cells such as A1:D12) or to a CSV file on the web. A chart whose data came from a link cites it: “Data from …” after its caption, or under the chart, with the link added to the references.
 - **Settings → Developers**, for people working on Simplesaurus itself, all off unless turned on: beside each button, the layout event it sends and what that would change; and in the corner of the window the layout the app is in, the one before and the event between, what is being loaded, and how fast the app is drawing and its commands are answering.
 - Settings is a tree, as in a code editor: Editor, Writing and Agents list their groups of settings under their name (Editor → Minimap), and **Search settings** finds a setting by any words of its name or description, wherever it is. The font, text size, minimap and figure previews moved from General to the new Editor section.
 - New in Settings → Editor: the minimap on the left or the right, narrower or wider, without its marks, or fading out until you use it; line spacing and line width for the text on screen; and line numbers and wrapped lines in code blocks.

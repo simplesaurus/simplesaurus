@@ -2,9 +2,9 @@
 // returns box-drawing art that lines up in any monospace font.
 
 import { Canvas, strWidth } from "./canvas";
-import { barChart, barWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
+import { barChart, barWarnings, heatChart, heatWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
 
-export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events";
+export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap";
 
 export interface KindInfo {
   kind: DiagramKind;
@@ -69,6 +69,12 @@ export const KINDS: KindInfo[] = [
     example: "x: 1, 2, 4, 8, 16\nMeasured: 1, 1.9, 3.4, 5.8, 8.1\nIdeal: 1, 2, 4, 8, 16",
   },
   {
+    kind: "heatmap",
+    name: "Heatmap",
+    help: "x: the columns, comma-separated. Then one row per line — Name: v1, v2, … (one number per column). The darker the cell, the larger the number.",
+    example: "x: 9am, 12pm, 3pm, 6pm, 9pm\nMon: 3, 8, 12, 9, 2\nTue: 4, 9, 14, 11, 3\nWed: 2, 7, 10, 8, 1\nSat: 0, 2, 5, 9, 12",
+  },
+  {
     kind: "progress",
     name: "Progress",
     help: "Label: 60% or Label: 3/5 — one bar per line, each out of its own total. Words after the value are shown (Build: 3/5 tasks).",
@@ -102,6 +108,7 @@ export function render(kind: DiagramKind, src: string): string {
     case "bar": return barChart(src);
     case "line": return lineChart(src);
     case "progress": return progressChart(src);
+    case "heatmap": return heatChart(src);
   }
 }
 
@@ -137,6 +144,7 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "bar") return barWarnings(src);
   if (kind === "line") return lineWarnings(src);
   if (kind === "progress") return progressWarnings(src);
+  if (kind === "heatmap") return heatWarnings(src);
   if (kind === "tree") return treeWarnings(src);
   if (kind === "events") {
     const w = Math.max(0, ...eventsAcross(src).split("\n").map(strWidth));
