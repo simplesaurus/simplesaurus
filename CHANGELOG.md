@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Word packs** in Settings → Writing stop the spelling checker underlining the words of your field: Physics, Chemistry, Biology, Medicine, Mathematics, Software engineering, and Data science and machine learning. Switch on the ones you write about. Chemistry, Biology and Medicine work words out from their parts, so long names such as phosphofructokinase, 2-methylpropan-1-ol and cholecystectomy are known without being listed; Biology knows species names (Saccharomyces cerevisiae, E. coli); Software engineering lets camelCase, snake_case and names like utf8 through. Typos of everyday words are still underlined, and word completion suggests the packs' words.
+
 ## 0.2.0 (2026-12-05)
 
 - **Settings → Agents** connects more than Claude Code: Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp get the Simplesaurus skill in their own skills folder, so they can write documents here with the `simplesaurus` command. Simplesaurus finds the ones on your computer (the welcome offers to connect them), and **Diagrams in chat** and `simplesaurus skill diagrams` cover every agent you've connected. Settings → Claude is now part of Agents.
