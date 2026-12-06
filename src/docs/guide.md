@@ -443,6 +443,13 @@ Checking uses Harper, an open-source checker compiled to WebAssembly and run in 
 - **Resting on an underline** for 450 ms opens a card with the explanation, up to four fixes and **Ignore** (for this session). Spelling cards also offer **Add to dictionary**, which takes any word-like term, including identifiers such as `utf8` or `jsonb`.
 - **Right-clicking an underline** puts the same choices at the top of the menu: up to three fixes, **Add to dictionary** and **Ignore**.
 - **Settings → Writing → Dictionary** lists the words you've added. Remove one with ✕. Type words to add them, several at once, separated by spaces.
+- **Word packs** (Settings → Writing, under Dictionary) teach the checker a field's words: Physics, Chemistry, Biology, Medicine, Mathematics, Software engineering, and Data science and machine learning. Switch on the ones you write about. A pack is more than a list:
+  - Plurals, verb endings and both -ise and -ize spellings come with each word (boson, bosons; refactor, refactored).
+  - Chemistry, Biology and Medicine build words from their parts, so enzymes, compounds and conditions no list could hold are known too: phosphofructokinase, deoxyribonucleotide, 2-methylpropan-1-ol, cholecystectomy, gastroenteritis.
+  - Biology knows species names, written in full (Saccharomyces cerevisiae) or short (E. coli).
+  - Software engineering lets identifiers through: camelCase, snake_case, and lower-case names with digits (utf8, sha256, k8s).
+  - A word with a usual capital is still marked when written in lower case (Lagrangian, Postgres).
+  - Word completion suggests the words of the packs that are on.
 - **Not checked:** code blocks, inline code, diagrams, reference definitions, web addresses, text suggested for deletion.
 - **Names** aren't marked as misspelt: words with capitals inside them (DataMasque, PostgreSQL), all-capital acronyms, words with digits or underscores, capitalised words in mid-sentence (Informix), and a capitalised word at the start of a sentence that the document uses as a name elsewhere. Lower-case words are always checked. Use **Add to dictionary** for anything else.
 - **Settings → Writing** turns checking off and chooses British, American, Australian or Canadian English. With checking off, the system spell checker is used.
