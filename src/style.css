@@ -411,6 +411,9 @@ input { font: inherit; color: inherit; }
 .word-count-switch[hidden] { display: none; }
 .tool-button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 18px; color: var(--muted); }
 .tool-button:hover { background: var(--hover); color: var(--text); }
+/* (The rule above would show a button that is hidden: the agent button,
+   until an agent it can start is found.) */
+.tool-button[hidden] { display: none; }
 .bar-divider { width: 1px; height: 24px; background: var(--border); margin: 0 6px; }
 .cite-input {
   width: 300px;

@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- The agent button is no longer an empty button in a document's bar: it showed, with nothing in it, when no agent it can start was connected or the button was turned off in Settings, and in a narrow window, where the tools show their icons without their words. It now has an icon, and is hidden when it should be.
 - The simplesaurus command can tell apart headings with the same words: name one by the heading above it (`"Editor > Its job"`), and when the words alone match several it lists each one that way.
 - A document opens sooner when the pointer has rested on its card: its text is read while you decide to press. The same goes for a document's versions when the pointer rests on its ⋮ menu, and for showing an attached PDF or Word file when it rests on the attachments button.
 - A new chart: the heatmap. Give it columns and rows of numbers and each number is a cell, darker the larger it is (░ ▒ ▓ █), with what each shade stands for listed under it. Like a line chart, its numbers are a table in the file: change one there, in any editor, and the heatmap is drawn again.

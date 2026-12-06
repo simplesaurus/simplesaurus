@@ -10,6 +10,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { addressPrompt, authorSession, reviewPrompt, type DocRef } from "./ai-prompts";
 import { errorText, showMenu, toast, toolButton } from "./ui";
+import { ICON } from "./icons";
 
 /** How start_agent's error begins when Claude Code won't work in the folder. */
 const UNTRUSTED = "Claude Code hasn't been allowed to work in";
@@ -61,7 +62,7 @@ export interface AiButtonContext {
 
 /** The button, hidden until an agent it can start is found. */
 export function agentButton(c: AiButtonContext): HTMLButtonElement {
-  const b = toolButton("", "Agent", "Ask an agent to review this document or to deal with its notes and suggestions", () => open()) as HTMLButtonElement;
+  const b = toolButton(ICON.agent, "Agent", "Ask an agent to review this document or to deal with its notes and suggestions", () => open()) as HTMLButtonElement;
   b.classList.add("claude-button");
   b.hidden = true;
   // Shown when an agent is set up and the button is on (Settings → Agents).
