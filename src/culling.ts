@@ -284,8 +284,9 @@ class Culler {
         const r = el.getBoundingClientRect();
         const top = r.top;
         const size: Size = { h: r.height, gap: this.sizes.get(node)?.gap ?? GAP, x: el.offsetLeft, w: r.width };
-        // The top margin a block takes for hidden blocks before it isn't the gap after the last drawn one.
-        if (before && i > a) before.size.gap = top - before.bottom;
+        // (Between blocks drawn side by side only: the first of a range
+        // has the space of the hidden blocks before it as its margin.)
+        if (before) before.size.gap = top - before.bottom;
         this.sizes.set(node, size);
         before = { size, bottom: top + size.h };
       }
@@ -483,6 +484,14 @@ const off = () => {
 };
 
 const cullers = new WeakMap<EditorView, Culler>();
+const open = new Set<Culler>();
+
+/** Every block of every open document drawn, now, and measured again
+ *  later: for a change to the layout, which measures them straight away
+ *  (pagination.ts). */
+export function drawEverything() {
+  for (const c of open) c.forget();
+}
 
 /** Have the block at `pos` drawn, if it isn't: call before scrolling to it
  *  or measuring in it. */
@@ -521,12 +530,14 @@ export const culling = $prose(
       view(view) {
         const culler = new Culler(view);
         cullers.set(view, culler);
+        open.add(culler);
         return {
           // (Before the editor scrolls to a new selection: its blocks are
           // drawn by then.)
           update: (v, prev) => culler.update(v, prev),
           destroy: () => {
             cullers.delete(view);
+            open.delete(culler);
             culler.destroy();
           },
         };

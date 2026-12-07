@@ -26,6 +26,7 @@
 // intentionally empty line (see withPageBreaks).
 
 import { $prose } from "@milkdown/kit/utils";
+import { drawEverything } from "./culling";
 import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { clearAllCodePages, editorOf, lineTops, setCodePages } from "./code-pages";
@@ -63,6 +64,8 @@ export function setLayout(view: EditorView, layout: Layout) {
 /** Show the open document in its layout (the root element's data attributes
  *  drive the stylesheet). */
 function applyLayout(layout: Layout | null) {
+  // Pages are placed by measuring every block: all drawn first (culling.ts).
+  drawEverything();
   const root = document.documentElement.dataset;
   const l = layout ?? getDefaultLayout();
   root.layout = l;
