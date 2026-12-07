@@ -4,6 +4,7 @@
 // document, see its AI-writing check, edit or remove it. Sources nothing
 // cites yet are marked.
 
+import { reveal } from "./culling";
 import { numberedOf, referToNumbered } from "./numbered-plugin";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
@@ -282,6 +283,8 @@ export function openCitations(view: EditorView, newCitation: () => void) {
         main.addEventListener("click", () => {
           const at = f.imagePos ?? f.captionPos ?? f.commentPos;
           view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at))).scrollIntoView());
+          // (Drawn first, if it is far from the screen: culling.ts.)
+          reveal(view, at);
           (view.nodeDOM(at) as HTMLElement | null)?.scrollIntoView({ block: "center", behavior: scrolling() });
         });
         const actions = el("div", "citation-actions");
@@ -310,6 +313,7 @@ export function openCitations(view: EditorView, newCitation: () => void) {
         main.title = `Show ${x.word} ${x.number}`;
         main.addEventListener("click", () => {
           view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(x.pos))).scrollIntoView());
+          reveal(view, x.pos);
           (view.nodeDOM(x.pos) as HTMLElement | null)?.scrollIntoView({ block: "center", behavior: scrolling() });
         });
         const actions = el("div", "citation-actions");
