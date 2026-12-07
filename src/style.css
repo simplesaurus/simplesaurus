@@ -1079,6 +1079,8 @@ body.has-overlay .editor-root { overflow: hidden; }
   cursor: pointer;
   border-radius: 3px;
 }
+/* Its brackets and file name, out of sight until the cursor is in the link. */
+.milkdown .doc-link-syntax { font-size: 0; }
 .milkdown .doc-link:hover { background: var(--accent-soft); text-decoration-color: var(--accent); }
 .milkdown .bare-link {
   text-decoration: underline dashed;

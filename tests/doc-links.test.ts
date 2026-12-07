@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDocHref, shownAs, wikilinksIn } from "../src/doc-links";
+import { isDocHref, linkTo, searchTargets, shownAs, wikilinksIn } from "../src/doc-links";
 
 describe("links to other documents", () => {
   it("finds wikilinks, whatever punctuation the name has", () => {
@@ -26,5 +26,28 @@ describe("links to other documents", () => {
     expect(isDocHref("https://example.com/plan.md")).toBe(false);
     expect(isDocHref("#costs")).toBe(false);
     expect(isDocHref("picture.png")).toBe(false);
+  });
+
+  const docs = [
+    { id: "work/proving-it-works-options-an.md", title: "Proving it works: options, and more", modified: 3 },
+    { id: "plan.md", title: "Plan", modified: 5 },
+    { id: "a/notes.md", title: "Notes on proof", modified: 1 },
+    { id: "b/notes.md", title: "Notes [draft] | two", modified: 2 },
+  ];
+
+  it("offers documents by title as it is typed, the latest changed with nothing typed", () => {
+    expect(searchTargets(docs, "").map((d) => d.id)).toEqual(["plan.md", "work/proving-it-works-options-an.md", "b/notes.md", "a/notes.md"]);
+    expect(searchTargets(docs, "pro").map((d) => d.id)).toEqual(["work/proving-it-works-options-an.md", "a/notes.md"]);
+    expect(searchTargets(docs, "OPTIONS").map((d) => d.id)).toEqual(["work/proving-it-works-options-an.md"]);
+    expect(searchTargets(docs, "zebra")).toEqual([]);
+  });
+
+  it("writes a link by file name, showing the title, so a new title doesn't break it", () => {
+    expect(linkTo(docs[0]!, docs)).toBe("[[proving-it-works-options-an|Proving it works: options, and more]]");
+    expect(linkTo(docs[1]!, docs)).toBe("[[plan]]");
+    // Two files of one name: by path. A title's brackets and bars can't be in a link.
+    expect(linkTo(docs[2]!, docs)).toBe("[[a/notes|Notes on proof]]");
+    expect(linkTo(docs[3]!, docs)).toBe("[[b/notes|Notes draft two]]");
+    for (const d of docs) expect(wikilinksIn(linkTo(d, docs))).toHaveLength(1);
   });
 });
