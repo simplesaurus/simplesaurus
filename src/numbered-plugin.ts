@@ -11,7 +11,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Mark, Node as PMNode } from "@milkdown/kit/prose/model";
-import { ADD, FIGREF } from "./review/model";
+import { ADD, FIGREF, figureRefs } from "./review/model";
 import { tieFigures } from "./figures";
 import { KINDS, TAG, THEOREM_WORDS, entryLine, keyOf, kindOfId, numberedId, parseEntry, texKey, type Entry, type Kind } from "./numbered";
 import { MATH_BLOCK } from "./maths";
@@ -211,13 +211,12 @@ function renumber(tr: Transaction): Transaction {
     const marks = node.type.name === MATH_BLOCK ? [] : node.firstChild!.marks;
     edits.push({ from: x.pos + 1 + x.label.numberFrom, to: x.pos + 1 + x.label.numberTo, text: String(x.number), marks });
   }
-  doc.descendants((node, pos) => {
-    const ref = node.isText ? node.marks.find((m) => m.type.name === FIGREF) : null;
-    if (!ref || !kindOfId(String(ref.attrs.id))) return;
+  for (const { node, pos, mark: ref } of figureRefs(doc)) {
+    if (!kindOfId(String(ref.attrs.id))) continue;
     const x = by.get(String(ref.attrs.id));
     const want = x ? `${x.word} ${x.number}` : `${/^[A-Z][a-z]+/.exec(node.text!)?.[0] ?? "Table"} ?`;
     if (node.text !== want) edits.push({ from: pos, to: pos + node.nodeSize, text: want, marks: node.marks });
-  });
+  }
   for (const e of edits.sort((a, b) => b.from - a.from)) tr.replaceWith(e.from, e.to, doc.type.schema.text(e.text, e.marks));
   return tr;
 }

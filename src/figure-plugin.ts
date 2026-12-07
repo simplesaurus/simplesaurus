@@ -13,7 +13,7 @@ import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { Mapping } from "@milkdown/kit/prose/transform";
 import type { Mark, Node as PMNode } from "@milkdown/kit/prose/model";
-import { ADD, FIGREF } from "./review/model";
+import { ADD, FIGREF, figureRefs } from "./review/model";
 import { captionKey, parseEntry, tieFigures, withKey, type Above, type FigureEntry } from "./figures";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
@@ -221,13 +221,12 @@ function renumber(tr: Transaction): Transaction {
     const m = first?.isText ? /^Figure (\d+|\?)/.exec(first.text!) : null;
     if (m && m[1] !== String(f.number)) edits.push({ from: f.captionPos + 1 + 7, to: f.captionPos + 1 + m[0].length, text: String(f.number), marks: first!.marks });
   }
-  doc.descendants((node, pos) => {
-    const ref = node.isText ? node.marks.find((m) => m.type.name === FIGREF) : null;
+  for (const { node, pos, mark: ref } of figureRefs(doc)) {
     // (A table's, equation's or theorem's is numbered-plugin.ts's.)
-    if (!ref || kindOfId(String(ref.attrs.id))) return;
+    if (kindOfId(String(ref.attrs.id))) continue;
     const want = `Figure ${num.get(ref.attrs.id) ?? "?"}`;
     if (node.text !== want) edits.push({ from: pos, to: pos + node.nodeSize, text: want, marks: node.marks });
-  });
+  }
   for (const e of edits.sort((a, b) => b.from - a.from)) tr.replaceWith(e.from, e.to, doc.type.schema.text(e.text, e.marks));
   return tr;
 }

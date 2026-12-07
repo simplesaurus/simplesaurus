@@ -3,7 +3,7 @@
 // other top-level block is the same object before and after, so typing in
 // one paragraph re-scans that paragraph, not the document.
 
-import type { Node as PMNode } from "@milkdown/kit/prose/model";
+import type { Mark, Node as PMNode } from "@milkdown/kit/prose/model";
 
 /** `scan(block, at, out)` adds what it finds in one top-level block to
  *  `out`, with positions counted from `at` (the block's own position).
@@ -34,4 +34,26 @@ export function perBlock<T>(scan: (block: PMNode, at: number, out: T[]) => void,
  *  then (unless `f` returns false for it) everything inside it. */
 export function descend(block: PMNode, at: number, f: (node: PMNode, pos: number) => boolean | void) {
   if (f(block, at) !== false) block.descendants((n, p) => f(n, at + 1 + p));
+}
+
+/** Text carrying a mark, with where it is. */
+export interface MarkedText {
+  node: PMNode;
+  pos: number;
+  mark: Mark;
+}
+
+/** Every piece of text in a document that carries a mark `pick` chooses
+ *  (references to figures, links to headings), in document order: found a
+ *  block at a time, so asking after a key was typed looks through the
+ *  block typed in and no other. */
+export function markedText(pick: (mark: Mark) => boolean): (doc: PMNode) => MarkedText[] {
+  return perBlock<MarkedText>(
+    (block, at, out) =>
+      descend(block, at, (node, pos) => {
+        const mark = node.isText ? node.marks.find(pick) : undefined;
+        if (mark) out.push({ node, pos, mark });
+      }),
+    (item, by) => ({ ...item, pos: item.pos + by }),
+  );
 }

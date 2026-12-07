@@ -17,7 +17,7 @@
 //    note/suggestion text is written as "-&#45;" and restored on load.
 
 import { WORDS, kindOfId } from "../numbered";
-import { descend, perBlock } from "../per-block";
+import { descend, markedText, perBlock } from "../per-block";
 import { $markSchema } from "@milkdown/kit/utils";
 import { Fragment, type Mark, type Node as PMNode, type Schema } from "@milkdown/kit/prose/model";
 
@@ -31,6 +31,8 @@ export const HIGHLIGHT = "highlight";
 /** On "Figure 2" in the text: a reference to the figure with this id,
  *  stored as a link to it, "[Figure 2](#id)" (see figures.ts). */
 export const FIGREF = "figure_ref";
+/** Every reference in a document, to a figure or to anything else numbered. */
+export const figureRefs = markedText((m) => m.type.name === FIGREF);
 const REVIEW = new Set([ADD, DEL, NOTE, NARRATIVE, HIGHLIGHT, FIGREF]);
 
 const ignoreInMarkdown = (name: string) => ({
