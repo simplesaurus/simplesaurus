@@ -108,15 +108,20 @@ export async function joinOrgDocument(path: string, current: Node, ended: () => 
 /** After joining a room: what this copy's text is merged with the room's
  *  from, if anything. `ours` is this copy's text just before it took the
  *  room's document, `shared` the room's, `left` the room's text when the
- *  connection dropped (a rejoin), `filled` whether this app filled the room.
- *  - "nothing": this app filled the room (the room's text is this copy's,
- *    with whatever the sync before filling brought in: merging the text the
- *    document opened with back in would undo a colleague's change), or the
- *    two texts are the same.
+ *  connection dropped (a rejoin), `filled` the text this app filled the
+ *  room with (null when it was full already).
+ *  - "nothing": the two texts are the same.
+ *  - "filled": this app filled the room, and something was typed here
+ *    between filling it and taking its document (a new document, typed in
+ *    at once): merged from the text it was filled with. (Not from the
+ *    server's or the text the document opened with: the sync before filling
+ *    moved on from those, and merging them back in would undo a
+ *    colleague's change.)
  *  - "left": what was typed while out, merged from the room's text then.
  *  - "server": edits made offline, merged from what the server last had. */
-export function baseOnJoin(o: { filled: boolean; ours: string; shared: string; left: string | null }): "nothing" | "left" | "server" {
-  if (o.filled || o.shared === o.ours) return "nothing";
+export function baseOnJoin(o: { filled: string | null; ours: string; shared: string; left: string | null }): "nothing" | "filled" | "left" | "server" {
+  if (o.shared === o.ours) return "nothing";
+  if (o.filled !== null) return o.filled === o.ours ? "nothing" : "filled";
   return o.left !== null ? "left" : "server";
 }
 

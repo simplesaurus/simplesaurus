@@ -1306,12 +1306,14 @@ async function joinOrgRoom(id: string, first: boolean, bind: (c: ShareConnection
   let conn: ShareConnection;
   // To fill an empty room: the folder synced first, and what that brought
   // merged into the editor (not reopened: the join is under way).
-  let filled = false;
+  // (`filled`: the text the room was filled with, to merge what is typed
+  // after it from.)
+  let filled: string | null = null;
   const fresh = async () => {
-    filled = true;
     await flush();
     await invoke("org_sync").catch(() => null);
     await saves.changedOnDisk();
+    filled = currentText();
     return editorView().state.doc;
   };
   orgJoining = id;
@@ -1379,7 +1381,7 @@ async function joinOrgRoom(id: string, first: boolean, bind: (c: ShareConnection
   // server last had (as the file holds it, on opening).
   // (Which of them is decided in org-live.ts, `baseOnJoin`, and tested there.)
   const from = baseOnJoin({ filled, ours, shared, left });
-  let base = from === "nothing" ? null : from === "left" ? left : await invoke<string | null>("org_base", { path: inner }).catch(() => null);
+  let base = from === "nothing" ? null : from === "filled" ? filled : from === "left" ? left : await invoke<string | null>("org_base", { path: inner }).catch(() => null);
   // The server's text is a file's; `ours` is the editor's writing of one.
   if (base !== null && from === "server") base = asFile(base);
   if (base !== null && ours !== base) {
@@ -1396,7 +1398,8 @@ async function joinOrgRoom(id: string, first: boolean, bind: (c: ShareConnection
     replaceText(m.text);
     if (m.conflicts) void showConflicts();
     const what = first ? "Your changes made offline were merged with everyone's" : "Back in live editing. What you typed meanwhile was merged with everyone's changes";
-    toast(m.conflicts ? `${what}; where they overlap someone else's, theirs are shown as suggestions.` : `${what}.`);
+    // (Typed as the document opened: it is simply there, nothing to say.)
+    if (from !== "filled" || m.conflicts) toast(m.conflicts ? `${what}; where they overlap someone else's, theirs are shown as suggestions.` : `${what}.`);
   } else if (!first) toast("Back in live editing.");
   if (orgLive === conn && saves.id === id) markLive(id, currentText());
   return true;

@@ -56,21 +56,27 @@ const roomText = (d: Y.Doc) => d.getXmlFragment("prosemirror").toString();
 describe("what a join merges this copy from", () => {
   it("the one who filled the room merges nothing back: the sync before filling brought a colleague's change in, and the room is already that text", () => {
     // Opened with "T0"; the sync before filling made the editor and the room "T1".
-    expect(baseOnJoin({ filled: true, ours: "T1", shared: "T1", left: null })).toBe("nothing");
+    expect(baseOnJoin({ filled: "T1", ours: "T1", shared: "T1", left: null })).toBe("nothing");
     // Even if the two texts differ in form, what filled the room is this copy.
-    expect(baseOnJoin({ filled: true, ours: "T1", shared: "T1\n", left: null })).toBe("nothing");
+    expect(baseOnJoin({ filled: "T1", ours: "T1", shared: "T1\n", left: null })).toBe("nothing");
+  });
+
+  it("what is typed between filling the room and taking its document is merged from the text it was filled with", () => {
+    // A new document, typed in at once: the room was filled when it was empty.
+    expect(baseOnJoin({ filled: "", ours: "Typed at once.", shared: "", left: null })).toBe("filled");
+    expect(baseOnJoin({ filled: "T1", ours: "T1 and more.", shared: "T1\n", left: null })).toBe("filled");
   });
 
   it("a copy that already says what the room says merges nothing", () => {
-    expect(baseOnJoin({ filled: false, ours: "Same.", shared: "Same.", left: null })).toBe("nothing");
+    expect(baseOnJoin({ filled: null, ours: "Same.", shared: "Same.", left: null })).toBe("nothing");
   });
 
   it("a copy that differs from the room is merged from what the server last had", () => {
-    expect(baseOnJoin({ filled: false, ours: "Mine, offline.", shared: "The room's.", left: null })).toBe("server");
+    expect(baseOnJoin({ filled: null, ours: "Mine, offline.", shared: "The room's.", left: null })).toBe("server");
   });
 
   it("back after a dropped connection: merged from the room's text when it dropped", () => {
-    expect(baseOnJoin({ filled: false, ours: "Typed meanwhile.", shared: "The room's.", left: "When it dropped." })).toBe("left");
+    expect(baseOnJoin({ filled: null, ours: "Typed meanwhile.", shared: "The room's.", left: "When it dropped." })).toBe("left");
   });
 });
 
