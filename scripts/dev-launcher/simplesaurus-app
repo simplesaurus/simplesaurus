@@ -87,9 +87,12 @@ tidy_tried() {
 # a commit that doesn't apply leaves the branch out. (CHANGELOG.md is the
 # exception: every change adds a line at the same place, so both are kept.)
 replay() {
-  local b=$1 t=$2 c before
+  local b=$1 t=$2 c before todo
   before=$(git -C "$BUILD" rev-parse HEAD)
-  for c in $(missing "$t"); do
+  # Only what the build doesn't hold yet: a branch made from another branch
+  # being tried has that branch's commits too, and they are already in.
+  todo=$(git -C "$BUILD" cherry HEAD "$t" 2>/dev/null | sed -n 's/^+ //p')
+  for c in $todo; do
     if git -C "$BUILD" -c user.name=launcher -c user.email=launcher@localhost cherry-pick --allow-empty "$c" >/dev/null 2>&1; then continue; fi
     if [ "$(git -C "$BUILD" diff --name-only --diff-filter=U)" = "CHANGELOG.md" ]; then
       sed -i '/^<<<<<<< /d; /^=======$/d; /^>>>>>>> /d' "$BUILD/CHANGELOG.md"
@@ -102,7 +105,7 @@ replay() {
     say "Simplesaurus was built without $b" "It doesn't apply to main as it is now: rebase it."
     return 1
   done
-  echo "Added $b ($(missing "$t" | wc -l) commit(s))"
+  echo "Added $b ($(echo "$todo" | grep -c .) commit(s))"
 }
 
 build() {
