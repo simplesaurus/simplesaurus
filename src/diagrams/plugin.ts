@@ -70,20 +70,45 @@ export interface Link {
   handEdited: boolean;
 }
 
+/** What is worked out from one block alone, remembered with the block: an
+ *  edit leaves every other block the same object (per-block.ts), so a key
+ *  typed in a paragraph draws no diagram again and reads none back. */
+function remembered<T>(work: (node: PMNode) => T): (node: PMNode) => T {
+  const known = new WeakMap<PMNode, { value: T }>();
+  return (node) => {
+    let hit = known.get(node);
+    if (!hit) known.set(node, (hit = { value: work(node) }));
+    return hit.value;
+  };
+}
+
+/** A code block's text and its fingerprint. */
+const artOf = remembered((block) => {
+  const text = block.textContent;
+  return { text, hash: hash(text) };
+});
+
+/** A hidden source, and the drawing it makes now (when it was made by this
+ *  renderer: art from an older one differs without having been edited). */
+const sourceOf = remembered((node) => {
+  const src = commentOf(node);
+  return src && { src, drawing: src.renderer >= RENDERER ? render(src.kind, src.source) : null };
+});
+
 const linkCache = new WeakMap<PMNode, Link[]>();
 export function findLinks(doc: PMNode): Link[] {
   const hit = linkCache.get(doc);
   if (hit) return hit;
-  const comments: { pos: number; src: Source }[] = [];
-  const blocks: { pos: number; text: string; claimed: boolean }[] = [];
+  const comments: { pos: number; src: Source; drawing: string | null }[] = [];
+  const blocks: { pos: number; text: string; hash: string; claimed: boolean }[] = [];
   doc.forEach((node, pos) => {
-    const src = commentOf(node);
-    if (src) comments.push({ pos, src });
-    else if (node.type.name === "code_block") blocks.push({ pos, text: node.textContent, claimed: false });
+    const found = sourceOf(node);
+    if (found) comments.push({ pos, ...found });
+    else if (node.type.name === "code_block") blocks.push({ pos, ...artOf(node), claimed: false });
   });
   const links: Link[] = [];
-  for (const { pos, src } of comments) {
-    const b = blocks.find((b) => !b.claimed && hash(b.text) === src.hash);
+  for (const { pos, src, drawing } of comments) {
+    const b = blocks.find((b) => !b.claimed && b.hash === src.hash);
     if (!b) continue;
     b.claimed = true;
     links.push({
@@ -91,8 +116,7 @@ export function findLinks(doc: PMNode): Link[] {
       comment: pos,
       kind: src.kind,
       source: src.source,
-      // Art from an older renderer differs too, without being edited.
-      handEdited: src.renderer >= RENDERER && render(src.kind, src.source) !== b.text,
+      handEdited: drawing !== null && drawing !== b.text,
     });
   }
   links.push(...chartLinks(doc));
@@ -118,30 +142,53 @@ function cellsOf(table: PMNode): string[][] {
 function chartLinks(doc: PMNode): Link[] {
   const tops: { node: PMNode; pos: number }[] = [];
   doc.forEach((node, pos) => tops.push({ node, pos }));
-  const figs = figuresOf(doc);
+  // (Asked for only by a chart with a table: most documents have none.)
+  let figs: ReturnType<typeof figuresOf> | null = null;
   const out: Link[] = [];
   tops.forEach(({ node, pos }, i) => {
     const kind = node.type.name === "code_block" ? String(node.attrs.language ?? "") : "";
     if (!isPlainKind(kind)) return;
-    const art = node.textContent;
-    let source = "";
-    let table: number | undefined;
-    if (kind === "bar" || kind === "progress") source = drawnChartSource(kind, art) ?? "";
-    else if (!hasTable(kind)) source = sourceOfArt(kind, art) ?? "";
-    else {
-      const fig = figs.find((f) => f.imagePos === pos);
-      // For a figure: the table after the paragraph "Data for Figure N" linking to it.
-      const data = fig ? tops.findIndex((t) => t.node.type.name === "paragraph" && /^Data for Figure\s/.test(t.node.textContent) && refersTo(t.node, fig.id)) : -1;
-      const after = data >= 0 ? data + 1 : i + (fig && tops[i + 1]?.pos === fig.captionPos ? 2 : 1);
-      if (tops[after]?.node.type.name === "table") {
-        table = tops[after].pos;
-        source = chartTableSource(kind, cellsOf(tops[after].node));
-      }
-    }
+    if (!hasTable(kind)) return void out.push({ block: pos, comment: -1, kind, ...ownSource(node) });
+    figs ??= figuresOf(doc);
+    const fig = figs.find((f) => f.imagePos === pos);
+    // For a figure: the table after the paragraph "Data for Figure N" linking to it.
+    const data = fig ? tops.findIndex((t) => t.node.type.name === "paragraph" && /^Data for Figure\s/.test(t.node.textContent) && refersTo(t.node, fig.id)) : -1;
+    const after = data >= 0 ? data + 1 : i + (fig && tops[i + 1]?.pos === fig.captionPos ? 2 : 1);
+    const table = tops[after]?.node.type.name === "table" ? tops[after] : null;
+    const source = table ? tableSource(table.node)(kind) : "";
     // A diagram whose drawing no longer reads back was changed by hand.
-    out.push({ block: pos, comment: -1, table, kind, source, handEdited: source ? render(kind, source) !== art : !hasTable(kind) });
+    out.push({ block: pos, comment: -1, table: table?.pos, kind, source, handEdited: source ? drawingOf(kind, source) !== artOf(node).text : false });
   });
   return out;
+}
+
+/** A chart that is its own source (a bar or progress chart's drawing, or
+ *  any other read back from its art), and whether it was changed by hand:
+ *  its drawing no longer reads back, or reads back as something else. */
+const ownSource = remembered((block) => {
+  const kind = String(block.attrs.language ?? "") as DiagramKind;
+  const art = artOf(block).text;
+  const source = (kind === "bar" || kind === "progress" ? drawnChartSource(kind, art) : sourceOfArt(kind, art)) ?? "";
+  return { source, handEdited: source ? render(kind, source) !== art : true };
+});
+
+/** A table's source for a line chart or heatmap, by kind. */
+const tableSource = remembered((table) => {
+  const cells = cellsOf(table);
+  const made = new Map<string, string>();
+  return (kind: DiagramKind) => made.get(kind) ?? (made.set(kind, chartTableSource(kind as "line" | "heatmap", cells)), made.get(kind)!);
+});
+
+/** The drawing a chart's table makes (the last few, by kind and source). */
+const drawings = new Map<string, string>();
+function drawingOf(kind: DiagramKind, source: string): string {
+  const key = `${kind}\n${source}`;
+  let hit = drawings.get(key);
+  if (hit === undefined) {
+    if (drawings.size > 200) drawings.clear();
+    drawings.set(key, (hit = render(kind, source)));
+  }
+  return hit;
 }
 
 /** Does a paragraph hold a reference to figure `id`? */
