@@ -109,13 +109,22 @@ describe("Markdown for a target", () => {
     expect(forTarget(DOC, compatFor("obsidian"))).toBe(DOC);
   });
 
+  it("writes the first two levels of heading as a line with a row under it, and reads back the same", () => {
+    const md = "Intro.\n# The title\n\nText.\n\n## A part ##\n\n### Deeper\n\n## 1. Numbered\n\n## - dash\n\n```md\n# in code\n```\n\n## | a | b |\n\n# C#\n";
+    const out = forTarget(md, { underlinedHeadings: true });
+    expect(out).toBe("Intro.\n\nThe title\n=========\n\nText.\n\nA part\n------\n\n### Deeper\n\n1\\. Numbered\n-----------\n\n\\- dash\n------\n\n```md\n# in code\n```\n\n## | a | b |\n\nC#\n===\n");
+    // Done twice it changes nothing more.
+    expect(forTarget(out, { underlinedHeadings: true })).toBe(out);
+  });
+
   it("names the target whose settings these are, and none for a mix", () => {
     for (const t of TARGETS.filter((t) => t.id !== "obsidian")) expect(targetOf(compatFor(t.id))).toBe(t.id === "standard" ? "standard" : t.id);
     expect(targetOf({ ...compatFor("discord"), plainTasks: false })).toBeNull();
   });
 
   it("says which settings would change a document", () => {
-    expect([...applies(DOC)].sort()).toEqual(["footnotesAsList", "imagesAsLinks", "mathsAsCode", "noFrontMatter", "pandoc", "plainDiagrams", "plainTasks", "shallowHeadings", "tablesAsLists"]);
-    expect([...applies("# Just\n\nText.\n")]).toEqual(["pandoc"]);
+    expect([...applies(DOC)].sort()).toEqual(["footnotesAsList", "imagesAsLinks", "mathsAsCode", "noFrontMatter", "pandoc", "plainDiagrams", "plainTasks", "shallowHeadings", "tablesAsLists", "underlinedHeadings"]);
+    expect([...applies("# Just\n\nText.\n")]).toEqual(["pandoc", "underlinedHeadings"]);
+    expect([...applies("Just\n\n### Deep\n\nText.\n")]).toEqual(["pandoc"]);
   });
 });

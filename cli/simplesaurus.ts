@@ -95,7 +95,7 @@ DOCUMENTS
                                          says whether it is on screen (exit 2 if
                                          the app isn't running)
   simplesaurus delete <doc>                 Move a document to the library's .trash
-  simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--format docx --out F]
+  simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--underlined] [--format docx --out F]
                                          Clean Markdown for other tools: no
                                          Simplesaurus metadata, in-text citations.
                                          --format docx --out F: a Word file at F
@@ -107,6 +107,8 @@ DOCUMENTS
                                          them; citations stay footnotes)
                                          --ascii: diagrams drawn with . ' - | >,
                                          which line up in Confluence's code font.
+                                         --underlined: # and ## headings as a line
+                                         of text with a row of = or - under it.
                                          --for: what the Markdown is for, as the
                                          Export window's For: ${TARGETS.map((t) => t.id).join(", ")}
                                          (confluence: plain diagrams, references
@@ -1248,6 +1250,7 @@ async function main() {
       const compat = { ...(target ? compatFor(target as Target) : {}) };
       if (has("pandoc")) compat.pandoc = true;
       if (has("ascii")) compat.plainDiagrams = true;
+      if (has("underlined")) compat.underlinedHeadings = true;
       const doc = resolveDoc(rest[0]);
       const md = readDoc(doc.file);
       const format = flag("format") ?? "markdown";

@@ -41,6 +41,9 @@ export interface Compat {
   imagesAsLinks: boolean;
   /** Headings below level 3 as bold lines; horizontal lines left out. */
   shallowHeadings: boolean;
+  /** Level 1 and 2 headings as a line of text with a row of = or - under
+   *  it (the older, "setext" form: reStructuredText's look). */
+  underlinedHeadings: boolean;
   /** - [ ] and - [x] as ☐ and ☑. */
   plainTasks: boolean;
   /** Front matter (YAML properties) left out. */
@@ -49,7 +52,7 @@ export interface Compat {
 
 export type Target = "standard" | "obsidian" | "confluence" | "slack" | "discord" | "pandoc";
 
-const NONE: Compat = { pandoc: false, plainDiagrams: false, tablesAsLists: false, footnotesAsList: false, mathsAsCode: false, imagesAsLinks: false, shallowHeadings: false, plainTasks: false, noFrontMatter: false };
+const NONE: Compat = { pandoc: false, plainDiagrams: false, tablesAsLists: false, footnotesAsList: false, mathsAsCode: false, imagesAsLinks: false, shallowHeadings: false, underlinedHeadings: false, plainTasks: false, noFrontMatter: false };
 
 export const TARGETS: { id: Target; name: string; hint: string; compat: Compat }[] = [
   { id: "standard", name: "Standard Markdown", hint: "GitHub, GitLab, VS Code and most Markdown tools: written as it is.", compat: NONE },
@@ -198,6 +201,31 @@ const shallowHeadings = (md: string) =>
     .join("\n")
     .replace(/\n{3,}/g, "\n\n");
 
+/** What would start another kind of block at the start of a line: as a
+ *  heading's words over an underline it is escaped, or the line would be
+ *  read as a list, a quote or a heading of the other form. */
+const asPlainLine = (text: string) => text.replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2").replace(/^([-+*>#])/, "\\$1");
+
+/** # and ## headings as their words over a row of = or -, as long as the
+ *  words. Deeper headings have no such form and stay as they are; so does
+ *  one whose words can't be a plain line (a table row, a code fence, HTML,
+ *  a row of marks). */
+const underlinedHeadings = (md: string) => {
+  const out: string[] = [];
+  for (const l of lines(md)) {
+    const h = l.code ? null : /^ {0,3}(#{1,2})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(l.text);
+    const words = h?.[2] ?? "";
+    if (!h || !words || /^(?:`{3,}|~{3,}|\||<|\[[^\]]*\]:)/.test(words) || /^([-=*_])(?:[ \t]*\1)*$/.test(words)) {
+      out.push(l.text);
+      continue;
+    }
+    // A line of text just above would become part of the heading.
+    if (out.length && out[out.length - 1]!.trim()) out.push("");
+    out.push(asPlainLine(words), (h[1] === "#" ? "=" : "-").repeat(Math.max(3, [...words].length)));
+  }
+  return out.join("\n");
+};
+
 const plainTasks = (md: string) =>
   lines(md)
     .map((l) => (l.code ? l.text : l.text.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s/, (_a, lead: string, x: string) => `${lead}${x === " " ? "☐" : "☑"} `)))
@@ -214,6 +242,7 @@ export function forTarget(md: string, c: Partial<Compat>, o: { authorDate?: bool
   if (c.mathsAsCode) out = mathsAsCode(out);
   if (c.imagesAsLinks) out = imagesAsLinks(out);
   if (c.shallowHeadings) out = shallowHeadings(out);
+  if (c.underlinedHeadings) out = underlinedHeadings(out);
   if (c.plainTasks) out = plainTasks(out);
   if (c.plainDiagrams) out = plainDiagrams(out);
   return front && !c.noFrontMatter ? front + out : out.replace(/^\n+/, "");

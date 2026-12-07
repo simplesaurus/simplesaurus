@@ -172,6 +172,7 @@ const COMPAT: Record<keyof Compat, { cls: string; name: string; hint: string }> 
   mathsAsCode: { cls: "export-maths", name: "Maths as code", hint: "" },
   imagesAsLinks: { cls: "export-links", name: "Images as links", hint: "" },
   shallowHeadings: { cls: "export-headings", name: "Headings to level 3", hint: "deeper ones bold; no horizontal lines" },
+  underlinedHeadings: { cls: "export-underlined", name: "Headings underlined", hint: "the first two levels as a line with = or - under it" },
   plainTasks: { cls: "export-tasks", name: "Tick boxes as ☐ and ☑", hint: "" },
   noFrontMatter: { cls: "export-front", name: "Leave out the properties (front matter)", hint: "" },
 };

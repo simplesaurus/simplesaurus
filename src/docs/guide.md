@@ -588,6 +588,7 @@ Markdown settings (at the top of Settings when Markdown is chosen). **For** says
 - **Maths as code:** `$…$` becomes inline code, TeX and all, and a `$$` block a `latex` code block.
 - **Images as links:** an image on the Internet becomes a link to it; one from this computer becomes `[Image: its description]`.
 - **Headings to level 3:** level 4 to 6 headings become bold lines, and horizontal lines are left out.
+- **Headings underlined:** level 1 and 2 headings are written as a line of text with a row of `=` or `-` under it, the older way of writing a heading, in place of `#` and `##`. Deeper headings have no such form and stay as they are.
 - **Tick boxes as ☐ and ☑:** a task list's `[ ]` and `[x]`.
 - **Leave out the properties:** the front matter at the top.
 - **Pandoc or Quarto figures** (when the document has figures): figures in Quarto's cross-reference form: each image figure is `![caption](image){#fig-id}`, a diagram figure is a `::: {#fig-id}` block holding the drawing with its caption last, and a reference to a figure is `@fig-id`. Quarto numbers them and writes "Figure N" for each reference. Pandoc on its own makes the figures and captions but reads `@fig-id` as a citation. Citations are the same footnotes either way.
@@ -878,7 +879,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |
 | `simplesaurus open <doc>` | Show the document in the app by writing `.simplesaurus-open`. Says whether it is on screen. If the app isn't running, it says so with exit status 2. The document opens when the app next starts. |
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
-| `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds Pandoc or Quarto figures and `--ascii` diagrams in plain characters to any of them. |
+| `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--underlined]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds Pandoc or Quarto figures and `--ascii` diagrams in plain characters to any of them. |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
 | `simplesaurus sync <doc> [on\|off]` | Print or set whether the document syncs. `off` disables cloud sync for it, so it stays on this computer (section 16.3). New text from `write` never puts a kept document back into sync. |
 
