@@ -10,6 +10,12 @@ import { fileURLToPath } from "node:url";
  *  read as slower code. */
 export const GUIDE = fs.readFileSync(fileURLToPath(new URL("./long-doc.md", import.meta.url)), "utf8");
 
+/** The guide `copies` times over (60,000 words at four), for what must not
+ *  grow with a document's length. Each copy has footnote keys and a title
+ *  of its own, so it is one document and not the same one repeated. */
+export const longDoc = (copies) =>
+  Array.from({ length: copies }, (_, i) => (i ? GUIDE.replace(/\[\^([^\]]+)\]/g, `[^$1-c${i}]`).replace(/^# /m, `# Copy ${i}: `) : GUIDE)).join("\n\n");
+
 /** A long document full of maths (`n` sections): each has a paragraph
  *  with three formulas in it (and a price, which isn't maths) and a block
  *  of displayed maths. */
@@ -121,6 +127,28 @@ export async function typingTimes(page, text) {
   }
   await page.waitForTimeout(500);
   return page.evaluate(() => window.__keys);
+}
+
+/** Each move's time from the page getting it to the end of the frame that
+ *  shows it (ms), while the mouse drags from (x, y) down and across the
+ *  text: a selection growing a line or so at a time. */
+export async function dragTimes(page, { x, y, width }) {
+  await page.evaluate(() => {
+    window.__moves = [];
+    document.addEventListener("mousemove", () => {
+      const t0 = performance.now();
+      requestAnimationFrame(() => setTimeout(() => window.__moves.push(performance.now() - t0)));
+    }, true);
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 40; i++) {
+    await page.mouse.move(x + (width * i) / 40, y + i * 14);
+    await page.waitForTimeout(30);
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  return page.evaluate(() => window.__moves);
 }
 
 /** The longest stretches the page couldn't answer (ms), while `during`

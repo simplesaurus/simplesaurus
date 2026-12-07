@@ -4,7 +4,7 @@
 
 import { build, preview } from "vite";
 import { fileURLToPath } from "node:url";
-import { ENGINES, GUIDE, appPage, freezes, mathsDoc, press, pressToDrawn, quantile, someDocs, typingTimes, until } from "./lib.mjs";
+import { ENGINES, GUIDE, appPage, dragTimes, freezes, longDoc, mathsDoc, press, pressToDrawn, quantile, someDocs, typingTimes, until } from "./lib.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -47,6 +47,23 @@ const CHECKS = {
   // The minimap redraws only once typing pauses (minimap.ts): typing costs
   // what it does with it off.
   "typing, long document, minimap on: key to screen (p90)": { budget: [{ chromium: 50, webkit: 80 }, 150], run: (u, s) => typing(u, s, "", { minimap: true }) },
+  // A document four times as long (60,000 words). A key should cost what
+  // it does in a short one: the letter in the next frame, whatever the
+  // length. It doesn't yet, and these budgets are where it stood on
+  // 2026-12-07, there to be brought down as the work is done (the ideas
+  // document "a key press shows at once" in the library has the plan):
+  // a key was 17 ms in the long document and 47 ms in this one.
+  "typing, 60,000 words: key to screen (p90)": { budget: [{ chromium: 90, webkit: 130 }, 350], run: (u, s) => typing(u, s, "", {}, 4) },
+  // Work that waits for a pause in typing (the grammar check's underlines,
+  // the text made for saving) holds the window when it runs, and a key
+  // pressed then waits for it: the longest it could wait.
+  "typing, 60,000 words: longest wait after a pause": { budget: [{ chromium: 600, webkit: 500 }, 1500], run: afterPause },
+  "selecting by dragging, 60,000 words: move to screen (p90)": { budget: [{ chromium: 110, webkit: 250 }, 400], run: dragging },
+  // The app's own code for a key, in the 60,000-word document against the
+  // long one: 1 when a key's work is the size of what was typed in, 4 when
+  // it is the size of the document. (Chromium's count of script time; at
+  // full speed only, since slowing changes both alike.)
+  "code run for a key: 60,000 words against 15,000 (times)": { budget: [3.5, null], run: codePerKey, chromiumOnly: true },
   // A press waits for whatever the window is doing when it comes: after
   // launch, the editor's code loading (main.ts EDITOR_STEPS) and the card
   // pictures. The longest the window can't answer, in the 4 s after the
@@ -121,15 +138,18 @@ async function openMathsNow(url, s) {
   return { drawn: { value: drawn, errors }, freeze: { value: gaps[0] ?? 0, errors } };
 }
 
-async function typing(url, s, layout, settings = {}) {
-  const open = layout ? `${GUIDE}\n\n<!-- simplesaurus:layout ${layout} -->\n` : GUIDE;
+/** A document open with the cursor at the end of a paragraph in its
+ *  middle, and its first checks done. `copies`: how many times the guide. */
+async function openToType(url, s, layout = "", settings = {}, copies = 1) {
+  const text = copies > 1 ? longDoc(copies) : GUIDE;
+  const open = layout ? `${text}\n\n<!-- simplesaurus:layout ${layout} -->\n` : text;
   const { page, context, errors } = await appPage(s.browser, url, { docs: someDocs(3), open, settings, cpu: s.cpu });
   await until(page, ".home:not(.launch-frame) .doc-title");
   await page.evaluate(() => document.querySelector(".doc-card:not(.guide-card)").click());
-  await page.waitForFunction(() => document.querySelector(".ProseMirror")?.getAttribute("contenteditable") === "true", null, { timeout: 60000 });
+  await page.waitForFunction(() => document.querySelector(".ProseMirror")?.getAttribute("contenteditable") === "true", null, { timeout: 60000 * copies * s.cpu });
   // Once the first checks of the newly opened document (grammar's first
   // pass) are done: typing alone. Opening is the opening checks' business.
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(3000 * copies);
   if (settings.minimap) await until(page, ".minimap:not([hidden])");
   // At the end of a paragraph in the middle.
   await page.evaluate(() => {
@@ -143,9 +163,58 @@ async function typing(url, s, layout, settings = {}) {
     getSelection().addRange(r);
   });
   await page.waitForTimeout(500);
-  const times = await typingTimes(page, " and the masking keeps every value realistic while hiding the original");
+  return { page, context, errors };
+}
+
+const SENTENCE = " and the masking keeps every value realistic while hiding the original";
+
+async function typing(url, s, layout, settings = {}, copies = 1) {
+  const { page, context, errors } = await openToType(url, s, layout, settings, copies);
+  const times = await typingTimes(page, SENTENCE);
   await context.close();
   return { value: quantile(times, 0.9), errors };
+}
+
+/** A few words typed, then a pause long enough for everything that waits
+ *  for one (grammar: half a second; saving: 0.7 s): the longest the window
+ *  couldn't answer from the last key on. */
+async function afterPause(url, s) {
+  const { page, context, errors } = await openToType(url, s, "", {}, 4);
+  await page.keyboard.type(" and the masking", { delay: 120 });
+  const gaps = await freezes(page, () => page.waitForTimeout(2500 * s.cpu));
+  await context.close();
+  return { value: gaps[0] ?? 0, errors };
+}
+
+async function dragging(url, s) {
+  const { page, context, errors } = await openToType(url, s, "", {}, 4);
+  // From the start of a paragraph near the top of the window.
+  const from = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll(".ProseMirror p, .ProseMirror h2, .ProseMirror h3")].map((p) => p.getBoundingClientRect());
+    const r = boxes.find((r) => r.top > 100 && r.top < 450 && r.width > 200);
+    return { x: r.left + 6, y: r.top + 8, width: Math.min(r.width - 20, 600) };
+  });
+  const times = await dragTimes(page, from);
+  await context.close();
+  return { value: quantile(times, 0.9), errors };
+}
+
+async function codePerKey(url, s) {
+  const script = async (copies) => {
+    const { page, context, errors } = await openToType(url, s, "", {}, copies);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Performance.enable");
+    const now = async () => (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "ScriptDuration").value;
+    const before = await now();
+    // Keys alone: stopped before the work that waits for a pause begins.
+    await page.keyboard.type(SENTENCE, { delay: 120 });
+    const value = (await now()) - before;
+    await context.close();
+    return { value, errors };
+  };
+  const short = await script(1);
+  const long = await script(4);
+  return { value: long.value / short.value, errors: [...short.errors, ...long.errors] };
 }
 
 async function stallsAfterLaunch(url, s) {

@@ -36,6 +36,12 @@ not the disk.
 - **Typing in a long document**, at a fast typist's pace, in the default
   layout, in A4 and with the minimap on: each key to the frame that shows
   it (90th percentile).
+- **A document four times as long** (60,000 words: the guide four times):
+  typing, the longest a key could wait when the work that follows a pause
+  in typing runs, selecting by dragging the mouse, and how much more of
+  the app's code runs for a key than in the long document (Chromium). A
+  key should cost what it does in a short document; the budgets are where
+  it stood when the checks were added, to be brought down.
 - **Pressing Settings** (after resting on it, as a person does): to the frame
   that shows it.
 - **Back while a long document opens:** to the frame showing the home page.
