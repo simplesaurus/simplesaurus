@@ -77,6 +77,11 @@ const CHECKS = {
   // Chromium only: in WebKit a diagram is 10 to 30 px taller once it has
   // been on screen, culling or no, so there is no one height to compare.
   "page height with far blocks not drawn: out by (px)": { budget: [4, 4], run: (u, s) => culled(u, s, "height"), chromiumOnly: true },
+  // And that the page holds still while text is selected. (A selection
+  // adds and takes away a child of the editor, which the rules that hide
+  // blocks count; put right in the wrong order, the page moved by a
+  // block's height at every selection.)
+  "page moved by selecting text, far blocks not drawn (px)": { budget: [1, 1], run: (u, s) => culled(u, s, "still") },
   // A press waits for whatever the window is doing when it comes: after
   // launch, the editor's code loading (main.ts EDITOR_STEPS) and the card
   // pictures. The longest the window can't answer, in the 4 s after the
@@ -230,6 +235,38 @@ async function culled(url, s, what) {
     const all = await now();
     if (all.drawn <= some.drawn) errors.push(`culling did not turn off: ${all.drawn} blocks drawn, ${some.drawn} before`);
     value = Math.abs(all.height - some.height);
+  }
+  if (what === "still") {
+    // A paragraph on screen: where it sits, as text in it is selected by
+    // dragging, by double-click, with Shift and the arrows, and let go.
+    const at = await page.evaluate(() => {
+      const p = [...document.querySelectorAll(".ProseMirror > p")].find((p) => p.offsetParent && p.textContent.length > 60 && p.getBoundingClientRect().top > 120);
+      window.__held = p;
+      const r = p.getBoundingClientRect();
+      return { x: r.left + 30, y: r.top + 10 };
+    });
+    const top = () => page.evaluate(() => window.__held.getBoundingClientRect().top);
+    const start = await top();
+    value = 0;
+    const look = async () => {
+      await page.waitForTimeout(250 * s.cpu);
+      value = Math.max(value, Math.abs((await top()) - start));
+    };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i++) await page.mouse.move(at.x + i * 25, at.y + i * 4);
+    await page.mouse.up();
+    await look();
+    await page.mouse.dblclick(at.x + 80, at.y);
+    await look();
+    await page.mouse.click(at.x, at.y);
+    await look();
+    await page.keyboard.down("Shift");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.up("Shift");
+    await look();
+    await page.mouse.click(at.x, at.y);
+    await look();
   }
   await context.close();
   return { value, errors };
