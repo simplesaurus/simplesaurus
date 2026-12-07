@@ -212,6 +212,8 @@ export function spellingMenu(target: HTMLElement): { label: string; run: () => v
 interface State { set: DecorationSet }
 /** What an underline is about, kept on its decoration. */
 interface Spec { issue: Issue; text: string }
+/** A redraw of the blocks with these texts alone (the plugin's meta; `true` is all of them). */
+interface Redraw { texts: ReadonlySet<string> }
 const key = new PluginKey<State>("grammar");
 
 export function grammar(options: () => GrammarOptions, addWord: (word: string) => void) {
@@ -222,29 +224,51 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
   const issuesFor = (text: string) =>
     (cache.get(text) ?? []).filter((i) => !ignored.has(ignoreKey(text, i)));
 
-  // Every underline, from the results so far. Names (capitalised words
-  // used mid-sentence anywhere) are worked out once per paragraph text.
+  // Names (capitalised words used mid-sentence anywhere in the document:
+  // a spelling issue on one is left alone) are worked out once per
+  // paragraph text.
   const namesOf = new Map<string, Set<string>>();
-  const underlines = (doc: PMNode) => {
-    if (!options().enabled) return DecorationSet.empty;
-    const blocks = checkableBlocks(doc);
+  const namesOfDoc = (doc: PMNode) => {
     const names = new Set<string>();
-    for (const b of blocks) {
+    for (const b of checkableBlocks(doc)) {
       let n = namesOf.get(b.text);
       if (!n) namesOf.set(b.text, (n = namesIn([b.text])));
       n.forEach((w) => names.add(w));
     }
     forgetOld(namesOf, 4000, doc);
+    return names;
+  };
+  /** The names the underlines on screen were made with. */
+  let names = new Set<string>();
+
+  /** One block's underlines, from the results so far. */
+  const underlinesIn = ({ pos, text, skipped }: Block): Decoration[] => {
     const decos: Decoration[] = [];
-    for (const { pos, text, skipped } of blocks) {
-      for (const i of issuesFor(text)) {
-        if (touchesSkipped(i, skipped)) continue;
-        if (i.kind === "Spelling" && isLikelyName(text, i.start, i.end, names)) continue;
-        if (packs?.settles(i.kind, text, i.start, i.end)) continue;
-        decos.push(Decoration.inline(pos + i.start, pos + i.end, { class: `grammar-issue ${severity(i.kind)}` }, { issue: i, text } satisfies Spec));
-      }
+    for (const i of issuesFor(text)) {
+      if (touchesSkipped(i, skipped)) continue;
+      if (i.kind === "Spelling" && isLikelyName(text, i.start, i.end, names)) continue;
+      if (packs?.settles(i.kind, text, i.start, i.end)) continue;
+      decos.push(Decoration.inline(pos + i.start, pos + i.end, { class: `grammar-issue ${severity(i.kind)}` }, { issue: i, text } satisfies Spec));
     }
-    return DecorationSet.create(doc, decos);
+    return decos;
+  };
+
+  /** Every underline, made again: when the names change, or what counts
+   *  as an issue does (a word ignored, a setting). */
+  const underlines = (doc: PMNode) => {
+    if (!options().enabled) return DecorationSet.empty;
+    names = namesOfDoc(doc);
+    return DecorationSet.create(doc, checkableBlocks(doc).flatMap(underlinesIn));
+  };
+
+  /** The underlines of the blocks with these texts made again, and every
+   *  other block's left as it is: new results for a few paragraphs redraw
+   *  those paragraphs, not the document. */
+  const underlinesOf = (doc: PMNode, set: DecorationSet, texts: ReadonlySet<string>) => {
+    if (!options().enabled) return DecorationSet.empty;
+    const blocks = checkableBlocks(doc).filter((b) => texts.has(b.text));
+    const old = blocks.flatMap((b) => set.find(b.pos, b.pos + b.text.length));
+    return set.remove(old).add(doc, blocks.flatMap(underlinesIn));
   };
 
   return $prose(
@@ -254,7 +278,13 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
         state: {
           init: () => ({ set: DecorationSet.empty }),
           apply: (tr, prev, _old, state) =>
-            tr.getMeta(key) ? { set: underlines(state.doc) } : tr.docChanged ? { set: prev.set.map(tr.mapping, tr.doc) } : prev,
+            tr.getMeta(key) === true
+              ? { set: underlines(state.doc) }
+              : tr.getMeta(key)
+                ? { set: underlinesOf(state.doc, prev.set.map(tr.mapping, tr.doc), (tr.getMeta(key) as Redraw).texts) }
+                : tr.docChanged
+                  ? { set: prev.set.map(tr.mapping, tr.doc) }
+                  : prev,
         },
         props: {
           decorations: (state) => (options().enabled ? key.getState(state)!.set : null),
@@ -265,6 +295,22 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
           let again = false;
 
           const refresh = () => view.dispatch(view.state.tr.setMeta(key, true).setMeta("addToHistory", false));
+          /** New results for these texts: their blocks alone are drawn again. */
+          const redraw = (texts: ReadonlySet<string>) => {
+            if (texts.size && !view.isDestroyed) view.dispatch(view.state.tr.setMeta(key, { texts } satisfies Redraw).setMeta("addToHistory", false));
+          };
+          // The top-level blocks whose underlines are as the results have
+          // them. An edit makes a new block of the one it is in and leaves
+          // the rest the same objects (per-block.ts), so a check after a
+          // key looks at one block, however long the document.
+          let upToDate = new WeakSet<PMNode>();
+          /** What counts as an issue changed (a setting, the dictionary):
+           *  every block is checked again. */
+          const checkAllAgain = () => {
+            cache.clear();
+            upToDate = new WeakSet();
+            schedule();
+          };
 
           const check = async () => {
             if (running) return void (again = true);
@@ -274,9 +320,32 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
             running = true;
             try {
               const l = await getLinter(opts);
-              const todo = checkableBlocks(view.state.doc).filter((b) => !cache.has(b.text));
-              let done = 0;
-              for (const b of todo) {
+              const doc = view.state.doc;
+              // What has changed since the last check: the blocks inside
+              // the top-level ones not seen then.
+              const changed: Block[] = [];
+              const blocks = checkableBlocks(doc);
+              let next = 0;
+              doc.forEach((top, at) => {
+                const end = at + top.nodeSize;
+                if (upToDate.has(top)) {
+                  while (next < blocks.length && blocks[next]!.pos < end) next++;
+                  return;
+                }
+                upToDate.add(top);
+                for (; next < blocks.length && blocks[next]!.pos < end; next++) changed.push(blocks[next]!);
+              });
+              // A name the document has gained or lost changes what is
+              // underlined anywhere: everything again, once. Otherwise
+              // the changed blocks that need no checking (text seen
+              // before: an undo, a paste of what was cut) are drawn now.
+              const now = namesOfDoc(doc);
+              if (now.size !== names.size || [...now].some((n) => !names.has(n))) refresh();
+              else redraw(new Set(changed.filter((b) => cache.has(b.text)).map((b) => b.text)));
+              // The rest are checked, and shown a few paragraphs at a time.
+              let fresh = new Set<string>();
+              for (const b of changed) {
+                if (cache.has(b.text)) continue;
                 if (view.isDestroyed) return;
                 const lints = await l.lint(b.text, { language: "plaintext" });
                 cache.set(
@@ -286,11 +355,14 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
                     return { start: span.start, end: span.end, kind: x.lint_kind(), message: x.message(), fixes: x.suggestions().slice(0, 4).map((sg) => sg.get_replacement_text()) };
                   }),
                 );
-                // Show results as they come, a few paragraphs at a time.
-                if (++done % 8 === 0) refresh();
+                fresh.add(b.text);
+                if (fresh.size === 8) {
+                  redraw(fresh);
+                  fresh = new Set();
+                }
               }
+              redraw(fresh);
               forgetOld(cache, 2000, view.state.doc);
-              refresh();
             } catch (e) {
               console.warn("Spelling and grammar checking unavailable:", e);
               // Say so (once), and let the system's spell checker underline
@@ -301,6 +373,8 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
                 toast("Spelling and grammar checking couldn't start, so the system spell checker is used instead.");
               }
               ready = null;
+              // Nothing was checked: all of it again when checking is back.
+              upToDate = new WeakSet();
             } finally {
               running = false;
               if (again) {
@@ -364,9 +438,8 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
             const add = canAddToDictionary(issue, word)
               ? () => {
                   addWord(word.trim());
-                  cache.clear();
                   dictionaryKey = null;
-                  schedule();
+                  checkAllAgain();
                 }
               : null;
             return { issue, word, apply, ignore, add };
@@ -471,11 +544,7 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
           };
           document.addEventListener("pointerup", onTap);
           view.dom.addEventListener("mouseout", onOut);
-          const onSettings = () => {
-            cache.clear();
-            schedule();
-          };
-          window.addEventListener("simplesaurus:settings", onSettings);
+          window.addEventListener("simplesaurus:settings", checkAllAgain);
 
           schedule();
           return {
@@ -489,7 +558,7 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
               view.dom.removeEventListener("mouseover", onOver);
               document.removeEventListener("pointerup", onTap);
               view.dom.removeEventListener("mouseout", onOut);
-              window.removeEventListener("simplesaurus:settings", onSettings);
+              window.removeEventListener("simplesaurus:settings", checkAllAgain);
               scroller?.removeEventListener("scroll", place);
               window.removeEventListener("resize", place);
               menuFor = null;
