@@ -17,7 +17,7 @@ import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
 import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "./files";
 import { configRoot, documentsRoot } from "./paths";
-import { libraryIds, orgFolder, reanchorLibrary, relinkLibrary } from "./links";
+import { libraryIds, orgFolder, reanchorLibrary, relinkLibrary, titled, type Titles } from "./links";
 import { excerpt, nearestDocs, searchDocs } from "./find";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
@@ -556,10 +556,10 @@ function save(doc: Doc, text: string, seen?: string): string {
     throw e;
   }
   if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
-  if (id !== doc.id) {
-    sideFilesMoved(library(), doc.id, id);
-    relinked(new Map([[doc.id, id]]));
-  }
+  // Links written with its title as it was follow a new one too.
+  const titles = titleOf(onDisk) !== titleOf(body) ? titled(titleOf(onDisk), doc.id) : undefined;
+  if (id !== doc.id) sideFilesMoved(library(), doc.id, id);
+  if (id !== doc.id || titles?.size) relinked(new Map([[doc.id, id]]), titles);
   // Headings whose link names changed (a new number): links to them from
   // other documents follow (links.ts).
   const renamed = reanchorLibrary(library(), id, anchorChanges(onDisk, body));
@@ -571,8 +571,8 @@ function save(doc: Doc, text: string, seen?: string): string {
 /** After documents' paths changed (old id -> new id): links to them in
  *  other documents, and their own relative links, kept working (links.ts);
  *  says which documents changed, on stderr. */
-function relinked(moves: Map<string, string>) {
-  const changed = relinkLibrary(library(), moves);
+function relinked(moves: Map<string, string>, titles?: Titles) {
+  const changed = relinkLibrary(library(), moves, undefined, titles);
   for (const id of changed) noteAgentWrite(id);
   if (changed.length) process.stderr.write(`Updated links in ${changed.length === 1 ? "1 document" : `${changed.length} documents`}: ${changed.join(", ")}\n`);
 }

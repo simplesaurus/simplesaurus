@@ -2,6 +2,24 @@
   "_": "Links kept working when documents' paths change, run by both copies of the rewrite: vitest (tests/links.test.ts, cli/links.ts) and cargo test (src-tauri/src/links.rs). Each case: the library's document ids before the change, the documents whose ids changed (old -> new), the linking document (its id before), its text, and the text wanted.",
   "cases": [
     {
+      "name": "a link written with a document's title follows a new title, by file name, showing what it said",
+      "ids": ["the-plan.md", "notes.md", "work/other.md"],
+      "moves": { "the-plan.md": "the-project-plan.md" },
+      "titles": { "The plan": "the-plan.md" },
+      "doc": "notes.md",
+      "text": "See [[The plan]], [[the plan#Goals]], [[The Plan|ours]], ![[The plan]], [[the-plan]] and [[The planet]].\n",
+      "want": "See [[the-project-plan|The plan]], [[the-project-plan#Goals|the plan]], [[the-project-plan|ours]], ![[the-project-plan|The plan]], [[the-project-plan]] and [[The planet]].\n"
+    },
+    {
+      "name": "a title that changed without renaming the file still carries the links written with it",
+      "ids": ["the-plan.md", "notes.md"],
+      "moves": {},
+      "titles": { "The plan": "the-plan.md" },
+      "doc": "notes.md",
+      "text": "[[The plan]] and [[the-plan]].\n",
+      "want": "[[the-plan|The plan]] and [[the-plan]].\n"
+    },
+    {
       "name": "a title change renames wikilinks, keeping headings, blocks, aliases, embeds and .md",
       "ids": ["plan.md", "notes.md"],
       "moves": { "plan.md": "project-plan.md" },

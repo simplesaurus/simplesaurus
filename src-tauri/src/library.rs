@@ -966,11 +966,19 @@ pub fn save_doc(id: String, content: String, base: Option<String>) -> Result<Sav
 }
 
 fn save_doc_in(root: &Path, id: &str, content: String, base: Option<&str>) -> Result<Saved, String> {
+    // Its title as it was: links written with it are kept working too.
+    let titled = read_text(&root.join(id)).ok().and_then(|t| title_of(&t));
+    let now = title_of(&content);
     let saved = save_doc_now(root, id, content, base)?;
-    if saved.id != id {
-        // A new title renamed the file: links to it keep working (links.rs).
-        // After the save's lock is let go: each rewrite takes it in turn.
-        crate::links::relink_library(root, &[(id.to_owned(), saved.id.clone())]);
+    if saved.found.is_none() && !saved.gone {
+        // A new title: links to the document keep working (links.rs), those
+        // by its file's name when that changed with it, and those written
+        // with the title it had. After the save's lock is let go: each
+        // rewrite takes it in turn.
+        let titles: crate::links::Titles = titled.filter(|t| now.as_deref() != Some(t.as_str())).map(|t| (t.trim().to_lowercase(), id.to_owned())).into_iter().collect();
+        if saved.id != id || !titles.is_empty() {
+            crate::links::relink_library_titled(root, &[(id.to_owned(), saved.id.clone())], &titles);
+        }
     }
     Ok(saved)
 }
@@ -1258,6 +1266,31 @@ mod folder_tests {
         let saved = save_doc_in(&d, "Office/plan.md", "# Project plan\n\n[Notes](../notes.md)\n".into(), None).unwrap();
         assert_eq!(saved.id, "Office/project-plan.md");
         assert_eq!(read("notes.md"), "# Notes\n\n[[project-plan#Goals]] [the plan](Office/project-plan.md) `[[plan]]`\n");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_link_written_with_a_title_follows_a_new_title() {
+        let d = library("title-links");
+        let read = |id: &str| fs::read_to_string(d.join(id)).unwrap();
+        fs::write(d.join("the-plan.md"), "# The plan\n").unwrap();
+        fs::write(d.join("notes.md"), "# Notes\n\n[[The plan]] and [[the plan#Goals|its goals]].\n").unwrap();
+        // Found by title, as written.
+        assert!(crate::links::find(&d, "notes.md", "The plan", true).is_some());
+        // A new title that renames the file.
+        let saved = save_doc_in(&d, "the-plan.md", "# The project plan\n".into(), None).unwrap();
+        assert_eq!(saved.id, "the-project-plan.md");
+        assert_eq!(read("notes.md"), "# Notes\n\n[[the-project-plan|The plan]] and [[the-project-plan#Goals|its goals]].\n");
+        assert!(crate::links::find(&d, "notes.md", "the-project-plan|The plan", true).is_some());
+        // And one that doesn't (the same letters, so the same file name).
+        fs::write(d.join("notes.md"), "# Notes\n\n[[The project plan]]\n").unwrap();
+        let saved = save_doc_in(&d, "the-project-plan.md", "# The Project Plan!\n".into(), None).unwrap();
+        assert_eq!(saved.id, "the-project-plan.md");
+        assert_eq!(read("notes.md"), "# Notes\n\n[[the-project-plan|The project plan]]\n");
+        // A save that changes no title rewrites nothing.
+        fs::write(d.join("notes.md"), "# Notes\n\n[[The Project Plan!]]\n").unwrap();
+        save_doc_in(&d, "the-project-plan.md", "# The Project Plan!\n\nMore.\n".into(), None).unwrap();
+        assert_eq!(read("notes.md"), "# Notes\n\n[[The Project Plan!]]\n");
         fs::remove_dir_all(&d).unwrap();
     }
 

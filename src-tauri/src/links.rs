@@ -306,18 +306,21 @@ fn has_scheme(p: &str) -> bool {
     false
 }
 
+/// Titles that documents had before a change, in lower case, to each one's
+/// id then: a wikilink written with a title ("[[The plan]]", which no file
+/// is named) is found by it when followed (`find`), and when that title
+/// changes it is rewritten by file name, showing what it said, so it goes
+/// on finding the document.
+pub(crate) type Titles = HashMap<String, String>;
+
 /// `text`, the document that was `doc`, with its links to documents whose
 /// ids changed (`moves`: old id -> new id) rewritten, and its own relative
 /// links recomputed if it moved itself. `ids`: every document's id before
 /// the change. A link that finds the same document afterwards, the same
 /// way, is left exactly as it is.
-pub(crate) fn relink(text: &str, doc: &str, moves: &HashMap<String, String>, ids: &[String]) -> String {
-    relink_with(text, doc, moves, ids, None)
-}
-
 /// `anchors`: headings of one document (its id after the moves) whose link
 /// names changed, old to new: "#old" on a link to it becomes "#new".
-pub(crate) fn relink_with(text: &str, doc: &str, moves: &HashMap<String, String>, ids: &[String], anchors: Option<(&str, &HashMap<String, String>)>) -> String {
+pub(crate) fn relink_with(text: &str, doc: &str, moves: &HashMap<String, String>, ids: &[String], anchors: Option<(&str, &HashMap<String, String>)>, titles: &Titles) -> String {
     let named = |target: &str, frag: &str| -> Option<String> {
         let (doc, names) = anchors?;
         if target != doc || frag.len() < 2 {
@@ -345,7 +348,18 @@ pub(crate) fn relink_with(text: &str, doc: &str, moves: &HashMap<String, String>
             }
             let p = without_md(t);
             let (style, was) = wiki_target(p, &from_before, &before);
-            let Some(was) = was else { return all };
+            let Some(was) = was else {
+                // No file has that name: the title a document had, if it changed.
+                let Some(old) = titles.get(&p.trim().to_lowercase()).filter(|_| !p.contains('/')) else { return all };
+                let target = moved(old);
+                let r = relative_path(&from_after, without_md(&target));
+                let out = [stem_of(&target).to_owned(), without_md(&target).to_owned()]
+                    .into_iter()
+                    .find(|w| wiki_target(w, &from_after, &after).1.as_deref() == Some(&target))
+                    .unwrap_or(if r.starts_with("../") { r } else { format!("./{r}") });
+                let shown = if get(4).is_empty() { format!("|{t}") } else { get(4).to_owned() };
+                return format!("{}[[{out}{}{shown}]]", get(1), get(3));
+            };
             let target = moved(&was);
             if find_again(style, p, &from_after, &after, true).as_deref() == Some(&target) {
                 return all;
@@ -488,8 +502,8 @@ fn by_title(root: &Path, ids: &[String], title: &str, folder: &str) -> Option<St
 /// document is found as the links are kept by (`wiki_target`,
 /// `markdown_target`). A wikilink no file name answers to is then read as a
 /// title: a file's name is cut from its title, which is the name a person
-/// sees and writes. (A link found by title isn't rewritten when that title
-/// changes: MAINTENANCE.md, "Links between documents".)
+/// sees and writes. (When that title changes, the link is rewritten by file
+/// name: `Titles`.)
 pub(crate) fn find(root: &Path, from: &str, link: &str, wiki: bool) -> Option<Found> {
     let link = if wiki { link.split('|').next().unwrap_or("") } else { link.trim().trim_start_matches('<').trim_end_matches('>') };
     let (path, heading) = link.split_once('#').map_or((link, None), |(p, h)| (p, Some(h)));
@@ -524,11 +538,14 @@ pub fn find_link(from: String, link: String, wiki: bool) -> Result<Option<Found>
 /// Whether a document's links may need changing for these moves: it moved,
 /// or it mentions a moved document's old or new name (a cheap check, so a
 /// title change doesn't parse every document).
-fn may_link(text: &str, moved: bool, moves: &HashMap<String, String>) -> bool {
+fn may_link(text: &str, moved: bool, moves: &HashMap<String, String>, titles: &Titles) -> bool {
     if moved || text.contains('%') {
         return true;
     }
     let t = text.to_lowercase();
+    if titles.keys().any(|title| t.contains(title.as_str())) {
+        return true;
+    }
     moves.iter().flat_map(|(a, b)| [a, b]).any(|id| {
         let s = stem_of(id).to_lowercase();
         t.contains(&s) || t.contains(&s.replace(' ', "%20"))
@@ -539,13 +556,13 @@ fn may_link(text: &str, moved: bool, moves: &HashMap<String, String>) -> bool {
 /// staged first, then renamed into place under `DOC_WRITES` only if the file
 /// still holds what was read (else read again, a few times at most), so it
 /// never writes over a save or a sync's merge made meanwhile.
-fn relink_file(file: &Path, doc: &str, moves: &HashMap<String, String>, ids: &[String], moved: bool) -> bool {
+fn relink_file(file: &Path, doc: &str, moves: &HashMap<String, String>, ids: &[String], moved: bool, titles: &Titles) -> bool {
     for _ in 0..3 {
         let Ok(text) = fs::read_to_string(file) else { return false };
-        if !may_link(&text, moved, moves) {
+        if !may_link(&text, moved, moves, titles) {
             return false;
         }
-        let next = relink(&text, doc, moves, ids);
+        let next = relink_with(&text, doc, moves, ids, None, titles);
         if next == text {
             return false;
         }
@@ -566,16 +583,22 @@ fn relink_file(file: &Path, doc: &str, moves: &HashMap<String, String>, ids: &[S
 /// documents rewritten. The window takes a rewritten open document in as an
 /// outside change (watch.rs, doc-saves.ts `changedOnDisk`).
 pub(crate) fn relink_library(root: &Path, moves: &[(String, String)]) -> Vec<String> {
+    relink_library_titled(root, moves, &Titles::new())
+}
+
+/// `relink_library`, for moves that changed documents' titles too
+/// (`titles`: each title before, in lower case, to its document's id then).
+pub(crate) fn relink_library_titled(root: &Path, moves: &[(String, String)], titles: &Titles) -> Vec<String> {
     // Never fails what moved them, a bug here included: a panic would leave
     // the save or move that called this unanswered, and the window waiting
     // for it for ever. It is logged (lib.rs `run`'s panic hook) and the
     // links are left as they were.
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| relink_all(root, moves))).unwrap_or_default()
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| relink_all(root, moves, titles))).unwrap_or_default()
 }
 
-fn relink_all(root: &Path, moves: &[(String, String)]) -> Vec<String> {
+fn relink_all(root: &Path, moves: &[(String, String)], titles: &Titles) -> Vec<String> {
     let moves: HashMap<String, String> = moves.iter().filter(|(a, b)| a != b).cloned().collect();
-    if moves.is_empty() {
+    if moves.is_empty() && titles.is_empty() {
         return vec![];
     }
     let mut now = Vec::new();
@@ -590,7 +613,7 @@ fn relink_all(root: &Path, moves: &[(String, String)]) -> Vec<String> {
         if org.as_deref().is_some_and(|o| under(id, o)) && !org_moved {
             continue;
         }
-        if relink_file(&root.join(id), old, &moves, &before, back.contains_key(id.as_str())) {
+        if relink_file(&root.join(id), old, &moves, &before, back.contains_key(id.as_str()), titles) {
             changed.push(id.clone());
         }
     }
@@ -625,7 +648,7 @@ pub(crate) fn reanchor_library(root: &Path, doc: &str, names: &HashMap<String, S
                 if !t.contains('#') || !(t.contains(&stem) || t.contains(&stem.replace(' ', "%20")) || t.contains('%')) {
                     break;
                 }
-                let next = relink_with(&text, id, &none, &ids, Some((doc, names)));
+                let next = relink_with(&text, id, &none, &ids, Some((doc, names)), &Titles::new());
                 if next == text {
                     break;
                 }
@@ -702,7 +725,8 @@ mod tests {
         for c in v["cases"].as_array().unwrap() {
             let ids: Vec<String> = c["ids"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_owned()).collect();
             let moves: HashMap<String, String> = c["moves"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned())).collect();
-            let got = relink(c["text"].as_str().unwrap(), c["doc"].as_str().unwrap(), &moves, &ids);
+            let titles: Titles = c["titles"].as_object().map(|t| t.iter().map(|(k, v)| (k.to_lowercase(), v.as_str().unwrap().to_owned())).collect()).unwrap_or_default();
+            let got = relink_with(c["text"].as_str().unwrap(), c["doc"].as_str().unwrap(), &moves, &ids, None, &titles);
             assert_eq!(got, c["want"].as_str().unwrap(), "{}", c["name"]);
         }
     }

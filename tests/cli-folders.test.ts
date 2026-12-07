@@ -133,4 +133,12 @@ describe("editing a document that Simplesaurus has open", () => {
     expect(read("plan.md")).toContain("Typed meanwhile.");
     expect(read("plan.md")).toContain("From the agent.");
   });
+
+  it("a link written with a document's title follows a new title, by file name", () => {
+    const { run, read } = library({ "the-plan.md": "# The plan\n\nWords.\n", "notes.md": "# Notes\n\n[[The plan]] and [[the-plan]].\n" });
+    const r = run("replace", "the-plan", "--old", "# The plan", "--new", "# The project plan");
+    expect(r.code, r.err).toBe(0);
+    expect(read("notes.md")).toBe("# Notes\n\n[[the-project-plan|The plan]] and [[the-project-plan]].\n");
+    expect(r.err).toContain("Updated links in 1 document");
+  });
 });

@@ -210,6 +210,16 @@ function encodedChars(dest: string): Set<string> {
   return out;
 }
 
+/** Titles that documents had before a change, in lower case, to each
+ *  one's id then: a wikilink written with a title ("[[The plan]]", which
+ *  no file is named) is found by it when the app follows it, and when that
+ *  title changes it is rewritten by file name, showing what it said, so it
+ *  goes on finding the document (links.rs `Titles`). */
+export type Titles = Map<string, string>;
+const NO_TITLES: Titles = new Map();
+/** `Titles` for one document whose title was `title` (null: it had none). */
+export const titled = (title: string | null, id: string): Titles => (title?.trim() ? new Map([[lower(title.trim()), id]]) : NO_TITLES);
+
 /**
  * `text`, the document that was `doc`, with its links to documents whose
  * ids changed (`moves`: old id -> new id) rewritten, and its own relative
@@ -217,7 +227,7 @@ function encodedChars(dest: string): Set<string> {
  * the change. A link that finds the same document afterwards, the same way,
  * is left exactly as it is.
  */
-export function relink(text: string, doc: string, moves: Map<string, string>, ids: string[], anchors?: { doc: string; names: Map<string, string> }): string {
+export function relink(text: string, doc: string, moves: Map<string, string>, ids: string[], anchors?: { doc: string; names: Map<string, string> }, titles: Titles = NO_TITLES): string {
   // `anchors`: headings of one document (its id after the moves) whose link
   // names changed, old to new: "#old" on a link to it becomes "#new".
   const named = (target: string, frag: string): string | null => {
@@ -244,7 +254,15 @@ export function relink(text: string, doc: string, moves: Map<string, string>, id
       const md = /\.md$/i.test(t);
       const p = withoutMd(t);
       const [style, was] = wikiTarget(p, fromBefore, before);
-      if (!was) return all;
+      if (!was) {
+        // No file has that name: the title a document had, if it changed.
+        const old = p.includes("/") ? undefined : titles.get(lower(p.trim()));
+        if (old === undefined) return all;
+        const target = moved(old);
+        const r = relativePath(fromAfter, withoutMd(target));
+        const out = [stemOf(target), withoutMd(target)].find((w) => wikiTarget(w, fromAfter, after)[1] === target) ?? (r.startsWith("../") ? r : `./${r}`);
+        return `${bang}[[${out}${frag}${alias || `|${t}`}]]`;
+      }
       const target = moved(was);
       if (findAgain(style, p, fromAfter, after, true) === target) return all;
       // Written the way it was (a name, a relative path, a path from the
@@ -340,9 +358,10 @@ const under = (id: string, folder: string) => id.startsWith(`${folder}/`);
 /** Whether a document's links may need changing for these moves: it moved,
  *  or it mentions a moved document's old or new name (a cheap check, so a
  *  title change doesn't parse every document). */
-export function mayLink(text: string, moved: boolean, moves: Map<string, string>): boolean {
+export function mayLink(text: string, moved: boolean, moves: Map<string, string>, titles: Titles = NO_TITLES): boolean {
   if (moved || text.includes("%")) return true;
   const t = lower(text);
+  for (const title of titles.keys()) if (t.includes(title)) return true;
   for (const [from, to] of moves) {
     for (const id of [from, to]) {
       const s = lower(stemOf(id));
@@ -359,9 +378,9 @@ export function mayLink(text: string, moved: boolean, moves: Map<string, string>
  * moved document is in it (before or after): a private move never changes
  * everyone's text. Returns the ids of the documents rewritten.
  */
-export function relinkLibrary(lib: string, moves: Map<string, string>, write = writeWhole): string[] {
+export function relinkLibrary(lib: string, moves: Map<string, string>, write = writeWhole, titles: Titles = NO_TITLES): string[] {
   const real = new Map([...moves].filter(([a, b]) => a !== b));
-  if (!real.size) return [];
+  if (!real.size && !titles.size) return [];
   const now = libraryIds(lib);
   const back = new Map([...real].map(([a, b]) => [b, a]));
   const before = now.map((id) => back.get(id) ?? id);
@@ -382,8 +401,8 @@ export function relinkLibrary(lib: string, moves: Map<string, string>, write = w
       } catch {
         break;
       }
-      if (!mayLink(text, back.has(id), real)) break;
-      const next = relink(text, old, real, before);
+      if (!mayLink(text, back.has(id), real, titles)) break;
+      const next = relink(text, old, real, before, undefined, titles);
       if (next === text) break;
       try {
         write(file, next, text);

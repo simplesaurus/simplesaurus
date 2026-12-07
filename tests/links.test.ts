@@ -7,13 +7,14 @@ import os from "node:os";
 import path from "node:path";
 import { relink, relinkLibrary } from "../cli/links";
 
-interface Case { name: string; ids: string[]; moves: Record<string, string>; doc: string; text: string; want: string }
+interface Case { name: string; ids: string[]; moves: Record<string, string>; titles?: Record<string, string>; doc: string; text: string; want: string }
 const { cases } = JSON.parse(fs.readFileSync(new URL("./link-vectors.json", import.meta.url), "utf8")) as { cases: Case[] };
 
 describe("links follow a document to its new path", () => {
   for (const c of cases) {
     it(c.name, () => {
-      expect(relink(c.text, c.doc, new Map(Object.entries(c.moves)), c.ids)).toBe(c.want);
+      const titles = new Map(Object.entries(c.titles ?? {}).map(([title, id]) => [title.toLowerCase(), id]));
+      expect(relink(c.text, c.doc, new Map(Object.entries(c.moves)), c.ids, undefined, titles)).toBe(c.want);
     });
   }
 });
