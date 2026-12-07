@@ -11,7 +11,7 @@
 
 import { strWidth } from "./canvas";
 
-const lines = (src: string) =>
+export const lines = (src: string) =>
   src
     .split("\n")
     .map((l) => l.trim())
@@ -29,7 +29,7 @@ function readNumber(s: string): [number, string] | null {
 }
 
 /** "Label: value rest" -> [label, value, rest, the value as written]. */
-function splitValue(line: string): [string, number | null, string, string] {
+export function splitValue(line: string): [string, number | null, string, string] {
   const i = line.lastIndexOf(":");
   if (i < 0) return [line, null, "", ""];
   const label = line.slice(0, i).trim();
@@ -39,7 +39,7 @@ function splitValue(line: string): [string, number | null, string, string] {
 }
 
 const pad = (s: string, w: number) => s + " ".repeat(Math.max(0, w - strWidth(s)));
-const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
+export const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
 
 // --------------------------------------------------------------------- bar
 

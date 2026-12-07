@@ -36,6 +36,7 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | `line` | `x: 1, 2, 4`, then one series per line, `Name: y1, y2, y3`. |
 | `heatmap` | `x: Mon, Tue, Wed` for the columns, then one row per line, `Name: v1, v2, v3`; the darker the cell, the larger the number. |
 | `progress` | `Label: 60%` or `Label: 3/5 tasks`, one bar per line, each out of its own total; the value is shown under its bar. |
+| `treemap` | `Label: value`, one part per line (a unit is kept: `Rust: 120 kloc`); one rectangle divided among the parts, each area in proportion to its value, with its value and share written in it. For the parts of a whole. |
 
 ## Making it read well
 
