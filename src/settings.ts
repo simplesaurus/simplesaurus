@@ -449,7 +449,7 @@ function serverBox(redraw: () => void): HTMLElement {
   const byKey = el("details", "sync-by-key");
   byKey.open = !!settings.serverUrl;
   byKey.append(el("summary", undefined, "I have an address and an access key"), url, plain, line);
-  const setup = el("div", "sync-status", "Setting up a server for your organisation? Section 17 of the guide (Help → Guide) has the one command to run; it prints the first admin's key to enter here.");
+  const setup = el("div", "sync-status", "Setting up a server for your organisation? Section 17 of the guide (Settings → Help) says how to run one; setting it up prints the first admin's key, to enter with its address.");
   box.append(byLink, byKey, status, ...(settings.serverUrl ? [] : [setup]));
   return box;
 }
@@ -1234,7 +1234,7 @@ function buildSettings(section?: string) {
           const holder = el("div");
           const redraw = () => holder.replaceChildren(orgBox(redraw));
           redraw();
-          return [row("Server", "Its address, and the access key your admin gave you.", serverBox(redraw)), row("Your organisation", null, holder)];
+          return [row("Server", "The invitation link your admin sent you, or the server's address and your access key.", serverBox(redraw)), row("Your organisation", null, holder)];
         }),
       ],
     },
