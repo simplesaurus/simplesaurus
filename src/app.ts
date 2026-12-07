@@ -54,6 +54,7 @@ import { docFromFile, reviewPlugin, fileMarkdown, isSuggesting, setSuggesting, a
 import { reviewMargin } from "./review/margin";
 import { linkPopup } from "./link-popup";
 import { bareLinks } from "./bare-links";
+import { docLinks, setLinkFollower, shownAs } from "./doc-links";
 import { archivePlugin } from "./archive-store";
 import { pageClick } from "./page-click";
 import { tableTools } from "./table-tools";
@@ -63,8 +64,8 @@ import { selectionInk } from "./selection-ink";
 import { dragMove } from "./drag-move";
 import { figurePlugin } from "./figure-plugin";
 import { addTableCaption, insertTheorem, numberEquation, numberedPlugin } from "./numbered-plugin";
-import { headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
-import { anchorChanges } from "./headings";
+import { goToHeading, headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
+import { anchorChanges, slugs } from "./headings";
 import { THEOREM_WORDS } from "./numbered";
 import { createTable } from "@milkdown/kit/preset/gfm";
 
@@ -145,6 +146,26 @@ export const openEditor = queued(
   openEditorNow,
 );
 setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide(), prepare, opening: showOpening });
+/** Follow a link written in the open document to the document (and the
+ *  heading in it) that it finds: links.rs `find`. */
+async function followLink(link: string, wiki: boolean) {
+  const from = saves.id;
+  if (!from) return toast("Links between documents work in your own documents");
+  let found: { id: string; heading: string | null } | null;
+  try {
+    found = await invoke<{ id: string; heading: string | null } | null>("find_link", { from, link, wiki });
+  } catch (e) {
+    return toast(String(e).replace(/^Error:\s*/, ""));
+  }
+  if (!found) return toast(`No document is named “${wiki ? shownAs(link.split("|")[0]!.split("#")[0]!) : link}”`);
+  if (found.id !== saves.id) await openEditor(found.id);
+  const heading = found.heading;
+  if (!heading || !crepe || saves.id !== found.id) return;
+  // A wikilink names a heading by its words, a Markdown link by its link name.
+  const view = editorView();
+  if (!goToHeading(view, `#${encodeURIComponent(heading)}`) && !goToHeading(view, `#${slugs([heading])[0] ?? ""}`)) toast(`“${heading}” is no longer a heading there`);
+}
+setLinkFollower((link, wiki) => void followLink(link, wiki));
 onLibraryMoved(() => void showHome());
 /** The open document's Export window (Ctrl+Shift+E). */
 let openExportNow: (() => void) | null = null;
@@ -1048,7 +1069,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
-  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(citePreview).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(citePreview).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(docLinks).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary, packs: settings.wordPacks ?? [] }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)

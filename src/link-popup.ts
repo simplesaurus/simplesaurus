@@ -22,6 +22,7 @@ import { archivedCopy, setArchive } from "./archive-store";
 import { confirmArchive } from "./archive-confirm";
 import { toast } from "./ui";
 import { goToHeading } from "./headings-plugin";
+import { followDocLink, isDocHref } from "./doc-links";
 
 const ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="4.5" rx="1"/><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M10 12.5h4"/></svg>`;
 const OPEN_DELAY = 450;
@@ -254,7 +255,8 @@ export const linkPopup = $prose(
                   const to = a.getAttribute("href") || hovered?.href || "";
                   if (to.startsWith("#")) {
                     if (!goToHeading(view, to)) toast("No heading in this document has that name");
-                  } else void openExternal(a.href);
+                  } else if (isDocHref(to)) followDocLink(to, false);
+                  else void openExternal(a.href);
                 }
               },
               true,
