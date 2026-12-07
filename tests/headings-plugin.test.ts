@@ -128,6 +128,25 @@ describe("numbered headings in the editor", () => {
     expect(again.file()).toBe(out);
   });
 
+  it("an empty paragraph under the Contents heading (Enter at its end) doesn't part it from its list", async () => {
+    const { view, root, file } = await app("# Paper\n\n## Contents\n\n- [Introduction](#introduction)\n\n## Introduction\n\nWords.\n");
+    const { schema } = view.state;
+    let list = 0;
+    view.state.doc.forEach((n, p) => { if (n.type.name === "bullet_list") list = p; });
+    view.dispatch(view.state.tr.insert(list, schema.nodes.paragraph.create()));
+    expect(root.querySelectorAll("ul.contents-box")).toHaveLength(1);
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, schema.nodes.heading.create({ level: 2 }, schema.text("Results"))));
+    const out = file();
+    expect(out).toContain("- [Results](#results)");
+    // Saved with the empty paragraph and opened again, it is still the list.
+    const again = await app(out);
+    expect(again.root.querySelectorAll("ul.contents-box")).toHaveLength(1);
+    const s2 = again.view.state.schema;
+    again.view.dispatch(again.view.state.tr.insert(again.view.state.doc.content.size, s2.nodes.heading!.create({ level: 2 }, s2.text("More"))));
+    expect(again.file()).toContain("- [More](#more)");
+    expect(renumberHeadings(out)).toBe(out);
+  });
+
   it("a document saved before 0.2.1 keeps its contents list, and loses the line above it at the first change", async () => {
     const old = "# Paper\n\n## Contents\n\n<!-- simplesaurus:contents -->\n\n- [Introduction](#introduction)\n- [Method](#method)\n\n## Introduction\n\nText.\n\n## Method\n\nText.\n";
     const { view, root, file } = await app(old);

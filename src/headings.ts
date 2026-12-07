@@ -166,7 +166,10 @@ const INDENTED_LINE = /^(?: {2,}|\t)\S/;
 export function findContents(md: string, hs: HeadingInFile[] = headingsIn(md)): ContentsInFile | null {
   const code = md.includes("`") || md.includes("~~~") ? codeSpans(md) : [];
   const inCode = (at: number) => code.some(([from, to]) => at >= from && at < to);
-  const ownOf = (at: number) => hs.findLastIndex((h) => h.end < at && !md.slice(h.end, at).trim());
+  // (Empty paragraphs between a heading and the list, which the editor
+  // writes as <br />, don't part them: Enter at the end of the heading
+  // makes one.)
+  const ownOf = (at: number) => hs.findLastIndex((h) => h.end < at && !md.slice(h.end, at).replace(/<br\s*\/?>/gi, "").trim());
   const reads = (own: number) => own >= 0 && CONTENTS_HEADING.test(plainHeading(bare(hs[own]?.text ?? "")).trim());
   /** The run of list lines starting at `at`, read as links to headings. */
   // The list is the whole block, as Markdown reads it and as the editor

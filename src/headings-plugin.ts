@@ -93,7 +93,11 @@ function scan(doc: PMNode, on?: boolean): Scan {
     // Otherwise the first list that is one by what it holds.
     for (const [i, b] of blocks.entries()) {
       if (b.node.type.name !== "bullet_list") continue;
-      const over = blocks[i - 1]?.heading ?? -1;
+      // The heading it is under: empty paragraphs between them (Enter at
+      // the end of the heading makes one) don't part them.
+      let before = i - 1;
+      while (before >= 0 && blocks[before]!.node.type.name === "paragraph" && !blocks[before]!.node.textContent.trim() && !blocks[before]!.node.firstChild?.isAtom) before--;
+      const over = blocks[before]?.heading ?? -1;
       if (!isContentsList(listedHeadings(b.node), readsContents(over), hs.filter((_, j) => j !== over).map((h) => h.text))) continue;
       contents = { from: b.pos, mark: null, under: true, listPos: b.pos, listSize: b.node.nodeSize, depth: DEFAULT_DEPTH };
       own = over;
