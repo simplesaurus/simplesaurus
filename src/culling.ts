@@ -32,6 +32,17 @@ export interface Size {
   w: number;
 }
 
+/** Where the document's blocks are while some aren't drawn (`i`: a
+ *  block's place among the document's blocks). */
+export interface Places {
+  /** Whether block `i` is drawn: if so, measure it itself. */
+  drawn(i: number): boolean;
+  /** Where block `i` starts, in px down the window, as last measured. */
+  top(i: number): number;
+  /** Its size as last measured. */
+  size(i: number): Size | undefined;
+}
+
 /** Blocks `from` up to (not including) `to`, by their place in the document. */
 export type Range = [from: number, to: number];
 
@@ -99,7 +110,7 @@ export function settle(count: number, shown: Range[], mayStart: (i: number) => b
  *  changes, and the drawn cursor's does at every key. */
 export function cullRules(scope: string, hidden: { from: number; to: number; space: number }[]): string {
   return hidden
-    .map(({ from, to, space }) => `${scope}>:nth-child(n+${from + 1}):nth-child(-n+${to}){display:none!important}${scope}>:nth-child(${to + 1}){margin-top:${space.toFixed(2)}px!important}`)
+    .map(({ from, to, space }) => `${scope}>:nth-child(n+${from + 1}):nth-child(-n+${to}){display:none!important}${scope}>:nth-child(${to + 1}){margin-top:${space.toFixed(3)}px!important}`)
     .join("\n");
 }
 
@@ -161,6 +172,9 @@ class Culler {
   private readonly style = document.createElement("style");
   private readonly root: HTMLElement | null;
   private readonly watch: ResizeObserver | null = null;
+  private readonly look: MutationObserver | null = null;
+  private fontsCame = () => this.forget();
+  private forgets = 0;
   private width = 0;
   private idle = 0;
   /** Where the scroller was when the window was last chosen. */
@@ -188,6 +202,14 @@ class Culler {
       });
       this.watch.observe(view.dom);
     }
+    // Settings that change how tall blocks are (the size of the text, the
+    // layout, the theme's fonts) are set on the page's root element; a font
+    // arriving late changes it too.
+    if (typeof MutationObserver === "function") {
+      this.look = new MutationObserver(() => this.forget());
+      this.look.observe(document.documentElement, { attributes: true });
+    }
+    document.fonts?.addEventListener?.("loadingdone", this.fontsCame);
     this.later();
   }
 
@@ -199,6 +221,7 @@ class Culler {
   /** Every block drawn, and what was measured dropped (the width, the
    *  layout, the fonts or the size of the text changed). */
   forget() {
+    this.style.dataset.forgets = String(++this.forgets);
     this.sizes = new WeakMap();
     this.all();
     this.later();
@@ -257,8 +280,11 @@ class Culler {
           this.sizes.set(node, { h: 0, gap: 0, x: 0, w: 0 });
           continue;
         }
-        const top = el.offsetTop;
-        const size: Size = { h: el.offsetHeight, gap: this.sizes.get(node)?.gap ?? GAP, x: el.offsetLeft, w: el.offsetWidth };
+        // (To the fraction of a pixel: whole pixels are out by a few over
+        // the length of a long document.)
+        const r = el.getBoundingClientRect();
+        const top = r.top;
+        const size: Size = { h: r.height, gap: this.sizes.get(node)?.gap ?? GAP, x: el.offsetLeft, w: r.width };
         // The top margin a block takes for hidden blocks before it isn't the gap after the last drawn one.
         if (before && i > a) before.size.gap = top - before.bottom;
         this.sizes.set(node, size);
@@ -351,7 +377,7 @@ class Culler {
       if (Math.abs(shift) > 0.5) root.scrollTop += shift;
     }
     this.plannedAt = root.scrollTop;
-    this.plans++;
+    this.style.dataset.plans = String(++this.plans);
   }
 
   private apply(shown: Range[], tops: ArrayLike<number>, at: number[]) {
@@ -410,18 +436,34 @@ class Culler {
     this.plan();
   }
 
-  /** Where each top-level block is, whether drawn or not: its top (px down
-   *  from the first block's top) and its size, as last measured. Null while
-   *  everything is drawn (measure the blocks themselves). */
-  places(): { tops: Float64Array; size: (node: PMNode) => Size | undefined; shown: (i: number) => boolean } | null {
-    if (!this.shown) return null;
+  /** Where the blocks are, drawn or not; null while everything is drawn
+   *  (ask the blocks themselves). */
+  places(): Places | null {
     const shown = this.shown;
-    return { tops: this.tops(), size: (node) => this.sizes.get(node), shown: (i) => within(shown, i) };
+    const found = shown && this.elements();
+    if (!shown || !found) return null;
+    const doc = this.view.state.doc;
+    const tops = this.tops();
+    // From a block that is drawn, where the first would be down the window.
+    let known = -1;
+    for (const [a, b] of shown) {
+      for (let i = a; i < b && known < 0; i++) if (found.kids[i]!.offsetParent) known = i;
+      if (known >= 0) break;
+    }
+    if (known < 0) return null;
+    const start = found.kids[known]!.getBoundingClientRect().top - tops[known]!;
+    return {
+      drawn: (i) => within(shown, i),
+      top: (i) => start + tops[Math.max(0, Math.min(i, doc.childCount))]!,
+      size: (i) => this.sizes.get(doc.child(i)),
+    };
   }
 
   destroy() {
     cancelIdle(this.idle);
     this.watch?.disconnect();
+    this.look?.disconnect();
+    document.fonts?.removeEventListener?.("loadingdone", this.fontsCame);
     this.root?.removeEventListener("scroll", this.scrolled);
     this.style.remove();
   }
@@ -449,8 +491,19 @@ export function cullingForget(view: EditorView) {
   cullers.get(view)?.forget();
 }
 
-/** Where blocks are, drawn or not (Culler.places). */
-export const culledPlaces = (view: EditorView) => cullers.get(view)?.places() ?? null;
+/** Where blocks are while some aren't drawn; null while they all are. For
+ *  code that places things beside many blocks at once (the minimap, the
+ *  cards in the margin): a block that isn't drawn can't be measured. */
+export const placesOf = (view: EditorView): Places | null => cullers.get(view)?.places() ?? null;
+
+/** Where `pos` is, in px down the window, if its block isn't drawn (the
+ *  block's top, as last measured); null if it is drawn (ask the editor). */
+export function farTop(view: EditorView, pos: number, places: Places | null = placesOf(view)): number | null {
+  if (!places) return null;
+  const doc = view.state.doc;
+  const i = Math.min(doc.resolve(Math.max(0, Math.min(pos, doc.content.size))).index(0), doc.childCount - 1);
+  return places.drawn(i) ? null : places.top(i);
+}
 
 /** How many times what is drawn has been chosen (for tests and speed checks). */
 export const cullingPlans = (view: EditorView) => cullers.get(view)?.plans ?? 0;

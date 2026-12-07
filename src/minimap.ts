@@ -17,6 +17,7 @@
 // can't be focused; the keyboard loses nothing.
 
 import { $prose } from "@milkdown/kit/utils";
+import { placesOf } from "./culling";
 import { Plugin, PluginKey, type EditorState, type PluginView } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
@@ -35,6 +36,8 @@ export type Kind = "text" | "heading" | "list" | "quote" | "code" | "figure" | "
 export interface Shape {
   pos: number;
   size: number;
+  /** Which of the document's blocks it is, counting from 0. */
+  index: number;
   kind: Kind;
   /** A heading's level (0 otherwise). */
   level: number;
@@ -49,7 +52,7 @@ export interface Shape {
 /** Box-drawing characters: a code block of them is a diagram. */
 const BOX_DRAWING = /[─-╿]/;
 
-function shapeOf(node: PMNode): Omit<Shape, "pos" | "size"> | null {
+function shapeOf(node: PMNode): Omit<Shape, "pos" | "size" | "index"> | null {
   const s = { level: 0, chars: 0, rows: 0, label: "" };
   switch (node.type.name) {
     case "heading": {
@@ -97,9 +100,9 @@ export function shapesOf(doc: PMNode): Shape[] {
   const hit = shapeCache.get(doc);
   if (hit) return hit;
   const out: Shape[] = [];
-  doc.forEach((node, pos) => {
+  doc.forEach((node, pos, index) => {
     const s = shapeOf(node);
-    if (s) out.push({ ...s, pos, size: node.nodeSize });
+    if (s) out.push({ ...s, pos, size: node.nodeSize, index });
   });
   shapeCache.set(doc, out);
   return out;
@@ -311,6 +314,7 @@ class Minimap {
       const cs = getComputedStyle(pm);
       const colLeft = pr.left + parseFloat(cs.paddingLeft);
       const colWidth = Math.max(1, pr.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+      const places = placesOf(this.view);
       const rects = pageRects(this.view);
       const pagesLeft = rects?.length ? Math.min(...rects.map((r) => r.left)) : colLeft;
       for (; i < shapes.length; i++) {
@@ -319,9 +323,16 @@ class Minimap {
           return;
         }
         const s = shapes[i];
-        const dom = this.view.nodeDOM(s.pos);
-        if (!(dom instanceof HTMLElement)) continue;
-        const r = dom.getBoundingClientRect();
+        // A block far from the screen isn't drawn (culling.ts): it goes
+        // where it was last measured to be.
+        const far = places && !places.drawn(s.index) ? places.size(s.index) : null;
+        let r: { top: number; left: number; width: number; height: number };
+        if (far) r = { top: places!.top(s.index), left: pr.left + pm.clientLeft + far.x, width: far.w, height: far.h };
+        else {
+          const dom = this.view.nodeDOM(s.pos);
+          if (!(dom instanceof HTMLElement)) continue;
+          r = dom.getBoundingClientRect();
+        }
         if (!r.height) continue;
         placed.push({
           ...s,

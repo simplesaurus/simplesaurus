@@ -88,7 +88,7 @@ describe("the blocks drawn", () => {
   });
 
   it("are hidden by rules that count the editor's children, with the space they took on the child after", () => {
-    expect(cullRules(".e", [{ from: 3, to: 10, space: 512.5 }])).toBe(".e>:nth-child(n+4):nth-child(-n+10){display:none!important}.e>:nth-child(11){margin-top:512.50px!important}");
+    expect(cullRules(".e", [{ from: 3, to: 10, space: 512.5 }])).toBe(".e>:nth-child(n+4):nth-child(-n+10){display:none!important}.e>:nth-child(11){margin-top:512.500px!important}");
     // (Never `:nth-child(… of selector)`: culling.ts says why.)
     expect(cullRules(".e", [{ from: 0, to: 1, space: 0 }, { from: 5, to: 9, space: 1 }])).not.toContain(" of ");
   });
