@@ -49,21 +49,34 @@ const CHECKS = {
   "typing, long document, minimap on: key to screen (p90)": { budget: [{ chromium: 50, webkit: 80 }, 150], run: (u, s) => typing(u, s, "", { minimap: true }) },
   // A document four times as long (60,000 words). A key should cost what
   // it does in a short one: the letter in the next frame, whatever the
-  // length. It doesn't yet, and these budgets are where it stood on
-  // 2026-12-07, there to be brought down as the work is done (the ideas
-  // document "a key press shows at once" in the library has the plan):
-  // a key was 17 ms in the long document and 47 ms in this one.
-  "typing, 60,000 words: key to screen (p90)": { budget: [{ chromium: 90, webkit: 130 }, 350], run: (u, s) => typing(u, s, "", {}, 4) },
+  // length. It doesn't quite yet (the ideas document "a key press shows
+  // at once" in the library has the plan): a key was 47 ms here on
+  // 2026-12-07 and 20 ms on 2026-12-08, against 17 ms in the long
+  // document, and the budgets are about twice where it now stands.
+  "typing, 60,000 words: key to screen (p90)": { budget: [{ chromium: 45, webkit: 65 }, 130], run: (u, s) => typing(u, s, "", {}, 4) },
   // Work that waits for a pause in typing (the grammar check's underlines,
   // the text made for saving) holds the window when it runs, and a key
   // pressed then waits for it: the longest it could wait.
-  "typing, 60,000 words: longest wait after a pause": { budget: [{ chromium: 600, webkit: 500 }, 1500], run: afterPause },
-  "selecting by dragging, 60,000 words: move to screen (p90)": { budget: [{ chromium: 110, webkit: 250 }, 400], run: dragging },
+  "typing, 60,000 words: longest wait after a pause": { budget: [{ chromium: 150, webkit: 150 }, 400], run: afterPause },
+  "selecting by dragging, 60,000 words: move to screen (p90)": { budget: [{ chromium: 40, webkit: 90 }, 150], run: dragging },
   // The app's own code for a key, in the 60,000-word document against the
   // long one: 1 when a key's work is the size of what was typed in, 4 when
   // it is the size of the document. (Chromium's count of script time; at
   // full speed only, since slowing changes both alike.)
   "code run for a key: 60,000 words against 15,000 (times)": { budget: [3.5, null], run: codePerKey, chromiumOnly: true },
+  // Ten times as long (150,000 words). Whatever our code does, the
+  // browser's own work for a key grows with the page, so blocks far from
+  // the screen aren't drawn (culling.ts): a key took 143 ms here, all
+  // drawn, and 34 ms with a few dozen.
+  "typing, 150,000 words: key to screen (p90)": { budget: [{ chromium: 80, webkit: 130 }, 260], run: (u, s) => typing(u, s, "", {}, 10) },
+  // That it is on, and how much it leaves: of the 60,000-word document's
+  // 700 blocks, those near the screen.
+  "blocks drawn, 60,000 words, of 700 (count)": { budget: [80, 80], run: (u, s) => culled(u, s, "drawn") },
+  // And that the page is as tall as with everything drawn (the space of
+  // the blocks not drawn is kept from their sizes as last measured).
+  // Chromium only: in WebKit a diagram is 10 to 30 px taller once it has
+  // been on screen, culling or no, so there is no one height to compare.
+  "page height with far blocks not drawn: out by (px)": { budget: [4, 4], run: (u, s) => culled(u, s, "height"), chromiumOnly: true },
   // A press waits for whatever the window is doing when it comes: after
   // launch, the editor's code loading (main.ts EDITOR_STEPS) and the card
   // pictures. The longest the window can't answer, in the 4 s after the
@@ -151,10 +164,19 @@ async function openToType(url, s, layout = "", settings = {}, copies = 1) {
   // pass) are done: typing alone. Opening is the opening checks' business.
   await page.waitForTimeout(3000 * copies);
   if (settings.minimap) await until(page, ".minimap:not([hidden])");
-  // At the end of a paragraph in the middle.
+  // At the end of a paragraph in the middle. (Scrolled there first: in a
+  // very long document the blocks far from the screen aren't drawn, so
+  // they can't be picked from where it opened.)
+  await page.evaluate(() => {
+    const root = document.querySelector(".editor-root");
+    root.scrollTop = (root.scrollHeight - root.clientHeight) / 2;
+  });
+  await page.waitForTimeout(300);
   await page.evaluate(() => {
     const ps = [...document.querySelectorAll(".ProseMirror > p")].filter((p) => p.offsetParent);
-    const p = ps[Math.floor(ps.length / 2)];
+    const mid = innerHeight / 2;
+    const near = (p) => Math.abs(p.getBoundingClientRect().top - mid);
+    const p = ps.reduce((a, b) => (near(b) < near(a) ? b : a));
     p.scrollIntoView({ block: "center" });
     const r = document.createRange();
     r.selectNodeContents(p);
@@ -184,6 +206,33 @@ async function afterPause(url, s) {
   const gaps = await freezes(page, () => page.waitForTimeout(2500 * s.cpu));
   await context.close();
   return { value: gaps[0] ?? 0, errors };
+}
+
+/** The 60,000-word document with the blocks far from the screen not
+ *  drawn: how many are ("drawn"), or how far the page's height is from its
+ *  height with all of them drawn ("height"). */
+async function culled(url, s, what) {
+  const { page, context, errors } = await openToType(url, s, "", {}, 4);
+  const now = () =>
+    page.evaluate(() => {
+      const blocks = [...document.querySelector(".ProseMirror").children].filter((e) => !e.matches(".ProseMirror-widget,.prosemirror-virtual-cursor"));
+      return { drawn: blocks.filter((e) => e.offsetParent).length, height: document.querySelector(".editor-root").scrollHeight };
+    });
+  const some = await now();
+  let value = some.drawn;
+  if (what === "height") {
+    // Turned off, everything is drawn again the next time the window is chosen: at a scroll.
+    await page.evaluate(() => {
+      localStorage.setItem("simplesaurus-culling", "off");
+      document.querySelector(".editor-root").scrollTop += 3000;
+    });
+    await page.waitForTimeout(1000 * s.cpu);
+    const all = await now();
+    if (all.drawn <= some.drawn) errors.push(`culling did not turn off: ${all.drawn} blocks drawn, ${some.drawn} before`);
+    value = Math.abs(all.height - some.height);
+  }
+  await context.close();
+  return { value, errors };
 }
 
 async function dragging(url, s) {
