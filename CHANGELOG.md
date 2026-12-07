@@ -13,6 +13,7 @@ now, in the app's words (STYLE.md: Words).
 - A new diagram, **Proportional rectangles** (a treemap): one rectangle divided among the parts of a whole, each part's area in proportion to its value, with its value and share written in it. In the Diagram window, or `simplesaurus diagram treemap`.
 - A VS Code colour theme can be used as a colour scheme: Settings → General → Colour scheme → Add…, and choose its `.json` file. Its colours for the window, text and code are used; a colour it leaves out is made from those it has.
 - A folder of notes from another program, such as an Obsidian vault, can be your documents folder without its files being renamed: a file keeps the name it has unless Simplesaurus made that name from the title. (Settings → General → Documents folder.)
+- Maths in a line stays drawn as the cursor passes it or text is selected across it, where it turned into its TeX, which is wider, and moved the lines about. It shows its TeX when you click it, or press Backspace just after it or Delete just before it. The ← and → keys step over it as one thing.
 - A long document with numbered equations, tables or theorems opens again: it could stay at "Opening…" with only its start shown.
 - A link can no longer take the window away from Simplesaurus. In a document that can only be read (one still opening, the guide), pressing a web link loaded that page in place of the app; it opens in your browser, as elsewhere.
 - Pressing Enter at the end of a "Contents" heading no longer cuts its list off from it.

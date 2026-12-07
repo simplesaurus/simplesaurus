@@ -284,8 +284,16 @@ export function blockMaths(block: PMNode): (MathSpan & { source: string })[] {
   return out;
 }
 
-/** The decorations of one textblock (at `pos`) for maths: drawn where the
- *  selection isn't, source where it is (or before KaTeX has loaded). */
+/** Whether the formula at `from`..`to` is being edited, and so shows its
+ *  source: the cursor is inside it, or a selection is (within it, and not
+ *  the whole of it). The cursor beside it, or a selection across it, leaves
+ *  it drawn: its source is wider, so showing it for a cursor passing by or
+ *  for text being selected moved the lines about under the pointer. */
+export const editingMaths = (sel: { from: number; to: number }, from: number, to: number): boolean =>
+  sel.from === sel.to ? sel.from > from && sel.from < to : sel.from >= from && sel.to <= to && !(sel.from === from && sel.to === to);
+
+/** The decorations of one textblock (at `pos`) for maths: drawn, or its
+ *  source where it is being edited (or before KaTeX has loaded). */
 function blockDecos(block: PMNode, pos: number, sel: Selection, out: Decoration[]): boolean {
   const ready = katexReady() && !held;
   if (block.type.name === MATH_BLOCK) {
@@ -298,7 +306,7 @@ function blockDecos(block: PMNode, pos: number, sel: Selection, out: Decoration[
   for (const m of spans) {
     const from = pos + 1 + m.from;
     const to = pos + 1 + m.to;
-    const active = sel.from <= to && sel.to >= from;
+    const active = editingMaths(sel, from, to);
     if (!ready || active) {
       out.push(Decoration.inline(from, to, { class: active ? "math-source math-editing" : "math-source" }));
       continue;
@@ -317,7 +325,8 @@ function blockDecos(block: PMNode, pos: number, sel: Selection, out: Decoration[
           drawn(m.tex, m.display, el, m.source);
           return el;
         },
-        { key: `math:${m.source}`, side: -1, marks: [], ignoreSelection: true, math: true },
+        // (After the cursor at its start, so the cursor there is before it.)
+        { key: `math:${m.source}`, side: 1, marks: [], ignoreSelection: true, math: true },
       ),
     );
   }
@@ -505,14 +514,41 @@ const arrowInto =
     return true;
   };
 
-/** ← and → by one place in a paragraph with maths: the browser would step
- *  over hidden source before the editor has seen the cursor arrive next to
- *  it and shown it. (Not in right-to-left text, nor into the middle of a
- *  character made of two.) */
+/** The drawn formula the cursor is beside, in the direction `dir`. */
+function mathsBeside(state: EditorState, dir: 1 | -1): { from: number; to: number; n: number } | null {
+  const sel = state.selection;
+  if (!(sel instanceof TextSelection) || !sel.empty || !katexReady() || held) return null;
+  const $h = sel.$head;
+  if (!$h.parent.isTextblock || $h.parent.type.name === MATH_BLOCK || !$h.parent.textContent.includes("$")) return null;
+  const m = blockMaths($h.parent).find((m) => (dir > 0 ? m.from : m.to) === $h.parentOffset);
+  return m ? { from: $h.start() + m.from, to: $h.start() + m.to, n: m.display ? 2 : 1 } : null;
+}
+
+/** Backspace just after a drawn formula, or Delete just before one, goes
+ *  into it (its source shows) rather than taking one of its dollars. */
+const intoMaths =
+  (dir: 1 | -1): Command =>
+  (state, dispatch) => {
+    const m = mathsBeside(state, dir);
+    if (!m) return false;
+    dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, dir > 0 ? m.from + m.n : m.to - m.n)).scrollIntoView());
+    return true;
+  };
+
+/** ← and → in a paragraph with maths. Beside a drawn formula: over it, as
+ *  one thing (a click, Backspace after it or Delete before it goes in).
+ *  Otherwise by one place: in a formula's source the browser would step
+ *  over the rest once it is hidden again. (Not in right-to-left text, nor
+ *  into the middle of a character made of two.) */
 const stepNearMaths =
   (dir: 1 | -1): Command =>
   (state, dispatch, view) => {
     if (arrowInto(dir, dir > 0 ? "right" : "left")(state, dispatch, view)) return true;
+    const over = mathsBeside(state, dir);
+    if (over) {
+      dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, dir > 0 ? over.to : over.from)).scrollIntoView());
+      return true;
+    }
     const sel = state.selection;
     if (!(sel instanceof TextSelection) || !sel.empty) return false;
     const $h = sel.$head;
@@ -548,7 +584,9 @@ const mathKeys = keymap({
   ArrowRight: stepNearMaths(1),
   ArrowUp: arrowInto(-1, "up"),
   ArrowLeft: stepNearMaths(-1),
+  Delete: intoMaths(1),
   Backspace: (state, dispatch) => {
+    if (intoMaths(-1)(state, dispatch)) return true;
     const sel = state.selection;
     if (!sel.empty) return false;
     const $h = sel.$head;

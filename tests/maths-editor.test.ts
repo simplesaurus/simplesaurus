@@ -73,6 +73,36 @@ describe("maths in the editor", () => {
     expect(root.querySelector(".math-render")).not.toBeNull();
   });
 
+  it("stays drawn with the cursor beside it or a selection across it: only editing it shows its source", async () => {
+    // "Inline $x^2$ here.": the formula is at 8..13 of the document.
+    const { view, root } = await open("Inline $x^2$ here.\n");
+    await loadKatex();
+    await settle();
+    const at = (from: number, to = from) => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
+    const drawn = () => root.querySelector(".math-render") !== null && root.querySelector(".math-source") === null;
+    for (const [from, to] of [[8, 8], [13, 13], [3, 16], [8, 13], [1, 9]] as const) {
+      at(from, to);
+      expect(drawn(), `${from}..${to}`).toBe(true);
+    }
+    for (const [from, to] of [[9, 9], [12, 12], [9, 11]] as const) {
+      at(from, to);
+      expect(drawn(), `${from}..${to}`).toBe(false);
+    }
+    // → and ← beside it step over it; Backspace after it and Delete before it go in.
+    const press = (key: string) => view.someProp("handleKeyDown", (f) => f(view, new KeyboardEvent("keydown", { key })));
+    at(8);
+    press("ArrowRight");
+    expect(view.state.selection.from).toBe(13);
+    press("ArrowLeft");
+    expect(view.state.selection.from).toBe(8);
+    press("Delete");
+    expect([view.state.selection.from, drawn()]).toEqual([9, false]);
+    at(13);
+    press("Backspace");
+    expect([view.state.selection.from, drawn()]).toEqual([12, false]);
+    expect(view.state.doc.textContent).toBe("Inline $x^2$ here.");
+  });
+
   it("a block shows its source while the cursor is in it", async () => {
     const { view, root } = await open("Text.\n\n$$\na^2\n$$\n");
     await loadKatex();

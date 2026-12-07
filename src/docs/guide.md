@@ -221,7 +221,7 @@ Maths is written in TeX between dollar signs, as in Obsidian and Pandoc, and dra
 | Maths displayed in a line | `$$E = mc^2$$` |
 | A dollar sign that's never maths | `\$` |
 
-- **Drawn until you edit it.** Maths shows drawn. Click it, or move the cursor into it with the arrow keys, and its TeX shows for editing; it's drawn again when the cursor leaves. In a block, the drawing stays under the TeX while you type. **Enter** in a block starts a new line; **Esc** or **Ctrl+Enter** leaves it.
+- **Drawn until you edit it.** Maths shows drawn. Click it and its TeX shows for editing; it's drawn again when the cursor leaves. From the keyboard, **Backspace** just after a formula or **Delete** just before it goes into it. The arrow keys step over a formula in a line as one thing, and it stays drawn while you select text across it, so the lines don't move as you go. (A block of maths is entered with the arrow keys, as before.) In a block, the drawing stays under the TeX while you type. **Enter** in a block starts a new line; **Esc** or **Ctrl+Enter** leaves it.
 - **Prices aren't maths.** An opening `$` must have a character other than a space right after it, and a closing `$` a character other than a space right before it and no digit right after it (Pandoc's rule). So `It costs $5 and $10`, `$5–$10` and `USD$20` stay text, and are saved as you typed them. `$5$` is maths.
 - **TeX that can't be drawn** (a missing `}`, an unknown command) shows as its TeX with a dotted red underline. Rest the pointer on it to see why.
 - **In the file** it is saved exactly as written: `$…$` in the text, and a block as a `$$` line, the TeX, and a `$$` line. Obsidian, Pandoc and Quarto read the same maths. A code block marked `latex` stays a code block.
