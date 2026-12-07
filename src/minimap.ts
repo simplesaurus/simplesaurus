@@ -323,6 +323,7 @@ class Minimap {
           return;
         }
         const s = shapes[i];
+        if (!s) continue;
         // A block far from the screen isn't drawn (culling.ts): it goes
         // where it was last measured to be.
         const far = places && !places.drawn(s.index) ? places.size(s.index) : null;

@@ -117,10 +117,10 @@ describe("the text for a save, a block at a time", () => {
       ["a letter typed in a list among lists", () => view.dispatch(view.state.tr.insertText("x", at(view, "another list"))), 1],
       ["the paragraph between two things deleted, so they meet", () => view.dispatch(view.state.tr.delete(...block(view, "A paragraph with"))), 0],
       ["a list deleted, so the lists either side meet", () => view.dispatch(view.state.tr.delete(...block(view, "another list"))), 1],
-      ["an empty paragraph made in the middle", () => view.dispatch(view.state.tr.insert(block(view, "a quote")[0], view.state.schema.nodes.paragraph.create())), 1],
-      ["an empty paragraph at the very end", () => view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.paragraph.create())), 1],
+      ["an empty paragraph made in the middle", () => view.dispatch(view.state.tr.insert(block(view, "a quote")[0], view.state.schema.nodes.paragraph!.create())), 1],
+      ["an empty paragraph at the very end", () => view.dispatch(view.state.tr.insert(view.state.doc.content.size, view.state.schema.nodes.paragraph!.create())), 1],
       ["the last block deleted", () => view.dispatch(view.state.tr.delete(...block(view, "Last paragraph"))), 0],
-      ["a paragraph put between two lists", () => view.dispatch(view.state.tr.insert(block(view, "then a numbered")[0], view.state.schema.nodes.paragraph.create(null, view.state.schema.text("Between.")))), 3],
+      ["a paragraph put between two lists", () => view.dispatch(view.state.tr.insert(block(view, "then a numbered")[0], view.state.schema.nodes.paragraph!.create(null, view.state.schema.text("Between.")))), 3],
     ];
     for (const [what, edit, most] of edits) {
       edit();

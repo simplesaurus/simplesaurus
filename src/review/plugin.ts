@@ -156,10 +156,10 @@ function blocksMarkdown(ctx: Ctx, doc: PMNode, mayWrite?: () => boolean): string
   const serialize = ctx.get(serializerCtx);
   const schema = doc.type.schema;
   const inlineMd = (nodes: PMNode[]) =>
-    serialize(schema.topNodeType.create(null, schema.nodes.paragraph.create(null, nodes))).trim();
+    serialize(schema.topNodeType.create(null, schema.nodes.paragraph!.create(null, nodes))).trim();
   let known = written.get(ctx);
   if (!known) written.set(ctx, (known = new WeakMap()));
-  const end = schema.nodes.paragraph.create(null, schema.text(END));
+  const end = schema.nodes.paragraph!.create(null, schema.text(END));
   const tail = `\n\n${END}\n`;
   let stopped = false;
   const write = (blocks: PMNode[]): string => {

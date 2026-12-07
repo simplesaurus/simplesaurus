@@ -61,7 +61,7 @@
 2 src/maths-render.ts
 6 src/maths.ts
 2 src/meta-blocks.ts
-7 src/minimap.ts
+5 src/minimap.ts
 26 src/numbered-plugin.ts
 18 src/numbered.ts
 2 src/obsidian.ts
