@@ -50,7 +50,7 @@ import { grammar } from "./grammar";
 import { loadPacks, packWordsNow } from "./word-packs";
 import guide from "./docs/guide.md?raw";
 import { reviewSchema, stripReview } from "./review/model";
-import { docFromFile, reviewPlugin, fileMarkdown, isSuggesting, setSuggesting, addNote, resolveAll, resolvedDoc } from "./review/plugin";
+import { docFromFile, reviewPlugin, fileMarkdown, fileMarkdownAhead, isSuggesting, setSuggesting, addNote, resolveAll, resolvedDoc } from "./review/plugin";
 import { reviewMargin } from "./review/margin";
 import { linkPopup } from "./link-popup";
 import { bareLinks } from "./bare-links";
@@ -1195,6 +1195,8 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     // Its maths, drawn once it's all in and editable (maths.ts says why).
     requestAnimationFrame(() => setTimeout(() => drawMathsNow(view)));
   }
+  // The text for its first save, made ahead in idle moments.
+  if (!readOnly) whileOpen.push(crepe.editor.action((ctx) => fileMarkdownAhead(ctx, ctx.get(editorViewCtx))));
   // The attachments panel as it was left for this document.
   attachCount();
   // (Stopped when the document closes: each holds this document's screen.)

@@ -15,7 +15,7 @@ import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { reviewSchema } from "../src/review/model";
-import { reviewPlugin, fileMarkdown, wholeFileMarkdown, blocksWritten } from "../src/review/plugin";
+import { reviewPlugin, fileMarkdown, fileMarkdownAhead, wholeFileMarkdown, blocksWritten } from "../src/review/plugin";
 import { metaHide } from "../src/meta-blocks";
 import { obsidianStringify } from "../src/obsidian";
 import { forEditor } from "../src/format/meta";
@@ -139,6 +139,17 @@ describe("the text for a save, a block at a time", () => {
     expect(fileMarkdown(ctx, view.state.doc)).toBe(wholeFileMarkdown(ctx, view.state.doc));
     expect(blocksWritten.count - before).toBe(1);
   }, 60000);
+
+  it("written ahead in idle moments, the first save writes nothing out", async () => {
+    const { view, ctx } = await editor(TRICKY);
+    const stop = fileMarkdownAhead(ctx, view);
+    await new Promise((r) => setTimeout(r, 1500));
+    const before = blocksWritten.count;
+    expect(before).toBeGreaterThan(5);
+    expect(fileMarkdown(ctx, view.state.doc)).toBe(wholeFileMarkdown(ctx, view.state.doc));
+    expect(blocksWritten.count).toBe(before);
+    stop();
+  });
 
   it("holds for generated documents, as opened and with any one block taken out or doubled", async () => {
     await fc.assert(

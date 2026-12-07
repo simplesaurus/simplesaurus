@@ -14,6 +14,7 @@ import { Fragment, type Node as PMNode } from "@milkdown/kit/prose/model";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { ADD, DEL, NOTE, collectItems, fromFileDoc, newNoteId, toFileDoc, wordAt, type Item } from "./model";
 import { isRemote } from "../collab";
+import { cancelIdle, whenIdle, type Deadline } from "../idle";
 
 interface ReviewState {
   suggesting: boolean;
@@ -101,6 +102,33 @@ export function wholeFileMarkdown(ctx: Ctx, doc: PMNode): string {
   return reviewOut(serialize(withEscapedDollars(toFileDoc(doc, schema, inlineMd))));
 }
 
+/** A document's blocks written out ahead, a few in each idle moment, so
+ *  that the first save after it opens costs what later ones do: the block
+ *  typed in. (Without it that save writes out every block, a third of a
+ *  second in a 60,000-word document, at the first pause in typing.)
+ *  Returns how to stop (the document closing). */
+export function fileMarkdownAhead(ctx: Ctx, view: EditorView): () => void {
+  let id = 0;
+  let stopped = false;
+  const turn = (deadline: Deadline) => {
+    if (stopped || view.isDestroyed) return;
+    let wrote = 0;
+    let done = true;
+    try {
+      // At least one group a turn, then for as long as the moment lasts.
+      done = blocksMarkdown(ctx, view.state.doc, () => wrote++ === 0 || deadline.timeRemaining() > 2) !== null;
+    } catch {
+      // (fileMarkdown writes such a document whole.)
+    }
+    if (!done) id = whenIdle(turn, { timeout: 2000, wait: 30 });
+  };
+  id = whenIdle(turn, { timeout: 2000, wait: 30 });
+  return () => {
+    stopped = true;
+    cancelIdle(id);
+  };
+}
+
 /** A paragraph put after the blocks being written, to see where they end. */
 const END = "simplesaurusblocksendhere";
 
@@ -121,7 +149,10 @@ export const blocksWritten = { count: 0 };
  *  around it. */
 const isList = (node: PMNode) => node.type.name === "bullet_list" || node.type.name === "ordered_list";
 
-function blocksMarkdown(ctx: Ctx, doc: PMNode): string {
+/** `mayWrite` (when given): asked before each group of blocks that isn't
+ *  remembered is written out; on "no" the rest is left, and the answer is
+ *  null. (For writing ahead a little at a time: `fileMarkdownAhead`.) */
+function blocksMarkdown(ctx: Ctx, doc: PMNode, mayWrite?: () => boolean): string | null {
   const serialize = ctx.get(serializerCtx);
   const schema = doc.type.schema;
   const inlineMd = (nodes: PMNode[]) =>
@@ -130,9 +161,11 @@ function blocksMarkdown(ctx: Ctx, doc: PMNode): string {
   if (!known) written.set(ctx, (known = new WeakMap()));
   const end = schema.nodes.paragraph.create(null, schema.text(END));
   const tail = `\n\n${END}\n`;
+  let stopped = false;
   const write = (blocks: PMNode[]): string => {
     const hit = known.get(blocks[0]!);
     if (hit && hit.blocks.length === blocks.length && hit.blocks.every((b, i) => b === blocks[i])) return hit.md;
+    if (stopped || (mayWrite && !mayWrite())) return (stopped = true), "";
     blocksWritten.count++;
     // With a paragraph after them: a document's text ends with a new line
     // that a block's own may or may not have, and this tells them apart.
@@ -156,6 +189,7 @@ function blocksMarkdown(ctx: Ctx, doc: PMNode): string {
     parts.push(write([block]));
   });
   if (run.length) parts.push(write(run));
+  if (stopped) return null;
   // Blocks are a blank line apart, and the text ends with a new line.
   let md = parts.join("\n\n");
   if (md && !/[\n\r]$/.test(md)) md += "\n";
