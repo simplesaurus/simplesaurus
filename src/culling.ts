@@ -51,7 +51,8 @@ export const MIN_BLOCKS = 200;
 const GAP = 16;
 /** The editor's children that aren't blocks of the document: widgets, and
  *  the cursor Crepe draws. */
-const NOT_BLOCKS = [".ProseMirror-widget", ".prosemirror-virtual-cursor"];
+const CURSOR = ".prosemirror-virtual-cursor";
+const NOT_BLOCKS = [".ProseMirror-widget", CURSOR];
 const NOT_BLOCK = NOT_BLOCKS.join(",");
 
 /** The ranges drawn: the window with what must be kept, in order, joined
@@ -107,9 +108,16 @@ export function settle(count: number, shown: Range[], mayStart: (i: number) => b
  *  Plain `:nth-child(n)`, not `:nth-child(n of selector)`: the browser
  *  works out the second again for every child whenever any child's class
  *  changes, and the drawn cursor's does at every key. */
-export function cullRules(scope: string, hidden: { from: number; to: number; space: number }[]): string {
+export function cullRules(scope: string, hidden: { from: number; to: number | null; space: number; gap?: number }[]): string {
   return hidden
-    .map(({ from, to, space }) => `${scope}>:nth-child(n+${from + 1}):nth-child(-n+${to}){display:none!important}${scope}>:nth-child(${to + 1}){margin-top:${space.toFixed(3)}px!important}`)
+    .map(({ from, to, space, gap }) =>
+      to === null
+        ? // To the end, and whatever comes after (a document still opening
+          // adds blocks there, which are never laid out): the space goes on
+          // a box after the last child. The drawn cursor is a child too.
+          `${scope}>:nth-child(n+${from + 1}):not(${CURSOR}){display:none!important}${scope}::after{content:"";display:block;height:${space.toFixed(3)}px;margin-top:${(gap ?? 0).toFixed(3)}px}`
+        : `${scope}>:nth-child(n+${from + 1}):nth-child(-n+${to}){display:none!important}${scope}>:nth-child(${to + 1}){margin-top:${space.toFixed(3)}px!important}`,
+    )
     .join("\n");
 }
 
@@ -149,6 +157,45 @@ export function changedBlocks(old: PMNode, doc: PMNode): { from: number; was: nu
   return { from, was: m - same, now: n - same };
 }
 
+/** A guess at the size of a block that has never been drawn, from the
+ *  blocks of its kind that have: a line fitted through their heights
+ *  against how much they hold (a paragraph twice as long is about twice as
+ *  tall), and the usual gap after them. Right on average, wrong for any one
+ *  block; a block is measured when it is first drawn. */
+export class Guesses {
+  private kinds = new Map<string, { n: number; x: number; y: number; xx: number; xy: number; gap: number; left: number; width: number }>();
+  private all = { n: 0, y: 0 };
+
+  add(kind: string, holds: number, size: Size) {
+    let k = this.kinds.get(kind);
+    if (!k) this.kinds.set(kind, (k = { n: 0, x: 0, y: 0, xx: 0, xy: 0, gap: 0, left: 0, width: 0 }));
+    k.n++;
+    k.x += holds;
+    k.y += size.h;
+    k.xx += holds * holds;
+    k.xy += holds * size.h;
+    k.gap += size.gap;
+    k.left += size.x;
+    k.width += size.w;
+    this.all.n++;
+    this.all.y += size.h;
+  }
+
+  size(kind: string, holds: number): Size {
+    const k = this.kinds.get(kind);
+    // A kind not yet seen: the height of the average block.
+    if (!k) return { h: this.all.n ? this.all.y / this.all.n : 40, gap: GAP, x: 0, w: 0 };
+    const spread = k.n * k.xx - k.x * k.x;
+    const mean = k.y / k.n;
+    let h = mean;
+    if (k.n >= 3 && spread > 0) {
+      const slope = (k.n * k.xy - k.x * k.y) / spread;
+      h = mean + slope * (holds - k.x / k.n);
+    }
+    return { h: Math.max(h, 0.3 * mean), gap: k.gap / k.n, x: k.left / k.n, w: k.width / k.n };
+  }
+}
+
 const within = (shown: Range[], i: number) => shown.some(([a, b]) => i >= a && i < b);
 
 /** Ranges of the old document's blocks, as ranges of the new one's: those
@@ -166,6 +213,7 @@ export function moved(ranges: Range[], from: number, was: number, now: number): 
 
 class Culler {
   private sizes = new WeakMap<PMNode, Size>();
+  private guesses = new Guesses();
   /** The ranges drawn; null while everything is. */
   private shown: Range[] | null = null;
   private readonly style = document.createElement("style");
@@ -217,11 +265,19 @@ class Culler {
     return !!this.root && this.root.clientHeight > 0 && this.view.state.doc.childCount >= MIN_BLOCKS && !paged() && !off();
   }
 
-  /** Every block drawn, and what was measured dropped (the width, the
-   *  layout, the fonts or the size of the text changed). */
+  /** What was measured dropped (the width, the layout, the fonts or the
+   *  size of the text changed): the blocks drawn are measured again now,
+   *  and the others guessed from them until they are next drawn. */
   forget() {
     this.style.dataset.forgets = String(++this.forgets);
     this.sizes = new WeakMap();
+    this.guesses = new Guesses();
+    if (this.shown) this.plan();
+    else this.later();
+  }
+
+  /** Every block drawn (for code that measures them all: pagination). */
+  drawAll() {
     this.all();
     this.later();
   }
@@ -269,6 +325,7 @@ class Culler {
   /** Measure the blocks drawn now. */
   private measure(kids: HTMLElement[]) {
     const doc = this.view.state.doc;
+    const fresh: [PMNode, Size][] = [];
     for (const [a, b] of this.shown ?? [[0, kids.length] as Range]) {
       let before: { size: Size; bottom: number } | null = null;
       for (let i = a; i < b; i++) {
@@ -287,11 +344,20 @@ class Culler {
         // (Between blocks drawn side by side only: the first of a range
         // has the space of the hidden blocks before it as its margin.)
         if (before) before.size.gap = top - before.bottom;
+        // (After the last block there is nothing to measure to: its margin.)
+        if (i === kids.length - 1) size.gap = parseFloat(getComputedStyle(el).marginBottom) || 0;
+        const first = !this.sizes.has(node);
         this.sizes.set(node, size);
+        if (first) fresh.push([node, size]);
         before = { size, bottom: top + size.h };
       }
     }
+    // (Once the gap after each is known.)
+    for (const [node, size] of fresh) this.guesses.add(node.type.name, node.content.size, size);
   }
+
+  /** A block's size: as last measured, or guessed if it never has been. */
+  private sizeOf = (node: PMNode): Size => this.sizes.get(node) ?? this.guesses.size(node.type.name, node.content.size);
 
   /** Whether block `i` takes up room: not hidden by something else (as
    *  far as is known: a block not yet measured is taken to). */
@@ -308,19 +374,18 @@ class Culler {
     let at = 0;
     doc.forEach((node, _pos, i) => {
       tops[i] = at;
-      const s = this.sizes.get(node);
-      at += s ? s.h + s.gap : 0;
+      const s = this.sizeOf(node);
+      at += s.h + s.gap;
     });
     tops[doc.childCount] = at;
     return tops;
   }
 
-  /** Choose what is drawn, from where the screen is now. `fresh`: blocks
-   *  that have just changed, drawn whatever else (they aren't measured).
+  /** Choose what is drawn, from where the screen is now.
    *  `stale`: the document has changed under the rules, so which blocks
    *  are drawn at this moment isn't known for sure: nothing is measured
    *  (a block the old rules hide would be taken to have no height). */
-  plan(fresh?: Range, stale = false) {
+  plan(stale = false) {
     const view = this.view;
     const root = this.root;
     const found = root && this.allowed() ? this.elements() : null;
@@ -342,16 +407,10 @@ class Culler {
     const start = kids[known]!.getBoundingClientRect().top - edge - tops[known]!;
     const screen = root.clientHeight;
     const window = blocksBetween(tops, -start - 2 * screen, -start + 3 * screen);
-    // Blocks never measured are drawn (so they can be).
-    const unmeasured: Range[] = [];
-    if (fresh) unmeasured.push(fresh);
     const sel = view.state.selection;
-    // The last block that takes up room, and the first: always drawn (the
-    // document's ends are where Ctrl+Home and Ctrl+End go, and every run of
-    // hidden blocks needs a drawn block after it).
-    let last = count - 1;
-    while (last > 0 && !this.solid(last)) last--;
-    const keep: (number | Range)[] = [0, [last, count], ...unmeasured];
+    // (A block never drawn needn't be: its size is guessed. So a document
+    // still opening lays out only its start.)
+    const keep: (number | Range)[] = [0];
     for (const i of [sel.$anchor.index(0), sel.$head.index(0)]) keep.push([i - 1, i + 2]);
     if (this.pinned !== null) keep.push([this.pinned - 1, this.pinned + 2]);
     // A range starts at a block that takes up room and comes straight
@@ -387,13 +446,14 @@ class Culler {
 
   private apply(shown: Range[], tops: ArrayLike<number>, at: number[]) {
     const doc = this.view.state.doc;
+    const count = doc.childCount;
     this.shown = shown;
-    const rules = hiddenRanges(doc.childCount, shown).map(([a, b]) => ({
-      from: at[a]!,
-      to: at[b]!,
-      // From the bottom of the block before the range to the top of the one after.
-      space: tops[b]! - tops[a]! + (this.sizes.get(doc.child(a - 1))?.gap ?? GAP),
-    }));
+    const rules = hiddenRanges(count, shown).map(([a, b]) => {
+      const gap = this.sizeOf(doc.child(a - 1)).gap;
+      // From the bottom of the block before the range to the top of the
+      // one after; or, with none after, the box that stands for the rest.
+      return b === count ? { from: at[a]!, to: null, space: tops[b]! - tops[a]!, gap } : { from: at[a]!, to: at[b]!, space: tops[b]! - tops[a]! + gap };
+    });
     const text = `@media screen{\n${cullRules(".editor-root .ProseMirror", rules)}\n}`;
     if (this.style.textContent !== text) this.style.textContent = text;
   }
@@ -401,7 +461,9 @@ class Culler {
   update(view: EditorView, prev: EditorState) {
     const state = view.state;
     if (!this.shown) {
-      if (prev.doc !== state.doc) this.later();
+      // Straight away where it may be (a long document opening in pieces:
+      // the pieces to come are then never laid out); else when idle.
+      if (prev.doc !== state.doc) this.allowed() ? this.plan() : this.later();
       return;
     }
     if (prev.doc !== state.doc) {
@@ -417,12 +479,12 @@ class Culler {
       // children, so they are out by the blocks that came or went until
       // they are written again).
       this.shown = moved(this.shown, from, was, now);
-      if (!inside) return this.plan([from, Math.max(now, from + 1)], true);
+      if (!inside) return this.plan(true);
       if (now > from) this.shown = shownRanges(state.doc.childCount, [from, now], this.shown);
-      if (now !== was) return this.plan(undefined, true);
+      if (now !== was) return this.plan(true);
     }
     // A widget between blocks came or went: the rules count children.
-    if (view.dom.childElementCount !== this.children) return this.plan(undefined, true);
+    if (view.dom.childElementCount !== this.children) return this.plan(true);
     if (!prev.selection.eq(state.selection)) {
       const count = state.doc.childCount;
       const ends = [state.selection.$anchor.index(0), state.selection.$head.index(0)].map((i) => Math.min(i, count - 1));
@@ -460,7 +522,7 @@ class Culler {
     return {
       drawn: (i) => within(shown, i),
       top: (i) => start + tops[Math.max(0, Math.min(i, doc.childCount))]!,
-      size: (i) => this.sizes.get(doc.child(i)),
+      size: (i) => this.sizeOf(doc.child(i)),
     };
   }
 
@@ -495,7 +557,7 @@ const open = new Set<Culler>();
  *  later: for a change to the layout, which measures them straight away
  *  (pagination.ts). */
 export function drawEverything() {
-  for (const c of open) c.forget();
+  for (const c of open) c.drawAll();
 }
 
 /** Have the block at `pos` drawn, if it isn't: call before scrolling to it
