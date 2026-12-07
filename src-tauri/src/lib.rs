@@ -645,6 +645,7 @@ pub fn run() {
             updates::update_install,
             updates::update_restart,
             library::take_open_request,
+            links::find_link,
             watch::watch_problem,
             save_export,
             library::save_page_map,

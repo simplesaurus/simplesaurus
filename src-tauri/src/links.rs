@@ -456,6 +456,71 @@ pub(crate) fn ids_under(root: &Path, folder: &str) -> Vec<String> {
     out
 }
 
+// ---------------------------------------------------------- following
+
+/// What a link leads to: the document, and the heading in it that the link
+/// names (as the link has it, without its "#").
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Found {
+    id: String,
+    heading: Option<String>,
+}
+
+/// The only document among `ids` whose title is `title` (case ignored), or
+/// the only one of them in `folder`: as a file name is found (`Ids::name`).
+fn by_title(root: &Path, ids: &[String], title: &str, folder: &str) -> Option<String> {
+    let want = title.trim().to_lowercase();
+    if want.is_empty() {
+        return None;
+    }
+    let titled = |id: &&String| crate::library::read_text(&root.join(id.as_str())).ok().and_then(|t| crate::library::title_of(&t)).is_some_and(|t| t.trim().to_lowercase() == want);
+    let all: Vec<&String> = ids.iter().filter(titled).collect();
+    if all.len() == 1 {
+        return Some(all[0].clone());
+    }
+    let here: Vec<_> = all.iter().filter(|id| folder_of(id).eq_ignore_ascii_case(folder)).collect();
+    (here.len() == 1).then(|| (*here[0]).clone())
+}
+
+/// Where a link written in document `from` leads. `link` is what a wikilink
+/// has between its brackets ("Name", "folder/Name#Heading|shown") or, with
+/// `wiki` false, a Markdown link's destination ("../Name.md#heading"). The
+/// document is found as the links are kept by (`wiki_target`,
+/// `markdown_target`). A wikilink no file name answers to is then read as a
+/// title: a file's name is cut from its title, which is the name a person
+/// sees and writes. (A link found by title isn't rewritten when that title
+/// changes: MAINTENANCE.md, "Links between documents".)
+pub(crate) fn find(root: &Path, from: &str, link: &str, wiki: bool) -> Option<Found> {
+    let link = if wiki { link.split('|').next().unwrap_or("") } else { link.trim().trim_start_matches('<').trim_end_matches('>') };
+    let (path, heading) = link.split_once('#').map_or((link, None), |(p, h)| (p, Some(h)));
+    let heading = heading.map(|h| if wiki { h.trim().to_owned() } else { decode(h).unwrap_or_else(|| h.to_owned()) }).filter(|h| !h.is_empty());
+    let path = path.trim();
+    if path.is_empty() {
+        // "[[#Heading]]": a heading of this document.
+        return heading.map(|h| Found { id: from.to_owned(), heading: Some(h) });
+    }
+    let mut all = Vec::new();
+    library_ids(root, "", 0, &mut all);
+    let ids = Ids::new(all.iter().map(String::as_str));
+    let folder = folder_of(from);
+    let id = if wiki {
+        wiki_target(without_md(path), folder, &ids).1.or_else(|| by_title(root, &all, path, folder))
+    } else {
+        if has_scheme(path) || path.starts_with('/') || !has_md(path) {
+            return None;
+        }
+        markdown_target(without_md(&decode(path)?), folder, &ids).1
+    }?;
+    Some(Found { id, heading })
+}
+
+/// Where a link in the open document leads (see `find`); null when it
+/// finds no document.
+#[tauri::command(async)]
+pub fn find_link(from: String, link: String, wiki: bool) -> Result<Option<Found>, String> {
+    Ok(find(&crate::library::library_dir()?, &from, &link, wiki))
+}
+
 /// Whether a document's links may need changing for these moves: it moved,
 /// or it mentions a moved document's old or new name (a cheap check, so a
 /// title change doesn't parse every document).
@@ -583,6 +648,37 @@ pub(crate) fn reanchor_library(root: &Path, doc: &str, names: &HashMap<String, S
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_link_finds_its_document_by_file_name_then_by_title() {
+        let root = library(
+            "found",
+            &[
+                ("work/proving-it-works-options-an.md", "# Proving it works: options, and more\n\n## Costs\n"),
+                ("work/notes.md", "# Notes\n"),
+                ("plan.md", "# The plan\n"),
+                ("a/same.md", "# Same\n"),
+                ("b/same.md", "# Same\n"),
+            ],
+        );
+        let found = |from: &str, link: &str, wiki: bool| find(&root, from, link, wiki).map(|f| (f.id, f.heading));
+        let doc = |id: &str| Some((id.to_owned(), None));
+        // By file name, as the links are kept by; then by title.
+        assert_eq!(found("work/notes.md", "plan", true), doc("plan.md"));
+        assert_eq!(found("work/notes.md", "The Plan", true), doc("plan.md"));
+        assert_eq!(found("plan.md", "Proving it works: options, and more", true), doc("work/proving-it-works-options-an.md"));
+        assert_eq!(found("plan.md", "Notes#Costs|shown", true), Some(("work/notes.md".into(), Some("Costs".into()))));
+        assert_eq!(found("plan.md", "#Costs", true), Some(("plan.md".into(), Some("Costs".into()))));
+        // Two of one name or title: the one beside the linking document.
+        assert_eq!(found("plan.md", "Same", true), None);
+        assert_eq!(found("a/x.md", "Same", true), doc("a/same.md"));
+        assert_eq!(found("plan.md", "Nothing here", true), None);
+        // A Markdown link: a path to a .md file from the linking document.
+        assert_eq!(found("work/notes.md", "../plan.md#the%20end", false), Some(("plan.md".into(), Some("the end".into()))));
+        assert_eq!(found("plan.md", "<work/notes.md>", false), doc("work/notes.md"));
+        assert_eq!(found("plan.md", "https://example.com/plan.md", false), None);
+        assert_eq!(found("plan.md", "picture.png", false), None);
+    }
 
     #[test]
     fn links_to_a_heading_follow_its_new_name() {

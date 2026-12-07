@@ -1070,6 +1070,16 @@ body.has-overlay .editor-root { overflow: hidden; }
 .milkdown sup.cite-text:hover::before { border-bottom-style: solid; }
 
 /* Plain-text web addresses: a hint that they could be links. */
+/* A link to another document, written [[Name]] (doc-links.ts). */
+.milkdown .doc-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.milkdown .doc-link:hover { background: var(--accent-soft); text-decoration-color: var(--accent); }
 .milkdown .bare-link {
   text-decoration: underline dashed;
   text-decoration-color: var(--faint);
