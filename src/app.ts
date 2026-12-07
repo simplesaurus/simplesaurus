@@ -37,7 +37,7 @@ import { diagrams } from "./diagrams/plugin";
 import { cleanMarkdown, forEditor, metaToEnd, withoutFrontMatter } from "./format/meta";
 import { obsidianStringify } from "./obsidian";
 import { splitForOpening } from "./format/opening";
-import { fillIn } from "./open-in-pieces";
+import { fillIn, setPartlyOpen } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { homeTab, isOutside } from "./folder-tabs";
@@ -63,7 +63,7 @@ import { highlightMark } from "./highlight";
 import { selectionInk } from "./selection-ink";
 import { dragMove } from "./drag-move";
 import { figurePlugin } from "./figure-plugin";
-import { addTableCaption, insertTheorem, numberEquation, numberedPlugin } from "./numbered-plugin";
+import { addTableCaption, insertTheorem, numberEquation, numberedOpened, numberedPlugin } from "./numbered-plugin";
 import { goToHeading, headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
 import { anchorChanges, slugs } from "./headings";
 import { THEOREM_WORDS } from "./numbered";
@@ -1147,6 +1147,9 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // The page and its placeholder are drawn first: building the editor
   // holds the window up for a moment in a long document.
   await nextPaint();
+  // From before the editor is made (its plugins start work as it is) until
+  // the rest is in: open-in-pieces.ts `partlyOpen`.
+  setPartlyOpen(opening.rest.length > 0);
   await crepe.create();
   loading.remove();
   if (superseded(seq)) return;
@@ -1160,7 +1163,11 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     if (!readOnly) setStatus("Opening…");
     // Its maths beyond the start, drawn once it's all in (maths.ts).
     drawMathsLater();
-    if (!(await fillIn((f) => me.editor.action(f), opening, () => crepe === me && !superseded(seq)))) return;
+    const all = await fillIn((f) => me.editor.action(f), opening, () => crepe === me && !superseded(seq)).finally(() => {
+      // (Unless another document has begun opening meanwhile: its own.)
+      if (crepe === me || !crepe) setPartlyOpen(false);
+    });
+    if (!all) return;
     // The pieces aren't edits: nothing to save (that would make the
     // document into file text, in a long one a moment's work, for nothing).
     clearTimeout(changeTimer);
@@ -1169,8 +1176,10 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
       me.setReadonly(false);
       setStatus("");
     }
-    // Its maths, drawn once it's all in and editable (maths.ts says why).
     const view = me.editor.action((ctx) => ctx.get(editorViewCtx));
+    // What the plugins do for a freshly opened document, now it is whole.
+    numberedOpened(view);
+    // Its maths, drawn once it's all in and editable (maths.ts says why).
     requestAnimationFrame(() => setTimeout(() => drawMathsNow(view)));
   }
   // The attachments panel as it was left for this document.

@@ -17,6 +17,7 @@ import { KINDS, TAG, THEOREM_WORDS, entryLine, keyOf, kindOfId, numberedId, pars
 import { MATH_BLOCK } from "./maths";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
+import { partlyOpen } from "./open-in-pieces";
 
 export interface NumberedInDoc {
   kind: Kind;
@@ -224,12 +225,24 @@ function renumber(tr: Transaction): Transaction {
 /** After a change of ours: lines kept tied, then numbers in step. Only the
  *  numbers: left out of the undo history. */
 function afterChange(state: EditorState): Transaction | null {
+  // Not while the document is still arriving: the hidden lines of what
+  // isn't in yet would be taken for a deleted thing's (open-in-pieces.ts).
+  if (partlyOpen()) return null;
   const tr = sync(state);
   const tied = tr.docChanged;
   renumber(tr);
   if (!tr.docChanged) return null;
   markInternal(tr);
   return tied ? tr : tr.setMeta("addToHistory", false);
+}
+
+/** A freshly opened document: lines for what was labelled elsewhere, and
+ *  numbers in step. Run when the editor is made, and again once a long
+ *  document is all in (app.ts): until then it does nothing. */
+export function numberedOpened(view: EditorView) {
+  if (view.isDestroyed || !view.editable) return;
+  const tr = afterChange(view.state);
+  if (tr) view.dispatch(tr.setMeta("addToHistory", false));
 }
 
 const key = new PluginKey("numbered");
@@ -242,13 +255,7 @@ export const numberedPlugin = $prose(
       // Someone else's change in a shared document: their editor already did this.
       appendTransaction: (trs, _old, state) => (trs.some((t) => t.docChanged) && !trs.some(isRemote) ? afterChange(state) : null),
       view: (view) => {
-        // A freshly opened document: lines for what was labelled elsewhere,
-        // and numbers in step.
-        queueMicrotask(() => {
-          if (view.isDestroyed || !view.editable) return;
-          const tr = afterChange(view.state);
-          if (tr) view.dispatch(tr.setMeta("addToHistory", false));
-        });
+        queueMicrotask(() => numberedOpened(view));
         return {};
       },
       props: {

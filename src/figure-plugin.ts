@@ -16,6 +16,7 @@ import { ADD, FIGREF } from "./review/model";
 import { captionKey, parseEntry, tieFigures, withKey, type Above, type FigureEntry } from "./figures";
 import { isRemote } from "./collab";
 import { markInternal } from "./meta-blocks";
+import { partlyOpen } from "./open-in-pieces";
 import { kindOfId } from "./numbered";
 
 export interface FigureInDoc {
@@ -233,6 +234,8 @@ function renumber(tr: Transaction): Transaction {
 /** After a change of ours: details kept tied, then numbers in step. Only
  *  the numbers: left out of the undo history. */
 function afterChange(trs: readonly Transaction[], oldState: EditorState, state: EditorState): Transaction | null {
+  // Not while the document is still arriving in pieces (open-in-pieces.ts).
+  if (partlyOpen()) return null;
   const tr = sync(trs, oldState, state);
   const tied = tr.docChanged;
   renumber(tr);

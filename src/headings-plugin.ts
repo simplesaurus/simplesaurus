@@ -14,6 +14,7 @@ import { CONTENTS_HEADING, CONTENTS_RE, DEFAULT_DEPTH, bare, contentsMark, isCon
 import { showMenu } from "./ui";
 import { isRemote } from "./collab";
 import { INTERNAL, markInternal } from "./meta-blocks";
+import { partlyOpen } from "./open-in-pieces";
 import { flash } from "./references";
 
 const SECTION_TEXT = /^Section\s+(?:\d+(?:\.\d+)*|\?)$/;
@@ -182,6 +183,9 @@ function listNode(state: EditorState, s: Scan, depth = s.contents?.depth ?? DEFA
 
 /** Everything put in step, in one transaction (null: it already is). */
 function inStep(state: EditorState, on?: boolean): Transaction | null {
+  // Not while the document is still arriving in pieces: a contents list
+  // made now would list only the headings that are in (open-in-pieces.ts).
+  if (partlyOpen()) return null;
   const s = scan(state.doc, on);
   if (!s.hs.length) return null;
   const tr = state.tr;

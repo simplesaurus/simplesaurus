@@ -151,3 +151,50 @@ describe("numbered things in the editor", () => {
     expect(renumberNumbered(metaToEnd(out))).toBe(out);
   });
 });
+
+// A long document opens in pieces (open-in-pieces.ts): its start and its
+// end first, the middle after. Until it is all in, the lines of what
+// hasn't arrived must be left alone.
+import { splitForOpening } from "../src/format/opening";
+import { addPiece, putIn, partlyOpen, setPartlyOpen } from "../src/open-in-pieces";
+import { docFromFile } from "../src/review/plugin";
+import { numberedOpened } from "../src/numbered-plugin";
+
+describe("a long document with numbered things, opened in pieces", () => {
+  it("keeps the hidden lines of what hasn't arrived yet, and ends as the whole file would", async () => {
+    const filler = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph ${i} of some words that go on for a while, to make the document long. `.repeat(6)).join("\n\n");
+    // (A chart at the start, as the document this was found in had: its
+    // being there has the whole-file tidying run on the start alone.)
+    const md = metaToEnd(["# Long", "```bar\nA │████ 4\nB │██ 2\n```", filler(30), "## Later", "$$\na = b \\tag{1}\n$$", "More.", filler(30), "$$\nc = d \\tag{2}\n$$", "## End", filler(10), "A claim.[^s]", "[^s]: A source."].join("\n\n") + "\n");
+    expect((md.match(/simplesaurus:equation/g) ?? []).length).toBe(2);
+    const o = splitForOpening(forEditor(md));
+    expect(o.rest.length).toBeGreaterThan(1);
+    expect(o.head).not.toContain("a = b");
+    const root = document.createElement("div");
+    document.body.append(root);
+    let c!: Ctx;
+    setPartlyOpen(true);
+    const e = await Editor.make()
+      .config((ctx) => { ctx.set(rootCtx, root); ctx.set(defaultValueCtx, o.head); c = ctx; })
+      .config(obsidianStringify)
+      .use(commonmark).use(gfm).use(maths).use(reviewSchema).use(reviewPlugin()).use(metaHide).use(figurePlugin).use(numberedPlugin)
+      .create();
+    await new Promise((r) => setTimeout(r, 20));
+    const view = e.action((ctx) => ctx.get(editorViewCtx));
+    // The start is in, with every hidden line of the end: none taken for
+    // a deleted equation's because its equation isn't in yet.
+    const hidden = () => { let n = 0; view.state.doc.forEach((b) => { if (b.textContent === "" && JSON.stringify(b.toJSON()).includes("simplesaurus:equation")) n++; }); return n; };
+    expect(hidden()).toBe(2);
+    const tailNodes = docFromFile(c, o.tail).childCount;
+    for (const piece of o.rest) putIn(view, addPiece(c, view.state.tr, piece, o.tail, tailNodes));
+    setPartlyOpen(false);
+    numberedOpened(view);
+    expect(partlyOpen()).toBe(false);
+    const out = metaToEnd(fileMarkdown(c, view.state.doc));
+    expect((out.match(/simplesaurus:equation/g) ?? []).length).toBe(2);
+    expect(metaToEnd(out)).toBe(out);
+    // The same lines, with the same ids, as the file had.
+    const lines = (t: string) => t.match(/<!-- simplesaurus:equation [^>]*-->/g);
+    expect(lines(out)).toEqual(lines(md));
+  });
+});

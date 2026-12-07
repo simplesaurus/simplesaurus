@@ -20,6 +20,18 @@ import { docFromFile } from "./review/plugin";
 import { markInternal } from "./meta-blocks";
 import { nextPaint } from "./ui";
 
+// While the rest is still to come, the editor holds the document's start
+// and its end (footnote definitions, hidden blocks) with the middle
+// missing. Work that keeps one part of a document in step with another
+// (a hidden line for each numbered equation, a contents list for the
+// headings) must wait: it would take the hidden lines of what hasn't
+// arrived for those of things deleted, and delete them.
+let partly = false;
+/** Whether the open document is still arriving in pieces. */
+export const partlyOpen = (): boolean => partly;
+/** The document is opening in pieces (true), or all in or closed (false). */
+export const setPartlyOpen = (on: boolean) => void (partly = on);
+
 /** Where the next piece goes: before the last `tailNodes` top-level nodes. */
 export function beforeTail(doc: PMNode, tailNodes: number): number {
   let pos = doc.content.size;
