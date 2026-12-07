@@ -20,7 +20,6 @@ import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { $prose } from "@milkdown/kit/utils";
 import { cancelIdle, whenIdle } from "./idle";
-import { isPaged } from "./pagination";
 
 /** A block's place as last measured: its height, the space between it and
  *  the next block (their margins, collapsed), and where it sits across the
@@ -215,7 +214,7 @@ class Culler {
 
   /** Whether blocks may be left undrawn here at all. */
   private allowed(): boolean {
-    return !!this.root && this.root.clientHeight > 0 && this.view.state.doc.childCount >= MIN_BLOCKS && !isPaged() && !off();
+    return !!this.root && this.root.clientHeight > 0 && this.view.state.doc.childCount >= MIN_BLOCKS && !paged() && !off();
   }
 
   /** Every block drawn, and what was measured dropped (the width, the
@@ -468,6 +467,11 @@ class Culler {
     this.style.remove();
   }
 }
+
+/** Whether the document is laid out on pages (pagination.ts says so on the
+ *  page's root; not imported, to keep this usable where there is no page).
+ *  Pages are placed by measuring every block, so there all are drawn. */
+const paged = () => document.documentElement.dataset.paged === "true" || document.documentElement.dataset.book === "true";
 
 /** Turned off (for comparing speeds, and as a way out). */
 const off = () => {
