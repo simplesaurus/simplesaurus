@@ -22,9 +22,12 @@ export const ENGINES = { chromium, webkit };
 
 /** A page of the app with the backend stood in for: `docs` on the home
  *  page, `open` the text of any document opened, `settings` as saved.
- *  `cpu`: slow the processor this many times (Chromium only). */
-export async function appPage(browser, url, { docs = [], open = "", settings = {}, cpu = 1, viewport = { width: 1300, height: 900 }, answers = {}, scale = 1 } = {}) {
+ *  `cpu`: slow the processor this many times (Chromium only); `init`: a
+ *  function to run in the page before its own code. */
+export async function appPage(browser, url, { docs = [], open = "", settings = {}, cpu = 1, viewport = { width: 1300, height: 900 }, answers = {}, scale = 1, init = null } = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale });
+  // A script of the check's own, run before the page's (`init`).
+  if (init) await context.addInitScript(init);
   const errors = [];
   await context.addInitScript(
     ({ docs, open, settings, answers }) => {

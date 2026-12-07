@@ -41,6 +41,9 @@ not the disk.
 - **Back while a long document opens:** to the frame showing the home page.
 - **Memory** (Chromium): what's still held after opening and closing a long
   document five times, beyond the first time.
+- **After launch:** the longest the window can't answer in the 4 s after
+  the home page shows, while the editor's code loads (in steps: main.ts
+  `EDITOR_STEPS`). A press then waits that long at most.
 
 ## Budgets
 

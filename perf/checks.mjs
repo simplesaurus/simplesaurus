@@ -47,6 +47,12 @@ const CHECKS = {
   // The minimap redraws only once typing pauses (minimap.ts): typing costs
   // what it does with it off.
   "typing, long document, minimap on: key to screen (p90)": { budget: [{ chromium: 50, webkit: 80 }, 150], run: (u, s) => typing(u, s, "", { minimap: true }) },
+  // A press waits for whatever the window is doing when it comes: after
+  // launch, the editor's code loading (main.ts EDITOR_STEPS) and the card
+  // pictures. The longest the window can't answer, in the 4 s after the
+  // home page shows. (Measured 88 to 106 ms in Chromium, 175 ms slowed four
+  // times; in one file the code took 115 ms and 450 ms.)
+  "after launch: longest the window can't answer": { budget: [{ chromium: 130, webkit: 200 }, 400], run: stallsAfterLaunch },
   "Settings: press to screen": { budget: [80, 150], run: (u, s) => action(u, s, "button[title='Settings']", ".settings-dialog") },
   // A press may land while a piece is going in: as much as the longest
   // freeze allows (above), and no more.
@@ -141,6 +147,31 @@ async function typing(url, s, layout, settings = {}) {
   await context.close();
   return { value: quantile(times, 0.9), errors };
 }
+
+async function stallsAfterLaunch(url, s) {
+  const { page, context, errors } = await appPage(s.browser, url, {
+    docs: someDocs(30),
+    cpu: s.cpu,
+    // A ticker that should run every 16 ms: its gaps, once the home page shows.
+    init: () => {
+      window.__gaps = [];
+      let last = performance.now();
+      const tick = () => {
+        const now = performance.now();
+        if (now - last > 50 && document.querySelector(".home:not(.launch-frame)")) window.__gaps.push(now - last);
+        last = now;
+        setTimeout(tick, 16);
+      };
+      setTimeout(tick, 16);
+    },
+  });
+  await until(page, ".home:not(.launch-frame) .doc-title");
+  await page.waitForTimeout(4000 * Math.min(s.cpu, 2));
+  const value = await page.evaluate(() => Math.max(0, ...window.__gaps));
+  await context.close();
+  return { value, errors };
+}
+
 
 async function action(url, s, button, shows) {
   const { page, context, errors } = await appPage(s.browser, url, { docs: someDocs(12), cpu: s.cpu });

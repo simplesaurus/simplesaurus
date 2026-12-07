@@ -94,10 +94,15 @@ it caught the old version's AppImage runtime staying alive after a restart
   Tried and dropped: showing a saved copy of the home page instead. Its
   text had to be drawn before the shipped fonts were in, which made both
   the first frame and the home page later in WebKit.
-- **Known cost:** for a moment after the home page shows, the editor's
-  code is loaded and run in one go (about 200 ms on a fast computer, 0.8 s on
-  a slow one); a press then waits for it. Splitting the editor's code (Crepe
-  features loaded when first used) would shorten it.
+- **The editor's code after launch** loads in steps (main.ts
+  `EDITOR_STEPS`), each a part of the build of its own (vite.config.ts
+  `LIBRARIES`): Milkdown's core, CodeMirror and KaTeX (through Crepe's own
+  feature entry points), the rest of Crepe, Yjs, then the app. A pause
+  after each lets a press be answered: in one file, a browser compiled and
+  ran it all in one go, and a press then waited for it. Parts and steps
+  must match (a step that loads a part runs all of it), and parts mustn't
+  import each other in a circle: the build stops if they do. The speed
+  check "after launch: longest the window can't answer" times it.
 - **Known cost:** adding each piece of a long document as it opens takes
   50–300 ms in WebKit (Crepe's components for code blocks, lists and
   tables; ProseMirror re-syncing the selection). Smaller pieces don't
