@@ -16,7 +16,7 @@ import { reviewPlugin, fileMarkdown } from "../src/review/plugin";
 import { diagrams, findLinks } from "../src/diagrams/plugin";
 import { archivePlugin, readArchive } from "../src/archive-store";
 import {
-  addNote, appendBlock, citeAfter, citedKey, replaceText, diagramBlock, entryText, exportMarkdown, freeKey, freeName, keyForUrl,
+  addNote, appendBlock, citeAfter, citedKey, replaceText, diagramBlock, entryText, exportMarkdown, freeKey, freeName, nameOnSave, keyForUrl,
   setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf, headings, outline, readSection, writeSection,
 } from "../cli/core";
 
@@ -128,6 +128,14 @@ describe("naming, as the app does it", () => {
     expect(slugify("हिन्दी नोट्स")).toBe("हिन-दी-नोट-स");
     expect(slugify("Ⓐ test")).toBe("ⓐ-test");
     expect(freeName(new Set(["a.md", "a-2.md"]), "a")).toBe("a-3.md");
+    // A name made from the title follows a new title; a name its owner
+    // gave (a note from Obsidian, a file renamed by hand) stays.
+    expect(nameOnSave(new Set(["plan.md"]), "Plan B", "plan.md", "Plan")).toBe("plan-b.md");
+    expect(nameOnSave(new Set(["plan-2.md", "plan.md"]), "Plan B", "plan-2.md", "Plan")).toBe("plan-b.md");
+    expect(nameOnSave(new Set(["untitled.md"]), "Plan", "untitled.md", null)).toBe("plan.md");
+    expect(nameOnSave(new Set(["Meeting Notes.md"]), "Plan", "Meeting Notes.md", "Meeting Notes")).toBe("Meeting Notes.md");
+    expect(nameOnSave(new Set(["2026-12-07.md"]), "Monday", "2026-12-07.md", null)).toBe("2026-12-07.md");
+    expect(nameOnSave(new Set(["plan-final.md"]), "Plan B", "plan-final.md", "Plan")).toBe("plan-final.md");
     expect(freeName(new Set(["a.md"]), "a", "a.md")).toBe("a.md");
     expect(keyForUrl("https://valkey.io/docs")).toBe("valkey-docs");
     expect(freeKey("x[^valkey-docs] y", "valkey-docs")).toBe("valkey-docs-2");

@@ -2,16 +2,7 @@
 
 ## Planned for 0.2.2
 
-Left out of 0.2.1 (2026-12-07). Unlike the ideas below, these are meant for the next release.
-
-1. **The editor's code loads in steps** (started: branch `split-editor`, three commits from 2026-11-20).
-   - **What:** the build makes one file for each of the editor's libraries (Milkdown's core, CodeMirror, KaTeX, Crepe, Yjs, the app) and loads them one after another with a pause for presses between; the home screen's card pictures are made in a worker; a speed check times how long the window can't answer after launch.
-   - **Why it waited:** it and 0.2.1's speed work both redesigned `src/thumb.ts`, `vite.config.ts` and `perf/lib.mjs`. Merging means choosing one design in each file, and it changes how the app starts, which is not a change to make just before a release.
-   - **To finish:** merge onto main after 0.2.1, then `npm run perf` in Chromium and WebKit before and after. It is for slower computers: judge it by the checks, not on the laptop it was written on.
-2. **VS Code themes** (not started).
-   - **What:** a second reader beside Base16 in `src/theme/formats.ts`, into the same palette (`src/theme/palette.ts`).
-   - **Costs:** about fifteen of some 970 colour keys to choose, each with a fallback; code colours are TextMate scopes, with no maintained converter to the editor's highlighter, so a table of our own; a theme comes inside an extension file. Themes can't be fetched from Microsoft's Marketplace by another product (its terms of use): the person supplies the file, or it comes from Open VSX.
-   - **Why second:** Base16 was built first because it is a published format of sixteen colours with stated jobs and hundreds of schemes under one licence.
+Nothing waiting: the two things left out of 0.2.1 (the editor's code loading in steps, and VS Code themes) are built. The thumbnail worker of the old `split-editor` branch was left out: 0.2.1 redesigned `src/thumb.ts` and no longer needs it.
 
 **Built since (2026-11-19):** the local model for claims (as **Citation prediction**, a yes/no prompt to Qwen2.5 1.5B rather than a trained classifier) and local phrase prediction (**Text prediction**, Qwen2.5 0.5B), both in Settings → Local AI. Still open below: the Claude option, and a trained citation-needed classifier if the prompt proves too rough.
 

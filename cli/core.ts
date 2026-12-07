@@ -54,6 +54,23 @@ export function freeName(taken: Set<string>, slug: string, current?: string): st
   }
 }
 
+/** Whether a file's name was made from the title it had (`was`; none:
+ *  "untitled"), with or without a number after it. A file named any other
+ *  way (a note made in another program, a file renamed by hand) was named
+ *  by its owner. The app's rule is the same (library.rs `named_for_title`). */
+export function namedForTitle(current: string, was: string | null): boolean {
+  const slug = slugify(was ?? "untitled");
+  const stem = current.replace(/\.md$/, "");
+  return stem === slug || (stem.startsWith(`${slug}-`) && /^\d+$/.test(stem.slice(slug.length + 1)));
+}
+
+/** A saved document's file name: made from its title, as long as the name
+ *  it has was made from the title it had; otherwise the name it has. So a
+ *  folder of notes from elsewhere (an Obsidian vault) keeps its names. */
+export function nameOnSave(taken: Set<string>, title: string | null, current: string, was: string | null): string {
+  return namedForTitle(current, was) ? freeName(taken, slugify(title ?? "untitled"), current) : current;
+}
+
 // --------------------------------------------------------- body editing
 
 /** Normalise before writing: hidden blocks (diagram sources, archived

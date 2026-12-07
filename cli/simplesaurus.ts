@@ -45,7 +45,7 @@ import { reviewIn, reviewOut } from "../src/review/file-form";
 import { decide, decisionMarkdown, parseDecisions, parseOptionsText, reopen, upgradeDecisions, type Decision } from "../src/decisions/format";
 import {
   TREE_SKIP, dropOrphanSources, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
-  freeKey, freeName, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
+  freeKey, freeName, namedForTitle, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
 
@@ -538,7 +538,9 @@ function save(doc: Doc, text: string, seen?: string): string {
   const dir = path.dirname(doc.file);
   const current = path.basename(doc.file);
   const taken = new Set(fs.readdirSync(dir));
-  const name = freeName(taken, slugify(titleOf(body) ?? "untitled"), current);
+  // (The title it had: in the file, or in what the command read of it.)
+  const wasNamed = namedForTitle(current, titleOf(before) ?? null) || (seen !== undefined && namedForTitle(current, titleOf(seen) ?? null));
+  const name = wasNamed ? freeName(taken, slugify(titleOf(body) ?? "untitled"), current) : current;
   const id = doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
   // Noted before writing: the app, seeing the file change, asks whether an
   // agent wrote it (to show the agent editing).

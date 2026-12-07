@@ -703,6 +703,16 @@ pub(crate) fn free_name(dir: &Path, slug: &str, current: Option<&str>) -> String
     }
 }
 
+/// Whether a file's name was made from the title it had (`was`; none:
+/// "untitled"), with or without a number after it. A file named any other
+/// way (a note made in another program, a file renamed by hand) was named
+/// by its owner. The command's rule is the same (cli/core.ts `namedForTitle`).
+pub(crate) fn named_for_title(current: &str, was: Option<&str>) -> bool {
+    let slug = was.map(slugify).unwrap_or_else(|| "untitled".into());
+    let stem = current.strip_suffix(".md").unwrap_or(current);
+    stem == slug || stem.strip_prefix(slug.as_str()).and_then(|r| r.strip_prefix('-')).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Where the page maps are, one `<id with / as __>.json` per document.
 const PAGE_MAPS: &str = ".simplesaurus-pages";
 
@@ -991,7 +1001,14 @@ fn save_doc_now(root: &Path, id: &str, content: String, base: Option<&str>) -> R
     let dir = old.parent().ok_or("bad path")?.to_path_buf();
     let current = old.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
     let slug = title_of(&content).map(|t| slugify(&t)).unwrap_or_else(|| "untitled".into());
-    let new_name = free_name(&dir, &slug, Some(&current));
+    // Named from its title, as long as the name it has was made from the
+    // title it had: a folder of notes from elsewhere (an Obsidian vault)
+    // keeps its names.
+    // (The title it had: in the file, or in what the window last saw of
+    // it, when something else has since written the new title there.)
+    let was = read_text(&old).ok().and_then(|t| title_of(&t));
+    let seen = base.and_then(title_of);
+    let new_name = if named_for_title(&current, was.as_deref()) || (base.is_some() && named_for_title(&current, seen.as_deref())) { free_name(&dir, &slug, Some(&current)) } else { current.clone() };
     let new = dir.join(&new_name);
     let new_id = format!("{}{new_name}", folder_of(id));
     let staged = Staged::new(&old, content.as_bytes(), true)?;
@@ -1267,6 +1284,19 @@ mod folder_tests {
         assert_eq!(saved.id, "Office/project-plan.md");
         assert_eq!(read("notes.md"), "# Notes\n\n[[project-plan#Goals]] [the plan](Office/project-plan.md) `[[plan]]`\n");
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_file_named_by_its_owner_keeps_its_name() {
+        // (The same cases as the command's: tests/cli.test.ts.)
+        assert!(named_for_title("plan.md", Some("Plan")) && named_for_title("plan-2.md", Some("Plan")) && named_for_title("untitled.md", None));
+        assert!(!named_for_title("Meeting Notes.md", Some("Meeting Notes")) && !named_for_title("2026-12-07.md", None) && !named_for_title("plan-final.md", Some("Plan")));
+        let d = library("owner-names");
+        let root = d.as_path();
+        fs::write(root.join("Meeting Notes.md"), "# Meeting Notes\n").unwrap();
+        fs::write(root.join("plan.md"), "# Plan\n").unwrap();
+        assert_eq!(save_doc_in(root, "Meeting Notes.md", "# Monday\n".into(), None).unwrap().id, "Meeting Notes.md");
+        assert_eq!(save_doc_in(root, "plan.md", "# Plan B\n".into(), None).unwrap().id, "plan-b.md");
     }
 
     #[test]
