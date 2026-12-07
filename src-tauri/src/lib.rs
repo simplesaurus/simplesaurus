@@ -406,7 +406,7 @@ async fn server_join(link: String, computer: String) -> Result<serde_json::Value
 
 /// This computer's name, to label its key with ("Sam's laptop" is better:
 /// the member can change it before joining).
-#[tauri::command]
+#[tauri::command(async)]
 fn computer_name() -> String {
     let from_file = std::fs::read_to_string("/etc/hostname").ok();
     let name = from_file.or_else(|| std::env::var("COMPUTERNAME").ok()).or_else(|| std::env::var("HOSTNAME").ok()).unwrap_or_default();
