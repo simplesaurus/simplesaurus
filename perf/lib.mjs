@@ -12,9 +12,16 @@ export const GUIDE = fs.readFileSync(fileURLToPath(new URL("./long-doc.md", impo
 
 /** The guide `copies` times over (60,000 words at four), for what must not
  *  grow with a document's length. Each copy has footnote keys and a title
- *  of its own, so it is one document and not the same one repeated. */
+ *  of its own, so it is one document and not the same one repeated; and
+ *  its headings have no numbers, since the guide's own (1 to 24) would be
+ *  out of step in every copy and be put right at the first key, which is
+ *  then timed as hundreds of headings renumbered and checked again. */
 export const longDoc = (copies) =>
-  Array.from({ length: copies }, (_, i) => (i ? GUIDE.replace(/\[\^([^\]]+)\]/g, `[^$1-c${i}]`).replace(/^# /m, `# Copy ${i}: `) : GUIDE)).join("\n\n");
+  Array.from({ length: copies }, (_, i) =>
+    GUIDE.replace(/^(#{2,6}) \d+(\.\d+)*\.? /gm, "$1 ")
+      .replace(/\[\^([^\]]+)\]/g, i ? `[^$1-c${i}]` : "[^$1]")
+      .replace(/^# /m, i ? `# Copy ${i}: ` : "# "),
+  ).join("\n\n");
 
 /** A long document full of maths (`n` sections): each has a paragraph
  *  with three formulas in it (and a price, which isn't maths) and a block
