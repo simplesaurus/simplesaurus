@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Start Simplesaurus from the dash: the optimised build of what is on
+# GitHub's main (origin/main, fetched at each launch), with the work on the
+# branches being tried added on top, kept in ~/.local/lib/simplesaurus.
+# When it's up to date it opens at once; when main or one of those branches
+# has moved on, a terminal window shows it being rebuilt (from its own
+# checkout; about 30 s after a change) and the new version then opens.
+#
+# Branches being tried: one name a line in ~/.config/simplesaurus-dev/try
+# (# for a comment). Each one's commits that main doesn't have yet are
+# replayed onto main for the build, nowhere else: no branch or checkout is
+# changed. A branch that won't replay cleanly is left out and named; one
+# whose work has all reached main is taken off the list.
+#   simplesaurus-app           open it (building first if needed)
+#   simplesaurus-app --try B   add branch B to the ones being tried
+#   simplesaurus-app --untry B take it off
+#   simplesaurus-app --status  what the build holds, and what would be built
+#   simplesaurus-app FILE.md   open a Markdown file in it (the default app for
+#                              .md files); into the window already open, if any
+#   simplesaurus-app --build   make the build now, here
+#   simplesaurus-app --dev     the development version: `npm run tauri dev`
+# Output goes to ~/.cache/simplesaurus-dev/app.log. Earlier launchers are
+# ~/.cache/simplesaurus-dev/simplesaurus-app.*.bak (main-only: built local
+# main alone; dev-launcher: npm run tauri dev).
+set -u
+REPO=~/repos/simplesaurus/app
+LIB=~/.local/lib/simplesaurus
+APP=$LIB/simplesaurus
+BUILD=~/.cache/simplesaurus-dev/app-build
+LOG=~/.cache/simplesaurus-dev/app.log
+TRY=~/.config/simplesaurus-dev/try
+MAIN=origin/main
+# What the build was made from: "main <commit>" then "<branch> <commit>" for
+# each branch tried, as `wanted` prints them.
+BUILT=$LIB/built
+ICON=$REPO/src-tauri/icons/128x128.png
+mkdir -p "$(dirname "$LOG")" "$LIB"
+say() { notify-send -i "$ICON" "$@" 2>/dev/null; }
+node_env() { export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null; }
+
+dev() {
+  node_env
+  cd "$REPO" || exit 1
+  echo "=== $(date) dev ===" >>"$LOG"
+  nohup npm run tauri dev >>"$LOG" 2>&1 &
+  disown
+}
+
+# The newest main from GitHub. Quiet, and quick to give up: offline, the
+# last one fetched is used.
+fetch_main() { timeout 8 git -C "$REPO" fetch -q origin main 2>/dev/null; }
+
+# The branches being tried, one a line.
+tried() { [ -f "$TRY" ] && sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$TRY"; }
+
+# A branch's newest commit: this computer's branch, else GitHub's.
+tip() { git -C "$REPO" rev-parse -q --verify "refs/heads/$1^{commit}" 2>/dev/null || git -C "$REPO" rev-parse -q --verify "refs/remotes/origin/$1^{commit}" 2>/dev/null; }
+
+# A branch's commits that main doesn't have, oldest first. Compared by what
+# each changes, not by its id, so work that reached main rebased (or main's
+# history rewritten) counts as there.
+missing() { git -C "$REPO" cherry "$MAIN" "$1" 2>/dev/null | sed -n 's/^+ //p'; }
+
+# What a build should hold now: main's commit, then each branch tried that
+# exists and still has work main doesn't.
+wanted() {
+  echo "main $(git -C "$REPO" rev-parse "$MAIN")"
+  local b t
+  for b in $(tried); do
+    t=$(tip "$b") || continue
+    [ -n "$(missing "$t")" ] && echo "$b $t"
+  done
+}
+
+# Take branches off the list once all their work is on main (or they are gone).
+tidy_tried() {
+  local b t keep=()
+  [ -f "$TRY" ] || return 0
+  for b in $(tried); do
+    t=$(tip "$b") || { echo "No longer tried: $b (no such branch)"; continue; }
+    if [ -n "$(missing "$t")" ]; then keep+=("$b"); else echo "No longer tried: $b (all of it is on main)"; fi
+  done
+  { echo "# Branches the dash build adds to main (simplesaurus-app --try NAME)."; printf '%s\n' "${keep[@]}"; } | sed '/^$/d' >"$TRY.new" && mv -f "$TRY.new" "$TRY"
+}
+
+# Replay a branch's missing commits onto the build checkout. All or none:
+# a commit that doesn't apply leaves the branch out. (CHANGELOG.md is the
+# exception: every change adds a line at the same place, so both are kept.)
+replay() {
+  local b=$1 t=$2 c before
+  before=$(git -C "$BUILD" rev-parse HEAD)
+  for c in $(missing "$t"); do
+    if git -C "$BUILD" -c user.name=launcher -c user.email=launcher@localhost cherry-pick --allow-empty "$c" >/dev/null 2>&1; then continue; fi
+    if [ "$(git -C "$BUILD" diff --name-only --diff-filter=U)" = "CHANGELOG.md" ]; then
+      sed -i '/^<<<<<<< /d; /^=======$/d; /^>>>>>>> /d' "$BUILD/CHANGELOG.md"
+      git -C "$BUILD" add CHANGELOG.md
+      git -C "$BUILD" -c user.name=launcher -c user.email=launcher@localhost -c core.editor=true cherry-pick --continue >/dev/null 2>&1 && continue
+    fi
+    git -C "$BUILD" cherry-pick --abort >/dev/null 2>&1
+    git -C "$BUILD" reset -q --hard "$before"
+    echo "LEFT OUT: $b doesn't apply to main as it is now (at $(git -C "$REPO" log -1 --format='%h %s' "$c" | cut -c1-70)). Rebase it onto main."
+    say "Simplesaurus was built without $b" "It doesn't apply to main as it is now: rebase it."
+    return 1
+  done
+  echo "Added $b ($(missing "$t" | wc -l) commit(s))"
+}
+
+build() {
+  exec 9>"$LIB/build.lock"
+  flock -n 9 || { echo "Another build is running; waiting for it…"; flock 9; }
+  fetch_main
+  tidy_tried
+  local want state b t
+  want=$(git -C "$REPO" rev-parse "$MAIN") || return 1
+  state=$(wanted)
+  echo "=== $(date) building $want ==="
+  if [ ! -d "$BUILD/.git" ] && [ ! -f "$BUILD/.git" ]; then
+    git -C "$REPO" worktree add -q --detach "$BUILD" "$want" || return 1
+  else
+    git -C "$BUILD" checkout -q --force --detach "$want" || return 1
+  fi
+  echo "main $(git -C "$REPO" log -1 --format='%h %s' "$want" | cut -c1-90)"
+  while read -r b t; do
+    [ "$b" = main ] || replay "$b" "$t"
+  done <<<"$state"
+  node_env
+  # Packages: the working checkout's when it wants the same ones; else the
+  # build's own, installed again only when its list of them changes (main
+  # can be ahead of the checkout by a new package).
+  if cmp -s "$BUILD/package-lock.json" "$REPO/package-lock.json"; then
+    [ -L "$BUILD/node_modules" ] || rm -rf "$BUILD/node_modules"
+    ln -sfn "$REPO/node_modules" "$BUILD/node_modules"
+  else
+    local sum
+    sum=$(sha256sum "$BUILD/package-lock.json" | cut -c1-16)
+    [ -L "$BUILD/node_modules" ] && rm -f "$BUILD/node_modules"
+    if [ "$(cat "$BUILD/node_modules/.lock-sum" 2>/dev/null)" != "$sum" ]; then
+      echo "installing packages for this build"
+      (cd "$BUILD" && npm ci --no-audit --no-fund) || { say "Simplesaurus couldn't be updated" "See ~/.cache/simplesaurus-dev/app.log"; return 1; }
+      echo "$sum" >"$BUILD/node_modules/.lock-sum"
+    fi
+  fi
+  (cd "$BUILD" && npx tauri build --no-bundle) || { say "Simplesaurus couldn't be updated" "See ~/.cache/simplesaurus-dev/app.log"; return 1; }
+  # Copied in under new names, then swapped: a running copy is untouched.
+  cp "$BUILD/src-tauri/target/release/simplesaurus" "$APP.new" && mv -f "$APP.new" "$APP"
+  cp "$BUILD/ai/target/release/simplesaurus-ai" "$LIB/simplesaurus-ai.new" && mv -f "$LIB/simplesaurus-ai.new" "$LIB/simplesaurus-ai"
+  # The Node.js that ships with the app (Connect to Claude uses it); only when it changed.
+  if [ -f "$BUILD/node-runtime/node" ] && ! cmp -s "$BUILD/node-runtime/node" "$LIB/node"; then
+    cp "$BUILD/node-runtime/node" "$LIB/node.new" && mv -f "$LIB/node.new" "$LIB/node"
+  fi
+  # What it was asked to hold (a branch left out too, so it isn't tried
+  # again at every launch until it or main moves), and the commit built.
+  echo "$state" >"$BUILT"
+  git -C "$BUILD" rev-parse HEAD >"$LIB/commit"
+  echo "=== $(date) built $want ==="
+}
+
+# Files to open (absolute, so the app finds them from wherever it starts).
+FILES=()
+
+open_app() {
+  echo "=== $(date) open $(cat "$LIB/commit" 2>/dev/null) ${FILES[*]:-} ===" >>"$LOG"
+  setsid "$APP" "${FILES[@]}" >>"$LOG" 2>&1 </dev/null &
+}
+
+# In the terminal window: build where it can be watched, then open.
+build_then_open() {
+  printf '\033]0;Updating Simplesaurus\007'
+  echo "Simplesaurus has changed since it was last built: building the new version."
+  echo "(About 30 seconds after a change; a few minutes the first time.)"
+  echo
+  if build 2>&1 | tee -a "$LOG"; [ "${PIPESTATUS[0]}" = 0 ]; then
+    echo; echo "Done. Opening Simplesaurus…"
+    open_app
+    sleep 1.5
+  else
+    echo
+    echo "The build failed (the error is above, and in $LOG)."
+    if [ -x "$APP" ]; then
+      read -rp "Press Enter to open the previous version, or close this window. " _ && open_app && sleep 1.5
+    else
+      read -rp "Press Enter to close. " _
+    fi
+  fi
+}
+
+status() {
+  fetch_main
+  echo "The build holds:"; sed 's/^/  /' "$BUILT" 2>/dev/null || echo "  (nothing built by this launcher yet)"
+  echo "A build now would hold:"; wanted | sed 's/^/  /'
+  [ "$(wanted)" = "$(cat "$BUILT" 2>/dev/null)" ] && echo "Up to date." || echo "Out of date: the next launch rebuilds."
+}
+
+case "${1:-}" in
+  --try)
+    [ -n "${2:-}" ] && tip "$2" >/dev/null || { echo "No branch “${2:-}” here or on GitHub."; exit 1; }
+    mkdir -p "$(dirname "$TRY")"; tried | grep -qxF "$2" || echo "$2" >>"$TRY"
+    echo "Trying $2: the next launch builds it in."; exit 0 ;;
+  --untry)
+    [ -f "$TRY" ] && grep -vxF "${2:-}" "$TRY" >"$TRY.new"; mv -f "$TRY.new" "$TRY" 2>/dev/null
+    echo "No longer trying ${2:-}: the next launch builds without it."; exit 0 ;;
+  --status) status; exit 0 ;;
+  --build) build; exit $? ;;
+  --dev) dev; exit 0 ;;
+  --build-then-open) shift; FILES=("$@"); build_then_open; exit 0 ;;
+esac
+for f in "$@"; do FILES+=("$(realpath -- "$f")"); done
+
+# Already running: a file goes to the open window (the app hands it over
+# and quits); with no file, say so rather than starting a second copy.
+if pgrep -f "^$APP( |\$)" >/dev/null || pgrep -f "target/debug/simplesaurus( |\$)" >/dev/null; then
+  if [ ${#FILES[@]} -gt 0 ]; then
+    running=$(pgrep -af "target/debug/simplesaurus( |\$)" | head -1 | awk '{print $2}')
+    "${running:-$APP}" "${FILES[@]}" >>"$LOG" 2>&1 </dev/null &
+    exit 0
+  fi
+  say "Simplesaurus is already open" "Look for its window, or close it to start again."
+  exit 0
+fi
+
+# Up to date: open it now. Otherwise build it first, in a window to watch.
+fetch_main
+if [ -x "$APP" ] && [ "$(wanted 2>/dev/null)" = "$(cat "$BUILT" 2>/dev/null)" ]; then
+  open_app
+elif command -v ptyxis >/dev/null; then
+  setsid ptyxis --new-window -- "$0" --build-then-open "${FILES[@]}" </dev/null >/dev/null 2>&1 &
+else
+  setsid x-terminal-emulator -e "$0" --build-then-open "${FILES[@]}" </dev/null >/dev/null 2>&1 &
+fi
+exit 0

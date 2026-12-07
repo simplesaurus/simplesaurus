@@ -55,6 +55,7 @@ it caught the old version's AppImage runtime staying alive after a restart
   `docs-listed` is when the backend has listed the library, so the time
   before it is the disk's and the time after it the window's). When launching is slow on
   someone's computer, ask for that file: it says which step is slow there.
+- **The dash launcher** (`scripts/dev-launcher/`, Linux): `simplesaurus-app` opens an optimised build of GitHub's main with the branches being tried replayed on top (`--try BRANCH`, `--untry BRANCH`, `--status`; the list is `~/.config/simplesaurus-dev/try`), rebuilding first when main or one of them has moved on. No branch or checkout is changed: the build has its own under `~/.cache/simplesaurus-dev`. `scripts/dev-launcher/install.sh` puts it in `~/.local/bin` with an applications-menu entry. The copy in the repository is the one to edit; run the installer again after changing it.
 - **The freeze log:** builds made on this computer (`tauri dev`, the dash
   launcher's build; not releases, `freeze_log::enabled`) add a line to
   `freeze.log`, beside `launch.log`, for each freeze over 300 ms: the
