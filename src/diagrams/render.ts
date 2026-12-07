@@ -2,9 +2,10 @@
 // returns box-drawing art that lines up in any monospace font.
 
 import { Canvas, strWidth } from "./canvas";
+import { treemap, treemapWarnings } from "./treemap";
 import { barChart, barWarnings, heatChart, heatWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
 
-export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap";
+export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap";
 
 export interface KindInfo {
   kind: DiagramKind;
@@ -80,6 +81,12 @@ export const KINDS: KindInfo[] = [
     help: "Label: 60% or Label: 3/5 — one bar per line, each out of its own total. Words after the value are shown (Build: 3/5 tasks).",
     example: "Design: 100%\nBuild: 7/10 tasks\nTest: 25%\nRelease: 0%",
   },
+  {
+    kind: "treemap",
+    name: "Proportional rectangles",
+    help: "Label: value — one part per line. One rectangle is divided among the parts, each part's area in proportion to its value (a treemap): for the parts of a whole. A unit after the number is shown (Rust: 120 kloc).",
+    example: "Rust: 120 kloc\nTypeScript: 85 kloc\nPython: 40 kloc\nSQL: 22 kloc\nShell: 12 kloc",
+  },
 ];
 
 const lines = (src: string) =>
@@ -109,6 +116,7 @@ export function render(kind: DiagramKind, src: string): string {
     case "line": return lineChart(src);
     case "progress": return progressChart(src);
     case "heatmap": return heatChart(src);
+    case "treemap": return treemap(src);
   }
 }
 
@@ -145,6 +153,7 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "line") return lineWarnings(src);
   if (kind === "progress") return progressWarnings(src);
   if (kind === "heatmap") return heatWarnings(src);
+  if (kind === "treemap") return treemapWarnings(src);
   if (kind === "tree") return treeWarnings(src);
   if (kind === "events") {
     const w = Math.max(0, ...eventsAcross(src).split("\n").map(strWidth));

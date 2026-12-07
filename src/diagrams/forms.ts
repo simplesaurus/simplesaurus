@@ -550,7 +550,7 @@ function eventsForm(root: HTMLElement, src: string, change: Change) {
 
 /** Label and value rows: a bar chart's, or (with its own wording) a
  *  progress chart's. */
-function barForm(root: HTMLElement, src: string, change: Change, words = { title: "Bars", hint: "One per row. The value is a number, optionally with a unit: 120 ms.", value: "Value" }) {
+function barForm(root: HTMLElement, src: string, change: Change, words = { title: "Bars", hint: "One per row. The value is a number, optionally with a unit: 120 ms.", value: "Value", add: "Add bar" }) {
   let m = lines(src).map((l) => {
     const i = l.lastIndexOf(":");
     return i < 0 ? [l.trim(), ""] : [l.slice(0, i).trim(), l.slice(i + 1).trim()];
@@ -573,7 +573,7 @@ function barForm(root: HTMLElement, src: string, change: Change, words = { title
       row.append(input(bar[0], "Label", (v) => ((bar[0] = v), emit()), "f-input f-label"), value, rowTools(m, i, () => (draw(), emit())));
       s.append(row);
     });
-    s.append(addBtn("Add bar", () => {
+    s.append(addBtn(words.add, () => {
       m.push(["", ""]);
       draw();
       focusLast(root, ".f-label");
@@ -628,8 +628,9 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
   tree: treeForm,
   layers: layersForm,
   timeline: timelineForm,
-  progress: (root, src, change) => barForm(root, src, change, { title: "Bars", hint: "One per row, each out of its own total: 60%, 3/5 or 3 of 5. Words after it are shown: 3/5 tasks.", value: "60% or 3/5" }),
+  progress: (root, src, change) => barForm(root, src, change, { title: "Bars", hint: "One per row, each out of its own total: 60%, 3/5 or 3 of 5. Words after it are shown: 3/5 tasks.", value: "60% or 3/5", add: "Add bar" }),
   events: eventsForm,
+  treemap: (root, src, change) => barForm(root, src, change, { title: "Parts", hint: "One per row: a label and its value. A unit after the number is shown: 120 kloc.", value: "120 kloc", add: "Add part" }),
   heatmap: (root, src, change) =>
     lineForm(root, src, change, { xs: "Columns", xsHint: "Their labels, comma-separated, in order: Mon, Tue, Wed or 9am, 12pm, 3pm.", xsEg: "Mon, Tue, Wed", rows: "Rows", rowsHint: "One per row: a name, then one number per column, comma-separated.", add: "Add row", name: "Row" }),
 };
