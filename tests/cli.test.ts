@@ -136,6 +136,7 @@ describe("naming, as the app does it", () => {
     expect(nameOnSave(new Set(["Meeting Notes.md"]), "Plan", "Meeting Notes.md", "Meeting Notes")).toBe("Meeting Notes.md");
     expect(nameOnSave(new Set(["2026-12-07.md"]), "Monday", "2026-12-07.md", null)).toBe("2026-12-07.md");
     expect(nameOnSave(new Set(["plan-final.md"]), "Plan B", "plan-final.md", "Plan")).toBe("plan-final.md");
+    expect(nameOnSave(new Set(["notes-2024.md"]), "Notes", "notes-2024.md", "Notes")).toBe("notes-2024.md");
     expect(freeName(new Set(["a.md"]), "a", "a.md")).toBe("a.md");
     expect(keyForUrl("https://valkey.io/docs")).toBe("valkey-docs");
     expect(freeKey("x[^valkey-docs] y", "valkey-docs")).toBe("valkey-docs-2");

@@ -337,6 +337,11 @@ pub(crate) fn relink_with(text: &str, doc: &str, moves: &HashMap<String, String>
     let doc_after = moved(doc);
     let from_after = folder_of(&doc_after).to_owned();
 
+    // Where the stretch of text being rewritten starts in `text`.
+    let base = std::cell::Cell::new(0usize);
+    // Whether the link is in a table's row: a "|" added there would end
+    // its cell.
+    let in_row = |c: &Captures| text[..base.get() + c.get(0).map_or(0, |m| m.start())].rsplit('\n').next().unwrap_or("").trim_start().starts_with('|');
     let rewrite = |c: &Captures| -> String {
         let all = c[0].to_owned();
         let get = |i: usize| c.get(i).map_or("", |m| m.as_str());
@@ -357,7 +362,9 @@ pub(crate) fn relink_with(text: &str, doc: &str, moves: &HashMap<String, String>
                     .into_iter()
                     .find(|w| wiki_target(w, &from_after, &after).1.as_deref() == Some(&target))
                     .unwrap_or(if r.starts_with("../") { r } else { format!("./{r}") });
-                let shown = if get(4).is_empty() { format!("|{t}") } else { get(4).to_owned() };
+                // What it said is kept as what it shows (not in a table's
+                // row, where the file's name is shown).
+                let shown = if !get(4).is_empty() { get(4).to_owned() } else if in_row(c) { String::new() } else { format!("|{t}") };
                 return format!("{}[[{out}{}{shown}]]", get(1), get(3));
             };
             let target = moved(&was);
@@ -432,6 +439,7 @@ pub(crate) fn relink_with(text: &str, doc: &str, moves: &HashMap<String, String>
     let mut at = 0;
     for (s, e) in open_ranges(text) {
         out.push_str(&text[at..s]);
+        base.set(s);
         out.push_str(&LINK.replace_all(&text[s..e], &rewrite));
         at = e;
     }
@@ -596,6 +604,22 @@ pub(crate) fn relink_library_titled(root: &Path, moves: &[(String, String)], tit
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| relink_all(root, moves, titles))).unwrap_or_default()
 }
 
+/// `titles` without those some other document has now.
+fn sole_titles(root: &Path, now: &[String], before: &[String], titles: &Titles) -> Titles {
+    if titles.is_empty() {
+        return Titles::new();
+    }
+    let mut kept = titles.clone();
+    for (id, old) in now.iter().zip(before) {
+        let Some(t) = crate::library::read_text(&root.join(id)).ok().and_then(|t| crate::library::title_of(&t)) else { continue };
+        let t = t.trim().to_lowercase();
+        if kept.get(&t).is_some_and(|owner| owner != old) {
+            kept.remove(&t);
+        }
+    }
+    kept
+}
+
 fn relink_all(root: &Path, moves: &[(String, String)], titles: &Titles) -> Vec<String> {
     let moves: HashMap<String, String> = moves.iter().filter(|(a, b)| a != b).cloned().collect();
     if moves.is_empty() && titles.is_empty() {
@@ -605,6 +629,13 @@ fn relink_all(root: &Path, moves: &[(String, String)], titles: &Titles) -> Vec<S
     library_ids(root, "", 0, &mut now);
     let back: HashMap<&str, &str> = moves.iter().map(|(a, b)| (b.as_str(), a.as_str())).collect();
     let before: Vec<String> = now.iter().map(|id| back.get(id.as_str()).map_or_else(|| id.clone(), |a| (*a).to_owned())).collect();
+    // A title another document has is that document's: a link written with
+    // it may have been to either, so it is left as written. (A new document
+    // passes through other documents' titles as its own is typed.)
+    let titles = &sole_titles(root, &now, &before, titles);
+    if moves.is_empty() && titles.is_empty() {
+        return vec![];
+    }
     let org = crate::history::org_folder(root);
     let under = |id: &str, folder: &str| id.starts_with(&format!("{folder}/"));
     let org_moved = org.as_deref().is_some_and(|o| moves.iter().any(|(a, b)| under(a, o) || under(b, o)));

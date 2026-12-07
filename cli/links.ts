@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Changed, writeWhole } from "./files";
+import { titleOf } from "./core";
 
 // ------------------------------------------------------------- the text
 
@@ -245,7 +246,12 @@ export function relink(text: string, doc: string, moves: Map<string, string>, id
   const fromAfter = folderOf(moves.get(doc) ?? doc);
   const moved = (id: string) => moves.get(id) ?? id;
 
-  const rewrite = (all: string, ...g: (string | undefined)[]): string => {
+  // Where the stretch of text being rewritten starts in `text`.
+  let base = 0;
+  // Whether the link at `offset` of that stretch is in a table's row: a
+  // "|" added there would end its cell.
+  const inRow = (offset: number) => text.slice(0, base + offset).split("\n").pop()!.trimStart().startsWith("|");
+  const rewrite = (all: string, ...g: (string | number | undefined)[]): string => {
     if (g[1] !== undefined) {
       // A wikilink.
       const [bang, raw, frag = "", alias = ""] = g as string[];
@@ -261,7 +267,10 @@ export function relink(text: string, doc: string, moves: Map<string, string>, id
         const target = moved(old);
         const r = relativePath(fromAfter, withoutMd(target));
         const out = [stemOf(target), withoutMd(target)].find((w) => wikiTarget(w, fromAfter, after)[1] === target) ?? (r.startsWith("../") ? r : `./${r}`);
-        return `${bang}[[${out}${frag}${alias || `|${t}`}]]`;
+        // What it said is kept as what it shows (not in a table's row,
+        // where the file's name is shown).
+        const offset = g[g.length - 2] as number;
+        return `${bang}[[${out}${frag}${alias || (inRow(offset) ? "" : `|${t}`)}]]`;
       }
       const target = moved(was);
       if (findAgain(style, p, fromAfter, after, true) === target) return all;
@@ -317,6 +326,7 @@ export function relink(text: string, doc: string, moves: Map<string, string>, id
   let out = "";
   let at = 0;
   for (const [s, e] of openRanges(text)) {
+    base = s;
     out += text.slice(at, s) + text.slice(s, e).replace(LINK, rewrite);
     at = e;
   }
@@ -378,12 +388,34 @@ export function mayLink(text: string, moved: boolean, moves: Map<string, string>
  * moved document is in it (before or after): a private move never changes
  * everyone's text. Returns the ids of the documents rewritten.
  */
+/** `titles` without those some other document has now. */
+function soleTitles(lib: string, now: string[], before: string[], titles: Titles): Titles {
+  if (!titles.size) return titles;
+  const kept = new Map(titles);
+  now.forEach((id, i) => {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(lib, id), "utf8");
+    } catch {
+      return;
+    }
+    const t = lower((titleOf(text) ?? "").trim());
+    if (kept.has(t) && kept.get(t) !== before[i]) kept.delete(t);
+  });
+  return kept;
+}
+
 export function relinkLibrary(lib: string, moves: Map<string, string>, write = writeWhole, titles: Titles = NO_TITLES): string[] {
   const real = new Map([...moves].filter(([a, b]) => a !== b));
   if (!real.size && !titles.size) return [];
   const now = libraryIds(lib);
   const back = new Map([...real].map(([a, b]) => [b, a]));
   const before = now.map((id) => back.get(id) ?? id);
+  // A title another document has is that document's: a link written with
+  // it may have been to either, so it is left as written. (A new document
+  // passes through other documents' titles as its own is typed.)
+  titles = soleTitles(lib, now, before, titles);
+  if (!real.size && !titles.size) return [];
   const org = orgFolder(lib);
   const orgMoved = !!org && [...real].some(([a, b]) => under(a, org) || under(b, org));
   const changed: string[] = [];

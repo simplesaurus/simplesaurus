@@ -637,7 +637,22 @@ function moveFolder(from: string, intoFolder: string): string {
   if (into && (!validFolder(into) || !isDir(into))) fail(`no folder “${into}” (try: simplesaurus folders)`);
   if (into === folder || into.startsWith(`${folder}/`)) fail("a folder can't be moved into itself");
   const name = folder.slice(folder.lastIndexOf("/") + 1);
-  return relocateFolder(lib, folder, into ? `${into}/${name}` : name);
+  const to = into ? `${into}/${name}` : name;
+  if (to === folder) return to;
+  // As the app checks (library.rs `move_folder_in`): a folder the library
+  // can hold there, nothing in it too deep to be found again, and a folder
+  // with a sync location of its own never inside another, nor inside the
+  // organisation's.
+  const dirs = (dir: string) => fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith("."));
+  const below = (dir: string, depth: number): number => (depth > 8 ? depth : Math.max(0, ...dirs(dir).map((e) => 1 + below(path.join(dir, e.name), depth + 1))));
+  if (!validFolder(to) || to.split("/").length + below(path.join(lib, folder), 0) > 8) fail("it can't be moved there: its folders would be too deep, or its name is one Simplesaurus uses");
+  const synced = (f: string) => fs.existsSync(path.join(lib, f, ".sync-here"));
+  const holdsPlace = (dir: string, depth: number): boolean => fs.existsSync(path.join(dir, ".sync-here")) || (depth < 8 && dirs(dir).some((e) => holdsPlace(path.join(dir, e.name), depth + 1)));
+  const parents = into ? into.split("/").map((_, i, all) => all.slice(0, i + 1).join("/")) : [];
+  if (holdsPlace(path.join(lib, folder), 0) && (parents.some(synced) || (!!org && (to === org || to.startsWith(`${org}/`))))) {
+    fail("it has a sync location of its own, so it can't go inside a folder that syncs somewhere else: remove its location first");
+  }
+  return relocateFolder(lib, folder, to);
 }
 
 function create(body: string, asTemplate = false, folder = ""): string {

@@ -11,6 +11,15 @@
       "want": "See [[the-project-plan|The plan]], [[the-project-plan#Goals|the plan]], [[the-project-plan|ours]], ![[the-project-plan|The plan]], [[the-project-plan]] and [[The planet]].\n"
     },
     {
+      "name": "a link written with a title in a table's row is rewritten without a bar, which would end its cell",
+      "ids": ["the-plan.md", "notes.md"],
+      "moves": { "the-plan.md": "the-project-plan.md" },
+      "titles": { "The plan": "the-plan.md" },
+      "doc": "notes.md",
+      "text": "| see `x` and [[The plan]] | [[The plan|ours]] |\n| --- | --- |\n\n[[The plan]]\n",
+      "want": "| see `x` and [[the-project-plan]] | [[the-project-plan|ours]] |\n| --- | --- |\n\n[[the-project-plan|The plan]]\n"
+    },
+    {
       "name": "a title that changed without renaming the file still carries the links written with it",
       "ids": ["the-plan.md", "notes.md"],
       "moves": {},

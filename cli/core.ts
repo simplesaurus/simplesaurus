@@ -61,7 +61,10 @@ export function freeName(taken: Set<string>, slug: string, current?: string): st
 export function namedForTitle(current: string, was: string | null): boolean {
   const slug = slugify(was ?? "untitled");
   const stem = current.replace(/\.md$/, "");
-  return stem === slug || (stem.startsWith(`${slug}-`) && /^\d+$/.test(stem.slice(slug.length + 1)));
+  // (The number added to a taken name counts up from 2: "notes-2024" is a
+  // name someone chose.)
+  const n = stem.startsWith(`${slug}-`) ? stem.slice(slug.length + 1) : "";
+  return stem === slug || (/^[1-9]\d?$/.test(n) && Number(n) >= 2);
 }
 
 /** A saved document's file name: made from its title, as long as the name

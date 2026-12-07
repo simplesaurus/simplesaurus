@@ -5,10 +5,12 @@
 // that way; those in one that can only be read are: the guide, a
 // document a member may only view, one still opening.)
 //
-// So every press on a link is stopped from loading anything. Then, if no
-// other part of the app took it (its own handler calls preventDefault),
-// a web address, mail address or telephone number opens outside the app,
-// and anything else does nothing.
+// So every press on a link is stopped from loading anything. Then, for a
+// plain press on a link that isn't in text being typed in, if no other
+// part of the app took it (its own handler calls preventDefault), a web
+// address, mail address or telephone number opens outside the app.
+// Anything else does nothing: a press in a document being edited puts the
+// cursor there as before, and a right or middle press opens nothing.
 
 import { mayOpen, openExternal } from "./open-external";
 
@@ -31,15 +33,14 @@ function first(e: MouseEvent) {
 
 function last(e: MouseEvent) {
   const a = linkOf(e);
-  if (!a || taken.has(e)) return;
+  if (!a || taken.has(e) || a.isContentEditable) return;
   // (A relative address resolves to the app's own: not one to open.)
   if (mayOpen(a.href) && new URL(a.href).origin !== location.origin) void openExternal(a.href);
 }
 
 /** Guard `target` (the window): call once, before anything else listens. */
 export function guardLinks(target: EventTarget = window) {
-  for (const type of ["click", "auxclick"] as const) {
-    target.addEventListener(type, first as EventListener, true);
-    target.addEventListener(type, last as EventListener);
-  }
+  // (A middle press is an "auxclick": it too would load the link.)
+  for (const type of ["click", "auxclick"] as const) target.addEventListener(type, first as EventListener, true);
+  target.addEventListener("click", last as EventListener);
 }

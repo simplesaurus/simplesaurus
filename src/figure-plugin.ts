@@ -10,6 +10,7 @@
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
+import type { EditorView } from "@milkdown/kit/prose/view";
 import { Mapping } from "@milkdown/kit/prose/transform";
 import type { Mark, Node as PMNode } from "@milkdown/kit/prose/model";
 import { ADD, FIGREF } from "./review/model";
@@ -248,6 +249,16 @@ function afterChange(trs: readonly Transaction[], oldState: EditorState, state: 
 const key = new PluginKey("figures");
 const decoCache = new WeakMap<PMNode, DecorationSet | null>();
 
+/** Numbers in a freshly opened document. Run when the editor is made, and
+ *  again once a long document is all in (app.ts): until then it does
+ *  nothing, as a reference to a figure that hasn't arrived would lose its
+ *  number. */
+export function figuresOpened(view: EditorView) {
+  if (view.isDestroyed || partlyOpen()) return;
+  const tr = renumber(view.state.tr);
+  if (tr.docChanged) view.dispatch(tr.setMeta("addToHistory", false));
+}
+
 export const figurePlugin = $prose(
   () =>
     new Plugin({
@@ -255,12 +266,7 @@ export const figurePlugin = $prose(
       // Someone else's change in a shared document: their editor already did this.
       appendTransaction: (trs, old, state) => (trs.some((t) => t.docChanged) && !trs.some(isRemote) ? afterChange(trs, old, state) : null),
       view: (view) => {
-        // Numbers in a freshly opened document.
-        queueMicrotask(() => {
-          if (view.isDestroyed) return;
-          const tr = renumber(view.state.tr);
-          if (tr.docChanged) view.dispatch(tr.setMeta("addToHistory", false));
-        });
+        queueMicrotask(() => figuresOpened(view));
         return {};
       },
       props: {

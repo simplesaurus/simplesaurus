@@ -297,6 +297,9 @@ async function renameFolder(folder: string, anchor: HTMLElement) {
 
 /** A folder into another ("" for the library itself), with everything in it. */
 async function moveFolder(folder: string, into: string) {
+  // Into or out of the organisation's folder changes who has everything
+  // in it: asked first, as for a document.
+  if (inShared(folder) !== inShared(into) && !(await everyoneAgrees(inShared(into) ? "into" : "out", `${folderName(folder)} and everything in it`))) return;
   try {
     const path = await invoke<string>("move_folder", { path: folder, into });
     void docMoved(folder, path);

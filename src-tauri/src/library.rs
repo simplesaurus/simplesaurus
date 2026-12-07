@@ -473,7 +473,35 @@ fn move_folder_in(root: &Path, path: &str, into: &str) -> Result<String, String>
     if to == path {
         return Ok(to);
     }
+    // What it would be there: a folder the library can hold ("Templates"
+    // at the top is the templates' own), with nothing in it too deep to
+    // be found again.
+    if !valid_folder(&to) || to.split('/').count() + folders_below(&root.join(&path), 0) > 8 {
+        return Err("It can't be moved there: its folders would be too deep, or its name is one Simplesaurus uses.".into());
+    }
+    // A folder that syncs to a location of its own keeps to itself: not
+    // inside another such folder, nor inside the organisation's (as
+    // `places::set` refuses to make one there).
+    let under = |p: &str, folder: &str| p == folder || p.starts_with(&format!("{folder}/"));
+    let places = crate::places::all(root);
+    if places.iter().any(|p| under(&p.folder, &path)) && (places.iter().any(|p| under(&to, &p.folder)) || crate::history::org_folder(root).is_some_and(|o| under(&to, &o))) {
+        return Err("It has a sync location of its own, so it can't go inside a folder that syncs somewhere else. Remove its location first.".into());
+    }
     relocate_folder(root, &path, &to)
+}
+
+/// How many levels of folders are inside `dir` (hidden ones aside).
+fn folders_below(dir: &Path, depth: usize) -> usize {
+    if depth > 8 {
+        return depth;
+    }
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| 1 + folders_below(&e.path(), depth + 1))
+        .max()
+        .unwrap_or(0)
 }
 
 /// Delete a folder: it moves, with everything in it, to the library's
@@ -710,7 +738,9 @@ pub(crate) fn free_name(dir: &Path, slug: &str, current: Option<&str>) -> String
 pub(crate) fn named_for_title(current: &str, was: Option<&str>) -> bool {
     let slug = was.map(slugify).unwrap_or_else(|| "untitled".into());
     let stem = current.strip_suffix(".md").unwrap_or(current);
-    stem == slug || stem.strip_prefix(slug.as_str()).and_then(|r| r.strip_prefix('-')).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    // (The number the app adds counts up from 2: "notes-2024" is a name
+    // someone chose.)
+    stem == slug || stem.strip_prefix(slug.as_str()).and_then(|r| r.strip_prefix('-')).is_some_and(|n| !n.starts_with('0') && n.parse::<u32>().is_ok_and(|n| (2..100).contains(&n)))
 }
 
 /// Where the page maps are, one `<id with / as __>.json` per document.
@@ -1245,6 +1275,23 @@ mod folder_tests {
         assert!(move_folder_in(&d, "Work", "Work/drafts").is_err());
         assert!(move_folder_in(&d, "Work", "Nowhere").is_err());
         assert!(move_folder_in(&d, "Nowhere", "Archive").is_err());
+        // Not where its folders would be too deep to be found again, nor
+        // to the top under the templates' name.
+        fs::create_dir_all(d.join("a/b/c/d/e/f/g")).unwrap();
+        fs::create_dir_all(d.join("Deep/one/two")).unwrap();
+        assert!(move_folder_in(&d, "Deep", "a/b/c/d/e/f").is_err());
+        assert!(move_folder_in(&d, "Deep", "a/b/c/d").is_ok());
+        fs::create_dir_all(d.join("a/Templates")).unwrap();
+        assert!(move_folder_in(&d, "a/Templates", "").is_err());
+        // A folder with a sync location of its own never goes inside another.
+        fs::create_dir_all(d.join("Mine")).unwrap();
+        fs::create_dir_all(d.join("Theirs")).unwrap();
+        fs::write(d.join("Mine").join(crate::places::MARK), "abc123\n").unwrap();
+        fs::write(d.join("Theirs").join(crate::places::MARK), "def456\n").unwrap();
+        assert!(move_folder_in(&d, "Mine", "Theirs").is_err());
+        assert!(move_folder_in(&d, "Mine", "a").is_ok());
+        fs::remove_dir_all(d.join("a")).unwrap();
+        fs::remove_dir_all(d.join("Theirs")).unwrap();
         assert!(d.join("Work/plan.md").exists());
         // Where it already is: itself, and nothing changes.
         assert_eq!(move_folder_in(&d, "Work", "").unwrap(), "Work");
@@ -1290,6 +1337,7 @@ mod folder_tests {
     fn a_file_named_by_its_owner_keeps_its_name() {
         // (The same cases as the command's: tests/cli.test.ts.)
         assert!(named_for_title("plan.md", Some("Plan")) && named_for_title("plan-2.md", Some("Plan")) && named_for_title("untitled.md", None));
+        assert!(!named_for_title("notes-2024.md", Some("Notes")) && !named_for_title("notes-1.md", Some("Notes")));
         assert!(!named_for_title("Meeting Notes.md", Some("Meeting Notes")) && !named_for_title("2026-12-07.md", None) && !named_for_title("plan-final.md", Some("Plan")));
         let d = library("owner-names");
         let root = d.as_path();
@@ -1321,6 +1369,14 @@ mod folder_tests {
         fs::write(d.join("notes.md"), "# Notes\n\n[[The Project Plan!]]\n").unwrap();
         save_doc_in(&d, "the-project-plan.md", "# The Project Plan!\n\nMore.\n".into(), None).unwrap();
         assert_eq!(read("notes.md"), "# Notes\n\n[[The Project Plan!]]\n");
+        // A title another document has too carries no links: a link written
+        // with it may be to the other (a new document passes through other
+        // documents' titles as its own is typed).
+        fs::write(d.join("other.md"), "# Shared\n").unwrap();
+        fs::write(d.join("new.md"), "# Shared\n").unwrap();
+        fs::write(d.join("notes.md"), "# Notes\n\n[[Shared]]\n").unwrap();
+        save_doc_in(&d, "new.md", "# Shared and more\n".into(), None).unwrap();
+        assert_eq!(read("notes.md"), "# Notes\n\n[[Shared]]\n");
         fs::remove_dir_all(&d).unwrap();
     }
 

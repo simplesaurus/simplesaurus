@@ -44,6 +44,26 @@ describe("a press on a link never loads it in the window", () => {
     expect(opened).toEqual([]);
   });
 
+  it("in text being typed in, a press opens nothing (it puts the cursor there)", async () => {
+    const a = link("https://example.com/editing");
+    // (jsdom has no isContentEditable: what a browser says of a link in an editable page.)
+    Object.defineProperty(a, "isContentEditable", { value: true });
+    expect(press(a).defaultPrevented).toBe(true);
+    await settle();
+    expect(opened).toEqual([]);
+  });
+
+  it("a middle or right press loads nothing and opens nothing", async () => {
+    const a = link("https://example.com/aux");
+    for (const button of [1, 2]) {
+      const e = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button });
+      a.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(true);
+    }
+    await settle();
+    expect(opened).toEqual([]);
+  });
+
   it("a link within the page is the page's own", () => {
     expect(press(link("#heading")).defaultPrevented).toBe(false);
   });

@@ -62,7 +62,7 @@ import { contextMenu } from "./context-menu";
 import { highlightMark } from "./highlight";
 import { selectionInk } from "./selection-ink";
 import { dragMove } from "./drag-move";
-import { figurePlugin } from "./figure-plugin";
+import { figurePlugin, figuresOpened } from "./figure-plugin";
 import { addTableCaption, insertTheorem, numberEquation, numberedOpened, numberedPlugin } from "./numbered-plugin";
 import { goToHeading, headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
 import { anchorChanges, slugs } from "./headings";
@@ -1150,9 +1150,19 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // From before the editor is made (its plugins start work as it is) until
   // the rest is in: open-in-pieces.ts `partlyOpen`.
   setPartlyOpen(opening.rest.length > 0);
-  await crepe.create();
+  const making = crepe;
+  try {
+    await crepe.create();
+  } catch (e) {
+    if (crepe === making) setPartlyOpen(false);
+    throw e;
+  }
   loading.remove();
-  if (superseded(seq)) return;
+  if (superseded(seq)) {
+    // (Unless what superseded it has begun its own editor.)
+    if (crepe === making || !crepe) setPartlyOpen(false);
+    return;
+  }
   // The rest of a long document, a piece per frame (its start is on screen).
   // Not editable until it's all in: what's typed meanwhile would be lost.
   if (opening.rest.length) {
@@ -1178,6 +1188,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     }
     const view = me.editor.action((ctx) => ctx.get(editorViewCtx));
     // What the plugins do for a freshly opened document, now it is whole.
+    figuresOpened(view);
     numberedOpened(view);
     // Its maths, drawn once it's all in and editable (maths.ts says why).
     requestAnimationFrame(() => setTimeout(() => drawMathsNow(view)));
@@ -1319,9 +1330,16 @@ async function joinOrgRoom(id: string, first: boolean, bind: (c: ShareConnection
   // after it from.)
   let filled: string | null = null;
   const fresh = async () => {
-    await flush();
-    await invoke("org_sync").catch(() => null);
-    await saves.changedOnDisk();
+    // Brought up to date first, for a while: a slow server leaves the room
+    // to be filled from what's here. Either way `filled` is the text of
+    // the very document handed over (the limit is under org-live.ts's own,
+    // past which it would fill the room from an older one).
+    const upToDate = (async () => {
+      await flush();
+      await invoke("org_sync").catch(() => null);
+      await saves.changedOnDisk();
+    })();
+    await Promise.race([upToDate.catch(() => null), new Promise((r) => setTimeout(r, 2500))]);
     filled = currentText();
     return editorView().state.doc;
   };
