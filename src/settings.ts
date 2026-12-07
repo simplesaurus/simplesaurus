@@ -7,7 +7,7 @@ import { THEME_FORMATS, paletteOf, schemeFromFile, type StoredScheme } from "./t
 import { locationsBox } from "./sync-locations";
 import { inOrder } from "./in-order";
 import { moveAttachmentFlags, movedKeys } from "./doc-moves";
-import { confirm, el, onPress, openOverlay, placeholder, toast } from "./ui";
+import { confirm, el, onPress, openOverlay, placeholder, toast, errorText } from "./ui";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
@@ -406,7 +406,51 @@ function serverBox(redraw: () => void): HTMLElement {
   });
   const line = el("div", "sync-line");
   line.append(key, connect);
-  box.append(url, plain, line, status);
+
+  // An invitation link: this computer gets a key of its own, and the
+  // address and key above are filled in from it.
+  const link = el("input");
+  link.placeholder = "Invitation link (https://…/join#…)";
+  link.setAttribute("aria-label", "Invitation link");
+  link.spellcheck = false;
+  link.autocomplete = "off";
+  const computer = el("input");
+  computer.setAttribute("aria-label", "A name for this computer");
+  computer.placeholder = "A name for this computer";
+  computer.title = "Your admin sees this name beside this computer's key";
+  void invoke<string>("computer_name").then((n) => !computer.value && (computer.value = n), () => {});
+  const join = el("button", "primary", "Join");
+  const insecure = el("div", "sync-status warning", "This link's address isn't encrypted (http://): anyone on the network between here and the server can read your access key and your documents. Ask your admin for an https:// link.");
+  const warnLink = () => (insecure.hidden = !unencrypted(link.value.split("/join#")[0] ?? ""));
+  link.addEventListener("input", warnLink);
+  warnLink();
+  onPress(join, async () => {
+    if (!link.value.trim()) return void (status.textContent = "Paste the invitation link your admin sent you.");
+    status.textContent = "Joining…";
+    try {
+      const me = await invoke<{ url: string; key: string }>("server_join", { link: link.value, computer: computer.value });
+      await update({ serverUrl: me.url, serverKey: me.key });
+      url.value = me.url;
+      key.value = me.key;
+      link.value = "";
+      const org = await refreshOrg();
+      status.textContent = `Joined. ${org.organisation}'s documents are in the “${org.folder}” folder.`;
+      void invoke("org_sync").catch(() => {});
+      redraw();
+    } catch (e) {
+      status.textContent = errorText(e);
+    }
+  });
+  const joinLine = el("div", "sync-line");
+  joinLine.append(computer, join);
+  // Once connected, the link fields are behind a press: they are for a new start.
+  const byLink = el("div", "sync-by-link");
+  byLink.append(el("div", "sync-status", "I have a link: paste the invitation your admin sent. It works once."), link, insecure, joinLine);
+  const byKey = el("details", "sync-by-key");
+  byKey.open = !!settings.serverUrl;
+  byKey.append(el("summary", undefined, "I have an address and an access key"), url, plain, line);
+  const setup = el("div", "sync-status", "Setting up a server for your organisation? Section 17 of the guide (Help → Guide) has the one command to run; it prints the first admin's key to enter here.");
+  box.append(byLink, byKey, status, ...(settings.serverUrl ? [] : [setup]));
   return box;
 }
 

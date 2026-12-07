@@ -1,7 +1,8 @@
 // Administering the Simplesaurus Server (Settings → Organisation →
 // Administer), for its admins: how the server is, its organisations, their
-// members and roles, each member's access keys (labelled, switched on or
-// off), and the documents open live. A server admin sees
+// members and roles, invitations (a link that gives one computer its key,
+// once), each member's access keys (labelled, switched on or off), what
+// admins did, and the documents open live. A server admin sees
 // everything; an organisation admin, their own organisation. It shows names,
 // sizes and dates, never documents or their titles (server/src/admin.rs).
 
@@ -21,6 +22,27 @@ interface Overview {
   live_documents: number;
   people_live: number;
   warnings: string[];
+  /** Invitations waiting (absent from servers before 0.2). */
+  invitations?: number;
+}
+
+/** An invitation still waiting: never its link. */
+interface Invite {
+  id: string;
+  name: string;
+  org: string;
+  role: Role;
+  made_by: string;
+  created: number;
+  expires: number;
+  /** For a member already there: a link for another of their computers. */
+  member: boolean;
+}
+
+interface Activity {
+  at: number;
+  who: string;
+  what: string;
 }
 
 interface Org {
@@ -62,7 +84,41 @@ interface Live {
   people: number;
 }
 
-const ask = <T,>(method: string, path: string, body?: unknown) => invoke<T>("server_admin", { method, path: `/api/admin/${path}`, body });
+/** Whether the server answers at the admin API's versioned path
+ *  (/api/v1/admin); one from before 0.2 answers only at /api/admin. */
+let versioned = true;
+
+/** Whether an error is the server not having that path at all. */
+export const notThere = (e: unknown) => /\b404\b/.test(errorText(e));
+
+/** A request to the admin API. An older server is asked at the path it has. */
+async function ask<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (versioned) {
+    try {
+      return await invoke<T>("server_admin", { method, path: `/api/v1/admin/${path}`, body });
+    } catch (e) {
+      // Only the first question settles it: a 404 later is its own answer.
+      if (path !== "overview" || !notThere(e)) throw e;
+      versioned = false;
+    }
+  }
+  return invoke<T>("server_admin", { method, path: `/api/admin/${path}`, body });
+}
+
+/** "in 6 days", "in 3 hours", "in a few minutes": when an invitation stops working. */
+export function until(secs: number, now = Date.now()): string {
+  const m = Math.round((secs - now / 1000) / 60);
+  if (m < 60) return "in a few minutes";
+  const h = Math.round(m / 60);
+  if (h < 36) return `in ${h} hour${h === 1 ? "" : "s"}`;
+  const d = Math.round(h / 24);
+  return `in ${d} days`;
+}
+
+/** Someone who hasn't connected for this long is marked in the list. */
+const QUIET_DAYS = 90;
+/** Whether a member has never connected or hasn't for 90 days. */
+export const gone = (lastSeen: number, now = Date.now()) => !lastSeen || now / 1000 - lastSeen > QUIET_DAYS * 86400;
 
 const ROLES: [Role, string][] = [
   ["edit", "Can edit"],
@@ -131,6 +187,28 @@ async function showKey(name: string, key: string, label?: string) {
   onPress(done, () => close());
 }
 
+/** An invitation link, shown once, with Copy. */
+async function showLink(name: string, link: string, another: boolean) {
+  const dialog = el("div", "dialog confirm-dialog admin-key-dialog");
+  const code = el("code", "admin-key", link);
+  const copy = el("button", "secondary", "Copy");
+  onPress(copy, async () => {
+    await navigator.clipboard.writeText(link);
+    copy.textContent = "Copied";
+  });
+  const done = el("button", "primary", "Done");
+  const actions = el("div", "dialog-actions");
+  actions.append(copy, done);
+  dialog.append(
+    el("h2", undefined, another ? `A link for another of ${name}'s computers` : `${name}'s invitation`),
+    el("p", undefined, `Send it to ${name} privately. They paste it in Settings → Organisation, and that computer gets a key of its own. It works once, for 7 days, and is shown only now: if it's lost, cancel it and make another.`),
+    code,
+    actions,
+  );
+  const close = openOverlay(dialog, { window: { kind: "memberKey" }, modal: true });
+  onPress(done, () => close());
+}
+
 /** The admin screen. */
 export async function openAdmin() {
   const dialog = el("div", "dialog admin-dialog");
@@ -150,6 +228,7 @@ export async function openAdmin() {
     ["Overview", overviewPane],
     ["Members", membersPane],
     ["Organisations", orgsPane],
+    ["Activity", activityPane],
     ["Live documents", livePane],
   ];
   const show = async (i: number) => {
@@ -187,6 +266,7 @@ export async function openAdmin() {
     stat("Free space", o.free_bytes === null ? "Unknown" : bytes(o.free_bytes));
     if (o.server_admin) stat("Organisations", String(o.organisations));
     stat("Members", String(o.members));
+    if (o.invitations) stat("Invitations waiting", String(o.invitations));
     stat("Open live", o.live_documents ? `${o.live_documents} document${o.live_documents === 1 ? "" : "s"}, ${o.people_live} ${o.people_live === 1 ? "person" : "people"}` : "None");
     box.append(grid, el("p", "admin-note", "Back up the server's data folder regularly: it holds every organisation's documents and every member's library."));
     return box;
@@ -212,24 +292,54 @@ export async function openAdmin() {
     const role = el("select");
     role.setAttribute("aria-label", "Role");
     for (const [r, label] of ROLES) role.append(new Option(label, r));
-    const label = el("input");
-    label.placeholder = "Key label (optional)";
-    label.setAttribute("aria-label", "Their first key's label");
-    const add = el("button", "primary", "Add member");
+    const add = el("button", "primary", "Invite");
     add.type = "submit";
-    form.append(name, org, role, label, add);
+    add.title = "Make a link that gives their computer a key";
+    form.append(name, org, role, add);
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       void (async () => {
+        const who = name.value.trim();
         try {
-          const r = await ask<{ key: string }>("POST", "members", { name: name.value.trim(), org: org.value, role: role.value, label: label.value.trim() || undefined });
-          await showKey(name.value.trim(), r.key, label.value.trim() || "Key 1");
-          redraw();
+          await invite(who, { org: org.value, role: role.value });
         } catch (err) {
-          toast(errorText(err));
+          // A server from before invitations: the member is added with a key to hand over.
+          if (!notThere(err)) return toast(errorText(err));
+          try {
+            const r = await ask<{ key: string }>("POST", "members", { name: who, org: org.value, role: role.value });
+            await showKey(who, r.key, "Key 1");
+          } catch (err2) {
+            return toast(errorText(err2));
+          }
         }
+        redraw();
       })();
     });
+
+    /** Make a link for `who` (someone new, or a member's other computer) and show it. */
+    async function invite(who: string, more: { org?: string; role?: string } = {}) {
+      const made = await ask<Invite & { link: string }>("POST", "invites", { name: who, ...more });
+      await showLink(who, made.link, made.member);
+    }
+
+    // Invitations still waiting, with Cancel.
+    const waiting = await ask<Invite[]>("GET", "invites").catch((e) => (notThere(e) ? [] : Promise.reject(e)));
+    const invites = el("table", "admin-table admin-invites");
+    if (waiting.length) {
+      const top = el("tr");
+      for (const t of ["Invited", "For", "By", "Stops working", ""]) top.append(el("th", undefined, t));
+      invites.append(top);
+      for (const i of waiting) {
+        const tr = el("tr");
+        const cancel = el("button", "ghost", "Cancel");
+        cancel.title = `Cancel the invitation for ${i.name}: its link stops working`;
+        onPress(cancel, () => ask("DELETE", `invites/${i.id}`).then(redraw, (e) => toast(errorText(e))));
+        const cell = el("td", "admin-row-actions");
+        cell.append(cancel);
+        tr.append(el("td", undefined, i.name), el("td", undefined, i.member ? "Another computer" : `Joining (${ROLES.find(([r]) => r === i.role)?.[1].toLowerCase() ?? i.role})`), el("td", undefined, i.made_by), el("td", undefined, until(i.expires)), cell);
+        invites.append(tr);
+      }
+    }
 
     const table = el("table", "admin-table");
     const head = el("tr");
@@ -256,7 +366,9 @@ export async function openAdmin() {
       keysBtn.setAttribute("aria-expanded", "false");
       onPress(keysBtn, () => toggleKeys(m.name, tr, keysBtn));
       keysCell.append(keysBtn);
-      tr.append(roleCell, keysCell, el("td", undefined, ago(m.last_seen)), el("td", undefined, m.library_bytes ? `${bytes(m.library_bytes)} · synced ${ago(m.library_last_sync).toLowerCase()}` : "Not backed up here"));
+      const seen = el("td", gone(m.last_seen) ? "admin-quiet" : undefined, ago(m.last_seen));
+      if (gone(m.last_seen)) seen.title = m.last_seen ? `Hasn't connected for more than ${QUIET_DAYS} days` : "Has never connected";
+      tr.append(roleCell, keysCell, seen, el("td", undefined, m.library_bytes ? `${bytes(m.library_bytes)} · synced ${ago(m.library_last_sync).toLowerCase()}` : "Not backed up here"));
       const actions = el("td", "admin-row-actions");
       const more = el("button", "icon-button", "⋯");
       more.title = `More for ${m.name}`;
@@ -264,6 +376,8 @@ export async function openAdmin() {
       onPress(more, () =>
         showMenu({ kind: "member" }, more, [
           { label: "Keys…", run: () => toggleKeys(m.name, tr, keysBtn) },
+          { label: "Link for another computer…", run: () => void invite(m.name).then(redraw, (e) => toast(notThere(e) ? "This server is from before invitation links: add a key for them under Keys." : errorText(e))) },
+          ...(serverAdmin ? orgs.filter((o) => o.id !== m.org).map((o) => ({ label: `Move to ${o.name}…`, run: () => void moveTo(m, o) })) : []),
           { label: m.org_admin ? "Stop being an admin" : "Make an admin of the organisation", disabled: m.server_admin && !serverAdmin, run: () => void ask("PATCH", `members/${encodeURIComponent(m.name)}`, { org_admin: !m.org_admin }).then(redraw, (e) => toast(errorText(e))) },
           ...(serverAdmin ? [{ label: m.server_admin ? "Stop being a server admin" : "Make a server admin", run: () => void ask("PATCH", `members/${encodeURIComponent(m.name)}`, { server_admin: !m.server_admin }).then(redraw, (e) => toast(errorText(e))) }] : []),
           "sep",
@@ -282,7 +396,46 @@ export async function openAdmin() {
       tr.append(actions);
       table.append(tr);
     }
-    box.append(form, table);
+    box.append(form, ...(waiting.length ? [invites] : []), table);
+    return box;
+
+    /** Move a member to another organisation, once it's confirmed. */
+    async function moveTo(m: Member, o: Org) {
+      const body = [`${m.name} stops seeing ${m.organisation}'s shared folder and sees ${o.name}'s instead. Their keys and their own library's backup stay.`, ...(m.org_admin ? [`They stop being an admin of ${m.organisation}.`] : [])];
+      if (!(await confirm({ title: `Move ${m.name} to ${o.name}?`, body, ok: "Move", about: "moveMember" }))) return;
+      await ask("PATCH", `members/${encodeURIComponent(m.name)}`, { org: o.id }).then(redraw, (e) => toast(errorText(e)));
+    }
+  }
+
+  // ------------------------------------------------------------- activity
+
+  /** What admins did and who joined, newest first. */
+  async function activityPane(): Promise<HTMLElement> {
+    const box = el("div", "admin-activity");
+    let events: Activity[];
+    try {
+      events = await ask<Activity[]>("GET", "activity");
+    } catch (e) {
+      if (!notThere(e)) throw e;
+      box.append(el("p", "admin-note", "This server is from before the activity list. Update it to see what admins did and who joined."));
+      return box;
+    }
+    if (!events.length) {
+      box.append(el("p", "admin-note", "Nothing yet. Invitations, people joining, roles changed, keys added and removed, and members removed are listed here."));
+      return box;
+    }
+    const table = el("table", "admin-table");
+    const head = el("tr");
+    for (const t of ["When", "Who", "What"]) head.append(el("th", undefined, t));
+    table.append(head);
+    for (const e of events) {
+      const tr = el("tr");
+      const when = el("td", undefined, ago(e.at));
+      when.title = new Date(e.at * 1000).toLocaleString();
+      tr.append(when, el("td", undefined, e.who), el("td", undefined, e.what));
+      table.append(tr);
+    }
+    box.append(table);
     return box;
   }
 

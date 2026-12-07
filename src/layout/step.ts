@@ -231,6 +231,7 @@ function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTo
       return top?.kind === "conflicts";
     case "removeKey":
     case "removeMember":
+    case "moveMember":
     case "closeForEveryone":
       return top?.kind === "admin";
     case "removeAttachment":

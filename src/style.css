@@ -2129,7 +2129,11 @@ body.dragging-doc, body.dragging-doc * { cursor: grabbing !important; user-selec
 .sync-line input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); font-family: var(--font-mono); }
 .sync-status { font-size: 12px; color: var(--muted); }
 .sync-status.warning { color: var(--danger); }
-.sync-box > input { font: inherit; font-size: 13px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); font-family: var(--font-mono); }
+.admin-quiet { color: var(--faint); }
+.admin-invites { margin-bottom: 14px; }
+.sync-by-link, .sync-by-key { display: grid; gap: 6px; }
+.sync-by-key > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.sync-box > input, .sync-by-link > input, .sync-by-key > input { font: inherit; font-size: 13px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); font-family: var(--font-mono); }
 .share-keep { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); line-height: 1.4; } .share-keep input { margin-top: 2px; } .share-keep[hidden] { display: none; }
 .settings-pane .setting { align-items: flex-start; padding: 16px 0; }
 .settings-pane .setting > div:first-child { flex: 1 1 50%; max-width: 440px; }

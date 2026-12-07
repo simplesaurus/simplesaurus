@@ -366,6 +366,54 @@ async fn server_check(url: String, key: String) -> Result<serde_json::Value, Str
     server_call(reqwest::Method::GET, "/api/me", None, url.trim().trim_end_matches('/'), key.trim()).await
 }
 
+/// An invitation link's server address and token: the link is the
+/// server's address, "/join#", and the token (server/src/admin.rs).
+fn invite_parts(link: &str) -> Option<(String, String)> {
+    let (base, token) = link.trim().split_once("/join#")?;
+    let base = base.trim_end_matches('/');
+    let ok = (base.starts_with("https://") || base.starts_with("http://")) && token.starts_with("psi_") && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    ok.then(|| (base.to_owned(), token.to_owned()))
+}
+
+/// Use an invitation link (Settings → Organisation): the server gives this
+/// computer a key of its own, labelled `computer`, and the link is spent.
+/// The answer has the server's address ("url"), the key, and who the
+/// member is. Each way it can fail is said in words.
+#[tauri::command]
+async fn server_join(link: String, computer: String) -> Result<serde_json::Value, String> {
+    let (url, token) = invite_parts(&link).ok_or("That isn't an invitation link. It looks like https://…/join#psi_… : copy the whole of it.")?;
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+    let r = client
+        .post(format!("{url}/api/join"))
+        .json(&serde_json::json!({ "token": token, "computer": computer.trim() }))
+        .send()
+        .await
+        .map_err(|_| format!("Couldn't reach {url}. Check your connection, and ask your admin whether the server is running."))?;
+    let status = r.status();
+    if status == reqwest::StatusCode::GONE {
+        return Err(r.text().await.unwrap_or_default());
+    }
+    let mut me: serde_json::Value = match r.json().await {
+        Ok(v) if status.is_success() => v,
+        _ => return Err(format!("{url} answered, but not as a Simplesaurus Server that takes invitation links (0.2 or later). Ask your admin to check the address and update the server.")),
+    };
+    if me["key"].as_str().is_none_or(str::is_empty) {
+        return Err(format!("{url} answered, but gave no key. Ask your admin for a new link."));
+    }
+    me["url"] = url.into();
+    Ok(me)
+}
+
+/// This computer's name, to label its key with ("Sam's laptop" is better:
+/// the member can change it before joining).
+#[tauri::command]
+fn computer_name() -> String {
+    let from_file = std::fs::read_to_string("/etc/hostname").ok();
+    let name = from_file.or_else(|| std::env::var("COMPUTERNAME").ok()).or_else(|| std::env::var("HOSTNAME").ok()).unwrap_or_default();
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).take(60).collect();
+    if name.is_empty() { "This computer".into() } else { name }
+}
+
 /// A folder name from an organisation's name: no path separators, no
 /// leading dots (hidden), at most 80 characters.
 fn folder_name(org: &str) -> String {
@@ -438,7 +486,7 @@ fn org_cite_pin(root: &std::path::Path, id: &str, author: &str) -> Result<histor
 /// this member's key: only paths under /api/admin/.
 #[tauri::command]
 async fn server_admin(method: String, path: String, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-    if !path.starts_with("/api/admin/") || path.contains("..") {
+    if !(path.starts_with("/api/admin/") || path.starts_with("/api/v1/admin/")) || path.contains("..") {
         return Err("not an admin request".into());
     }
     let method = match method.as_str() {
@@ -726,6 +774,8 @@ pub fn run() {
             agents::agent_state,
             agents::stop_agent,
             server_check,
+            server_join,
+            computer_name,
             merge_text,
             library::library_words,
             code_cite::code_file,
@@ -798,6 +848,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_invitation_link_is_a_server_address_and_a_token() {
+        assert_eq!(invite_parts(" https://docs.example.nz/join#psi_ab12 \n"), Some(("https://docs.example.nz".into(), "psi_ab12".into())));
+        assert_eq!(invite_parts("http://127.0.0.1:8080/join#psi_ff"), Some(("http://127.0.0.1:8080".into(), "psi_ff".into())));
+        // Not a key, not another page, nothing after the token, not another scheme.
+        for bad in ["https://docs.example.nz/join#plk_ab12", "https://docs.example.nz/join", "https://docs.example.nz/join#psi_ab/../x", "ftp://x/join#psi_ab", "psi_ab12"] {
+            assert_eq!(invite_parts(bad), None, "{bad}");
+        }
+    }
+
     #[test]
     fn the_main_window_loads_only_the_app() {
         let ok = |u: &str| super::is_the_app(&u.parse().unwrap(), false);

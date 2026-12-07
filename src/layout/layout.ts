@@ -128,6 +128,7 @@ export type ConfirmTopic =
    *  removed, a live document closed for everyone. */
   | "removeKey"
   | "removeMember"
+  | "moveMember"
   | "closeForEveryone";
 
 /** A window on top of the screen. Three of them are questions.
