@@ -133,9 +133,9 @@ describe("numbered headings in the editor", () => {
     const { schema } = view.state;
     let list = 0;
     view.state.doc.forEach((n, p) => { if (n.type.name === "bullet_list") list = p; });
-    view.dispatch(view.state.tr.insert(list, schema.nodes.paragraph.create()));
+    view.dispatch(view.state.tr.insert(list, schema.nodes.paragraph!.create()));
     expect(root.querySelectorAll("ul.contents-box")).toHaveLength(1);
-    view.dispatch(view.state.tr.insert(view.state.doc.content.size, schema.nodes.heading.create({ level: 2 }, schema.text("Results"))));
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, schema.nodes.heading!.create({ level: 2 }, schema.text("Results"))));
     const out = file();
     expect(out).toContain("- [Results](#results)");
     // Saved with the empty paragraph and opened again, it is still the list.

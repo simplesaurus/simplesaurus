@@ -1,8 +1,9 @@
 // The kinds of colour scheme file Simplesaurus reads. Each is a reader
-// from the file's text to a palette (palette.ts). To read another kind
-// (a VS Code theme, say): write its reader and add it here.
+// from the file's text to a palette (palette.ts). To read another kind:
+// write its reader and add it here.
 
 import { readBase16 } from "./base16";
+import { readVsCode } from "./vscode";
 import type { Palette } from "./palette";
 
 export interface ThemeFormat {
@@ -15,7 +16,10 @@ export interface ThemeFormat {
   read(text: string): Palette;
 }
 
-export const THEME_FORMATS: ThemeFormat[] = [{ id: "base16", name: "Base16", extensions: [".yaml", ".yml"], read: readBase16 }];
+export const THEME_FORMATS: ThemeFormat[] = [
+  { id: "base16", name: "Base16", extensions: [".yaml", ".yml"], read: readBase16 },
+  { id: "vscode", name: "VS Code", extensions: [".json", ".jsonc"], read: readVsCode },
+];
 
 /** A scheme as it is kept in the settings: the file itself, so a better
  *  reader later reads it better. */

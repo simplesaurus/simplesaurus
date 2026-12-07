@@ -5,6 +5,7 @@ import { contrast, mix, parseHex, readable } from "../src/theme/colour";
 import { BUILTIN_SCHEMES } from "../src/theme/builtin";
 import { THEME_FORMATS, paletteOf, schemeFromFile } from "../src/theme/formats";
 import { ROLES, applyPalette, vars } from "../src/theme/palette";
+import { parseJsonc, readVsCode } from "../src/theme/vscode";
 
 const GRUVBOX = `system: "base16"
 name: "Gruvbox dark, hard"
@@ -108,6 +109,60 @@ describe("a palette", () => {
   });
 });
 
+// A theme as VS Code writes one: comments, trailing commas, colours that
+// are partly see-through, scopes as a list or as one string.
+const VSCODE = `{
+  // A made-up theme.
+  "name": "Night shift",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#101820",
+    "editor.foreground": "#d0d8e0",
+    "sideBar.background": "#0c1218",
+    "button.background": "#3b82f6",
+    "panel.border": "#ffffff20", /* see-through: over the page */
+    "editorLineNumber.foreground": "#5a6672",
+    "errorForeground": "#f87171",
+    "terminal.ansiGreen": "#4ade80",
+  },
+  "tokenColors": [
+    { "scope": ["comment", "punctuation.definition.comment"], "settings": { "foreground": "#5a6672", "fontStyle": "italic" } },
+    { "scope": "keyword, storage", "settings": { "foreground": "#c084fc" } },
+    { "name": "Strings // not a comment", "scope": "string", "settings": { "foreground": "#fbbf24" } },
+  ],
+}`;
+
+describe("a VS Code theme", () => {
+  it("is read: its window colours by name, its code colours by scope", () => {
+    const p = readVsCode(VSCODE);
+    expect(p.name).toBe("Night shift");
+    expect(p.variant).toBe("dark");
+    expect(p.colours).toMatchObject({ page: "#101820", text: "#d0d8e0", canvas: "#0c1218", accent: "#3b82f6", muted: "#5a6672", danger: "#f87171", insert: "#4ade80", codeComment: "#5a6672", codeKeyword: "#c084fc", codeLiteral: "#fbbf24" });
+    // See-through colours are what shows over the page.
+    expect(p.colours.border).toBe(mix("#101820", "#ffffff", 0x20 / 255));
+  });
+  it("gets every role, from the page and its words where the theme names none", () => {
+    const p = readVsCode('{ "colors": { "editor.background": "#ffffff", "editor.foreground": "#222222" } }');
+    expect(p.name).toBe("VS Code theme");
+    expect(p.variant).toBe("light");
+    for (const role of ROLES) expect(parseHex(p.colours[role]), role).not.toBeNull();
+    for (const [name, value] of Object.entries(vars(p))) if (name.startsWith("--text") || name === "--muted") expect(contrast(parseHex(value) ? value : "#000000", "#ffffff"), name).toBeGreaterThanOrEqual(4.5);
+  });
+  it("says what is wrong with a file that isn't one, or keeps its colours elsewhere", () => {
+    expect(() => readVsCode("not json")).toThrow(/isn't JSON/);
+    expect(() => readVsCode('{ "name": "x" }')).toThrow(/no editor.background/);
+    expect(() => readVsCode('{ "include": "./base.json", "tokenColors": [] }')).toThrow(/add that file instead/);
+  });
+  it("reads JSON with comments and trailing commas, leaving strings alone", () => {
+    expect(parseJsonc('{ "a": "// not a comment", /* b */ "c": [1, 2,], }')).toEqual({ a: "// not a comment", c: [1, 2] });
+  });
+  it("is kept and read back like any scheme", () => {
+    const kept = schemeFromFile(VSCODE, "night-shift.json");
+    expect(kept).toMatchObject({ name: "Night shift", format: "vscode" });
+    expect(paletteOf(kept)?.colours.page).toBe("#101820");
+  });
+});
+
 describe("a scheme file", () => {
   it("is kept as the file itself, under the scheme's name, and read back", () => {
     const kept = schemeFromFile(GRUVBOX, "gruvbox-dark-hard.yaml");
@@ -116,7 +171,8 @@ describe("a scheme file", () => {
     expect(paletteOf({ name: "x", format: "from-a-newer-version", source: "?" })).toBeNull();
   });
   it("that no format reads is refused with the reason", () => {
-    expect(() => schemeFromFile("{}", "theme.json")).toThrow(/isn't a Base16 scheme/);
+    expect(() => schemeFromFile("{}", "theme.json")).toThrow(/isn't a VS Code theme/);
+    expect(() => schemeFromFile("{}", "theme.yaml")).toThrow(/isn't a Base16 scheme/);
     expect(THEME_FORMATS.map((f) => f.id)).toContain("base16");
   });
 });
