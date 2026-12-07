@@ -63,7 +63,7 @@ import { vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { reviewSchema } from "../src/review/model";
 import { docFromFile, reviewPlugin } from "../src/review/plugin";
-import { addPiece, putIn } from "../src/open-in-pieces";
+import { addPiece, putIn, tailNodesOf } from "../src/open-in-pieces";
 
 async function editor(markdown: string) {
   const root = document.createElement("div");
@@ -90,7 +90,7 @@ describe("opening in pieces, in the editor", () => {
     const o = splitForOpening(forEditor(md));
     expect(o.rest.length).toBeGreaterThan(3);
     const { view, ctx } = await editor(o.head);
-    const tailNodes = docFromFile(ctx, o.tail).childCount;
+    const tailNodes = tailNodesOf(ctx, o);
     for (const piece of o.rest) putIn(view, addPiece(ctx, view.state.tr, piece, o.tail, tailNodes));
     const whole = docFromFile(ctx, md);
     // Notes get fresh ids when read; compare without them.
@@ -111,5 +111,26 @@ describe("opening in pieces, in the editor", () => {
     expect(first).toBe(-1);
     expect(a.childCount).toBe(b.childCount);
     // (It builds the whole guide in the editor twice: slow on a busy machine.)
+  }, 30_000);
+
+  it("finds the end of the file whatever the text before it keeps of it", async () => {
+    // A chart makes the file be read as a save would write it, and that
+    // drops the hidden line of an equation the text doesn't hold: so the
+    // start (with the chart) and the end read alone don't have the same
+    // number of blocks at the end.
+    const chart = "```bar\nA │██ 2\n```";
+    const section = (n: number) => `## Section ${n}\n\n${"Plain words in a paragraph. ".repeat(30)}`;
+    const body = [chart, ...Array.from({ length: 40 }, (_, n) => section(n)), "$$\nx = 1 \\tag{1}\n$$", "Last.[^src]"].join("\n\n");
+    const md = `# Title\n\n${body}\n\n[^src]: A source.\n\n<!-- simplesaurus:equation eq-equation 00000000 -->\n\n<!-- simplesaurus:layout a4 -->\n`;
+    const o = splitForOpening(forEditor(md));
+    expect(o.rest.length).toBeGreaterThan(3);
+    const { view, ctx } = await editor(o.head);
+    const tailNodes = tailNodesOf(ctx, o);
+    for (const piece of o.rest) putIn(view, addPiece(ctx, view.state.tr, piece, o.tail, tailNodes));
+    const texts: string[] = [];
+    view.state.doc.forEach((n) => texts.push(n.type.name === "heading" ? n.textContent : n.type.name));
+    expect(texts.filter((t) => t.startsWith("Section")).length).toBe(40);
+    expect(texts.indexOf("footnote_definition")).toBeGreaterThan(texts.indexOf("Section 39"));
+    expect(view.state.doc.textContent).not.toContain("simplesaurusPieceEndsHere");
   }, 30_000);
 });

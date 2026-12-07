@@ -40,6 +40,7 @@ import { stripDecisions, upgradeDecisions } from "../decisions/format";
 import { redrawCharts, upgradeCharts } from "../diagrams/chart-file";
 import { reviewIn } from "../review/file-form";
 import { applyArchiveBlock } from "./archive";
+import { definitionsToEnd } from "./definitions";
 
 export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "table", "equation", "theorem", "ai", "sync"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
@@ -105,7 +106,7 @@ const withBlocks = (body: string, blocks: string[]) => (blocks.length ? `${body.
 /** Move every hidden block to the end of the file, and the properties
  *  block (front matter, in the editor) back to the top. Run on save. */
 export function metaToEnd(md: string): string {
-  md = tieNumbered(figuresToEnd(md));
+  md = definitionsToEnd(tieNumbered(figuresToEnd(md)));
   const found = metaBlocks(md);
   if (!found.length) return md;
   const props = found.map(parseMeta).filter((m) => m?.kind === "properties").at(-1);
@@ -163,7 +164,8 @@ export const withoutFrontMatter = (md: string): string => {
 export function forEditor(md: string): string {
   // Suggestions and notes, written for people in the file, as the editor's inline form (review/file-form.ts).
   // Archived copies kept in a hidden block (older files): put in their links (format/archive.ts).
-  md = reviewIn(upgradeDecisions(applyArchiveBlock(figuresToEnd(md))));
+  // A source entry left in the middle goes to the end with the others (definitions.ts).
+  md = definitionsToEnd(reviewIn(upgradeDecisions(applyArchiveBlock(figuresToEnd(md)))));
   // Charts in the old form in the new, drawn from their data (chart-file.ts).
   if (/^```(?:bar|line|progress)\b|simplesaurus:diagram (?:bar|line|tree|layers|timeline|sequence)\b/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
   const { front, body } = splitFrontMatter(md);

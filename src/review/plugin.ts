@@ -40,7 +40,14 @@ export function setEditingNote(view: EditorView, id: string | null) {
  *  (hidden markers in the file) made into marks and its front matter into
  *  a hidden block, as when it is opened. */
 export function docFromFile(ctx: Ctx, md: string): PMNode {
-  const parsed = ctx.get(parserCtx)(forEditor(md)) as PMNode;
+  return docFromEditorText(ctx, forEditor(md));
+}
+
+/** The same for text already as the editor takes it (forEditor), or a
+ *  part of such text: forEditor works on a whole file, and would take the
+ *  hidden lines of things in the other parts for those of things deleted. */
+export function docFromEditorText(ctx: Ctx, md: string): PMNode {
+  const parsed = ctx.get(parserCtx)(md) as PMNode;
   return fromFileDoc(parsed, parsed.type.schema, (m) => parseInline(ctx, m)) ?? parsed;
 }
 

@@ -34,18 +34,29 @@ const DEFINITION = /^ {0,3}\[\^?[^\]\n]+\]:/;
 /** A plain paragraph's first line (not a list item, quote, table or code). */
 const PARAGRAPH = /^\p{L}/u;
 
+export interface Block {
+  text: string;
+  heading: boolean;
+  paragraph: boolean;
+  /** Its lines in the file: `from` up to (not including) `to`. */
+  from: number;
+  to: number;
+}
+
 /** The file's top-level blocks (separated by blank lines), each with
  *  whether a heading starts it, keeping code fences and comments whole. */
-function blocks(md: string): { text: string; heading: boolean; paragraph: boolean }[] {
-  const out: { text: string; heading: boolean; paragraph: boolean }[] = [];
+export function blocks(md: string): Block[] {
+  const out: Block[] = [];
   let cur: string[] = [];
+  let at = 0;
   let fence: string | null = null;
   let comment = false;
   const end = () => {
-    if (cur.length) out.push({ text: cur.join("\n"), heading: HEADING.test(cur[0]), paragraph: PARAGRAPH.test(cur[0]) });
+    if (cur.length) out.push({ text: cur.join("\n"), heading: HEADING.test(cur[0]!), paragraph: PARAGRAPH.test(cur[0]!), from: at - cur.length, to: at });
     cur = [];
   };
   for (const line of md.split("\n")) {
+    at++;
     if (fence) {
       cur.push(line);
       const m = FENCE.exec(line);
@@ -57,12 +68,19 @@ function blocks(md: string): { text: string; heading: boolean; paragraph: boolea
       if (line.includes("-->")) comment = false;
       continue;
     }
+    // (`at` counts this line already: a block ended here stops before it.)
     if (!line.trim()) {
+      at--;
       end();
+      at++;
       continue;
     }
     // A heading line always starts a block of its own.
-    if (HEADING.test(line) && cur.length) end();
+    if (HEADING.test(line) && cur.length) {
+      at--;
+      end();
+      at++;
+    }
     cur.push(line);
     const f = FENCE.exec(line);
     if (f) fence = f[1];
@@ -83,7 +101,9 @@ export function splitForOpening(md: string): Opening {
   const body = all.slice(0, t);
   // A definition in the body (not at the end with the rest): opened whole.
   // A piece is read with the end alone, so a reference in another piece
-  // to that definition would be read, and saved, as plain text.
+  // to that definition would be read, and saved, as plain text. (A source
+  // entry is never there: forEditor moves those to the end. A link's
+  // definition can be.)
   if (body.some((b) => DEFINITION.test(b.text))) return { head: md, tail: "", rest: [] };
   const tail = all.slice(t).map((b) => b.text).join("\n\n");
   // Pieces: whole sections while they fit; a long section is cut before
