@@ -59,8 +59,39 @@ function parseInline(ctx: Ctx, md: string): PMNode[] {
   return found ?? [];
 }
 
-/** The document as it should be written to disk (review marks as comments). */
+/** The document as it should be written to disk (review marks as comments).
+ *
+ *  Made a block at a time and remembered with the block: an edit leaves
+ *  every other top-level block the same object (per-block.ts), so the text
+ *  for a save after a key is one block written out and the rest joined,
+ *  where writing the whole of a long document holds the window for most of
+ *  a second. The text is the one `wholeFileMarkdown` gives, to the byte:
+ *  while the tests run each call is compared with it. */
 export function fileMarkdown(ctx: Ctx, doc: PMNode): string {
+  let md: string | null = null;
+  try {
+    md = blocksMarkdown(ctx, doc);
+  } catch (e) {
+    // Something a block at a time can't be sure of: the whole, as before.
+    if (import.meta.env.DEV) console.warn("fileMarkdown: written whole,", e);
+  }
+  if (md === null) return wholeFileMarkdown(ctx, doc);
+  if (import.meta.env.DEV) {
+    const whole = wholeFileMarkdown(ctx, doc);
+    if (md !== whole) {
+      let at = 0;
+      while (at < whole.length && whole[at] === md[at]) at++;
+      const message = `fileMarkdown: a block at a time differs from the whole at ${at}: ${JSON.stringify(md.slice(Math.max(0, at - 40), at + 40))} for ${JSON.stringify(whole.slice(Math.max(0, at - 40), at + 40))}`;
+      if (import.meta.env.MODE === "test") throw new Error(message);
+      console.error(message);
+      return whole;
+    }
+  }
+  return md;
+}
+
+/** The document written out in one go: what `fileMarkdown` must equal. */
+export function wholeFileMarkdown(ctx: Ctx, doc: PMNode): string {
   const serialize = ctx.get(serializerCtx);
   const schema = doc.type.schema;
   const inlineMd = (nodes: PMNode[]) =>
@@ -68,6 +99,67 @@ export function fileMarkdown(ctx: Ctx, doc: PMNode): string {
   // Dollar signs that would read as maths in the file are written \$ (maths.ts).
   // Suggestions and notes go into the file as quotes, in words (file-form.ts).
   return reviewOut(serialize(withEscapedDollars(toFileDoc(doc, schema, inlineMd))));
+}
+
+/** A paragraph put after the blocks being written, to see where they end. */
+const END = "simplesaurusblocksendhere";
+
+/** Blocks written out together, as they come out inside a document. */
+interface Written {
+  blocks: PMNode[];
+  md: string;
+}
+/** What has been written, by the first of its blocks, for each editor (its
+ *  serializer and settings are its own). */
+const written = new WeakMap<Ctx, WeakMap<PMNode, Written>>();
+/** How many times blocks were written out and not remembered (for tests). */
+export const blocksWritten = { count: 0 };
+
+/** A list's bullet depends on the list before it (two lists in a row take
+ *  different bullets, or they would read as one), so lists in a row are
+ *  written together. Every other block comes out the same whatever is
+ *  around it. */
+const isList = (node: PMNode) => node.type.name === "bullet_list" || node.type.name === "ordered_list";
+
+function blocksMarkdown(ctx: Ctx, doc: PMNode): string {
+  const serialize = ctx.get(serializerCtx);
+  const schema = doc.type.schema;
+  const inlineMd = (nodes: PMNode[]) =>
+    serialize(schema.topNodeType.create(null, schema.nodes.paragraph.create(null, nodes))).trim();
+  let known = written.get(ctx);
+  if (!known) written.set(ctx, (known = new WeakMap()));
+  const end = schema.nodes.paragraph.create(null, schema.text(END));
+  const tail = `\n\n${END}\n`;
+  const write = (blocks: PMNode[]): string => {
+    const hit = known.get(blocks[0]!);
+    if (hit && hit.blocks.length === blocks.length && hit.blocks.every((b, i) => b === blocks[i])) return hit.md;
+    blocksWritten.count++;
+    // With a paragraph after them: a document's text ends with a new line
+    // that a block's own may or may not have, and this tells them apart.
+    const out = serialize(withEscapedDollars(toFileDoc(doc.type.create(null, [...blocks, end]), schema, inlineMd)));
+    if (!out.endsWith(tail)) throw new Error(`a ${blocks[0]!.type.name} ran into the block after it`);
+    const md = out.slice(0, -tail.length);
+    known.set(blocks[0]!, { blocks, md });
+    return md;
+  };
+  const parts: string[] = [];
+  let run: PMNode[] = [];
+  // An empty paragraph at the very end isn't written (Milkdown's rule for
+  // a document; one anywhere else is, as an empty line).
+  const last = doc.lastChild;
+  const leftOut = last?.type.name === "paragraph" && last.content.size === 0 ? doc.childCount - 1 : -1;
+  doc.forEach((block, _at, index) => {
+    if (index === leftOut) return;
+    if (isList(block)) return void run.push(block);
+    if (run.length) parts.push(write(run));
+    run = [];
+    parts.push(write([block]));
+  });
+  if (run.length) parts.push(write(run));
+  // Blocks are a blank line apart, and the text ends with a new line.
+  let md = parts.join("\n\n");
+  if (md && !/[\n\r]$/.test(md)) md += "\n";
+  return reviewOut(md);
 }
 
 // ------------------------------------------------------ suggesting mode
