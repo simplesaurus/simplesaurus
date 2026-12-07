@@ -63,6 +63,7 @@ import { highlightMark } from "./highlight";
 import { selectionInk } from "./selection-ink";
 import { dragMove } from "./drag-move";
 import { figurePlugin, figuresOpened } from "./figure-plugin";
+import { culling } from "./culling";
 import { addTableCaption, insertTheorem, numberEquation, numberedOpened, numberedPlugin } from "./numbered-plugin";
 import { goToHeading, headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
 import { anchorChanges, slugs } from "./headings";
@@ -1074,6 +1075,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)
     .use(minimap)
+    .use(culling)
     .use(handCitations)
     .use(typedFences)
     .use(metaHide)
