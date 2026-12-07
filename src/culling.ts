@@ -362,7 +362,12 @@ class Culler {
     const shown = settled(shownRanges(count, window, keep));
     // A block on screen now, to hold still while the rest changes.
     const [onScreen] = blocksBetween(tops, -start, -start + 1);
-    const held = this.shown && !within(this.shown, onScreen) ? null : kids[onScreen]!;
+    // (Not when the rules are out of step with the document: the page is
+    // then, for this moment, laid out with the wrong blocks hidden, and
+    // writing the rules again puts it back where it was. Holding a block
+    // to where it sat in between moved the page at every selection, which
+    // adds and takes away a child of the editor.)
+    const held = stale || (this.shown && !within(this.shown, onScreen)) ? null : kids[onScreen]!;
     const before = held?.offsetParent ? held.getBoundingClientRect().top : null;
     this.apply(shown, tops, at);
     // A block just changed that turns out to take no room can't carry the
