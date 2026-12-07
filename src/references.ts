@@ -13,6 +13,7 @@
 //  - pasting a URL into an empty entry (or into the picker) looks it up
 
 import { commands } from "./bindings";
+import { reveal } from "./culling";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
@@ -211,6 +212,8 @@ let lastPointer = "mouse";
 if (typeof document !== "undefined") document.addEventListener("pointerdown", (e) => (lastPointer = e.pointerType || "mouse"), true);
 
 export function flash(view: EditorView, pos: number) {
+  // (Drawn first, if it is far from the screen: culling.ts.)
+  reveal(view, pos);
   const dom = view.nodeDOM(pos) as HTMLElement | null;
   if (!dom) return;
   dom.scrollIntoView?.({ behavior: scrolling(), block: "center" });

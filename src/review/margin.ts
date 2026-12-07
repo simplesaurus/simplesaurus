@@ -2,6 +2,7 @@
 // lined up with the text it refers to, as in Google Docs.
 
 import { $prose } from "@milkdown/kit/utils";
+import { farTop, placesOf } from "../culling";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { collectItems, type Item } from "./model";
@@ -218,9 +219,13 @@ export const reviewMargin = $prose(
             margin.style.left = `${page.right - rootRect.left + 20}px`;
             let floor = 0;
             // The active card sits exactly beside its text; others make room.
+            // (A card whose text is in a block not drawn sits where the
+            // block was last measured to be: culling.ts.)
+            const places = placesOf(view);
             const want = (c: (typeof ordered)[number]) => {
               try {
-                return view.coordsAtPos(Math.min(c.item.from, view.state.doc.content.size)).top - rootRect.top - 6;
+                const at = Math.min(c.item.from, view.state.doc.content.size);
+                return (farTop(view, at, places) ?? view.coordsAtPos(at).top) - rootRect.top - 6;
               } catch {
                 return 0;
               }
