@@ -32,6 +32,12 @@ describe("the laws of opening a document in pieces", () => {
     fc.assert(
       fc.property(longDoc(SPLIT_FROM), ({ md, blocks, ending }) => {
         const { head, tail, rest } = splitForOpening(md);
+        // A definition in the body, not at the end with the rest: opened
+        // whole (a reference to it from another piece would be read as text).
+        if (blocks.slice(0, blocks.length - ending).some((b) => /^ {0,3}\[\^?[^\]\n]+\]:/.test(b))) {
+          expect({ head, tail, rest }).toEqual({ head: md, tail: "", rest: [] });
+          return;
+        }
         expect(rest.length).toBeGreaterThan(0);
         // The first piece is the start of the file, then the end of it.
         expect(tail).toBe(blocks.slice(blocks.length - ending).join("\n\n"));

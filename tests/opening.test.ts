@@ -23,6 +23,14 @@ describe("opening in pieces", () => {
     expect(words([body, ...o.rest, o.tail].join("\n\n"))).toBe(words(guide));
   });
 
+  it("opens whole a long document with a definition in its body: a reference to it from another piece would be read as text", () => {
+    const filler = "Some words in a paragraph that goes on for a while. ".repeat(200);
+    const end = ["## A", filler, "## B", filler, "## C", `${filler}[^end]`, "[^end]: At the end."].join("\n\n") + "\n";
+    expect(splitForOpening(end).rest.length).toBeGreaterThan(0);
+    const mid = ["## A", filler, "[^mid]: In the middle.", "## B", filler, "## C", `${filler}[^mid][^end]`, "[^end]: At the end."].join("\n\n") + "\n";
+    expect(splitForOpening(mid)).toEqual({ head: mid, tail: "", rest: [] });
+  });
+
   it("keeps code, maths and comments whole, and indented headings in place", () => {
     const filler = "Some words in a paragraph that goes on for a while. ".repeat(100);
     const md = [

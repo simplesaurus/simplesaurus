@@ -81,6 +81,10 @@ export function splitForOpening(md: string): Opening {
   let t = all.length;
   while (t > 0 && (DEFINITION.test(all[t - 1].text) || all[t - 1].text.trimStart().startsWith("<!--"))) t--;
   const body = all.slice(0, t);
+  // A definition in the body (not at the end with the rest): opened whole.
+  // A piece is read with the end alone, so a reference in another piece
+  // to that definition would be read, and saved, as plain text.
+  if (body.some((b) => DEFINITION.test(b.text))) return { head: md, tail: "", rest: [] };
   const tail = all.slice(t).map((b) => b.text).join("\n\n");
   // Pieces: whole sections while they fit; a long section is cut before
   // a plain paragraph.
