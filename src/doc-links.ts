@@ -18,7 +18,7 @@ import { suggest, type SuggestItem } from "./suggest";
 export interface DocLink { from: number; to: number; link: string }
 
 /** A document that can be linked to. */
-export interface LinkTarget { id: string; title: string; modified?: number }
+export interface LinkTarget { id: string; title: string; modified?: number | undefined }
 
 const WIKILINK = /(!?)\[\[([^[\]\n]+)\]\]/g;
 /** Double brackets that are a placeholder for a number, not a link
