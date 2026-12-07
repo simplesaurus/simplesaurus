@@ -104,10 +104,55 @@ pub struct Member {
     pub last_seen: u64,
 }
 
+/// An invitation: a link that gives one computer its key, once. For
+/// someone new it makes the member too; for a member, it adds a computer.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Invite {
+    /// Names the invitation in the admin screen (never the token).
+    pub id: String,
+    /// SHA-256 of the link's token: the token itself is never stored.
+    token_sha256: String,
+    /// Who it is for.
+    pub name: String,
+    /// The organisation's id.
+    pub org: String,
+    #[serde(default)]
+    pub role: Role,
+    #[serde(default)]
+    pub org_admin: bool,
+    /// The admin who made it.
+    pub made_by: String,
+    pub created: u64,
+    /// After this it no longer works (seconds since 1970).
+    pub expires: u64,
+}
+
+/// How long an invitation works for: 7 days.
+pub const INVITE_LASTS: u64 = 7 * 24 * 60 * 60;
+
+/// Something an admin did, or a member joining: for the activity list.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Event {
+    pub at: u64,
+    /// Who did it.
+    pub who: String,
+    /// The organisation it concerns (its id; "" for the whole server).
+    pub org: String,
+    /// What happened, in words: "added Sam", "removed Sam's key Laptop".
+    pub what: String,
+}
+
+/// The activity list keeps this many events, the newest.
+const EVENTS_KEPT: usize = 1000;
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Data {
     orgs: Vec<Org>,
     members: Vec<Member>,
+    #[serde(default)]
+    invites: Vec<Invite>,
+    #[serde(default)]
+    events: Vec<Event>,
 }
 
 pub struct Store {
@@ -135,6 +180,21 @@ fn random_hex(bytes: usize) -> String {
 /// they keep working.)
 pub fn new_key() -> String {
     format!("plk_{}", random_hex(32))
+}
+
+/// A new invitation's token: 256 random bits, told apart from a key.
+fn new_token() -> String {
+    format!("psi_{}", random_hex(32))
+}
+
+/// A label for a new key of `m` that none of its keys has: `wanted`, or
+/// `wanted 2`, `wanted 3`…
+fn free_label(m: &Member, wanted: &str) -> String {
+    let taken = |l: &str| m.keys.iter().any(|k| k.label.eq_ignore_ascii_case(l));
+    if !taken(wanted) {
+        return wanted.to_owned();
+    }
+    (2..).map(|n| format!("{wanted} {n}")).find(|l| !taken(l)).unwrap_or_default()
 }
 
 /// The label a server's first key gets.
@@ -310,6 +370,8 @@ impl Store {
     pub fn remove_member(&self, name: &str) -> Result<(), String> {
         self.change(|d| {
             let before = d.members.len();
+            // (A link waiting for another of their computers goes with them.)
+            d.invites.retain(|i| i.name != name);
             d.members.retain(|m| m.name != name);
             if d.members.len() == before {
                 return Err(format!("There is no member called {name}."));
@@ -382,6 +444,113 @@ impl Store {
         Ok(secret)
     }
 
+    /// An invitation for `name` to organisation `org` (its id or name),
+    /// made by `by`. For a member already there (in that organisation) it
+    /// is for another of their computers, and the role is theirs. Returns
+    /// the token, which goes in the link and is never stored.
+    pub fn invite(&self, name: &str, org: &str, role: Role, org_admin: bool, by: &str) -> Result<(String, Invite), String> {
+        let name = clean_name(name, "member")?;
+        let org = self.org(org).or_else(|| self.org_by_name(org)).ok_or(format!("There is no organisation {org}."))?;
+        let token = new_token();
+        let invite = self.change(|d| {
+            let t = now();
+            d.invites.retain(|i| i.expires > t);
+            let (role, org_admin) = match d.members.iter().find(|m| m.name == name) {
+                Some(m) if m.org != org.id => return Err(format!("{name} is a member of another organisation.")),
+                Some(m) => (m.role, m.org_admin),
+                None => (role, org_admin),
+            };
+            let i = Invite { id: random_hex(4), token_sha256: sha256(&token), name, org: org.id, role, org_admin, made_by: by.to_owned(), created: t, expires: t + INVITE_LASTS };
+            d.invites.push(i.clone());
+            Ok(i)
+        })?;
+        Ok((token, invite))
+    }
+
+    /// The invitations still waiting (of one organisation, or all).
+    pub fn invites(&self, org: Option<&str>) -> Vec<Invite> {
+        let t = now();
+        self.lock().invites.iter().filter(|i| i.expires > t && org.is_none_or(|o| i.org == o)).cloned().collect()
+    }
+
+    pub fn invite_by_id(&self, id: &str) -> Option<Invite> {
+        self.invites(None).into_iter().find(|i| i.id == id)
+    }
+
+    /// Cancel an invitation: its link stops working.
+    pub fn cancel_invite(&self, id: &str) -> Result<(), String> {
+        self.change(|d| {
+            let before = d.invites.len();
+            d.invites.retain(|i| i.id != id);
+            if d.invites.len() == before {
+                return Err("That invitation is no longer waiting.".into());
+            }
+            Ok(())
+        })
+    }
+
+    /// Use an invitation's token from a computer called `computer`: the
+    /// member is made if they are new, and gets a key for that computer.
+    /// The token then no longer works. Returns the key and the member.
+    pub fn accept_invite(&self, token: &str, computer: &str) -> Result<(String, Member), String> {
+        let hash = sha256(token.trim());
+        let label = clean_name(if computer.trim().is_empty() { "Computer" } else { computer }, "computer")?;
+        let secret = new_key();
+        let member = self.change(|d| {
+            let t = now();
+            let at = d.invites.iter().position(|i| i.token_sha256 == hash && i.expires > t).ok_or("This invitation has been used, cancelled or is more than 7 days old. Ask an admin for a new one.")?;
+            let i = d.invites.remove(at);
+            if !d.orgs.iter().any(|o| o.id == i.org) {
+                return Err("This invitation's organisation is no longer on the server.".into());
+            }
+            let key = |label: String| Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: t, last_used: 0 };
+            let label = d.members.iter().find(|m| m.name == i.name).map_or(label.clone(), |m| free_label(m, &label));
+            let m = match d.members.iter_mut().find(|m| m.name == i.name) {
+                Some(m) => {
+                    m.keys.push(key(label.clone()));
+                    m.clone()
+                }
+                None => {
+                    let m = Member { id: random_hex(16), name: i.name.clone(), org: i.org.clone(), keys: vec![key(label.clone())], key_sha256: None, role: i.role, org_admin: i.org_admin, server_admin: false, created: t, last_seen: 0 };
+                    d.members.push(m.clone());
+                    m
+                }
+            };
+            push_event(d, &m.name, &m.org, format!("joined from {label}"));
+            Ok(m)
+        })?;
+        Ok((secret, member))
+    }
+
+    /// Move a member to another organisation (its id or name). They keep
+    /// their keys and their own library's backup; they are no longer an
+    /// admin of the organisation they left.
+    pub fn move_member(&self, name: &str, org: &str) -> Result<Member, String> {
+        let org = self.org(org).or_else(|| self.org_by_name(org)).ok_or(format!("There is no organisation {org}."))?;
+        self.change(|d| {
+            d.invites.retain(|i| i.name != name);
+            let m = find(d, name)?;
+            if m.org != org.id {
+                m.org = org.id;
+                m.org_admin = false;
+            }
+            Ok(m.clone())
+        })
+    }
+
+    /// Record something that happened, for the activity list.
+    pub fn note(&self, who: &str, org: &str, what: String) {
+        let _ = self.change(|d| {
+            push_event(d, who, org, what);
+            Ok(())
+        });
+    }
+
+    /// The activity list, newest first (of one organisation, or all).
+    pub fn events(&self, org: Option<&str>) -> Vec<Event> {
+        self.lock().events.iter().rev().filter(|e| org.is_none_or(|o| e.org == o)).cloned().collect()
+    }
+
     /// Change a member's role or admin rights. A server always keeps a
     /// server admin who can get in.
     pub fn update_member(&self, name: &str, role: Option<Role>, org_admin: Option<bool>, server_admin: Option<bool>) -> Result<Member, String> {
@@ -399,6 +568,12 @@ impl Store {
             Ok(m.clone())
         })
     }
+}
+
+fn push_event(d: &mut Data, who: &str, org: &str, what: String) {
+    d.events.push(Event { at: now(), who: who.to_owned(), org: org.to_owned(), what });
+    let over = d.events.len().saturating_sub(EVENTS_KEPT);
+    d.events.drain(..over);
 }
 
 fn find<'a>(d: &'a mut Data, name: &str) -> Result<&'a mut Member, String> {
@@ -457,7 +632,7 @@ fn migrate(old: &Path) -> Result<Data, String> {
         .enumerate()
         .map(|(i, o)| Member { id: String::new(), name: o.name, org: org.id.clone(), keys: Vec::new(), key_sha256: Some(o.key_sha256), role: Role::Edit, org_admin: i == 0, server_admin: i == 0, created: o.created, last_seen: 0 })
         .collect();
-    let mut d = Data { orgs: vec![org], members };
+    let mut d = Data { orgs: vec![org], members, ..Data::default() };
     upgrade(&mut d);
     Ok(d)
 }
@@ -560,6 +735,56 @@ mod tests {
         assert!(!text.contains(&laptop) && text.contains(&sha256(&laptop)) && !text.contains("key_sha256"));
         let again = Store::open(&dir).unwrap();
         assert!(again.member_by_key(&laptop).is_some() && again.member_by_key(&admin).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_invitation_gives_one_computer_a_key_once() {
+        let dir = temp("invites");
+        let s = Store::open(&dir).unwrap();
+        let admin = s.setup("Acme", "Ollie").unwrap();
+        s.add_org("Globex").unwrap();
+        // Someone new: the member is made when the link is used, not before.
+        let (token, invite) = s.invite(" Sam ", "Acme", Role::Suggest, false, "Ollie").unwrap();
+        assert!(token.starts_with("psi_") && token.len() == 68 && !std::fs::read_to_string(dir.join("state.json")).unwrap().contains(&token));
+        assert_eq!((invite.name.as_str(), invite.made_by.as_str(), invite.expires - invite.created), ("Sam", "Ollie", INVITE_LASTS));
+        assert!(s.member("Sam").is_none() && s.invites(None).len() == 1 && s.invites(Some("nowhere")).is_empty());
+        let (key, sam) = s.accept_invite(&token, "Sam's laptop").unwrap();
+        assert_eq!((sam.role, sam.keys[0].label.as_str(), s.member_by_key(&key).unwrap().name.as_str()), (Role::Suggest, "Sam's laptop", "Sam"));
+        // Once: the same link gives nothing more.
+        assert!(s.accept_invite(&token, "Another").is_err() && s.invites(None).is_empty());
+        // For a member, it is another computer: their role, a label of its own.
+        let (second, invite) = s.invite("Sam", "Acme", Role::Edit, true, "Ollie").unwrap();
+        assert_eq!((invite.role, invite.org_admin), (Role::Suggest, false));
+        let (key2, sam) = s.accept_invite(&second, "Sam's laptop").unwrap();
+        assert_eq!(sam.keys.iter().map(|k| k.label.as_str()).collect::<Vec<_>>(), ["Sam's laptop", "Sam's laptop 2"]);
+        assert!(s.member_by_key(&key).is_some() && s.member_by_key(&key2).is_some() && sam.id == s.member("Sam").unwrap().id);
+        // Not across organisations; a cancelled or old link doesn't work.
+        assert!(s.invite("Sam", "Globex", Role::Edit, false, "Ollie").is_err());
+        let (gone, i) = s.invite("Lee", "Acme", Role::Edit, false, "Ollie").unwrap();
+        s.cancel_invite(&i.id).unwrap();
+        assert!(s.accept_invite(&gone, "x").is_err() && s.cancel_invite(&i.id).is_err() && s.member("Lee").is_none());
+        let (old, _) = s.invite("Lee", "Acme", Role::Edit, false, "Ollie").unwrap();
+        s.lock().invites[0].expires = now() - 1;
+        assert!(s.accept_invite(&old, "x").is_err() && s.invites(None).is_empty());
+        // Joining is in the activity list, newest first; the admin's key still works.
+        assert_eq!(s.events(None).iter().map(|e| format!("{} {}", e.who, e.what)).collect::<Vec<_>>(), ["Sam joined from Sam's laptop 2", "Sam joined from Sam's laptop"]);
+        assert!(s.member_by_key(&admin).is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_member_moves_to_another_organisation_with_their_keys() {
+        let dir = temp("move");
+        let s = Store::open(&dir).unwrap();
+        s.setup("Acme", "Ollie").unwrap();
+        let globex = s.add_org("Globex").unwrap();
+        let key = s.add_member("Ada", "Acme", Role::Edit, true, false, None).unwrap();
+        let id = s.member("Ada").unwrap().id;
+        s.invite("Ada", "Acme", Role::Edit, false, "Ollie").unwrap();
+        let ada = s.move_member("Ada", "Globex").unwrap();
+        assert_eq!((ada.org == globex.id, ada.org_admin, ada.id == id), (true, false, true));
+        assert!(s.member_by_key(&key).is_some() && s.invites(None).is_empty() && s.move_member("Ada", "Nowhere").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

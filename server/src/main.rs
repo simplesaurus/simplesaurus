@@ -144,6 +144,37 @@ async fn me(State(app): State<App>, headers: HeaderMap) -> Response {
     }
 }
 
+#[derive(Deserialize)]
+struct Join {
+    /// The invitation link's token (what is after its "#").
+    token: String,
+    /// What to call this computer among the member's keys.
+    #[serde(default)]
+    computer: String,
+}
+
+/// Use an invitation: this computer's key, and who it now is. No key is
+/// needed to ask: the token is the right to. Every refusal reads the same,
+/// so nothing is learnt about tokens by guessing.
+async fn join(State(app): State<App>, Json(req): Json<Join>) -> Response {
+    match app.store.accept_invite(&req.token, &req.computer) {
+        Ok((key, m)) => {
+            let org = app.store.org(&m.org).map(|o| o.name).unwrap_or_default();
+            Json(serde_json::json!({ "key": key, "name": m.name, "organisation": org, "role": m.role, "org_admin": m.org_admin })).into_response()
+        }
+        Err(e) => (StatusCode::GONE, e).into_response(),
+    }
+}
+
+/// What an invitation link shows in a browser: how to use it in the app.
+/// (The token is after the "#": the browser doesn't send it here.)
+const JOIN_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join in Simplesaurus</title>
+<body style="font: 17px/1.5 system-ui, sans-serif; max-width: 34em; margin: 12vh auto; padding: 0 1.2em">
+<h1 style="font-size: 1.4em">You've been invited to an organisation in Simplesaurus</h1>
+<p>Copy this page's whole address, then in Simplesaurus open <b>Settings → Organisation → I have a link</b> and paste it.</p>
+<p>The link works once, for 7 days after it was made.</p>
+<p><button onclick="navigator.clipboard.writeText(location.href).then(() => this.textContent = 'Copied')" style="font: inherit; padding: .4em 1em">Copy the link</button></p>"#;
+
 async fn open_room(State(app): State<App>, headers: HeaderMap, Json(req): Json<OpenRoom>) -> Response {
     let member = match app.member(&headers) {
         Ok(m) => m,
@@ -262,6 +293,9 @@ fn router(app: App) -> Router {
         .route("/api/org/live", post(org_live))
         .route("/api/org/live/rename", post(org_live_rename))
         .route("/git/{*path}", axum::routing::any(git).layer(axum::extract::DefaultBodyLimit::max(backup::MAX_PUSH)))
+        .route("/api/join", post(join))
+        .route("/api/version", get(|| async { Json(serde_json::json!({ "server": "simplesaurus", "version": env!("CARGO_PKG_VERSION"), "api": admin::API_VERSION })) }))
+        .route("/join", get(|| async { axum::response::Html(JOIN_PAGE) }))
         .route("/healthz", get(|| async { "ok" }))
         .merge(admin::routes())
         .with_state(app.clone());

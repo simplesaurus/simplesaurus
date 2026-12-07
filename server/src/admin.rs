@@ -18,17 +18,31 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::path::Path as FsPath;
 
+/// The admin API's version, in its path (`/api/v1/admin/…`) and in the
+/// overview, so an app can tell what a server offers.
+pub const API_VERSION: u32 = 1;
+
+/// The admin API under `/api/v1/admin`, and under `/api/admin` as it was
+/// before it had a version (kept for apps from before 0.2.3).
 pub fn routes() -> Router<App> {
+    under("/api/v1/admin").merge(under("/api/admin"))
+}
+
+fn under(at: &str) -> Router<App> {
+    let p = |path: &str| format!("{at}{path}");
     Router::new()
-        .route("/api/admin/overview", get(overview))
-        .route("/api/admin/orgs", get(orgs).post(add_org))
-        .route("/api/admin/members", get(members).post(add_member))
-        .route("/api/admin/members/{name}", axum::routing::patch(update_member).delete(remove_member))
-        .route("/api/admin/members/{name}/key", post(new_key))
-        .route("/api/admin/members/{name}/keys", post(add_key))
-        .route("/api/admin/members/{name}/keys/{id}", axum::routing::patch(update_key).delete(remove_key))
-        .route("/api/admin/live", get(live))
-        .route("/api/admin/live/{id}", axum::routing::delete(close_live))
+        .route(&p("/overview"), get(overview))
+        .route(&p("/orgs"), get(orgs).post(add_org))
+        .route(&p("/members"), get(members).post(add_member))
+        .route(&p("/members/{name}"), axum::routing::patch(update_member).delete(remove_member))
+        .route(&p("/members/{name}/key"), post(new_key))
+        .route(&p("/members/{name}/keys"), post(add_key))
+        .route(&p("/members/{name}/keys/{id}"), axum::routing::patch(update_key).delete(remove_key))
+        .route(&p("/invites"), get(invites).post(invite))
+        .route(&p("/invites/{id}"), axum::routing::delete(cancel_invite))
+        .route(&p("/activity"), get(activity))
+        .route(&p("/live"), get(live))
+        .route(&p("/live/{id}"), axum::routing::delete(close_live))
 }
 
 /// What an admin may reach: everything, or one organisation.
@@ -148,6 +162,11 @@ async fn overview(State(app): State<App>, headers: HeaderMap) -> Response {
     }
     Json(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
+        "api": API_VERSION,
+        "invitations": match &scope {
+            Scope::Server => app.store.invites(None).len(),
+            Scope::Org(o) => app.store.invites(Some(o)).len(),
+        },
         "uptime": app.started.elapsed().as_secs(),
         "server_admin": matches!(scope, Scope::Server),
         "data_bytes": used,
@@ -195,12 +214,15 @@ struct NewOrg {
 }
 
 async fn add_org(State(app): State<App>, headers: HeaderMap, Json(req): Json<NewOrg>) -> Response {
-    let (_, scope) = admin_or_return!(app, headers);
+    let (me, scope) = admin_or_return!(app, headers);
     if !matches!(scope, Scope::Server) {
         return refuse(StatusCode::FORBIDDEN, "Only a server admin can add organisations.");
     }
     match app.store.add_org(&req.name) {
-        Ok(o) => Json(o).into_response(),
+        Ok(o) => {
+            app.store.note(&me.name, &o.id, format!("added the organisation {}", o.name));
+            Json(o).into_response()
+        }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
 }
@@ -286,7 +308,10 @@ async fn add_member(State(app): State<App>, headers: HeaderMap, Json(req): Json<
         Scope::Org(o) => o,
     };
     match app.store.add_member(&req.name, &org, req.role, req.org_admin, false, req.label.as_deref()) {
-        Ok(key) => Json(serde_json::json!({ "key": key })).into_response(),
+        Ok(key) => {
+            app.store.note(&me.name, &org, format!("added {}", req.name.trim()));
+            Json(serde_json::json!({ "key": key })).into_response()
+        }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
 }
@@ -306,27 +331,161 @@ struct Update {
     role: Option<Role>,
     org_admin: Option<bool>,
     server_admin: Option<bool>,
+    /// Move them to this organisation (its id or name): a server admin only.
+    org: Option<String>,
 }
 
 async fn update_member(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>, Json(req): Json<Update>) -> Response {
-    let (_, scope) = admin_or_return!(app, headers);
-    if let Err(r) = managed(&app, &scope, &name) {
-        return r;
+    let (me, scope) = admin_or_return!(app, headers);
+    let was = match managed(&app, &scope, &name) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    if (req.server_admin.is_some() || req.org.is_some()) && !matches!(scope, Scope::Server) {
+        return refuse(StatusCode::FORBIDDEN, "Only a server admin can make server admins or move a member to another organisation.");
     }
-    if req.server_admin.is_some() && !matches!(scope, Scope::Server) {
-        return refuse(StatusCode::FORBIDDEN, "Only a server admin can make server admins.");
+    if let Some(org) = &req.org {
+        match app.store.move_member(&name, org) {
+            Ok(m) if m.org != was.org => {
+                let to = app.store.org(&m.org).map(|o| o.name).unwrap_or_default();
+                app.store.note(&me.name, &was.org, format!("moved {name} to {to}"));
+                app.store.note(&me.name, &m.org, format!("moved {name} here"));
+            }
+            Ok(_) => {}
+            Err(e) => return refuse(StatusCode::BAD_REQUEST, &e),
+        }
     }
     match app.store.update_member(&name, req.role, req.org_admin, req.server_admin) {
-        Ok(m) => Json(serde_json::json!({ "name": m.name, "role": m.role, "org_admin": m.org_admin, "server_admin": m.server_admin })).into_response(),
+        Ok(m) => {
+            let mut changes = Vec::new();
+            if m.role != was.role {
+                changes.push(format!("role to {}", m.role.as_str()));
+            }
+            if m.org_admin != was.org_admin && req.org.is_none() {
+                changes.push(if m.org_admin { "made an organisation admin".to_owned() } else { "no longer an organisation admin".to_owned() });
+            }
+            if m.server_admin != was.server_admin {
+                changes.push(if m.server_admin { "made a server admin".to_owned() } else { "no longer a server admin".to_owned() });
+            }
+            if !changes.is_empty() {
+                app.store.note(&me.name, &m.org, format!("changed {name}: {}", changes.join(", ")));
+            }
+            Json(serde_json::json!({ "name": m.name, "org": m.org, "role": m.role, "org_admin": m.org_admin, "server_admin": m.server_admin })).into_response()
+        }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
 }
 
-async fn new_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>) -> Response {
-    let (_, scope) = admin_or_return!(app, headers);
-    if let Err(r) = managed(&app, &scope, &name) {
-        return r;
+// ------------------------------------------------------------- invitations
+
+#[derive(Deserialize)]
+struct NewInvite {
+    /// Who it is for: someone new, or a member (for another computer).
+    name: String,
+    /// The organisation's id (an organisation admin: always their own).
+    org: Option<String>,
+    #[serde(default)]
+    role: Role,
+    #[serde(default)]
+    org_admin: bool,
+}
+
+/// An invitation as admins see it: never its token.
+#[derive(Serialize)]
+struct InviteInfo {
+    id: String,
+    name: String,
+    org: String,
+    role: Role,
+    org_admin: bool,
+    made_by: String,
+    created: u64,
+    expires: u64,
+    /// Whether it is for a member already there (another computer).
+    member: bool,
+}
+
+fn invite_info(app: &App, i: crate::state::Invite) -> InviteInfo {
+    InviteInfo { member: app.store.member(&i.name).is_some(), id: i.id, name: i.name, org: i.org, role: i.role, org_admin: i.org_admin, made_by: i.made_by, created: i.created, expires: i.expires }
+}
+
+/// The link an invitation is sent as. The token is after the "#", which a
+/// browser never sends to a server, so it isn't in any proxy's log.
+pub fn invite_link(base: &str, token: &str) -> String {
+    format!("{base}/join#{token}")
+}
+
+/// Invite someone, or give a member a link for another computer. The
+/// answer holds the link, which is shown once.
+async fn invite(State(app): State<App>, headers: HeaderMap, Json(req): Json<NewInvite>) -> Response {
+    let (me, scope) = admin_or_return!(app, headers);
+    let existing = app.store.member(req.name.trim());
+    if let Some(m) = &existing {
+        // A member's own organisation, whoever asks; and only by an admin who may manage them.
+        if let Err(r) = managed(&app, &scope, &m.name) {
+            return r;
+        }
     }
+    let org = match (&existing, scope) {
+        (Some(m), _) => m.org.clone(),
+        (None, Scope::Server) => req.org.unwrap_or(me.org.clone()),
+        (None, Scope::Org(o)) => o,
+    };
+    match app.store.invite(&req.name, &org, req.role, req.org_admin, &me.name) {
+        Ok((token, i)) => {
+            app.store.note(&me.name, &i.org, if existing.is_some() { format!("made a link for another computer for {}", i.name) } else { format!("invited {}", i.name) });
+            let link = invite_link(&app.base(&headers), &token);
+            let mut out = serde_json::to_value(invite_info(&app, i)).unwrap_or_default();
+            out["link"] = link.into();
+            Json(out).into_response()
+        }
+        Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+async fn invites(State(app): State<App>, headers: HeaderMap) -> Response {
+    let (_, scope) = admin_or_return!(app, headers);
+    let list = match &scope {
+        Scope::Server => app.store.invites(None),
+        Scope::Org(o) => app.store.invites(Some(o)),
+    };
+    Json(list.into_iter().map(|i| invite_info(&app, i)).collect::<Vec<_>>()).into_response()
+}
+
+async fn cancel_invite(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    let (me, scope) = admin_or_return!(app, headers);
+    let Some(i) = app.store.invite_by_id(&id).filter(|i| scope.covers(&i.org)) else {
+        return refuse(StatusCode::NOT_FOUND, "That invitation is no longer waiting.");
+    };
+    match app.store.cancel_invite(&id) {
+        Ok(()) => {
+            app.store.note(&me.name, &i.org, format!("cancelled the invitation for {}", i.name));
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+/// What admins did and who joined, newest first: a server admin sees all
+/// of it, an organisation admin their organisation's.
+async fn activity(State(app): State<App>, headers: HeaderMap) -> Response {
+    let (_, scope) = admin_or_return!(app, headers);
+    let list = match &scope {
+        Scope::Server => app.store.events(None),
+        Scope::Org(o) => app.store.events(Some(o)),
+    };
+    Json(list).into_response()
+}
+
+// -------------------------------------------------------------------- keys
+
+async fn new_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>) -> Response {
+    let (me, scope) = admin_or_return!(app, headers);
+    let m = match managed(&app, &scope, &name) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    app.store.note(&me.name, &m.org, format!("replaced all of {name}'s keys with a new one"));
     match app.store.new_member_key(&name, None) {
         Ok(key) => Json(serde_json::json!({ "key": key })).into_response(),
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
@@ -340,12 +499,16 @@ struct NewKey {
 
 /// Another key for a member: their other keys keep working.
 async fn add_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>, Json(req): Json<NewKey>) -> Response {
-    let (_, scope) = admin_or_return!(app, headers);
-    if let Err(r) = managed(&app, &scope, &name) {
-        return r;
-    }
+    let (me, scope) = admin_or_return!(app, headers);
+    let m = match managed(&app, &scope, &name) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
     match app.store.add_key(&name, req.label.as_deref()) {
-        Ok((key, k)) => Json(serde_json::json!({ "key": key, "id": k.id, "label": k.label })).into_response(),
+        Ok((key, k)) => {
+            app.store.note(&me.name, &m.org, format!("added a key for {name}: {}", k.label));
+            Json(serde_json::json!({ "key": key, "id": k.id, "label": k.label })).into_response()
+        }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
 }
@@ -359,49 +522,64 @@ struct KeyUpdate {
 /// Switch a key off or on, or relabel it. Not the key making the request:
 /// an admin can't lock themselves out.
 async fn update_key(State(app): State<App>, headers: HeaderMap, Path((name, id)): Path<(String, String)>, Json(req): Json<KeyUpdate>) -> Response {
-    let (_, scope, mine) = match admin_and_key(&app, &headers) {
+    let (me, scope, mine) = match admin_and_key(&app, &headers) {
         Ok(x) => x,
         Err(r) => return r,
     };
-    if let Err(r) = managed(&app, &scope, &name) {
-        return r;
-    }
+    let m = match managed(&app, &scope, &name) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
     if req.enabled == Some(false) && mine.id == id {
         return refuse(StatusCode::BAD_REQUEST, "That's the key you're using now: switch it off from another admin key.");
     }
     match app.store.set_key(&name, &id, req.enabled, req.label.as_deref()) {
-        Ok(k) => Json(KeyInfo::from(&k)).into_response(),
+        Ok(k) => {
+            if let Some(on) = req.enabled {
+                app.store.note(&me.name, &m.org, format!("switched {name}'s key {} {}", k.label, if on { "on" } else { "off" }));
+            }
+            Json(KeyInfo::from(&k)).into_response()
+        }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
 }
 
 async fn remove_key(State(app): State<App>, headers: HeaderMap, Path((name, id)): Path<(String, String)>) -> Response {
-    let (_, scope, mine) = match admin_and_key(&app, &headers) {
+    let (me, scope, mine) = match admin_and_key(&app, &headers) {
         Ok(x) => x,
         Err(r) => return r,
     };
-    if let Err(r) = managed(&app, &scope, &name) {
-        return r;
-    }
+    let m = match managed(&app, &scope, &name) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
     if mine.id == id {
         return refuse(StatusCode::BAD_REQUEST, "That's the key you're using now: remove it from another admin key.");
     }
+    let label = m.keys.iter().find(|k| k.id == id).map(|k| k.label.clone()).unwrap_or(id.clone());
     match app.store.remove_key(&name, &id) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            app.store.note(&me.name, &m.org, format!("removed {name}'s key {label}"));
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
 }
 
 async fn remove_member(State(app): State<App>, headers: HeaderMap, Path(name): Path<String>) -> Response {
     let (me, scope) = admin_or_return!(app, headers);
-    if let Err(r) = managed(&app, &scope, &name) {
-        return r;
-    }
+    let m = match managed(&app, &scope, &name) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
     if me.name == name {
         return refuse(StatusCode::BAD_REQUEST, "You can't remove yourself.");
     }
     match app.store.remove_member(&name) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            app.store.note(&me.name, &m.org, format!("removed {name}"));
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
 }
@@ -529,6 +707,55 @@ mod tests {
         assert!(app.store.member_by_key(&sam).is_none() && app.store.member_by_key(k["key"].as_str().unwrap()).is_some());
         assert_eq!(ask(&app, &ollie, Method::DELETE, "/api/admin/members/Ollie", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(ask(&app, &ollie, Method::DELETE, "/api/admin/members/Lee", None).await.0, StatusCode::NO_CONTENT);
+        std::fs::remove_dir_all(&app.data).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_admin_invites_and_the_link_gives_a_computer_its_key() {
+        let (app, [ollie, ada, sam, _gus]) = app("invites");
+        let invite = |name: &str| Some(serde_json::json!({ "name": name, "role": "suggest" }));
+        // Only admins invite; the answer holds the link, once.
+        assert_eq!(ask(&app, &sam, Method::POST, "/api/v1/admin/invites", invite("Lee")).await.0, StatusCode::FORBIDDEN);
+        let (status, made) = ask(&app, &ada, Method::POST, "/api/v1/admin/invites", invite("Lee")).await;
+        assert_eq!((status, made["member"].as_bool(), made["made_by"].as_str()), (StatusCode::OK, Some(false), Some("Ada")));
+        let link = made["link"].as_str().unwrap();
+        let token = link.split_once("/join#").unwrap().1;
+        // Waiting, seen by the organisation's admin (not its token), not by a member.
+        let (_, waiting) = ask(&app, &ada, Method::GET, "/api/v1/admin/invites", None).await;
+        assert_eq!(waiting.as_array().unwrap().len(), 1);
+        assert!(!waiting.to_string().contains(token) && !waiting.to_string().contains("token"));
+        // The link's token, with the computer's name, gives that computer a key: no key is needed to ask.
+        let join = |token: &str, computer: &str| serde_json::json!({ "token": token, "computer": computer });
+        let (status, joined) = ask(&app, "", Method::POST, "/api/join", Some(join(token, "Lee's laptop"))).await;
+        assert_eq!((status, joined["name"].as_str(), joined["organisation"].as_str(), joined["role"].as_str()), (StatusCode::OK, Some("Lee"), Some("Acme"), Some("suggest")));
+        let lee = app.store.member_and_key(joined["key"].as_str().unwrap()).unwrap();
+        assert_eq!((lee.0.name.as_str(), lee.1.label.as_str()), ("Lee", "Lee's laptop"));
+        // Once only, and a made-up token gets the same answer.
+        assert_eq!(ask(&app, "", Method::POST, "/api/join", Some(join(token, "Again"))).await.0, StatusCode::GONE);
+        assert_eq!(ask(&app, "", Method::POST, "/api/join", Some(join("psi_nothing", "x"))).await.0, StatusCode::GONE);
+        // Another computer for a member is a link too; an organisation's admin can't make one for a server admin.
+        let (_, more) = ask(&app, &ada, Method::POST, "/api/v1/admin/invites", invite("Lee")).await;
+        assert_eq!(more["member"].as_bool(), Some(true));
+        assert_eq!(ask(&app, &ada, Method::POST, "/api/v1/admin/invites", invite("Ollie")).await.0, StatusCode::FORBIDDEN);
+        // Cancelled: the link stops working. Removing a member cancels theirs.
+        let id = more["id"].as_str().unwrap();
+        assert_eq!(ask(&app, &ada, Method::DELETE, &format!("/api/v1/admin/invites/{id}"), None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(ask(&app, &ada, Method::DELETE, &format!("/api/v1/admin/invites/{id}"), None).await.0, StatusCode::NOT_FOUND);
+        let (_, again) = ask(&app, &ada, Method::POST, "/api/v1/admin/invites", invite("Lee")).await;
+        assert_eq!(ask(&app, &ada, Method::DELETE, "/api/v1/admin/members/Lee", None).await.0, StatusCode::NO_CONTENT);
+        let token = again["link"].as_str().unwrap().split_once("/join#").unwrap().1.to_owned();
+        assert_eq!(ask(&app, "", Method::POST, "/api/join", Some(join(&token, "x"))).await.0, StatusCode::GONE);
+        assert!(app.store.member("Lee").is_none());
+        // What happened is listed, newest first: Acme's admin sees Acme's, and the paths from before the version still answer.
+        let (_, log) = ask(&app, &ada, Method::GET, "/api/admin/activity", None).await;
+        let lines: Vec<String> = log.as_array().unwrap().iter().map(|e| format!("{} {}", e["who"].as_str().unwrap(), e["what"].as_str().unwrap())).collect();
+        assert_eq!(lines, ["Ada removed Lee", "Ada made a link for another computer for Lee", "Ada cancelled the invitation for Lee", "Ada made a link for another computer for Lee", "Lee joined from Lee's laptop", "Ada invited Lee"]);
+        // A server admin moves a member to another organisation; its admin can't.
+        assert_eq!(ask(&app, &ada, Method::PATCH, "/api/v1/admin/members/Sam", Some(serde_json::json!({ "org": "Globex" }))).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(ask(&app, &ollie, Method::PATCH, "/api/v1/admin/members/Sam", Some(serde_json::json!({ "org": "Globex" }))).await.0, StatusCode::OK);
+        assert_eq!(app.store.org(&app.store.member("Sam").unwrap().org).unwrap().name, "Globex");
+        let (_, overview) = ask(&app, &ollie, Method::GET, "/api/v1/admin/overview", None).await;
+        assert_eq!((overview["api"].as_u64(), overview["invitations"].as_u64()), (Some(1), Some(0)));
         std::fs::remove_dir_all(&app.data).unwrap();
     }
 
