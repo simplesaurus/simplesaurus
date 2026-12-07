@@ -180,6 +180,17 @@ export const checkableBlocks: (doc: PMNode) => Block[] = perBlock<Block>(
   (b, by) => ({ ...b, pos: b.pos + by }),
 );
 
+/** Keep what is remembered per paragraph text from growing for ever: once
+ *  there are more than `limit`, the texts the document no longer has are
+ *  forgotten. Never the document's own, however many: forgetting those
+ *  (as a plain limit did, in a document of more paragraphs than the limit)
+ *  has them all checked again, and that again, for as long as it is open. */
+export function forgetOld<T>(kept: Map<string, T>, limit: number, doc: PMNode) {
+  if (kept.size <= limit) return;
+  const live = new Set(checkableBlocks(doc).map((b) => b.text));
+  for (const text of kept.keys()) if (!live.has(text)) kept.delete(text);
+}
+
 /** A spelling issue whose word could be a real word the checker doesn't
  *  know: letters, digits, apostrophes, hyphens, underscores, dots. */
 export function canAddToDictionary(issue: { kind: string }, word: string): boolean {
@@ -223,7 +234,7 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
       if (!n) namesOf.set(b.text, (n = namesIn([b.text])));
       n.forEach((w) => names.add(w));
     }
-    if (namesOf.size > 4000) namesOf.clear();
+    forgetOld(namesOf, 4000, doc);
     const decos: Decoration[] = [];
     for (const { pos, text, skipped } of blocks) {
       for (const i of issuesFor(text)) {
@@ -278,7 +289,7 @@ export function grammar(options: () => GrammarOptions, addWord: (word: string) =
                 // Show results as they come, a few paragraphs at a time.
                 if (++done % 8 === 0) refresh();
               }
-              if (cache.size > 2000) [...cache.keys()].slice(0, 500).forEach((k) => cache.delete(k));
+              forgetOld(cache, 2000, view.state.doc);
               refresh();
             } catch (e) {
               console.warn("Spelling and grammar checking unavailable:", e);
