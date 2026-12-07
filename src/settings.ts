@@ -68,6 +68,10 @@ export interface Settings {
   /** A small map of the whole document beside it (minimap.ts). */
   minimap: boolean;
   /** The minimap names the main sections in its picture (minimap.ts). */
+  /** The minimap was turned on once for a library from before it was on
+   *  to begin with (0.2.3): every setting is saved together, so "off" in
+   *  the file didn't say whether anyone chose it. */
+  minimapOnce: boolean;
   minimapTitles: boolean;
   /** Which side of the window the minimap is on. */
   minimapSide: "left" | "right";
@@ -130,7 +134,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -205,6 +209,11 @@ export async function loadSettings() {
   try {
     const [saved, supported] = await Promise.all([invoke<Partial<Settings>>("get_settings"), invoke<boolean>("ai_supported").catch(() => false)]);
     chosen = { ...DEFAULTS, ...saved };
+    if (!chosen.minimapOnce) {
+      chosen.minimap = true;
+      chosen.minimapOnce = true;
+      void invoke("save_settings", { settings: { minimap: true, minimapOnce: true } }).catch(() => null);
+    }
     aiSupported = supported;
     if (!supported) Object.assign(chosen, { aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false });
     settings = acting(chosen);
@@ -294,7 +303,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed"]);
 
 export async function update(patch: Partial<Settings>) {
   chosen = { ...chosen, ...patch };

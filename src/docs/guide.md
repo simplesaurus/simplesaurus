@@ -231,7 +231,7 @@ Maths is written in TeX between dollar signs, as in Obsidian and Pandoc, and dra
 
 ### 4.8 The minimap
 
-**⋮ → Show minimap**, or **Settings → Editor → Minimap → Show a minimap**, shows a small picture of the whole document in a strip at the right of the window, beside the scrollbar. It is off until you turn it on, and stays on for every document until **⋮ → Hide minimap**.
+The minimap is a small picture of the whole document in a strip at the right of the window, beside the scrollbar. It is on to begin with: **⋮ → Hide minimap**, or **Settings → Editor → Minimap → Show a minimap**, turns it off for every document, and **⋮ → Show minimap** brings it back.
 
 - **What it shows:** headings in dark type (their words where there is room), text as grey lines, code as grey boxes, figures, images and diagrams as blue boxes, and tables as outlined grids. A shaded box marks the part on screen.
 - **Marks** along its outer edge: sentences flagged by **Check for uncited claims** while the check is on (red), notes (yellow), suggestions (green) and find results (blue).
@@ -728,7 +728,7 @@ The sections are listed at the left of the Settings window. A section with sever
 | Editor → Text | Text size | Small (0.875×), Default, Large (1.125×), Larger (1.25×) |
 | Editor → Text | Line spacing | Compact, Default, Relaxed: the room between lines on screen. Exports have their own (section 14) |
 | Editor → Text | Line width | Narrow, Default, Wide: how far a line runs in the full-width layout |
-| Editor → Minimap | Show a minimap | Off, on: a small picture of the whole document beside it (section 4.8). Also **⋮ → Show minimap** |
+| Editor → Minimap | Show a minimap | On, off: a small picture of the whole document beside it (section 4.8). Also **⋮ → Show minimap** |
 | Editor → Minimap | Side | Left, Right |
 | Editor → Minimap | Width | Narrow, Default, Wide |
 | Editor → Minimap | Show section titles | On, off: the main headings' words in the picture |

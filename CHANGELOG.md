@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- The minimap, the small picture of the document beside it with its sections' titles, is on to begin with. It is turned on once for everyone with this update; **⋮ → Hide minimap** turns it off, and it then stays off.
 - Drag a folder's tab onto another folder's tab to put it inside that folder, with everything in it. Onto **All files** brings it back out to the top.
 - A link to another document opens it when pressed: `[[Name]]`, `[[Name#Heading]]` and Markdown links to a `.md` file. `[[A document's title]]` works too, so a link can be written with the name you see. Type `[[` to pick a document from a list by its title. A link shows only its words; its brackets and file name appear when the cursor is in it, or with Alt held as you press it. A link written with a title keeps working when that document is given a new title.
 - A new diagram, **Proportional rectangles** (a treemap): one rectangle divided among the parts of a whole, each part's area in proportion to its value, with its value and share written in it. In the Diagram window, or `simplesaurus diagram treemap`.

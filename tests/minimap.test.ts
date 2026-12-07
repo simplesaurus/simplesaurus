@@ -133,13 +133,14 @@ describe("the minimap's scale and the box on it", () => {
 });
 
 describe("the minimap setting", () => {
-  it("is off until switched on, and switching it tells the window without redrawing the document", async () => {
-    expect(settings.minimap).toBe(false);
+  it("is on until switched off, and switching it tells the window without redrawing the document", async () => {
+    expect(settings.minimap).toBe(true);
     const heard: string[] = [];
     window.addEventListener("simplesaurus:settings", () => heard.push("settings"));
     window.addEventListener("simplesaurus:minimap", () => heard.push("minimap"));
-    await update({ minimap: true });
-    expect(settings.minimap).toBe(true);
+    await update({ minimap: false });
+    expect(settings.minimap).toBe(false);
     expect(heard).toEqual(["minimap"]);
+    await update({ minimap: true });
   });
 });
