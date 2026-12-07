@@ -1081,6 +1081,8 @@ body.has-overlay .editor-root { overflow: hidden; }
 }
 /* Its brackets and file name, out of sight until the cursor is in the link. */
 .milkdown .doc-link-syntax { font-size: 0; }
+/* A picture embedded as Obsidian writes it (embeds.ts). */
+.milkdown .embed-picture { max-width: 100%; height: auto; vertical-align: bottom; border-radius: 4px; }
 .milkdown .doc-link:hover { background: var(--accent-soft); text-decoration-color: var(--accent); }
 .milkdown .bare-link {
   text-decoration: underline dashed;

@@ -39,8 +39,18 @@ export function wikilinksIn(text: string): [number, number, string][] {
   return out;
 }
 
-/** Wikilinks in the document's plain text: not in code, not inside a link. */
-export const findDocLinks: (doc: PMNode) => DocLink[] = perBlock<DocLink>(
+/** A picture embedded the way Obsidian writes it ("![[chart.png]]",
+ *  "![[chart.png|300]]" for its width), as [start, end, link]: drawn as
+ *  the picture by embeds.ts. */
+export function embedsIn(text: string): [number, number, string][] {
+  const out: [number, number, string][] = [];
+  if (!text.includes("![[")) return out;
+  for (const m of text.matchAll(WIKILINK)) if (m[1] && !PLACEHOLDER.test(m[2]!) && otherFile(m[2]!)) out.push([m.index, m.index + m[0].length, m[2]!]);
+  return out;
+}
+
+/** What `find` finds in the document's plain text: not in code, not inside a link. */
+export const inPlainText = (find: (text: string) => [number, number, string][]): ((doc: PMNode) => DocLink[]) => perBlock<DocLink>(
   (top, at, out) =>
     descend(top, at, (node, pos) => {
       if (node.type.spec.code) return false;
@@ -48,7 +58,7 @@ export const findDocLinks: (doc: PMNode) => DocLink[] = perBlock<DocLink>(
       let start = -1;
       let text = "";
       const flush = () => {
-        if (start >= 0) for (const [a, b, link] of wikilinksIn(text)) out.push({ from: start + a, to: start + b, link });
+        if (start >= 0) for (const [a, b, link] of find(text)) out.push({ from: start + a, to: start + b, link });
         start = -1;
         text = "";
       };
@@ -63,6 +73,9 @@ export const findDocLinks: (doc: PMNode) => DocLink[] = perBlock<DocLink>(
     }),
   (l, by) => ({ ...l, from: l.from + by, to: l.to + by }),
 );
+
+/** Wikilinks in the document's plain text. */
+export const findDocLinks = inPlainText(wikilinksIn);
 
 /** Whether a Markdown link's destination is a document of the library
  *  (a path to a .md file) and not a web address or a heading. */

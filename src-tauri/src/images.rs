@@ -229,9 +229,84 @@ pub fn image_read(doc: String, src: String) -> Result<tauri::ipc::Response, Stri
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// The picture an Obsidian embed names ("![[chart.png]]"): the file at
+/// that path from the document's folder if there is one, else from the top
+/// of the library, else the file of that name nearest the top (hidden
+/// folders left out), as Obsidian finds it anywhere in the vault.
+pub fn find_named(library: &Path, doc: &str, name: &str) -> Result<PathBuf, String> {
+    let beside = resolve(library, doc, name)?;
+    if beside.is_file() {
+        return Ok(beside);
+    }
+    let from_top = resolve(library, "document.md", name)?;
+    if from_top.is_file() {
+        return Ok(from_top);
+    }
+    let missing = || "This picture's file wasn't found in the library.".to_string();
+    if name.contains('/') || name.contains('\\') {
+        return Err(missing());
+    }
+    // A level at a time, so the one nearest the top is found.
+    let mut level = vec![library.to_path_buf()];
+    let mut seen = 0usize;
+    while !level.is_empty() {
+        let mut next = Vec::new();
+        for dir in &level {
+            let Ok(entries) = std::fs::read_dir(dir) else { continue };
+            let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+            entries.sort();
+            for path in entries {
+                let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if file_name.starts_with('.') {
+                    continue;
+                }
+                seen += 1;
+                if seen > 200_000 {
+                    return Err(missing());
+                }
+                if path.is_dir() {
+                    next.push(path);
+                } else if file_name.eq_ignore_ascii_case(name) {
+                    return Ok(path);
+                }
+            }
+        }
+        level = next;
+    }
+    Err(missing())
+}
+
+/// The picture an embed names, as raw bytes.
+#[tauri::command(async)]
+pub fn image_find(doc: String, name: String) -> Result<tauri::ipc::Response, String> {
+    let (root, doc) = root_of(&doc)?;
+    let file = find_named(&root, &doc, &name)?;
+    std::fs::read(&file).map(tauri::ipc::Response::new).map_err(|_| "This picture's file couldn't be read.".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_embedded_picture_is_found_beside_the_document_then_by_name_anywhere() {
+        let lib = dir("embed");
+        std::fs::create_dir_all(lib.join("notes/deep")).unwrap();
+        std::fs::create_dir_all(lib.join("attachments")).unwrap();
+        std::fs::create_dir_all(lib.join(".trash")).unwrap();
+        std::fs::write(lib.join("attachments/Chart.png"), b"a").unwrap();
+        std::fs::write(lib.join("notes/deep/chart.png"), b"b").unwrap();
+        std::fs::write(lib.join(".trash/gone.png"), b"c").unwrap();
+        // By name: the one nearest the top, whatever its case.
+        assert_eq!(find_named(&lib, "notes/a.md", "chart.png").unwrap(), lib.join("attachments/Chart.png"));
+        // Beside the document first; a path is from the document or the top.
+        assert_eq!(find_named(&lib, "notes/deep/a.md", "chart.png").unwrap(), lib.join("notes/deep/chart.png"));
+        assert_eq!(find_named(&lib, "notes/a.md", "attachments/Chart.png").unwrap(), lib.join("attachments/Chart.png"));
+        // Not a hidden folder's, not a file that isn't a picture, not outside.
+        assert!(find_named(&lib, "notes/a.md", "gone.png").is_err());
+        assert!(find_named(&lib, "notes/a.md", "a.md").is_err());
+        assert!(find_named(&lib, "notes/a.md", "../../etc/x.png").is_err());
+    }
 
     fn dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("simplesaurus-images-{tag}-{}", std::process::id()));

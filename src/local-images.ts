@@ -66,6 +66,29 @@ function show(img: HTMLImageElement, src: string) {
   );
 }
 
+/** Whether `name` is a picture file the app shows. */
+export const isPicture = (name: string) => KINDS.includes(extOf(name));
+
+/** Show the picture named `name` in `img`, found as Obsidian finds an
+ *  embed: beside the document, else by its name anywhere in the library. */
+export function showNamed(img: HTMLImageElement, name: string) {
+  if (!documentId) return void img.classList.add("image-missing");
+  const key = `${documentId}\nnamed:${name}`;
+  let url = shown.get(key);
+  if (!url) {
+    url = invoke<ArrayBuffer>("image_find", { doc: documentId, name }).then((bytes) => URL.createObjectURL(new Blob([bytes], { type: mime(extOf(name)) })));
+    shown.set(key, url);
+  }
+  url.then(
+    (u) => void (img.src = u),
+    (e) => {
+      shown.delete(key);
+      img.classList.add("image-missing");
+      img.title = errorText(e);
+    },
+  );
+}
+
 /** Keep image file `file` for the open document; its link. */
 async function keep(file: File): Promise<string> {
   const ext = extOf(file.name) || (file.type.split("/")[1] ?? "").replace("jpeg", "jpg").replace("svg+xml", "svg");

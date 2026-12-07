@@ -734,6 +734,7 @@ pub fn run() {
             images::image_save,
             images::image_import,
             images::image_read,
+            images::image_find,
             attachments::save_attachment_text,
             attachments::open_attachment,
             local_ai::ai_models,

@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- A picture embedded the way Obsidian writes it (`![[chart.png]]`, or `![[chart.png|300]]` for its width) is drawn as the picture, found beside the document or by its name anywhere in the library. The text stays as written in the file, and shows again while the cursor is in it.
 - A source entry left in the middle of a file (text added below it by another tool) no longer puts the References heading in the middle of the document: it is shown at the end with the others, and the next save writes it there.
 - The minimap, the small picture of the document beside it with its sections' titles, is on to begin with. It is turned on once for everyone with this update; **⋮ → Hide minimap** turns it off, and it then stays off.
 - Drag a folder's tab onto another folder's tab to put it inside that folder, with everything in it. Onto **All files** brings it back out to the top.
