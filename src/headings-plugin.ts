@@ -16,6 +16,7 @@ import { isRemote } from "./collab";
 import { INTERNAL, markInternal } from "./meta-blocks";
 import { partlyOpen } from "./open-in-pieces";
 import { flash } from "./references";
+import { markedText } from "./per-block";
 
 const SECTION_TEXT = /^Section\s+(?:\d+(?:\.\d+)*|\?)$/;
 
@@ -181,6 +182,9 @@ function listNode(state: EditorState, s: Scan, depth = s.contents?.depth ?? DEFA
   return build(0, items[0].depth)[0];
 }
 
+/** The links in a document that go to a place in it ("#a-heading"). */
+const headingLinks = markedText((m) => m.type.name === "link" && String(m.attrs.href).startsWith("#"));
+
 /** Everything put in step, in one transaction (null: it already is). */
 function inStep(state: EditorState, on?: boolean): Transaction | null {
   // Not while the document is still arriving in pieces: a contents list
@@ -211,26 +215,23 @@ function inStep(state: EditorState, on?: boolean): Transaction | null {
   before.forEach((sl, i) => !index.has(sl) && index.set(sl, i));
   s.o.slugs.forEach((sl, i) => !index.has(sl) && index.set(sl, i));
   const listFrom = c ? c.listPos : -1;
-  state.doc.descendants((node, pos) => {
-    if (!node.isText) return;
-    if (pos >= listFrom && pos < listTo) return;
-    const link = node.marks.find((m) => m.type.name === "link");
-    const href = link ? String(link.attrs.href) : "";
-    if (!href.startsWith("#")) return;
+  for (const { node, pos, mark: link } of headingLinks(state.doc)) {
+    if (pos >= listFrom && pos < listTo) continue;
+    const href = String(link.attrs.href);
     let name = href.slice(1);
     try {
       name = decodeURIComponent(name);
     } catch {}
     const i = index.get(name.toLowerCase());
-    if (i === undefined) return;
+    if (i === undefined) continue;
     const h = s.hs[i];
     const isRef = SECTION_TEXT.test(node.text!) || node.text === bare(h.text) || node.text === h.text;
     const text = isRef ? sectionText(s.o.numbers[i], s.o.texts[i]) : node.text!;
     const to = `#${s.o.slugs[i]}`;
-    if (text === node.text && to === href) return;
+    if (text === node.text && to === href) continue;
     const marks = node.marks.map((m) => (m === link ? m.type.create({ ...m.attrs, href: to }) : m));
     edits.push({ from: pos, to: pos + node.nodeSize, apply: (a, b) => void tr.replaceWith(a, b, state.schema.text(text, marks)) });
-  });
+  }
   s.hs.forEach((h, i) => {
     const want = s.o.texts[i];
     if (want === h.text) return;
