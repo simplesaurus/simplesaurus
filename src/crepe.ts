@@ -13,6 +13,8 @@ import { placeholder, type PlaceholderFeatureConfig } from "@milkdown/crepe/feat
 import { table } from "@milkdown/crepe/feature/table";
 import { topBar, type TopBarFeatureConfig } from "@milkdown/crepe/feature/top-bar";
 import { languages } from "@codemirror/language-data";
+import { syncHeadingIdPlugin, syncListOrderPlugin } from "@milkdown/kit/preset/commonmark";
+import { listOrder } from "./list-order";
 
 export interface EditorConfig {
   root: HTMLElement;
@@ -50,5 +52,13 @@ export class Crepe extends CrepeBuilder {
       .addFeature(codeMirror, { ...CODE_DEFAULTS, ...c.codeMirror })
       .addFeature(table)
       .addFeature(topBar, c.topBar);
+    // Two of Milkdown's plugins walk the whole document after every
+    // change, which a long document feels on each key. One writes an id
+    // into every heading: nothing here reads it (links to headings go by
+    // the headings' words: headings.ts), and a heading is still drawn
+    // with one. The other keeps numbered lists' labels in order:
+    // list-order.ts does that a block at a time.
+    void this.editor.remove([syncHeadingIdPlugin, syncListOrderPlugin].flat());
+    this.editor.use(listOrder);
   }
 }
