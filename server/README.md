@@ -45,12 +45,24 @@ One server holds any number of organisations. Each member belongs to one, and ha
 | `simplesaurus-server setup "Organisation" "Name"` | The first organisation, and its first member as admin of it and of the server |
 | `simplesaurus-server add-org "Name"` | Another organisation |
 | `simplesaurus-server add-member "Name" [--org "Organisation"] [--role edit\|suggest\|view] [--admin] [--label "Laptop"]` | Adds a member and prints their first access key (shown once; only its SHA-256 is stored), labelled "Key 1" or `--label`. `--admin` makes them an admin of their organisation |
+| `simplesaurus-server invite "Name" [--org "Organisation"] [--role edit\|suggest\|view] [--admin]` | Prints an invitation link for someone new, or for another computer of a member (see Invitations) |
 | `simplesaurus-server add-key "Name" [--label "Phone"]` | Another key for a member; their other keys keep working |
 | `simplesaurus-server disable-key "Name" "Label"` | Switches a key off: refused until `enable-key` switches it on again |
 | `simplesaurus-server remove-key "Name" "Label"` | Deletes a key for good |
 | `simplesaurus-server new-key "Name" [--label "Laptop"]` | One new key in place of all of theirs (a key lost or leaked) |
 | `simplesaurus-server remove-member "Name"` | Their keys stop working |
 | `simplesaurus-server members` | Lists organisations, their members, and each member's keys: label, on or off, last used |
+
+### Invitations
+
+The usual way to add someone is a link. An admin presses **Invite** in **Administer → Members** (or runs `simplesaurus-server invite "Sam"`) and sends Sam the link. Sam pastes it in **Settings → Organisation**, and that computer gets a key of its own, labelled with the computer's name. Nobody types or sees a key.
+
+- A link works **once**, for **7 days**. Waiting invitations are listed in **Administer → Members**, where they can be cancelled.
+- **Another computer** for a member is a link too (**⋯ → Link for another computer**): every computer is one an admin approved, and a lost one has its key switched off or removed without touching the others.
+- The link is the server's address, `/join#`, and a token. Only the token's SHA-256 is stored. The part after `#` is never sent by a browser, so it isn't in a proxy's log; opened in a browser, the link shows how to use it in the app.
+- Set `SIMPLESAURUS_PUBLIC_URL` so links carry the address members reach the server at.
+
+**Administer → Activity** lists who invited, joined, changed a role, added, switched or removed a key, moved or removed a member, and when (the newest 1,000).
 
 ### Keys
 
@@ -59,3 +71,11 @@ Each member has their own keys, as many as they need, each labelled so you know 
 A server from before keys had labels keeps every key working: each member's key becomes their first, the first server admin's labelled "Admin key".
 
 All take `--data <folder>` (or `SIMPLESAURUS_DATA`). A server from before organisations has its members moved into one called "Members" on first start, the first of them its admin.
+
+## Versions
+
+The server has its own version, apart from the app's: it changes only when the server does. `server/CHANGELOG.md` lists what each version changed. A release is the tag `server-v<version>` on the commit whose `server/Cargo.toml` has that version; the tag builds the Docker image and publishes it as `ghcr.io/simplesaurus/simplesaurus-server:<version>` and `:latest` (`.github/workflows/server-image.yml`).
+
+**Administer → Overview** shows the version a server runs. The admin API has a version in its path (`/api/v1/admin/…`); `GET /api/version` answers `{ "server": "simplesaurus", "version", "api" }` without a key. A newer app works with an older server, without the parts that server lacks, and says which. The paths from before the version (`/api/admin/…`) still answer, for apps older than 0.2.3.
+
+To update: pull the new image (or build the new program), stop the server, start the new one on the same data folder. `data/state.json` is read as it is and written in the new form; nothing else changes.

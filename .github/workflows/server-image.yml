@@ -1,0 +1,42 @@
+# The server's Docker image, built and published when a server release is
+# tagged (server-v0.2.0): ghcr.io/<owner>/simplesaurus-server:<version> and
+# :latest. The server's version is its own (server/README.md, Versions).
+name: Server image
+
+on:
+  push:
+    tags: ["server-v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag names the version in server/Cargo.toml
+        run: |
+          tag="${GITHUB_REF_NAME#server-v}"
+          version="$(grep -m1 '^version' server/Cargo.toml | cut -d'"' -f2)"
+          if [ "$tag" != "$version" ]; then
+            echo "The tag says $tag but server/Cargo.toml says $version." >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: The server's tests
+        run: cargo test --locked --manifest-path server/Cargo.toml
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/simplesaurus-server:${{ env.VERSION }}
+            ghcr.io/${{ github.repository_owner }}/simplesaurus-server:latest

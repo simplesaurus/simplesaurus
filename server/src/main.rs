@@ -400,6 +400,30 @@ async fn main() {
             }
             Ok(())
         })()),
+        Some("invite") => done((|| {
+            let person = name().ok_or("invite needs a name: simplesaurus-server invite \"Sam\" [--org \"Acme\"] [--role edit|suggest|view] [--admin]")?;
+            let store = open_store(&data);
+            let org = match arg(&args, "--org") {
+                Some(o) => o,
+                // A member's own; else the only one there is.
+                None => match (store.member(&person), store.orgs().as_slice()) {
+                    (Some(m), _) => m.org,
+                    (None, [only]) => only.id.clone(),
+                    (None, []) => return Err("Set the server up first: simplesaurus-server setup \"Organisation\" \"Your name\"".into()),
+                    (None, _) => return Err("Which organisation? Add --org \"Name\".".into()),
+                },
+            };
+            let role = arg(&args, "--role").map(|r| Role::parse(&r)).transpose()?.unwrap_or_default();
+            let another = store.member(&person).is_some();
+            let (token, _) = store.invite(&person, &org, role, args.iter().any(|a| a == "--admin"), "the server's console")?;
+            println!("{}", if another { format!("A link for another of {person}'s computers:") } else { format!("An invitation for {person}:") });
+            match arg(&args, "--public-url").or_else(|| std::env::var("SIMPLESAURUS_PUBLIC_URL").ok()) {
+                Some(base) => println!("\n  {}\n", admin::invite_link(base.trim_end_matches('/'), &token)),
+                None => println!("\n  <the server's address>/join#{token}\n\n(Put the server's address at the front, as members reach it: https://…)"),
+            }
+            println!("They paste it in Settings → Organisation in Simplesaurus. It works once, for 7 days, and is shown only now.");
+            Ok(())
+        })()),
         Some("new-key") => done((|| {
             let person = name().ok_or("new-key needs a name")?;
             let key = open_store(&data).new_member_key(&person, arg(&args, "--label").as_deref())?;
