@@ -511,6 +511,26 @@ fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: S
     Ok(Some(path.display().to_string()))
 }
 
+/// Whether the app's own window may load `url`: only the app itself.
+/// (The built app is `tauri://localhost`, or `http://tauri.localhost` on
+/// Windows; in development it is the dev server on localhost.)
+fn is_the_app(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" | "about" => true,
+        "http" | "https" => matches!(url.host_str(), Some("localhost" | "tauri.localhost" | "127.0.0.1")),
+        _ => false,
+    }
+}
+
+/// The main window never loads another site in place of the app: a link
+/// that got past the page's own guard (src/link-guard.ts) is refused
+/// here. Other windows (a source's page, a PDF) load what they are for.
+fn stay_in_the_app<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("stay-in-the-app")
+        .on_navigation(|webview, url| webview.label() != "main" || is_the_app(url))
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // A panic is logged where it can be found (freeze.log), as well as on
@@ -562,6 +582,7 @@ pub fn run() {
         // WKWebView grants a media request; source_view::deny_permissions
         // also refuses everything else WebKitGTK can be asked for.)
         .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+        .plugin(stay_in_the_app())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -768,6 +789,13 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_main_window_loads_only_the_app() {
+        let ok = |u: &str| super::is_the_app(&u.parse().unwrap());
+        assert!(ok("tauri://localhost/index.html") && ok("http://tauri.localhost/") && ok("http://localhost:1420/"));
+        assert!(!ok("https://example.com/") && !ok("https://localhost.example.com/") && !ok("file:///etc/passwd"));
+    }
+
     use super::*;
 
     #[test]

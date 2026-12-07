@@ -37,12 +37,15 @@ import { installWindowFrame } from "./window";
 import { installFastPress, installSideScroll, nextPaint, placeholder } from "./ui";
 import { watchForFreezes } from "./freeze-log";
 import { startDevPanel } from "./dev-panel";
+import { guardLinks } from "./link-guard";
 
 /** A step of the launch, for the launch log (src-tauri launch_log.rs);
  *  `last` writes the launch's line. */
 const launchStep = (name: string, last = false) => void invoke("launch_mark", { name, last }).catch(() => {});
 launchStep("page-code");
 // In builds made on this computer: freezes logged to freeze.log.
+// Before anything else listens for a press (link-guard.ts).
+guardLinks();
 if (!guestToken) void watchForFreezes();
 if (!guestToken) startDevPanel();
 // A session being recorded (scripts/slow-pc.sh): everything done, timed.
