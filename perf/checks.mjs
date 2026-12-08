@@ -82,6 +82,11 @@ const CHECKS = {
   // blocks count; put right in the wrong order, the page moved by a
   // block's height at every selection.)
   "page moved by selecting text, far blocks not drawn (px)": { budget: [1, 1], run: (u, s) => culled(u, s, "still") },
+  // And that a selection of the whole document shows where the screen is:
+  // 0 if it does, 1 if not. (The highlight is drawn by selection-ink.ts,
+  // which looked for the selected text from the top of the document and
+  // gave up after 4,000 pieces of it.)
+  "select all in the middle of 60,000 words: no highlight on screen (0 or 1)": { budget: [0, 0], run: (u, s) => culled(u, s, "ink") },
   // A press waits for whatever the window is doing when it comes: after
   // launch, the editor's code loading (main.ts EDITOR_STEPS) and the card
   // pictures. The longest the window can't answer, in the 4 s after the
@@ -235,6 +240,12 @@ async function culled(url, s, what) {
     const all = await now();
     if (all.drawn <= some.drawn) errors.push(`culling did not turn off: ${all.drawn} blocks drawn, ${some.drawn} before`);
     value = Math.abs(all.height - some.height);
+  }
+  if (what === "ink") {
+    await page.keyboard.press("Control+a");
+    await page.waitForTimeout(500 * s.cpu);
+    const onScreen = await page.evaluate(() => [...document.querySelectorAll(".selection-stroke")].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).length);
+    value = onScreen > 0 ? 0 : 1;
   }
   if (what === "still") {
     // A paragraph on screen: where it sits, as text in it is selected by

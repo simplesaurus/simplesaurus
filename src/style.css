@@ -1557,6 +1557,9 @@ body::before {
   --ink-soft: var(--stroke-ink-soft);
 }
 /* Strokes differ a little from line to line, as by hand. */
+/* A code block the selection covers whole: its lines tinted (the strokes
+   are behind its background; selection-ink.ts). */
+.milkdown .milkdown-code-block.in-selection .cm-line { background: rgb(var(--stroke-ink) / var(--stroke-ink-soft)); }
 .selection-stroke.v1 { border-radius: 0.35em 0.6em 0.3em 0.65em / 0.45em 0.5em 0.4em 0.55em; transform: rotate(-0.25deg); }
 .selection-stroke.v2 { border-radius: 0.6em 0.4em 0.5em 0.25em / 0.55em 0.3em 0.5em 0.45em; transform: rotate(0.2deg) translateY(0.5px); }
 /* Inline code: a tint of the text colour rather than a light fill, so the
