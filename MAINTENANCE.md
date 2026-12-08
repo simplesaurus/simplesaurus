@@ -258,3 +258,17 @@ What Obsidian writes must come back unchanged when Simplesaurus saves a note. `t
 - **File names** (since 0.2.2): a save renames a file to its title's slug only when the name it has was made from the title it had (`named_for_title` in library.rs, `namedForTitle` in cli/core.ts: the old title's slug, or that with `-2`, `-3`…; "untitled" for no title). A note named any other way keeps its name, so opening a vault and typing in it renames nothing and breaks none of its links. A document made in Simplesaurus is `untitled.md` first, so it is named from its title as before; one renamed by hand keeps the hand's name from then on.
 - **Wikilinks are links** (since 0.2.2, `src/doc-links.ts`): pressed to open, picked from a list after `[[`, by file name as Obsidian finds them and then by title ("Links between documents" above).
 - **Not handled:** an embed (`![[picture.png]]`, `![[Note]]`) is kept as written and shown as its text, not as the picture or note; a wikilink split by formatting inside it (`[[a *b* c]]`) is escaped as before; front matter can't be edited in the app, and selecting the whole document and deleting it deletes the front matter too, as it does the other hidden blocks; in exports to HTML, PDF and Word, Obsidian's callouts are titled boxes, its `==highlight==` is a highlight and its `%%comments%%` are left out ("How exports look"); in the editor they are plain text and quotes.
+
+## Screen readers, the keyboard and reading aloud
+
+Everything goes by one registry, `src/a11y/registry.ts`, so that a new feature can't ship without saying how it is read:
+
+- **A new kind of block or mark** needs an entry in `NODES` or `MARKS` (how it is read, what it is called, what is said for it aloud, whether movement by structure stops at it). `tests/a11y.law.test.ts` fails without one, and the editor logs an error when it starts.
+- **Anything drawn into a document** goes through `widget(kind, …)` in `src/a11y/widgets.ts`, never `Decoration.widget` directly (the law test scans for it); `kind` must be a key of `WIDGETS`, which says whether it is hidden from a screen reader or what role and label it gets.
+- **A new kind of diagram** needs a describer in `src/diagrams/in-words.ts` (`IN_WORDS` is typed by `DiagramKind`, so it won't compile without one; the law test runs each kind's example through it).
+- **Something that happened** is said with `announce()` (`src/a11y/announce.ts`); `toast()` already does. Don't add `aria-live` regions of your own.
+- **A new window over the app** gets its dialog role and name from `openOverlay`; **a new panel** is found by F6 if it is a child of `.editor-body` or carries `data-region="Its name"` (`src/a11y/regions.ts`).
+- **A new key** for getting about goes in the registry's `KEYS`; the law test checks the guide lists it.
+- `src/a11y/sections.ts` turns a document into named sections; labels, movement, Ctrl+E (enlarge) and Ctrl+R (read aloud, `read-aloud.ts`, `speech.ts`, and the `speak` command in lib.rs for computers whose webview has no voice) all read that list.
+
+Not checked by any test: how it sounds in a real screen reader (NVDA, VoiceOver, Orca). Try a release with one before saying it works with them. Blocks far from the screen are not drawn in long documents (culling.ts), so a screen reader can't find them unless **Settings → Editor → Accessibility → Keep the whole document in the page** is on.
