@@ -11,8 +11,9 @@
 // screen changes neither the rules nor anything else here.
 //
 // What is always drawn: the blocks within a few screens of the screen, the
-// first and last blocks, the blocks holding the ends of the selection, and
-// any block not yet measured. Code that needs a far block on screen (a jump
+// first block, and the blocks holding the ends of the selection. A block
+// that has never been drawn has its size guessed from those that have
+// (Guesses), so a long document opening lays out only its start. Code that needs a far block on screen (a jump
 // to a heading, a find) calls `reveal` first; code that needs to know where
 // one is without drawing it calls `placeOf`.
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
@@ -421,7 +422,11 @@ class Culler {
     // the blocks, or left above the space they took).
     const beside = (i: number) => at[i]! - at[i - 1]! === 1;
     const settled = (ranges: Range[]) => settle(count, ranges, (i) => this.solid(i) && beside(i), beside);
-    const shown = settled(shownRanges(count, window, keep));
+    // Out of step with the document, what is drawn stays drawn (and the
+    // selection's blocks join it): only the rules are written again.
+    // Choosing afresh could swap a block whose size was guessed for the
+    // block itself, and the page would move by how far out the guess was.
+    const shown = settled(stale && this.shown ? shownRanges(count, [0, 0], [...this.shown, ...keep]) : shownRanges(count, window, keep));
     // A block on screen now, to hold still while the rest changes.
     const [onScreen] = blocksBetween(tops, -start, -start + 1);
     // (Not when the rules are out of step with the document: the page is
@@ -478,6 +483,17 @@ class Culler {
         if (size) this.sizes.set(state.doc.child(from), size);
       }
       const inside = this.shown.some(([a, b]) => from >= a && from < b && was <= b);
+      // Blocks added or changed past the last block drawn (a document
+      // still opening, a piece at a time): the rule that hides the rest
+      // hides them too, so they are never laid out, and nothing is read
+      // from the page or written to the rules for them. Only the space
+      // kept for them is out, until an idle moment.
+      const drawnTo = this.shown[this.shown.length - 1]?.[1] ?? 0;
+      if (from >= drawnTo && drawnTo < prev.doc.childCount) {
+        this.children = view.dom.childElementCount;
+        this.later();
+        return;
+      }
       // What was drawn still is, where it has moved to (the rules count
       // children, so they are out by the blocks that came or went until
       // they are written again).
