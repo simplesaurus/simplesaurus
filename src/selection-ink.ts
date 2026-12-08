@@ -10,6 +10,9 @@
 
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
+import type { EditorView } from "@milkdown/kit/prose/view";
+import type { EditorView as CodeEditor } from "@codemirror/view";
+import { editorOf } from "./code-pages";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import { pageZoom } from "./page-zoom";
 
@@ -94,6 +97,36 @@ function coveredCode(state: EditorState): Decoration[] {
   return out;
 }
 
+/** Code blocks the selection has one end in: their own editors are given
+ *  the part of it that is theirs to show (they draw a selection whether or
+ *  not the cursor is in them), and those it has left are cleared. */
+function showInCode(view: EditorView, shown: Set<CodeEditor>): Set<CodeEditor> {
+  const { from, to, empty } = view.state.selection;
+  const now = new Set<CodeEditor>();
+  if (!empty)
+    view.state.doc.nodesBetween(from, to, (node, pos) => {
+      if (node.type.name !== "code_block") return !node.isTextblock;
+      const start = pos + 1;
+      const end = start + node.content.size;
+      // Wholly inside it: its editor's own. All of it: tinted (coveredCode).
+      if ((from >= start && to <= end) || (from <= pos && to >= pos + node.nodeSize)) return false;
+      const dom = view.nodeDOM(pos);
+      const cm = dom instanceof HTMLElement ? editorOf(dom) : null;
+      if (!cm) return false;
+      const a = Math.min(Math.max(from, start) - start, cm.state.doc.length);
+      const b = Math.min(Math.min(to, end) - start, cm.state.doc.length);
+      const { main } = cm.state.selection;
+      if (main.from !== a || main.to !== b) cm.dispatch({ selection: { anchor: a, head: b } });
+      now.add(cm);
+      return false;
+    });
+  for (const cm of shown) {
+    if (now.has(cm) || cm.hasFocus || !cm.dom.isConnected || cm.state.selection.main.empty) continue;
+    cm.dispatch({ selection: { anchor: cm.state.selection.main.head } });
+  }
+  return now;
+}
+
 export const selectionInk = $prose(() => {
   const layer = document.createElement("div");
   layer.className = "selection-ink";
@@ -107,10 +140,12 @@ export const selectionInk = $prose(() => {
     },
     view(view) {
       let frame = 0;
+      let inCode = new Set<CodeEditor>();
       const draw = () => {
         frame = 0;
         if (view.isDestroyed) return;
         drawnAt = scroller?.scrollTop ?? 0;
+        inCode = showInCode(view, inCode);
         const sel = document.getSelection();
         const range = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
         if (!range || !view.dom.contains(range.commonAncestorContainer)) return void layer.replaceChildren();
