@@ -72,6 +72,10 @@ fn admin(app: &App, headers: &HeaderMap) -> Result<(Member, Scope), Response> {
 /// The admin, what they may reach, and the key they're using.
 fn admin_and_key(app: &App, headers: &HeaderMap) -> Result<(Member, Scope, Key), Response> {
     let (m, key) = app.member_and_key(headers)?;
+    // An agent's or script's key administers nothing, whoever's it is.
+    if key.agent {
+        return Err(refuse(StatusCode::FORBIDDEN, "This is a key for an agent or script: it can't administer the server."));
+    }
     let scope = if m.server_admin {
         Scope::Server
     } else if m.org_admin {
@@ -235,11 +239,13 @@ struct KeyInfo {
     enabled: bool,
     created: u64,
     last_used: u64,
+    /// For an agent or script: never an admin's key.
+    agent: bool,
 }
 
 impl From<&Key> for KeyInfo {
     fn from(k: &Key) -> KeyInfo {
-        KeyInfo { id: k.id.clone(), label: k.label.clone(), enabled: k.enabled, created: k.created, last_used: k.last_used }
+        KeyInfo { id: k.id.clone(), label: k.label.clone(), enabled: k.enabled, created: k.created, last_used: k.last_used, agent: k.agent }
     }
 }
 
@@ -504,6 +510,9 @@ async fn new_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<St
 #[derive(Deserialize)]
 struct NewKey {
     label: Option<String>,
+    /// For an agent or script (never an admin's key).
+    #[serde(default)]
+    agent: bool,
 }
 
 /// Another key for a member: their other keys keep working.
@@ -513,10 +522,10 @@ async fn add_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<St
         Ok(m) => m,
         Err(r) => return r,
     };
-    match app.store.add_key(&name, req.label.as_deref()) {
+    match app.store.add_key_of(&name, req.label.as_deref(), req.agent) {
         Ok((key, k)) => {
-            app.store.note(&me.name, &m.org, format!("added a key for {name}: {}", k.label));
-            Json(serde_json::json!({ "key": key, "id": k.id, "label": k.label })).into_response()
+            app.store.note(&me.name, &m.org, format!("added {} for {name}: {}", if k.agent { "an agent's key" } else { "a key" }, k.label));
+            Json(serde_json::json!({ "key": key, "id": k.id, "label": k.label, "agent": k.agent })).into_response()
         }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
@@ -804,6 +813,28 @@ mod tests {
         // Removed for good.
         assert_eq!(ask(&app, &ollie, Method::DELETE, &format!("/api/admin/members/Sam/keys/{id}"), None).await.0, StatusCode::NO_CONTENT);
         assert_eq!(ask(&app, &phone, Method::GET, "/api/me", None).await.0, StatusCode::UNAUTHORIZED);
+        std::fs::remove_dir_all(&app.data).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_agents_key_works_as_its_member_and_administers_nothing() {
+        let (app, [ollie, ..]) = app("agent-keys");
+        // The server admin makes a key for a script of their own.
+        let (status, made) = ask(&app, &ollie, Method::POST, "/api/v1/admin/members/Ollie/keys", Some(serde_json::json!({ "agent": true }))).await;
+        assert_eq!((status, made["label"].as_str(), made["agent"].as_bool()), (StatusCode::OK, Some("Agent 1"), Some(true)));
+        let bot = made["key"].as_str().unwrap();
+        // It is Ollie to the server (their role, their organisation)…
+        let (status, me) = ask(&app, bot, Method::GET, "/api/me", None).await;
+        assert_eq!((status, me["name"].as_str(), me["agent"].as_bool()), (StatusCode::OK, Some("Ollie"), Some(true)));
+        // …but not an admin: nothing under the admin API, by either path.
+        for path in ["/api/v1/admin/members", "/api/admin/overview", "/api/v1/admin/activity"] {
+            assert_eq!(ask(&app, bot, Method::GET, path, None).await.0, StatusCode::FORBIDDEN, "{path}");
+        }
+        assert_eq!(ask(&app, bot, Method::POST, "/api/v1/admin/invites", Some(serde_json::json!({ "name": "Eve" }))).await.0, StatusCode::FORBIDDEN);
+        // Admins see which keys are agents' keys.
+        let (_, list) = ask(&app, &ollie, Method::GET, "/api/v1/admin/members", None).await;
+        let keys = list.as_array().unwrap().iter().find(|m| m["name"] == "Ollie").unwrap()["keys"].as_array().unwrap().clone();
+        assert_eq!(keys.iter().map(|k| k["agent"].as_bool().unwrap()).collect::<Vec<_>>(), [false, true]);
         std::fs::remove_dir_all(&app.data).unwrap();
     }
 

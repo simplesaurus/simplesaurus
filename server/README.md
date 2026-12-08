@@ -46,7 +46,7 @@ One server holds any number of organisations. Each member belongs to one, and ha
 | `simplesaurus-server add-org "Name"` | Another organisation |
 | `simplesaurus-server add-member "Name" [--org "Organisation"] [--role edit\|suggest\|view] [--admin] [--label "Laptop"]` | Adds a member and prints their first access key (shown once; only its SHA-256 is stored), labelled "Key 1" or `--label`. `--admin` makes them an admin of their organisation |
 | `simplesaurus-server invite "Name" [--org "Organisation"] [--role edit\|suggest\|view] [--admin]` | Prints an invitation link for someone new, or for another computer of a member (see Invitations) |
-| `simplesaurus-server add-key "Name" [--label "Phone"]` | Another key for a member; their other keys keep working |
+| `simplesaurus-server add-key "Name" [--label "Phone"] [--agent]` | Another key for a member; their other keys keep working. `--agent`: a key for an agent or script (see Keys) |
 | `simplesaurus-server disable-key "Name" "Label"` | Switches a key off: refused until `enable-key` switches it on again |
 | `simplesaurus-server remove-key "Name" "Label"` | Deletes a key for good |
 | `simplesaurus-server new-key "Name" [--label "Laptop"]` | One new key in place of all of theirs (a key lost or leaked) |
@@ -67,6 +67,8 @@ The usual way to add someone is a link. An admin presses **Invite** in **Adminis
 ### Keys
 
 Each member has their own keys, as many as they need, each labelled so you know whose it is and where it's used ("Laptop", "Sam's phone"). The key `setup` prints is labelled **Admin key**. A key switched off stops working at once and can be switched on again; a removed one is gone. Admins manage keys in **Administer → Members → Keys**. Nobody can switch off or remove the key they're using, and the server always keeps a server admin with a key that works.
+
+A key for **an agent or a script** (**Add key** with **For an agent or script** ticked, or `add-key --agent`) reads and writes documents as its member does, with their role, and is never an admin's key: the admin API refuses it whoever the member is. So a script that syncs or writes documents doesn't carry the right to add members or make keys, and its key is switched off or removed without touching anyone's computer.
 
 A server from before keys had labels keeps every key working: each member's key becomes their first, the first server admin's labelled "Admin key".
 

@@ -138,7 +138,7 @@ async fn me(State(app): State<App>, headers: HeaderMap) -> Response {
     match app.member_and_key(&headers) {
         Ok((m, k)) => {
             let org = app.store.org(&m.org).map(|o| o.name).unwrap_or_default();
-            Json(serde_json::json!({ "name": m.name, "organisation": org, "role": m.role, "org_admin": m.org_admin, "server_admin": m.server_admin, "key": k.label, "server": env!("CARGO_PKG_VERSION") })).into_response()
+            Json(serde_json::json!({ "name": m.name, "organisation": org, "role": m.role, "org_admin": m.org_admin, "server_admin": m.server_admin, "key": k.label, "agent": k.agent, "server": env!("CARGO_PKG_VERSION") })).into_response()
         }
         Err(r) => r,
     }
@@ -381,8 +381,8 @@ async fn main() {
         })()),
         Some("add-key") => done((|| {
             let person = name().ok_or("add-key needs a name: simplesaurus-server add-key \"Sam\" --label \"Phone\"")?;
-            let (key, k) = open_store(&data).add_key(&person, arg(&args, "--label").as_deref())?;
-            println!("Added the key \"{}\" for {person}; their other keys still work.", k.label);
+            let (key, k) = open_store(&data).add_key_of(&person, arg(&args, "--label").as_deref(), args.iter().any(|a| a == "--agent"))?;
+            println!("Added the {} \"{}\" for {person}; their other keys still work.", if k.agent { "agent's key" } else { "key" }, k.label);
             show_key(&person, &key);
             Ok(())
         })()),

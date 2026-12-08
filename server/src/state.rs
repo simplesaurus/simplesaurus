@@ -72,6 +72,11 @@ pub struct Key {
     /// When it last reached the server (seconds since 1970; 0: never).
     #[serde(default)]
     pub last_used: u64,
+    /// A key for an agent or a script, not a person at a computer: it
+    /// reads and writes documents as its member does, and is never an
+    /// admin's key, whatever the member is.
+    #[serde(default)]
+    pub agent: bool,
 }
 
 fn yes() -> bool {
@@ -372,7 +377,7 @@ impl Store {
                 return Err(format!("There is already a member called {name}."));
             }
             let t = now();
-            d.members.push(Member { id: random_hex(16), name, org: org.id, keys: vec![Key { id: random_hex(4), label, sha256: sha256(&key), enabled: true, created: t, last_used: 0 }], key_sha256: None, role, org_admin, server_admin, created: t, last_seen: 0 });
+            d.members.push(Member { id: random_hex(16), name, org: org.id, keys: vec![Key { id: random_hex(4), label, sha256: sha256(&key), enabled: true, created: t, last_used: 0, agent: false }], key_sha256: None, role, org_admin, server_admin, created: t, last_seen: 0 });
             Ok(())
         })?;
         Ok(key)
@@ -394,17 +399,23 @@ impl Store {
     /// Another key for a member (labelled `label`, else "Key 2", "Key 3"…).
     /// Returns the key and its record.
     pub fn add_key(&self, name: &str, label: Option<&str>) -> Result<(String, Key), String> {
+        self.add_key_of(name, label, false)
+    }
+
+    /// Another key for a member, for a computer or (`agent`) for an agent
+    /// or script.
+    pub fn add_key_of(&self, name: &str, label: Option<&str>, agent: bool) -> Result<(String, Key), String> {
         let secret = new_key();
         let k = self.change(|d| {
             let m = find(d, name)?;
             let label = match label {
                 Some(l) => clean_name(l, "key")?,
-                None => (1..).map(|n| format!("Key {n}")).find(|l| !m.keys.iter().any(|k| k.label.eq_ignore_ascii_case(l))).unwrap_or_default(),
+                None => (1..).map(|n| format!("{} {n}", if agent { "Agent" } else { "Key" })).find(|l| !m.keys.iter().any(|k| k.label.eq_ignore_ascii_case(l))).unwrap_or_default(),
             };
             if m.keys.iter().any(|k| k.label.eq_ignore_ascii_case(&label)) {
                 return Err(format!("{name} already has a key called {label}."));
             }
-            let k = Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: now(), last_used: 0 };
+            let k = Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: now(), last_used: 0, agent };
             m.keys.push(k.clone());
             Ok(k)
         })?;
@@ -449,7 +460,7 @@ impl Store {
         let label = clean_name(label.unwrap_or("Key 1"), "key")?;
         self.change(|d| {
             let m = find(d, name)?;
-            m.keys = vec![Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: now(), last_used: 0 }];
+            m.keys = vec![Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: now(), last_used: 0, agent: false }];
             Ok(())
         })?;
         Ok(secret)
@@ -514,7 +525,7 @@ impl Store {
             if !d.orgs.iter().any(|o| o.id == i.org) {
                 return Err("This invitation's organisation is no longer on the server.".into());
             }
-            let key = |label: String| Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: t, last_used: 0 };
+            let key = |label: String| Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: t, last_used: 0, agent: false };
             // For a member, the link is for them as they were when it was
             // made: not for someone of that name in another organisation,
             // nor for rights they have gained since.
@@ -623,7 +634,7 @@ fn upgrade(d: &mut Data) -> bool {
             }
             if m.keys.is_empty() {
                 let label = if i == 0 && m.server_admin { ADMIN_KEY } else { "Key 1" };
-                m.keys.push(Key { id: random_hex(4), label: label.into(), sha256: hash, enabled: true, created: m.created, last_used: m.last_seen });
+                m.keys.push(Key { id: random_hex(4), label: label.into(), sha256: hash, enabled: true, created: m.created, last_used: m.last_seen, agent: false });
             }
             changed = true;
         }

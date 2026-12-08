@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Keys for agents and scripts.** In **Administer → Members → Keys**, tick **For an agent or script** when adding a key: it reads and writes documents as that member does and can never administer the server.
+- The server's access key is kept in the computer's keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux) and no longer in the settings file. A key already in the file is moved the first time this version runs. Where a computer has no keychain, it stays in the file as before.
 - **Ctrl+Shift+M** goes into the formula beside the cursor to change it, or starts a new one: dollars around the selection, or a pair with the cursor between.
 - **Joining an organisation with a link.** An admin invites someone from **Administer → Members → Invite** and sends them the link; pasted into **Settings → Organisation**, it gives that computer a key of its own. A link works once, for 7 days; waiting invitations are listed and can be cancelled. Another computer for a member is a link too (**⋯ → Link for another computer**), so every computer is one an admin approved, and a lost one is switched off alone.
 - **Administer** has an **Activity** list (who invited, joined, changed a role, added or removed a key, removed a member, and when), marks members who have never connected or haven't for 90 days, and lets a server admin move a member to another organisation.

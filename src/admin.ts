@@ -60,6 +60,8 @@ interface Key {
   enabled: boolean;
   created: number;
   last_used: number;
+  /** For an agent or script: never an admin's key (absent from older servers). */
+  agent?: boolean;
 }
 
 interface Member {
@@ -465,9 +467,13 @@ export async function openAdmin() {
     const label = el("input");
     label.placeholder = "New key's label: Laptop, Phone…";
     label.setAttribute("aria-label", `A label for ${member}'s new key`);
+    const forAgent = el("label", "admin-check");
+    forAgent.innerHTML = `<input type="checkbox"> For an agent or script`;
+    forAgent.title = "It reads and writes documents as this member does, and can never administer the server";
+    const agentBox = forAgent.querySelector("input")!;
     const add = el("button", "secondary", "Add key");
     add.type = "submit";
-    form.append(label, add);
+    form.append(label, forAgent, add);
     cell.append(el("p", "admin-note", `${member}'s keys. A key switched off stops working until it's switched on again. Label each one so you know whose it is and where it's used.`), list, form);
     const path = `members/${encodeURIComponent(member)}`;
 
@@ -521,6 +527,7 @@ export async function openAdmin() {
         });
         const nameCell = el("td");
         nameCell.append(name);
+        if (k.agent) nameCell.append(el("span", "admin-badge", "Agent or script"));
         const remove = el("button", "ghost", "Remove");
         remove.title = `Remove the key “${k.label}”`;
         onPress(remove, async () => {
@@ -540,8 +547,9 @@ export async function openAdmin() {
       e.preventDefault();
       void (async () => {
         try {
-          const r = await ask<{ key: string; label: string }>("POST", `${path}/keys`, { label: label.value.trim() || undefined });
+          const r = await ask<{ key: string; label: string }>("POST", `${path}/keys`, { label: label.value.trim() || undefined, agent: agentBox.checked || undefined });
           label.value = "";
+          agentBox.checked = false;
           await showKey(member, r.key, r.label);
           await draw();
           button.textContent = keysSummary((await ask<Member[]>("GET", "members")).find((m) => m.name === member)?.keys ?? []);
