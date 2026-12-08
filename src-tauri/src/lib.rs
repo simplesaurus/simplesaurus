@@ -375,6 +375,37 @@ fn invite_parts(link: &str) -> Option<(String, String)> {
     ok.then(|| (base.to_owned(), token.to_owned()))
 }
 
+/// An invitation link that opened the app (`simplesaurus://join?link=…`,
+/// from the button on the server's join page): the link itself, if it is
+/// one. Nothing else is taken from such an address.
+fn join_link_in(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("simplesaurus://join")?;
+    let query = rest.trim_start_matches('/').strip_prefix('?')?;
+    let link = query.split('&').find_map(|p| p.strip_prefix("link="))?;
+    let link = urlencoding::decode(link).ok()?.into_owned();
+    invite_parts(&link).map(|_| link)
+}
+
+/// The invitation link the app was opened with, until Settings has taken it.
+static JOIN_LINK: Mutex<Option<String>> = Mutex::new(None);
+
+/// Note an invitation link among the addresses the app was opened with,
+/// and tell the window (it opens Settings → Organisation with it filled in).
+fn opened_with<R: tauri::Runtime>(app: &tauri::AppHandle<R>, urls: impl IntoIterator<Item = String>) {
+    if let Some(link) = urls.into_iter().find_map(|u| join_link_in(&u)) {
+        *lock(&JOIN_LINK) = Some(link);
+        let _ = app.emit("join-link", ());
+    }
+}
+
+/// The invitation link the app was opened with. Settings takes it (once);
+/// the window, starting, only looks (`peek`) to know to open Settings.
+#[tauri::command(async)]
+fn take_join_link(peek: bool) -> Option<String> {
+    let mut link = lock(&JOIN_LINK);
+    if peek { link.clone() } else { link.take() }
+}
+
 /// Use an invitation link (Settings → Organisation): the server gives this
 /// computer a key of its own, labelled `computer`, and the link is spent.
 /// The answer has the server's address ("url"), the key, and who the
@@ -592,6 +623,18 @@ fn stay_in_the_app<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 /// Prints the outcome and ends the app (0: it stayed).
 #[cfg(debug_assertions)]
 fn selftest_navigation(main: tauri::WebviewWindow) {
+    // (SIMPLESAURUS_SELFTEST=join, started with an invitation address: the
+    // window must have opened Settings and taken the link from here.)
+    if std::env::var("SIMPLESAURUS_SELFTEST").as_deref() == Ok("join") {
+        std::thread::spawn(|| {
+            let had = lock(&JOIN_LINK).is_some();
+            std::thread::sleep(std::time::Duration::from_secs(12));
+            let taken = had && lock(&JOIN_LINK).is_none();
+            println!("selftest join: link noted at start {had}, taken by Settings {taken}");
+            std::process::exit(if taken { 0 } else { 1 });
+        });
+        return;
+    }
     if std::env::var("SIMPLESAURUS_SELFTEST").as_deref() != Ok("navigation") {
         return;
     }
@@ -643,8 +686,11 @@ pub fn run() {
         .manage(local_ai::LocalAi::default())
         // One copy of the app: opening a file while it runs (a double
         // click, Open with) opens it in the window already there.
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             use tauri::Manager;
+            // An invitation link pressed while the app runs.
+            opened_with(app, argv.iter().cloned());
             if let Some((id, _)) = import::launch_file(&argv, std::path::Path::new(&cwd)) {
                 let _ = app.emit("open-doc", id);
             }
@@ -676,6 +722,18 @@ pub fn run() {
                 watch::watch(app.handle().clone(), root);
             }
             // Simplesaurus's own window needs no camera, microphone or location either.
+            // An invitation link that opens the app (simplesaurus://join…):
+            // the one it was started with, and any pressed later (macOS
+            // sends those as events). An installed app is the handler for
+            // such links; a development build doesn't take them over.
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                #[cfg(all(not(debug_assertions), any(target_os = "linux", windows)))]
+                let _ = app.deep_link().register_all();
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| opened_with(&handle, event.urls().into_iter().map(|u| u.to_string())));
+                opened_with(app.handle(), std::env::args().skip(1));
+            }
             if let Some(main) = tauri::Manager::get_webview_window(app, "main") {
                 #[cfg(debug_assertions)]
                 selftest_navigation(main.clone());
@@ -799,6 +857,7 @@ pub fn run() {
             agents::stop_agent,
             server_check,
             server_join,
+            take_join_link,
             computer_name,
             merge_text,
             library::library_words,
@@ -872,6 +931,18 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_address_that_opens_the_app_carries_only_an_invitation_link() {
+        let link = "https://docs.example.nz/join#psi_ab12";
+        let opened = format!("simplesaurus://join?link={}", urlencoding::encode(link));
+        assert_eq!(join_link_in(&opened).as_deref(), Some(link));
+        assert_eq!(join_link_in(&format!("simplesaurus://join/?x=1&link={}", urlencoding::encode(link))).as_deref(), Some(link));
+        // Not another action, not a link that isn't an invitation, not a file path.
+        for bad in ["simplesaurus://open?link=https%3A%2F%2Fx%2Fjoin%23psi_ab", "simplesaurus://join?link=https%3A%2F%2Fevil.example%2F", "simplesaurus://join", "/home/me/notes.md", "https://docs.example.nz/join#psi_ab12"] {
+            assert_eq!(join_link_in(bad), None, "{bad}");
+        }
+    }
+
     #[test]
     fn an_invitation_link_is_a_server_address_and_a_token() {
         assert_eq!(invite_parts(" https://docs.example.nz/join#psi_ab12 \n"), Some(("https://docs.example.nz".into(), "psi_ab12".into())));

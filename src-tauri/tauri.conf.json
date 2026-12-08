@@ -36,20 +36,32 @@
         "frame-src": "'self'",
         "object-src": "'none'"
       },
-      "dangerousDisableAssetCspModification": ["script-src", "style-src"]
+      "dangerousDisableAssetCspModification": [
+        "script-src",
+        "style-src"
+      ]
     }
   },
   "bundle": {
     "active": true,
     "license": "GPL-3.0-or-later",
     "licenseFile": "../LICENSE",
-    "copyright": "© 2026 Ollie Lynas",
+    "copyright": "\u00a9 2026 Ollie Lynas",
     "targets": [
       "deb",
       "appimage"
     ],
     "fileAssociations": [
-      { "ext": ["md", "markdown"], "name": "Markdown document", "description": "Markdown document", "mimeType": "text/markdown", "role": "Editor" }
+      {
+        "ext": [
+          "md",
+          "markdown"
+        ],
+        "name": "Markdown document",
+        "description": "Markdown document",
+        "mimeType": "text/markdown",
+        "role": "Editor"
+      }
     ],
     "icon": [
       "icons/32x32.png",
@@ -58,14 +70,32 @@
       "icons/icon.png"
     ],
     "linux": {
-      "deb": { "desktopTemplate": "simplesaurus.desktop", "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai", "/usr/lib/simplesaurus/node": "../node-runtime/node" } },
-      "appimage": { "files": { "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai", "/usr/lib/simplesaurus/node": "../node-runtime/node" } }
+      "deb": {
+        "desktopTemplate": "simplesaurus.desktop",
+        "files": {
+          "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai",
+          "/usr/lib/simplesaurus/node": "../node-runtime/node"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/lib/simplesaurus/simplesaurus-ai": "../ai/target/release/simplesaurus-ai",
+          "/usr/lib/simplesaurus/node": "../node-runtime/node"
+        }
+      }
     }
   },
   "plugins": {
     "updater": {
       "requireSignedVersion": true,
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdGRUYxQTZEOTM4NjY5MjMKUldRamFZYVRiUnJ2ZjFtWE1LSDZHYnp6NmRtVTNNcnJ3dmVOUStpRXFwRWs2TXJoeTdpeWh1NysK"
+    },
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "simplesaurus"
+        ]
+      }
     }
   }
 }

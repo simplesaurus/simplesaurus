@@ -424,6 +424,19 @@ function serverBox(redraw: () => void): HTMLElement {
   const warnLink = () => (insecure.hidden = !unencrypted(link.value.split("/join#")[0] ?? ""));
   link.addEventListener("input", warnLink);
   warnLink();
+  // A link that opened the app (pressed on the server's join page) is filled in: Join is still the member's press.
+  const taken = () =>
+    void invoke<string | null>("take_join_link", { peek: false }).then((l) => {
+      if (!l || !link.isConnected) return;
+      link.value = l;
+      warnLink();
+      status.textContent = "This is the invitation you opened. Name this computer and press Join.";
+      join.focus();
+    }, () => {});
+  const onLink = () => (link.isConnected ? taken() : window.removeEventListener("simplesaurus:join-link", onLink));
+  window.addEventListener("simplesaurus:join-link", onLink);
+  // (Once the box is in the window: a link waiting when Settings is opened by hand.)
+  setTimeout(taken, 100);
   onPress(join, async () => {
     if (!link.value.trim()) return void (status.textContent = "Paste the invitation link your admin sent you.");
     status.textContent = "Joining…";
@@ -1547,4 +1560,14 @@ export async function openSettings(section?: string) {
   const close = openOverlay(s.dialog, { window: { kind: "settings", section: settingsSection(s.section()) } });
   s.closeBtn.addEventListener("click", close);
   s.closeBtn.focus();
+}
+
+/** An invitation link opened the app (now, or as it started): Settings →
+ *  Organisation opens with it filled in. Started by the app once it is up. */
+export function watchJoinLinks() {
+  const show = () => {
+    void openSettings("organisation").then(() => window.dispatchEvent(new Event("simplesaurus:join-link")));
+  };
+  void listen("join-link", show);
+  void invoke<string | null>("take_join_link", { peek: true }).then((l) => l && show(), () => {});
 }

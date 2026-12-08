@@ -31,7 +31,7 @@ import "@milkdown/crepe/theme/common/diff.css";
 import "@milkdown/crepe/theme/frame.css";
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
-import { loadSettings, openSettings } from "./settings";
+import { loadSettings, openSettings, watchJoinLinks } from "./settings";
 import { renderHome, setNav } from "./home";
 import { installWindowFrame } from "./window";
 import { installFastPress, installSideScroll, nextPaint, placeholder } from "./ui";
@@ -116,6 +116,8 @@ else {
     .then(() => launchStep("home-drawn"))
     .then(app)
     .then((a) => (launchStep("editor-code", true), a.start()))
+    // An invitation link that opened the app: Settings → Organisation, with it filled in.
+    .then(() => watchJoinLinks())
     // Once launching is over: just updated? (What's new) A newer version?
     // (at most once a day) And Claude Code's diagram skill, kept up to date
     // while it's on.

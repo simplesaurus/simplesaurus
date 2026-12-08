@@ -43,11 +43,12 @@ futures-util = "0.3.34"
 git2 = { version = "0.21.0", default-features = false }
 simplesaurus-relay = { version = "0.1.0", path = "../relay" }
 tauri-plugin-updater = "2"
-tauri-plugin-single-instance = "~2.5.5"
+tauri-plugin-single-instance = { version = "~2.5.5", features = ["deep-link"] }
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 specta = "=2.0.0-rc.28"
 specta-typescript = "=0.0.15"
 keyring = "4.2"
+tauri-plugin-deep-link = "2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
