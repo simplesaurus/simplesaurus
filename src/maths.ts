@@ -560,7 +560,21 @@ const stepNearMaths =
     return true;
   };
 
+/** Ctrl+Shift+M: into the formula the cursor is beside (after it first,
+ *  as Backspace goes), to change it; with none beside it, a new formula:
+ *  dollars put around the selection, or a pair with the cursor between. */
+export const editMaths: Command = (state, dispatch) => {
+  if (intoMaths(-1)(state, dispatch) || intoMaths(1)(state, dispatch)) return true;
+  const sel = state.selection;
+  if (!(sel instanceof TextSelection) || !sel.$head.parent.isTextblock || sel.$head.parent.type.spec.code || !sel.$from.sameParent(sel.$to)) return false;
+  const tr = state.tr.insertText("$", sel.to).insertText("$", sel.from);
+  // An empty pair would read as the start of a block: the cursor goes between, to type.
+  dispatch?.(tr.setSelection(TextSelection.create(tr.doc, sel.empty ? sel.from + 1 : sel.to + 2)).scrollIntoView());
+  return true;
+};
+
 const mathKeys = keymap({
+  "Mod-Shift-m": editMaths,
   // `$$` then Enter on a line of its own: a maths block.
   Enter: (state, dispatch) => {
     const $h = state.selection.$head;

@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Ctrl+Shift+M** goes into the formula beside the cursor to change it, or starts a new one: dollars around the selection, or a pair with the cursor between.
 - **Joining an organisation with a link.** An admin invites someone from **Administer → Members → Invite** and sends them the link; pasted into **Settings → Organisation**, it gives that computer a key of its own. A link works once, for 7 days; waiting invitations are listed and can be cancelled. Another computer for a member is a link too (**⋯ → Link for another computer**), so every computer is one an admin approved, and a lost one is switched off alone.
 - **Administer** has an **Activity** list (who invited, joined, changed a role, added or removed a key, removed a member, and when), marks members who have never connected or haven't for 90 days, and lets a server admin move a member to another organisation.
 - Simplesaurus Server 0.2: invitations (`/api/join`), the activity list, and a version in the admin API's path (`/api/v1/admin`; the old paths still answer, for apps from before). An app from 0.2.3 works with an older server, without the new parts.

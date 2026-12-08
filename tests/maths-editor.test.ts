@@ -62,6 +62,32 @@ describe("maths in the editor", () => {
     expect(root.querySelector(".math-block-render .katex-display")).not.toBeNull();
   });
 
+  it("is entered with Ctrl+Shift+M from either side, and started with it where there is none", async () => {
+    const { view, root } = await open("Inline $x^2$ here. Plain words.\n");
+    await loadKatex();
+    await settle();
+    const { editMaths } = await import("../src/maths");
+    const at = (pos: number) => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
+    // Just after the formula ("Inline $x^2$|"), then just before it.
+    for (const pos of [13, 8]) {
+      at(pos);
+      expect(root.querySelector(".math-render")).not.toBeNull();
+      expect(editMaths(view.state, view.dispatch)).toBe(true);
+      expect(root.querySelector(".math-source.math-editing")?.textContent).toBe("$x^2$");
+      at(1);
+    }
+    // Nowhere near one: a pair of dollars, the cursor between them.
+    at(26);
+    expect(editMaths(view.state, view.dispatch)).toBe(true);
+    expect(view.state.doc.textContent).toBe("Inline $x^2$ here. Plain $$words.");
+    expect(view.state.selection.from).toBe(27);
+    // Around a selection.
+    view.dispatch(view.state.tr.delete(26, 28));
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 26, 31)));
+    editMaths(view.state, view.dispatch);
+    expect(view.state.doc.textContent).toBe("Inline $x^2$ here. Plain $words$.");
+  });
+
   it("shows its source while the cursor is in it, and is drawn again after", async () => {
     const { view, root } = await open("Inline $x^2$ here.\n");
     await loadKatex();
