@@ -585,6 +585,28 @@ fn stay_in_the_app<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
+/// A check of the navigation guard in the real window (debug builds, with
+/// SIMPLESAURUS_SELFTEST=navigation): once the app has loaded, its page is
+/// told to go to a web address, as a link that got past every guard in
+/// the page would; the window must still be showing the app afterwards.
+/// Prints the outcome and ends the app (0: it stayed).
+#[cfg(debug_assertions)]
+fn selftest_navigation(main: tauri::WebviewWindow) {
+    if std::env::var("SIMPLESAURUS_SELFTEST").as_deref() != Ok("navigation") {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        let before = main.url().map(|u| u.to_string()).unwrap_or_default();
+        let _ = main.eval("window.location.href = 'https://example.com/'");
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        let after = main.url().map(|u| u.to_string()).unwrap_or_default();
+        let stayed = !before.is_empty() && after == before;
+        println!("selftest navigation: before {before} after {after}: {}", if stayed { "stayed in the app" } else { "LEFT THE APP" });
+        std::process::exit(if stayed { 0 } else { 1 });
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Post-quantum key agreement for every HTTPS request (before any client).
@@ -655,6 +677,8 @@ pub fn run() {
             }
             // Simplesaurus's own window needs no camera, microphone or location either.
             if let Some(main) = tauri::Manager::get_webview_window(app, "main") {
+                #[cfg(debug_assertions)]
+                selftest_navigation(main.clone());
                 source_view::deny_permissions(main.as_ref());
                 // Its web process, lost, is started again (the window is
                 // drawn by its page: without it there is nothing to close).
