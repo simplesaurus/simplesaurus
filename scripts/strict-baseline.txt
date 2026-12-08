@@ -45,7 +45,7 @@
 1 src/format/archived-url.ts
 2 src/format/maths.ts
 3 src/format/meta.ts
-5 src/format/opening.ts
+4 src/format/opening.ts
 8 src/format/prose.ts
 16 src/format/targets.ts
 1 src/grammar.ts
