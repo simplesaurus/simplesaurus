@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **The administration is a window of its own**, opened from **Settings → Organisation → Administer…** or from **⋯** on the organisation's folder tab. Its overview starts with one line (everything is working, or what isn't), says when the server has an update to install, and shows the server's backups: the last one, where they go, **Back up now**, and how to restore.
 - **Keys for agents and scripts.** In **Administer → Members → Keys**, tick **For an agent or script** when adding a key: it reads and writes documents as that member does and can never administer the server.
 - The server's access key is kept in the computer's keychain (Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux) and no longer in the settings file. A key already in the file is moved the first time this version runs. Where a computer has no keychain, it stays in the file as before.
 - **Ctrl+Shift+M** goes into the formula beside the cursor to change it, or starts a new one: dollars around the selection, or a pair with the cursor between.

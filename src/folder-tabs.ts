@@ -124,7 +124,7 @@ export function folderTabs(opts: {
   menu: (folder: string, anchor: HTMLElement) => void;
   /** The organisation's shared folder, if there is one, and its organisation:
    *  marked as shared, and with no menu (its name is the organisation's). */
-  shared?: { folder: string; organisation: string };
+  shared?: { folder: string; organisation: string; /** For its admins: open the administration. */ administer?: () => void };
   /** Is this folder kept on this computer (itself, or by a folder it is
    *  in)? Marked, so it's plain which folders don't sync. */
   kept?: (folder: string) => boolean;
@@ -188,6 +188,21 @@ export function folderTabs(opts: {
         mark.setAttribute("aria-label", "Syncs with its own location");
         b.querySelector(".folder-tab-name")!.before(mark);
         b.title = `${name(folder)}: syncs with ${place}`;
+      }
+      // The organisation's tab, chosen, has its administration for admins.
+      if (shared && active && opts.shared?.administer) {
+        const admin = el("span", "folder-tab-more", "⋯");
+        admin.title = `Administer ${opts.shared.organisation}: members, invitations, the server`;
+        admin.setAttribute("role", "button");
+        admin.setAttribute("aria-label", admin.title);
+        admin.tabIndex = 0;
+        const go = (e: Event) => {
+          e.stopPropagation();
+          opts.shared!.administer!();
+        };
+        admin.addEventListener("click", go);
+        admin.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(e)));
+        b.append(admin);
       }
       b.addEventListener("click", () => opts.choose(folder));
       // A card dragged here (card-drag.ts): dropped, it moves into this

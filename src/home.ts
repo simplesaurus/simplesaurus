@@ -551,7 +551,13 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
       folderTabs({
         folders,
         current: folder,
-        shared: settings.org ? { folder: settings.org.folder, organisation: settings.org.organisation } : undefined,
+        shared: settings.org
+          ? {
+              folder: settings.org.folder,
+              organisation: settings.org.organisation,
+              ...(settings.org.org_admin || settings.org.server_admin ? { administer: () => void import("./admin").then((a) => a.openAdmin()) } : {}),
+            }
+          : undefined,
         kept: (f) => !!keptIn(f),
         place: (f) => ((at) => (at ? shortAddress(at.url) || "its own location (no address yet)" : undefined))(locationOf(places, f)),
         counts: (f) => (f === OTHER ? others.length : docs.filter((d) => inFolder(d.id, f)).length),

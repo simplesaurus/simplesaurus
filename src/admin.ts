@@ -24,6 +24,29 @@ interface Overview {
   warnings: string[];
   /** Invitations waiting (absent from servers before 0.2). */
   invitations?: number;
+  /** Backups of the server's data (a server admin, a server from 0.2). */
+  backups?: Backups | null;
+}
+
+interface Backups {
+  last: { at: number; bytes: number; repositories: number } | null;
+  /** How many are kept now. */
+  kept: number;
+  /** Whether they go somewhere other than the data folder. */
+  outside: boolean;
+  where: string;
+}
+
+/** The server version this app was made alongside (server/Cargo.toml; a
+ *  test keeps the two the same). An older server is offered the update. */
+export const SERVER_VERSION = "0.2.0";
+
+/** Whether version `a` is older than `b` ("0.1.0" < "0.2.0"). */
+export function older(a: string, b: string): boolean {
+  const n = (v: string) => v.split(".").map((p) => Number.parseInt(p, 10) || 0);
+  const [x, y] = [n(a), n(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return false;
 }
 
 /** An invitation still waiting: never its link. */
@@ -258,8 +281,20 @@ export async function openAdmin() {
     const o = overview;
     // Organisations are a server admin's to see and add.
     (tabs.children[2] as HTMLElement).hidden = !o.server_admin;
+    head.querySelector("h2")!.textContent = o.server_admin ? "Server administration" : "Administration";
     const box = el("div", "admin-overview");
+    // One line first: all is well, or the thing that isn't.
+    if (!o.warnings.length) box.append(el("p", "admin-well", "Everything is working."));
     for (const w of o.warnings) box.append(el("p", "admin-warning", w));
+    if (older(o.version, SERVER_VERSION)) {
+      box.append(
+        el(
+          "p",
+          "admin-update",
+          `An update is available: this server is ${o.version}, and Simplesaurus Server ${SERVER_VERSION} is out. ${o.server_admin ? "To update: pull the new image or program, stop the server, and start the new one on the same data folder (server/README.md, Versions)." : "Ask the server's admin to update it."} Until then, the parts of this window the server lacks say so.`,
+        ),
+      );
+    }
     const grid = el("dl", "admin-stats");
     const stat = (label: string, value: string) => grid.append(el("dt", undefined, label), el("dd", undefined, value));
     stat("Version", o.version);
@@ -270,7 +305,28 @@ export async function openAdmin() {
     stat("Members", String(o.members));
     if (o.invitations) stat("Invitations waiting", String(o.invitations));
     stat("Open live", o.live_documents ? `${o.live_documents} document${o.live_documents === 1 ? "" : "s"}, ${o.people_live} ${o.people_live === 1 ? "person" : "people"}` : "None");
-    box.append(grid, el("p", "admin-note", "Back up the server's data folder regularly: it holds every organisation's documents and every member's library."));
+    box.append(grid);
+    const b = o.backups;
+    if (b) {
+      const backups = el("div", "admin-backups");
+      const line = el("p", undefined, b.last ? `Last backup ${ago(b.last.at).toLowerCase()}: ${bytes(b.last.bytes)}, ${b.last.repositories} ${b.last.repositories === 1 ? "repository" : "repositories"}. ${b.kept} kept, in ${b.where}.` : `No backup yet. They will go in ${b.where}.`);
+      const now = el("button", "secondary", "Back up now");
+      onPress(now, async () => {
+        now.disabled = true;
+        now.textContent = "Backing up…";
+        await ask("POST", "backup").then(
+          () => toast("Backed up the server's data"),
+          (e) => toast(errorText(e)),
+        );
+        redraw();
+      });
+      backups.append(el("h3", undefined, "Backups"), line);
+      if (!b.outside) backups.append(el("p", "admin-warning", "These backups are in the server's own data folder: they guard against a mistake or a damaged file, not against losing the disk. Set SIMPLESAURUS_BACKUPS to a folder on another disk, or copy that folder elsewhere regularly."));
+      backups.append(el("p", "admin-note", "A backup is made every day while the server runs, and the newest 7 are kept. Each holds every organisation's shared folder, every member's library backup, and who the members are. To restore: simplesaurus-server restore <a backup's folder> --data <an empty folder>, then start the server on that folder."), now);
+      box.append(backups);
+    } else if (o.server_admin) {
+      box.append(el("p", "admin-note", "This server is from before it made backups of itself. Back up its data folder regularly: it holds every organisation's documents and every member's library."));
+    }
     return box;
   }
 

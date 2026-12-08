@@ -265,8 +265,11 @@ function mayOpen(screen: LibraryScreen, top: Window | null, w: Openable): boolea
     case "settings":
       return top === null;
     case "licences":
-    case "admin":
       return top?.kind === "settings";
+    case "admin":
+      // A window of its own (from Settings, which closes for it, or the
+      // organisation's folder tab).
+      return top === null;
     case "report":
       // From Settings, or by itself after a crash, over whatever the app
       // opened with.

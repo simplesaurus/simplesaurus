@@ -303,7 +303,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(14270);
+    expect(layouts.length).toBe(12877);
   });
 
   it("never makes step throw, whatever the event", () => {
@@ -465,13 +465,16 @@ describe("every layout the machine can reach", () => {
   it("has each window only on a screen that has a way to open it", () => {
     const document: Window["kind"][] = ["export", "wordCount", "cite", "figure", "diagram", "image", "conflicts", "decision", "share", "attachmentName", "peoplePresent", "unsaved"];
     const homeOnly: Window["kind"][] = ["templates", "welcome"];
-    const underSettings: Window["kind"][] = ["licences", "admin"];
+    const underSettings: Window["kind"][] = ["licences"];
+    // The administration is a window of its own: nothing under it.
+    const alone: Window["kind"][] = ["admin"];
     expect(
       breaking((layout) =>
         windowsOf(layout).every((w, i) => {
           const screen = layout.screen.kind;
           if (homeOnly.includes(w.kind)) return screen === "home";
           if (underSettings.includes(w.kind)) return windowsOf(layout)[i - 1]?.kind === "settings";
+          if (alone.includes(w.kind)) return i === 0;
           if (w.kind === "memberKey") return windowsOf(layout)[i - 1]?.kind === "admin";
           if (w.kind === "syncLocation") return windowsOf(layout)[i - 1]?.kind === "settings" || (i === 0 && screen === "home");
           if (w.kind === "share") return layout.screen.kind === "document" && layout.screen.place === "library";
@@ -766,7 +769,10 @@ describe("the flows, one at a time", () => {
   });
 
   it("opens a member's menu only on the administration, and shows a member's key that only its own button closes", () => {
-    const admin = after(homePage, { kind: "openWindow", which: { kind: "settings", section: HELP } }, { kind: "openWindow", which: { kind: "admin" } });
+    // A window of its own: from the home page (the organisation's tab), and from Settings, which closes for it.
+    const settings = after(homePage, { kind: "openWindow", which: { kind: "settings", section: HELP } });
+    expect(step(settings, { kind: "openWindow", which: { kind: "admin" } }).windows.map((w) => w.kind)).toEqual(["admin"]);
+    const admin = after(homePage, { kind: "openWindow", which: { kind: "admin" } });
     const menu = after(admin, { kind: "openMenu", menu: { kind: "member" } });
     expect(menu.menu).toEqual({ kind: "member" });
     expect(step(homePage, { kind: "openMenu", menu: { kind: "member" } })).toBe(homePage);
@@ -775,12 +781,12 @@ describe("the flows, one at a time", () => {
     // Closing the window takes its menu with it.
     expect(after(menu, { kind: "closeWindow" }).menu).toBeNull();
     const key = after(admin, { kind: "openWindow", which: { kind: "memberKey" } });
-    expect(key.windows.map((w) => w.kind)).toEqual(["settings", "admin", "memberKey"]);
+    expect(key.windows.map((w) => w.kind)).toEqual(["admin", "memberKey"]);
     expect(step(key, { kind: "escape" })).toBe(key);
     expect(step(key, { kind: "openWindow", which: { kind: "templates" } })).toBe(key);
     expect(after(key, { kind: "closeWindow" })).toEqual(admin);
     // Removing a member's key asks over the administration, and nowhere else.
-    expect(after(admin, { kind: "openWindow", which: { kind: "confirm", about: "removeKey" } }).windows.map((w) => w.kind)).toEqual(["settings", "admin", "confirm"]);
+    expect(after(admin, { kind: "openWindow", which: { kind: "confirm", about: "removeKey" } }).windows.map((w) => w.kind)).toEqual(["admin", "confirm"]);
     expect(step(homePage, { kind: "openWindow", which: { kind: "confirm", about: "removeKey" } })).toBe(homePage);
   });
 

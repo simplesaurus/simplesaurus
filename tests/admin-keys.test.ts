@@ -1,6 +1,7 @@
 // The Administer screen's summary of a member's access keys (src/admin.ts).
 import { describe, expect, it } from "vitest";
-import { gone, keysSummary, notThere, until } from "../src/admin";
+import fs from "node:fs";
+import { gone, keysSummary, notThere, older, SERVER_VERSION, until } from "../src/admin";
 
 describe("a member's keys at a glance", () => {
   it("names one or two keys, says which are off, and counts more", () => {
@@ -26,5 +27,10 @@ describe("the admin screen's invitations and members", () => {
 
   it("tells a server that lacks a path from one that refused", () => {
     expect([notThere("The server answered 404 Not Found"), notThere("Only admins can do that."), notThere(new Error("The server answered 404 Not Found"))]).toEqual([true, false, true]);
+  });
+
+  it("knows the server version it was made alongside, and an older one", () => {
+    expect(SERVER_VERSION).toBe(/^version = "([^"]+)"/m.exec(fs.readFileSync("server/Cargo.toml", "utf8"))![1]);
+    expect([older("0.1.0", "0.2.0"), older("0.2.0", "0.2.0"), older("0.10.0", "0.2.0"), older("0.2", "0.2.1")]).toEqual([true, false, false, true]);
   });
 });

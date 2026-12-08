@@ -40,6 +40,7 @@ use axum::{
 
 mod admin;
 mod backup;
+mod snapshot;
 mod state;
 use state::{Member, Role, Store};
 use simplesaurus_relay::{BoxFuture, Relay, Site};
@@ -402,6 +403,18 @@ async fn main() {
             }
             Ok(())
         })()),
+        Some("backup") => done((|| {
+            let to = arg(&args, "--to").map(PathBuf::from).unwrap_or_else(|| snapshot::place(&data).0);
+            let made = snapshot::make(&data, &to, state::now())?;
+            println!("Backed up to {} ({} repositories, {} bytes). The newest {} backups are kept there.", made.dir.display(), made.repositories, made.bytes, snapshot::KEPT);
+            Ok(())
+        })()),
+        Some("restore") => done((|| {
+            let from = name().map(PathBuf::from).ok_or("restore needs a backup's folder: simplesaurus-server restore /backups/backup-1765000000 --data ./new-data")?;
+            let n = snapshot::restore(&from, &data)?;
+            println!("Restored {} into {} ({n} repositories). Start the server on it: simplesaurus-server serve --data {}", from.display(), data.display(), data.display());
+            Ok(())
+        })()),
         Some("invite") => done((|| {
             let person = name().ok_or("invite needs a name: simplesaurus-server invite \"Sam\" [--org \"Acme\"] [--role edit|suggest|view] [--admin]")?;
             let store = open_store(&data);
@@ -481,6 +494,27 @@ async fn serve(args: &[String], data: PathBuf) {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             seen.save_seen();
+        }
+    });
+    // A backup of the server's data once a day (checked every ten minutes,
+    // so a server restarted often still makes its backups).
+    let (backups_of, backups_log) = (data.clone(), store.clone());
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(600)).await;
+            let data = backups_of.clone();
+            let made = tokio::task::spawn_blocking(move || {
+                let (to, _) = snapshot::place(&data);
+                let due = snapshot::last(&to).is_none_or(|l| state::now().saturating_sub(l.at) >= snapshot::EVERY);
+                due.then(|| snapshot::make(&data, &to, state::now()))
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(Err(e)) = made {
+                eprintln!("The daily backup failed: {e}");
+                backups_log.note("the server", "", format!("couldn't make the daily backup: {e}"));
+            }
         }
     });
     // Rooms whose host never connected close after two minutes.

@@ -41,6 +41,7 @@ fn under(at: &str) -> Router<App> {
         .route(&p("/invites"), get(invites).post(invite))
         .route(&p("/invites/{id}"), axum::routing::delete(cancel_invite))
         .route(&p("/activity"), get(activity))
+        .route(&p("/backup"), post(backup_now))
         .route(&p("/live"), get(live))
         .route(&p("/live/{id}"), axum::routing::delete(close_live))
 }
@@ -164,7 +165,27 @@ async fn overview(State(app): State<App>, headers: HeaderMap) -> Response {
     if free.is_some_and(|f| f < LOW_SPACE) {
         warnings.push("Less than 1 GB of disk space is left for the server's data.".to_owned());
     }
+    // Backups are the server admin's to see: where they go says how the server is run.
+    let backups = if matches!(scope, Scope::Server) {
+        let data = app.data.clone();
+        tokio::task::spawn_blocking(move || {
+            let (to, outside) = crate::snapshot::place(&data);
+            serde_json::json!({ "last": crate::snapshot::last(&to), "kept": crate::snapshot::list(&to).len(), "outside": outside, "where": to.display().to_string() })
+        })
+        .await
+        .ok()
+    } else {
+        None
+    };
+    if let Some(b) = &backups {
+        if b["last"].is_null() {
+            warnings.push("The server's data has never been backed up. Press Back up now, or wait for the daily backup.".to_owned());
+        } else if crate::state::now().saturating_sub(b["last"]["at"].as_u64().unwrap_or(0)) > 3 * crate::snapshot::EVERY {
+            warnings.push("The last backup of the server's data is more than three days old: the daily backup is failing. Activity says why.".to_owned());
+        }
+    }
     Json(serde_json::json!({
+        "backups": backups,
         "version": env!("CARGO_PKG_VERSION"),
         "api": API_VERSION,
         "invitations": match &scope {
@@ -381,6 +402,23 @@ async fn update_member(State(app): State<App>, headers: HeaderMap, Path(name): P
             Json(serde_json::json!({ "name": m.name, "org": m.org, "role": m.role, "org_admin": m.org_admin, "server_admin": m.server_admin })).into_response()
         }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+/// Back up the server's data now (a server admin).
+async fn backup_now(State(app): State<App>, headers: HeaderMap) -> Response {
+    let (me, scope) = admin_or_return!(app, headers);
+    if !matches!(scope, Scope::Server) {
+        return refuse(StatusCode::FORBIDDEN, "Only a server admin can back up the server.");
+    }
+    let data = app.data.clone();
+    let made = tokio::task::spawn_blocking(move || crate::snapshot::make(&data, &crate::snapshot::place(&data).0, crate::state::now())).await.unwrap_or_else(|e| Err(e.to_string()));
+    match made {
+        Ok(m) => {
+            app.store.note(&me.name, "", "backed up the server's data".to_owned());
+            Json(m).into_response()
+        }
+        Err(e) => refuse(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
 
@@ -777,6 +815,14 @@ mod tests {
         assert_eq!(app.store.org(&app.store.member("Sam").unwrap().org).unwrap().name, "Globex");
         let (_, overview) = ask(&app, &ollie, Method::GET, "/api/v1/admin/overview", None).await;
         assert_eq!((overview["api"].as_u64(), overview["invitations"].as_u64()), (Some(1), Some(0)));
+        // Backups: never made is a warning; a server admin makes one now, an organisation's admin can't and isn't told where they go.
+        assert!(overview["backups"]["last"].is_null() && overview["warnings"].to_string().contains("never been backed up"));
+        assert_eq!(ask(&app, &ada, Method::POST, "/api/v1/admin/backup", None).await.0, StatusCode::FORBIDDEN);
+        assert!(ask(&app, &ada, Method::GET, "/api/v1/admin/overview", None).await.1["backups"].is_null());
+        let (status, made) = ask(&app, &ollie, Method::POST, "/api/v1/admin/backup", None).await;
+        assert_eq!((status, made["at"].as_u64().is_some()), (StatusCode::OK, true));
+        let (_, overview) = ask(&app, &ollie, Method::GET, "/api/v1/admin/overview", None).await;
+        assert_eq!((overview["backups"]["kept"].as_u64(), overview["backups"]["outside"].as_bool(), overview["warnings"].to_string().contains("backed up")), (Some(1), Some(false), false));
         std::fs::remove_dir_all(&app.data).unwrap();
     }
 

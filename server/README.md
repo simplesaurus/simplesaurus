@@ -74,6 +74,15 @@ A server from before keys had labels keeps every key working: each member's key 
 
 All take `--data <folder>` (or `SIMPLESAURUS_DATA`). A server from before organisations has its members moved into one called "Members" on first start, the first of them its admin.
 
+## Backups
+
+The server backs up its own data once a day while it runs, and keeps the newest 7. **Administer → Overview** shows the last one and has **Back up now**; `simplesaurus-server backup [--to <folder>]` makes one from the console.
+
+- A backup is a folder `backup-<time>` holding `state.json` (organisations, members, hashed keys), the documents kept open live, and each repository (every organisation's shared folder, every member's library backup) as one git bundle, which is whole and consistent even while someone is syncing.
+- They go in `SIMPLESAURUS_BACKUPS`, else `backups/` inside the data folder. **Set `SIMPLESAURUS_BACKUPS` to a folder on another disk** (or copy `data/backups` elsewhere regularly): a backup beside the data guards against a mistake or a damaged file, not against losing the disk. The admin window says which you have.
+- **To restore:** `simplesaurus-server restore <a backup's folder> --data <an empty folder>`, then start the server on that folder. It refuses a folder that already holds a server.
+- A daily backup that fails is written to the server's log and to **Activity**; the overview warns when the last backup is more than three days old, or when there has never been one.
+
 ## Versions
 
 The server has its own version, apart from the app's: it changes only when the server does. `server/CHANGELOG.md` lists what each version changed. A release is the tag `server-v<version>` on the commit whose `server/Cargo.toml` has that version; the tag builds the Docker image and publishes it as `ghcr.io/simplesaurus/simplesaurus-server:<version>` and `:latest` (`.github/workflows/server-image.yml`).

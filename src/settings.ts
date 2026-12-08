@@ -7,7 +7,7 @@ import { THEME_FORMATS, paletteOf, schemeFromFile, type StoredScheme } from "./t
 import { locationsBox } from "./sync-locations";
 import { inOrder } from "./in-order";
 import { moveAttachmentFlags, movedKeys } from "./doc-moves";
-import { confirm, el, onPress, openOverlay, placeholder, toast, errorText } from "./ui";
+import { confirm, el, onPress, openOverlay, placeholder, toast, errorText, closeAllOverlays } from "./ui";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
@@ -516,7 +516,12 @@ function orgBox(redraw: () => void): HTMLElement {
   actions.append(now, leave);
   if (org.org_admin || org.server_admin) {
     const admin = el("button", "secondary", "Administer…");
-    onPress(admin, async () => (await import("./admin")).openAdmin());
+    // The administration is a window of its own: Settings closes for it.
+    onPress(admin, async () => {
+      const { openAdmin } = await import("./admin");
+      closeAllOverlays();
+      await openAdmin();
+    });
     actions.prepend(admin);
   }
   box.append(
