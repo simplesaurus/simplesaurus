@@ -21,7 +21,9 @@ import { dress } from "../src/a11y/widgets";
 import { announcer, lastSaid } from "../src/a11y/announce";
 import { asDialog, regions } from "../src/a11y/regions";
 import { sectionsOf } from "../src/a11y/sections";
-import { enlarge, close } from "../src/a11y/read-aloud";
+import { enlarge, close, targetAt } from "../src/a11y/read-aloud";
+import { describeElement, unnamed } from "../src/a11y/element";
+import { nameTopBar, topBarName } from "../src/a11y/names";
 import { paced, wordsOf } from "../src/a11y/speech";
 import { KINDS } from "../src/diagrams/render";
 import { diagramInWords, IN_WORDS } from "../src/diagrams/in-words";
@@ -239,16 +241,18 @@ group("sections, enlarged and read aloud", () => {
   it("shows a section enlarged with each word its own element, and takes it away when asked again", async () => {
     const { e, view } = await editor(DOC);
     const all = sectionsOf(view.state.doc);
-    enlarge(view, all[8]!, false);
+    const at = (n: number) => targetAt(view.nodeDOM(all[n]!.pos) as HTMLElement)!;
+    enlarge(at(8), false);
     const card = document.querySelector(".read-aloud")!;
     expect([card.querySelector(".read-aloud-title")!.textContent, [...card.querySelectorAll(".read-word")].map((w) => w.textContent), card.getAttribute("aria-label")]).toEqual(["Paragraph starting Last words.", ["Last", "words."], "Enlarged: Paragraph starting Last words."]);
-    // A drawing is shown with its description beside it.
-    enlarge(view, all[5]!, false);
+    // A drawing is shown, bigger, with its description beside it.
+    enlarge(at(5), false);
     expect(document.querySelectorAll(".read-aloud").length).toBe(1);
     expect(document.querySelector(".read-aloud-art")!.textContent).toContain("Server");
-    enlarge(view, all[5]!, false);
+    expect(document.querySelector(".read-aloud")!.classList.contains("art-looked")).toBe(true);
+    enlarge(at(5), false);
     expect(document.querySelector(".read-aloud")).toBeNull();
-    enlarge(view, all[1]!, false);
+    enlarge(at(1), false);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(document.querySelector(".read-aloud")).toBeNull();
     close();
@@ -260,5 +264,68 @@ group("sections, enlarged and read aloud", () => {
     expect(words).toEqual([{ text: "Hi,", at: 0 }, { text: "there.", at: 4 }, { text: "Extraordinary", at: 12 }]);
     const ms = paced(words);
     expect(ms[0]! < ms[1]! && ms[2]! > 170 + 42 * 12).toBe(true);
+  });
+
+  it("enlarges and reads a button, a field or a line of text by what a screen reader is given for it", () => {
+    const page = document.createElement("div");
+    page.innerHTML = `<button id="b" aria-label="Add a note" title="Add a note (Ctrl+Alt+M)" aria-pressed="true"><svg><path/></svg></button>
+      <button id="t">Export</button><button id="none"><svg></svg></button><button id="off" disabled>Share</button>
+      <label>Text size <select id="s"><option>Small</option><option selected>Large</option></select></label>
+      <label><input id="c" type="checkbox" checked> Show a minimap</label>
+      <a id="a" href="#x">What's new</a><p id="p">Nothing here yet.</p><input id="i" placeholder="Search documents" value="plan">`;
+    document.body.append(page);
+    const said = (id: string) => describeElement(page.querySelector<HTMLElement>(`#${id}`)!)?.spoken;
+    expect(said("b")).toBe("Add a note. Button, on. Add a note (Ctrl+Alt+M).");
+    expect(said("t")).toBe("Export. Button.");
+    expect(said("none")).toBe("No name. Button.");
+    expect(said("off")).toBe("Share. Button, not available now.");
+    expect(said("s")).toBe("Text size. List of choices. Holds: Large.");
+    expect(said("c")).toBe("Show a minimap. Tick box, ticked.");
+    expect(said("a")).toBe("What's new. Link.");
+    expect(said("p")).toBe("Nothing here yet.");
+    expect(said("i")).toBe("Search documents. Text field. Holds: plan.");
+    // From inside a button (its icon), it is the button.
+    expect(describeElement(page.querySelector<HTMLElement>("#b svg") as unknown as HTMLElement)?.name).toBe("Add a note");
+    expect(unnamed(page).map((e) => e.id)).toEqual(["none"]);
+    const target = targetAt(page.querySelector<HTMLElement>("#t"))!;
+    enlarge(target, false);
+    expect([document.querySelector(".read-aloud-title")!.textContent, document.querySelector(".read-aloud-text")!.textContent!.trim()]).toEqual(["Button", "Export. Button."]);
+    close();
+    page.remove();
+  });
+
+  it("names again only the paragraphs a change touched, and ends with the names a fresh look gives", async () => {
+    const md = Array.from({ length: 60 }, (_, i) => (i % 10 === 0 ? `## Part ${i / 10}` : `Words of paragraph ${i} go here.`)).join("\n\n");
+    const { e, view, root } = await editor(md);
+    const names = () => [...root.querySelectorAll(".ProseMirror > p[role=group]")].map((p) => p.getAttribute("aria-label"));
+    const fresh = () => sectionsOf(view.state.doc).filter((s) => s.node.type.name === "paragraph").map((s) => s.name);
+    expect(names()).toEqual(fresh());
+    // Typing at the start of a paragraph renames it; deleting a heading retitles the paragraph under it; splitting adds one.
+    const at = (index: number) => sectionsOf(view.state.doc).find((s) => s.index === index)!;
+    view.dispatch(view.state.tr.insertText("New ", at(25).pos + 1));
+    expect(names()[22]).toBe("Paragraph starting New Words of…");
+    view.dispatch(view.state.tr.delete(at(30).pos, at(30).pos + at(30).node.nodeSize));
+    view.dispatch(view.state.tr.split(at(42).pos + 6));
+    view.dispatch(view.state.tr.insertText("Very first. ", at(1).pos + 1));
+    expect(names()).toEqual(fresh());
+    expect(names().length).toBe(55);
+    await e.destroy();
+  });
+
+  it("names the formatting bar's icon buttons by their keys, and one without a name of its own by its key in words", async () => {
+    const bar = document.createElement("div");
+    bar.innerHTML = `<div><div class="top-bar-inner"><button class="top-bar-item active"><svg></svg></button><button class="top-bar-item"><svg></svg></button></div></div>`;
+    document.body.append(bar);
+    expect(unnamed(bar).length).toBe(2);
+    const undo = nameTopBar(bar, ["bold", "brand-new-thing"]);
+    const buttons = [...bar.querySelectorAll("button")];
+    expect(buttons.map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-pressed")])).toEqual([["Bold (Ctrl+B)", "true"], ["Brand new thing", "false"]]);
+    expect([unnamed(bar).length, topBarName("task-list")]).toEqual([0, "Task list"]);
+    // Drawn again by the library, they are named again.
+    buttons[1]!.replaceWith(Object.assign(document.createElement("button"), { className: "top-bar-item" }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(bar.querySelectorAll("button")[1]!.getAttribute("aria-label")).toBe("Brand new thing");
+    undo();
+    bar.remove();
   });
 });

@@ -68,6 +68,7 @@ import { dragMove } from "./drag-move";
 import { figurePlugin, figuresOpened } from "./figure-plugin";
 import { culling } from "./culling";
 import { a11y } from "./a11y/plugin";
+import { nameTopBar } from "./a11y/names";
 import { announce } from "./a11y/announce";
 import { addTableCaption, insertTheorem, numberEquation, numberedOpened, numberedPlugin } from "./numbered-plugin";
 import { goToHeading, headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
@@ -202,6 +203,9 @@ let guest: GuestSession | null = null;
  *  a pause in typing): does it now. */
 let catchUp: (() => void) | null = null;
 let statusEl: HTMLElement | null = null;
+/** The formatting bar's buttons, by key, in the order they are drawn; and the undo of naming them. */
+let topBarKeys: string[] = [];
+let unnameTopBar: (() => void) | null = null;
 let titleEl: HTMLElement | null = null;
 
 function setStatus(text: string, failed = false) {
@@ -1011,6 +1015,8 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
           active: () => false,
           onRun: (ctx) => insertMathBlock(ctx.get(editorViewCtx)),
         });
+        // The buttons are icons alone: each is named by its key (a11y/names.ts), in this order.
+        topBarKeys = builder.build().flatMap((g) => g.items.filter((i) => !("selector" in i && i.selector)).map((i) => i.key));
       },
     },
     // Our own code colours, readable in both themes (code-theme.ts).
@@ -1164,6 +1170,8 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   const making = crepe;
   try {
     await crepe.create();
+    unnameTopBar?.();
+    unnameTopBar = nameTopBar(document.querySelector<HTMLElement>(".editor-root") ?? document.body, topBarKeys);
   } catch (e) {
     if (crepe === making) setPartlyOpen(false);
     throw e;

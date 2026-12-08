@@ -268,7 +268,8 @@ Everything goes by one registry, `src/a11y/registry.ts`, so that a new feature c
 - **A new kind of diagram** needs a describer in `src/diagrams/in-words.ts` (`IN_WORDS` is typed by `DiagramKind`, so it won't compile without one; the law test runs each kind's example through it).
 - **Something that happened** is said with `announce()` (`src/a11y/announce.ts`); `toast()` already does. Don't add `aria-live` regions of your own.
 - **A new window over the app** gets its dialog role and name from `openOverlay`; **a new panel** is found by F6 if it is a child of `.editor-body` or carries `data-region="Its name"` (`src/a11y/regions.ts`).
-- **A new key** for getting about goes in the registry's `KEYS`; the law test checks the guide lists it.
+- **A new key** for getting about goes in the registry's `KEYS`; the law test checks the guide lists it, and the welcome window shows the same table.
+- **A new button or field** needs a name a screen reader can say: words in it, an `aria-label`, or a label. `src/a11y/element.ts` works the name, role and state out as a browser does; Ctrl+E and Ctrl+R show and say exactly that, and a development build logs an error for any control without a name (`watchUnnamed` in `names.ts`). The formatting bar's buttons are drawn by Crepe as icons alone: `TOP_BAR` in `names.ts` names them by key.
 - `src/a11y/sections.ts` turns a document into named sections; labels, movement, Ctrl+E (enlarge) and Ctrl+R (read aloud, `read-aloud.ts`, `speech.ts`, and the `speak` command in lib.rs for computers whose webview has no voice) all read that list.
 
 Not checked by any test: how it sounds in a real screen reader (NVDA, VoiceOver, Orca). Try a release with one before saying it works with them. Blocks far from the screen are not drawn in long documents (culling.ts), so a screen reader can't find them unless **Settings → Editor → Accessibility → Keep the whole document in the page** is on.

@@ -9,6 +9,7 @@ import { fromHtml, openOverlay, toast } from "./ui";
 import { settings, update, libraryWasMoved } from "./settings";
 import { bringIn, newDocument, openAllTemplates } from "./home";
 import { pickForImport } from "./import";
+import { KEYS } from "./a11y/registry";
 import sample from "./docs/sample.md?raw";
 
 type Start = "sample" | "blank" | "template" | "import";
@@ -34,6 +35,12 @@ export async function openWelcome(open: (id: string) => Promise<void>) {
         <label class="field">Your name <small>shown on your notes, and to people you share a document with</small>
           <input class="welcome-name" type="text" autocomplete="name" placeholder="Your name" value="${esc(settings.shareName)}">
         </label>
+        <div class="welcome-access">
+          <h3>Keyboard, screen readers and larger text</h3>
+          <p>Everything works from the keyboard, and with a screen reader's own commands. These keys work everywhere (they are also under F1, in Keyboard shortcuts):</p>
+          <dl class="welcome-keys">${KEYS.map((k) => `<dt>${esc(k.keys)}</dt><dd>${esc(k.says)}</dd>`).join("")}</dl>
+          <label class="check"><input type="checkbox" class="welcome-reader" ${settings.wholeDocument ? "checked" : ""}><span>I use a screen reader<small>keeps the whole of a long document in the page, so all of it can be read. Also in Settings → Editor → Accessibility.</small></span></label>
+        </div>
       </section>
       <section class="welcome-step" hidden>
         <h2>Where your documents live</h2>
@@ -76,7 +83,8 @@ export async function openWelcome(open: (id: string) => Promise<void>) {
 
   // Saved as it goes: a skip keeps what was given (and writes the settings
   // file, so the welcome doesn't come back).
-  const saveName = () => (name.value.trim() !== settings.shareName ? update({ shareName: name.value.trim() }) : update({}));
+  const reader = $<HTMLInputElement>(".welcome-reader");
+  const saveName = () => update({ ...(name.value.trim() !== settings.shareName ? { shareName: name.value.trim() } : {}), ...(reader.checked !== settings.wholeDocument ? { wholeDocument: reader.checked } : {}) });
   const close = openOverlay(dialog, { window: { kind: "welcome" }, modal: true, onClose: () => void saveName() });
 
   $(".welcome-change").addEventListener("click", async () => {

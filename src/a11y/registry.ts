@@ -194,7 +194,7 @@ export const KEYS = [
   { keys: "Alt+PageDown / Alt+PageUp", does: "next-heading", says: "Next or previous heading" },
   { keys: "Alt+Shift+PageDown / Alt+Shift+PageUp", does: "next-stop", says: "Next or previous heading, list, table, picture, diagram, code, maths or quote" },
   { keys: "Alt+Enter", does: "follow-citation", says: "From a citation to its reference entry, and back" },
-  { keys: "Ctrl+E", does: "enlarge", says: "Show the paragraph, table or diagram under the pointer enlarged, until the pointer leaves it" },
+  { keys: "Ctrl+E", does: "enlarge", says: "Show what is under the pointer enlarged (a paragraph, table, diagram, button or field), until the pointer leaves it" },
   { keys: "Ctrl+R", does: "read-aloud", says: "Read it aloud, enlarged, marking each word as it is said; again or Esc to stop" },
 ] as const;
 

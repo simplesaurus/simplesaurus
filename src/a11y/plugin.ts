@@ -3,14 +3,14 @@
 // the registry's KEYS move by structure, enlarge a section and read it
 // aloud. What each block is called, what is said for it and whether
 // movement stops at it come from the registry, through sections.ts.
-import { Plugin, PluginKey, Selection, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { $prose } from "@milkdown/kit/utils";
 import { announce } from "./announce";
 import { unregistered, type KeyAction, type Stop } from "./registry";
-import { sectionAt, sectionsOf, type Section } from "./sections";
-import { enlarge, pointed, watchPointer } from "./read-aloud";
+import { sectionAt, sectionFor, sectionsOf, type Section } from "./sections";
+import { enlarge, targetAt, watchPointer } from "./read-aloud";
 import { analyze, DEF, REF } from "../references";
 
 /** The index of the top-level block the cursor is in. */
@@ -125,11 +125,11 @@ export function act(view: EditorView, action: KeyAction): boolean {
       return followCitation(view);
     case "enlarge":
     case "read-aloud": {
-      // The section under the pointer; from the keyboard alone, the one the cursor is in.
-      const index = pointed(view) ?? (view.hasFocus() ? from(view) : null);
-      const section = index === null ? null : sectionAt(view.state.doc, index);
-      if (section) enlarge(view, section, action === "read-aloud");
-      // (Taken either way: Ctrl+R would otherwise load the app again.)
+      // (The keys themselves are taken for the whole window: read-aloud.ts.)
+      const section = sectionAt(view.state.doc, from(view));
+      const block = section && view.nodeDOM(section.pos);
+      const target = block instanceof HTMLElement ? targetAt(block) : null;
+      if (target) enlarge(target, action === "read-aloud");
       return true;
     }
   }
@@ -148,14 +148,54 @@ export function actionOf(e: { key: string; altKey: boolean; shiftKey: boolean; c
   return null;
 }
 
-/** Each paragraph and drawing as a named section (a heading, list or table says what it is by itself). */
+/** The label a section carries on the page, if it needs one (a heading, list or table says what it is by itself). */
+function labelOf(s: Section): Decoration | null {
+  if (s.stop === "diagram") return Decoration.node(s.pos, s.pos + s.node.nodeSize, { role: "group", "aria-roledescription": "diagram", "aria-label": s.spoken });
+  if (s.node.type.name === "paragraph" && s.stop === null && s.node.content.size) return Decoration.node(s.pos, s.pos + s.node.nodeSize, { role: "group", "aria-label": s.name });
+  return null;
+}
+
+/** Each paragraph and drawing as a named section. */
 function labels(doc: PMNode): DecorationSet {
-  const decos: Decoration[] = [];
-  for (const s of sectionsOf(doc)) {
-    if (s.stop === "diagram") decos.push(Decoration.node(s.pos, s.pos + s.node.nodeSize, { role: "group", "aria-roledescription": "diagram", "aria-label": s.spoken }));
-    else if (s.node.type.name === "paragraph" && s.stop === null && s.node.content.size) decos.push(Decoration.node(s.pos, s.pos + s.node.nodeSize, { role: "group", "aria-label": s.name }));
+  return DecorationSet.create(doc, sectionsOf(doc).flatMap((s) => labelOf(s) ?? []));
+}
+
+/** The labels after a change: those of the blocks it touched (and the one
+ *  after, whose title may be the heading above it) are made again; the
+ *  rest move with the text. A key typed in a long document names one
+ *  paragraph, not all of them. */
+function relabel(tr: Transaction, set: DecorationSet): DecorationSet {
+  const doc = tr.doc;
+  let [from, to] = [Infinity, -Infinity];
+  tr.mapping.maps.forEach((map, i) => {
+    const rest = tr.mapping.slice(i + 1);
+    map.forEach((_os, _oe, ns, ne) => {
+      from = Math.min(from, rest.map(ns, -1));
+      to = Math.max(to, rest.map(ne, 1));
+    });
+  });
+  if (from > to) return set.map(tr.mapping, doc);
+  const size = doc.content.size;
+  const first = Math.max(0, doc.resolve(Math.min(from, size)).index(0) - 1);
+  const last = Math.min(doc.childCount - 1, doc.resolve(Math.min(to, size)).index(0) + 1);
+  // Most of the document changed (a file opened, a paste of pages): all of it.
+  if (last - first > doc.childCount / 2 || doc.childCount < 40) return labels(doc);
+  let pos = 0;
+  for (let i = 0; i < first; i++) pos += doc.child(i).nodeSize;
+  const start = pos;
+  const fresh: Decoration[] = [];
+  let before: PMNode | null = first > 0 ? doc.child(first - 1) : null;
+  for (let i = first; i <= last; i++) {
+    const node = doc.child(i);
+    const s = sectionFor(doc, node, pos, i, before);
+    const l = s && labelOf(s);
+    if (l) fresh.push(l);
+    if (s) before = node;
+    pos += node.nodeSize;
   }
-  return DecorationSet.create(doc, decos);
+  const mapped = set.map(tr.mapping, doc);
+  // (find also gives the neighbours that only touch the range: they stay.)
+  return mapped.remove(mapped.find(start, pos).filter((d) => d.from >= start && d.to <= pos)).add(doc, fresh);
 }
 
 export const a11yKey = new PluginKey<DecorationSet>("a11y");
@@ -168,7 +208,7 @@ export const a11y = (name: () => string) =>
         key: a11yKey,
         state: {
           init: (_c, state) => labels(state.doc),
-          apply: (tr, set) => (tr.docChanged ? labels(tr.doc) : set),
+          apply: (tr, set) => (tr.docChanged ? relabel(tr, set) : set),
         },
         props: {
           // (The editor is already role="textbox", as rich text editors are; this names it.)
@@ -179,13 +219,12 @@ export const a11y = (name: () => string) =>
           // A block or mark the registry doesn't know (a feature added without its entry).
           const missing = unregistered(view.state.schema);
           if (missing.length) console.error(`Not in the screen reader registry (src/a11y/registry.ts): ${missing.join(", ")}`);
-          // Before the editor, and before a code block's own editor inside it, sees the key;
-          // for the whole window, so the pointer can be over a section while the keyboard is elsewhere.
+          // Before the editor, and before a code block's own editor inside it, sees the key.
           const onKey = (e: KeyboardEvent) => {
             const action = actionOf(e);
-            if (!action) return;
-            const mine = action === "enlarge" || action === "read-aloud" ? !document.querySelector(".dialog-overlay") : view.dom.contains(e.target as Node);
-            if (!mine || !act(view, action)) return;
+            // (Enlarging and reading aloud are the whole window's keys: read-aloud.ts.)
+            if (!action || action === "enlarge" || action === "read-aloud") return;
+            if (!view.dom.contains(e.target as Node) || !act(view, action)) return;
             e.preventDefault();
             e.stopPropagation();
           };

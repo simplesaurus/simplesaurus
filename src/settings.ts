@@ -908,7 +908,10 @@ function buildSettings(section?: string) {
   const which = document.createElement("select");
   which.setAttribute("aria-label", "Agent the button starts");
   which.hidden = true;
-  agentButtonControl.append(which, toggle("claudeButton"));
+  const agentButton = toggle("claudeButton");
+  // (The row's title names the first control, the list of agents: the switch says what it is itself.)
+  agentButton.querySelector("input")!.setAttribute("aria-label", "Show the agent's button in documents");
+  agentButtonControl.append(which, agentButton);
   void invoke<string[]>("runnable_agents")
     .catch(() => [] as string[])
     .then((list) => {

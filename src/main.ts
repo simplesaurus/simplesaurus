@@ -34,6 +34,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { loadSettings, openSettings, watchJoinLinks } from "./settings";
 import { announcer } from "./a11y/announce";
 import { watchRegions } from "./a11y/regions";
+import { watchReading } from "./a11y/read-aloud";
+import { watchUnnamed } from "./a11y/names";
 import { renderHome, setNav } from "./home";
 import { installWindowFrame } from "./window";
 import { installFastPress, installSideScroll, nextPaint, placeholder } from "./ui";
@@ -119,7 +121,7 @@ else {
     .then(app)
     .then((a) => (launchStep("editor-code", true), a.start()))
     // For a screen reader and the keyboard: the announcer's regions, and F6 between the parts of the window.
-    .then(() => (announcer(), watchRegions()))
+    .then(() => (announcer(), watchRegions(), watchReading(), watchUnnamed()))
     // An invitation link that opened the app: Settings → Organisation, with it filled in.
     .then(() => watchJoinLinks())
     // Once launching is over: just updated? (What's new) A newer version?
