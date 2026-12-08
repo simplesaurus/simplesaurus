@@ -435,6 +435,60 @@ async fn server_join(link: String, computer: String) -> Result<serde_json::Value
     Ok(me)
 }
 
+/// The program on this computer that says text aloud, for a window whose
+/// own voice is missing (Linux's, mostly): the first of these there is.
+fn speech_program() -> Option<(&'static str, &'static [&'static str])> {
+    // (spd-say -w: wait until it has been said, so its end is the reading's end.)
+    let known: [(&str, &[&str]); 4] = [("spd-say", &["-w", "--"]), ("say", &["--"]), ("espeak-ng", &["--"]), ("espeak", &["--"])];
+    known.into_iter().find(|(p, _)| std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file())))
+}
+
+/// What is being said aloud now, to stop it.
+static SPEAKING: Mutex<Option<(u64, std::process::Child)>> = Mutex::new(None);
+static SPOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Say `text` aloud with the computer's speech program (a11y/speech.ts).
+/// Returns when it has been said (true) or was stopped (false).
+#[tauri::command(async)]
+fn speak(text: String) -> Result<bool, String> {
+    speak_stop();
+    let (program, args) = speech_program().ok_or("this computer has no speech voice the app can use. On Linux, install speech-dispatcher (spd-say) or espeak-ng.")?;
+    let text: String = text.chars().filter(|c| !c.is_control()).take(20_000).collect();
+    let mut cmd = quiet::quiet(std::process::Command::new(program));
+    cmd.args(args).arg(text).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let child = cmd.spawn().map_err(|e| format!("couldn't start {program}: {e}"))?;
+    let id = SPOKEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    *lock(&SPEAKING) = Some((id, child));
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let mut now = lock(&SPEAKING);
+        match now.as_mut() {
+            // Stopped, or another reading took its place.
+            Some((n, _)) if *n != id => return Ok(false),
+            None => return Ok(false),
+            Some((_, child)) => {
+                if let Ok(Some(_)) = child.try_wait() {
+                    *now = None;
+                    return Ok(true);
+                }
+            }
+        }
+    }
+}
+
+/// Stop what is being said aloud.
+#[tauri::command(async)]
+fn speak_stop() {
+    if let Some((_, mut child)) = lock(&SPEAKING).take() {
+        let _ = child.kill();
+        let _ = child.wait();
+        // speech-dispatcher goes on speaking after its client is gone: tell it to stop.
+        if speech_program().is_some_and(|(p, _)| p == "spd-say") {
+            let _ = quiet::quiet(std::process::Command::new("spd-say")).arg("-C").status();
+        }
+    }
+}
+
 /// This computer's name, to label its key with ("Sam's laptop" is better:
 /// the member can change it before joining).
 #[tauri::command(async)]
@@ -858,6 +912,8 @@ pub fn run() {
             server_check,
             server_join,
             take_join_link,
+            speak,
+            speak_stop,
             computer_name,
             merge_text,
             library::library_words,

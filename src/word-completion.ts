@@ -6,8 +6,9 @@
 
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
-import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
+import { DecorationSet } from "@milkdown/kit/prose/view";
 import { invoke } from "@tauri-apps/api/core";
+import { widget } from "./a11y/widgets";
 
 type Suggestion = { pos: number; rest: string } | null;
 
@@ -185,8 +186,7 @@ export function wordCompletion(options: () => { enabled: boolean; phrases: boole
             const s = key.getState(state);
             if (!s) return null;
             return DecorationSet.create(state.doc, [
-              Decoration.widget(
-                s.pos,
+              widget("word-ending", s.pos,
                 () => {
                   const g = document.createElement("span");
                   g.className = "word-ghost";

@@ -66,6 +66,8 @@ import { selectionInk } from "./selection-ink";
 import { dragMove } from "./drag-move";
 import { figurePlugin, figuresOpened } from "./figure-plugin";
 import { culling } from "./culling";
+import { a11y } from "./a11y/plugin";
+import { announce } from "./a11y/announce";
 import { addTableCaption, insertTheorem, numberEquation, numberedOpened, numberedPlugin } from "./numbered-plugin";
 import { goToHeading, headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
 import { anchorChanges, slugs } from "./headings";
@@ -205,6 +207,8 @@ function setStatus(text: string, failed = false) {
   if (!statusEl) return;
   statusEl.textContent = text;
   statusEl.classList.toggle("failed", failed);
+  // A save or sync that failed is said at once; the rest is there to be read.
+  if (failed && text) announce(text, true);
 }
 
 function titleOf(md: string): string {
@@ -872,7 +876,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       ),
       // The document, with attachments on its left and a source or the
       // citations list on its right; corner buttons open them.
-      h("div", { class: "editor-body" }, h("div", { class: "editor-center" }, root, ...(builtIn ? [] : outside ? [citesBtn] : [attachBtn, citesBtn]))),
+      h("div", { class: "editor-body" }, h("div", { class: "editor-center", role: "main" }, root, ...(builtIn ? [] : outside ? [citesBtn] : [attachBtn, citesBtn]))),
     );
   // What Zen mode leaves in the bar when it hides the tools (style.css).
   for (const stays of [back, home, more, presence]) stays.classList.add("zen-stays");
@@ -1079,6 +1083,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     .use(findReplace)
     .use(minimap)
     .use(culling)
+    .use(a11y(() => titleEl?.textContent ?? ""))
     .use(handCitations)
     .use(typedFences)
     .use(metaHide)

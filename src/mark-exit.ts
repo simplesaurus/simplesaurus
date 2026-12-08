@@ -6,8 +6,9 @@
 
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
-import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
+import { DecorationSet } from "@milkdown/kit/prose/view";
 import type { Mark } from "@milkdown/kit/prose/model";
+import { widget } from "./a11y/widgets";
 
 export const markExit = $prose(
   () =>
@@ -27,7 +28,7 @@ export const markExit = $prose(
             s.setAttribute("aria-hidden", "true");
             return s;
           };
-          return DecorationSet.create(state.doc, [Decoration.widget($c.pos, hint, { side: 1, key: "mark-exit-hint" })]);
+          return DecorationSet.create(state.doc, [widget("mark-exit-hint", $c.pos, hint, { side: 1, key: "mark-exit-hint" })]);
         },
         handleKeyDown(view, e) {
           if (e.key !== "ArrowRight" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;

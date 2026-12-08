@@ -7,6 +7,7 @@ import { Plugin, PluginKey, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { parseMeta, propertyKeys, type Meta, type MetaKind } from "./format/meta";
+import { widget } from "./a11y/widgets";
 
 /** A change the app makes on its own (not the writer's edit): Suggesting
  *  mode leaves it alone instead of turning it into a suggestion. */
@@ -86,7 +87,7 @@ export const metaHide = $prose(
             const keys = props ? propertyKeys(props.meta) : [];
             set = DecorationSet.create(state.doc, [
               ...found.map((f) => Decoration.node(f.pos, f.pos + f.size, { class: "simplesaurus-meta" })),
-              ...(props ? [Decoration.widget(0, () => propertiesHint(keys), { side: -1, key: `properties:${keys.join(",")}`, ignoreSelection: true })] : []),
+              ...(props ? [widget("properties-hint", 0, () => propertiesHint(keys), { side: -1, key: `properties:${keys.join(",")}`, ignoreSelection: true })] : []),
             ]);
             hidden.set(state.doc, set);
           }

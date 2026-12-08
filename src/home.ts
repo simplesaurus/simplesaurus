@@ -657,7 +657,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
       // flickered in WebKitGTK while scrolling).
       h(
         "div",
-        { class: "home-scroll" },
+        { class: "home-scroll", role: "main" },
         h(
           "section",
           { class: "start-band" },

@@ -4,6 +4,8 @@
 
 import { layoutNow, onLayout, refused, send } from "./layout-driver";
 import { work } from "./content-driver";
+import { announce } from "./a11y/announce";
+import { asDialog } from "./a11y/regions";
 import type { ConfirmTopic, Menu, Window } from "./layout/layout";
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -144,7 +146,9 @@ export const toastTime = (text: string) => Math.min(10000, 2600 + Math.max(0, te
 export function toast(text: string) {
   document.querySelector(".toast")?.remove();
   const t = el("div", "toast", text);
-  t.setAttribute("role", "status");
+  // Said through the app's one announcer (a11y/announce.ts), not by this element, which is added already filled.
+  t.setAttribute("aria-hidden", "true");
+  announce(text);
   document.body.append(t);
   let timer = setTimeout(() => t.remove(), toastTime(text));
   t.addEventListener("pointerenter", () => clearTimeout(timer));
@@ -325,6 +329,7 @@ export function openOverlay(dialog: HTMLElement, opts: { window: Drawable; onClo
     return () => {};
   }
   const overlay = el("div", `dialog-overlay ${opts.cls ?? ""}`.trim());
+  asDialog(dialog);
   // What had the keyboard when it opened: it gets it back on closing,
   // unless closing moved it somewhere on purpose (back to the editor).
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;

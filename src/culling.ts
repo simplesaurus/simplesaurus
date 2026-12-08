@@ -214,7 +214,7 @@ class Culler {
 
   /** Whether blocks may be left undrawn here at all. */
   private allowed(): boolean {
-    return !!this.root && this.root.clientHeight > 0 && this.view.state.doc.childCount >= MIN_BLOCKS && !paged() && !off();
+    return !!this.root && this.root.clientHeight > 0 && this.view.state.doc.childCount >= MIN_BLOCKS && !paged() && !wholeForReader() && !off();
   }
 
   /** Every block drawn, and what was measured dropped (the width, the
@@ -478,6 +478,12 @@ class Culler {
  *  page's root; not imported, to keep this usable where there is no page).
  *  Pages are placed by measuring every block, so there all are drawn. */
 const paged = () => document.documentElement.dataset.paged === "true" || document.documentElement.dataset.book === "true";
+
+/** The whole document is kept drawn for a screen reader (Settings →
+ *  Editor → Accessibility): a block that isn't drawn isn't in the page a
+ *  screen reader reads, so its lists of headings and its reading from top
+ *  to bottom would miss it. */
+const wholeForReader = () => document.documentElement.dataset.wholeDocument === "true";
 
 /** Turned off (for comparing speeds, and as a way out). */
 const off = () => {

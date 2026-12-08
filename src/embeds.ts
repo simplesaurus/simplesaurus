@@ -10,6 +10,7 @@ import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { $prose } from "@milkdown/kit/utils";
 import { embedsIn, inPlainText, type DocLink } from "./doc-links";
 import { describeFile, isPicture, showNamed } from "./local-images";
+import { widget } from "./a11y/widgets";
 
 /** An embed's file and the width asked for (px), if any. */
 export function embedOf(link: string): { file: string; width: number | null } {
@@ -56,7 +57,7 @@ export const embeds = $prose(
           if (!was || was.open !== open) {
             const decos = found.flatMap((l, i) => [
               // (The key keeps the picture's element while the text around it changes.)
-              Decoration.widget(l.to, () => picture(l.link), { side: 1, key: `embed:${l.link}`, ignoreSelection: true }),
+              widget("embedded-picture", l.to, () => picture(l.link), { side: 1, key: `embed:${l.link}`, ignoreSelection: true }),
               ...(i === open ? [] : [Decoration.inline(l.from, l.to, { class: "doc-link-syntax" })]),
             ]);
             was = { open, set: DecorationSet.create(state.doc, decos) };

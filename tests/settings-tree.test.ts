@@ -46,7 +46,7 @@ describe("the Settings window's tree", () => {
     const groups = () => [...dialog().querySelectorAll<HTMLElement>(".settings-nav-groups")].filter((g) => !g.hidden).map((g) => [...g.querySelectorAll("button")].map((b) => b.textContent));
     expect(groups()).toEqual([]);
     press("Editor");
-    expect(groups()).toEqual([["Text", "Pages", "Minimap", "Code blocks", "Previews"]]);
+    expect(groups()).toEqual([["Text", "Pages", "Minimap", "Accessibility", "Code blocks", "Previews"]]);
     expect(navButtons().find((b) => b.textContent === "Editor")!.getAttribute("aria-expanded")).toBe("true");
     press("Writing");
     expect(groups()).toEqual([["Spelling and grammar", "Word packs", "Completion", "Word count"]]);
@@ -61,7 +61,7 @@ describe("the Settings window's tree", () => {
     press("Minimap");
     expect(current().map((b) => b.textContent)).toEqual(["Minimap"]);
     // The whole section is on its page, each group under its heading.
-    expect([...dialog().querySelectorAll(".settings-pane .settings-group")].map((h) => h.textContent)).toEqual(["Text", "Pages", "Minimap", "Code blocks", "Previews"]);
+    expect([...dialog().querySelectorAll(".settings-pane .settings-group")].map((h) => h.textContent)).toEqual(["Text", "Pages", "Minimap", "Accessibility", "Code blocks", "Previews"]);
     expect(titles()).toContain("Side");
   });
 

@@ -27,6 +27,7 @@ import { mathFromMarkdown } from "mdast-util-math";
 import type { Options as StringifyOptions } from "remark-stringify";
 import { dollarsToEscape, mathSpans, mathSyntax, type MathSpan } from "./format/maths";
 import { alreadyDrawn, katexReady, loadKatex, renderTex } from "./maths-render";
+import { widget } from "./a11y/widgets";
 
 export const MATH_BLOCK = "math_block";
 export const ESCAPED_DOLLAR = "escaped_dollar";
@@ -314,8 +315,7 @@ function blockDecos(block: PMNode, pos: number, sel: Selection, out: Decoration[
     const n = m.display ? 2 : 1;
     out.push(
       Decoration.inline(from, to, { class: "math-hidden" }),
-      Decoration.widget(
-        from,
+      widget("maths-preview", from,
         () => {
           const el = document.createElement("span");
           el.className = m.display ? "math-render math-display" : "math-render";

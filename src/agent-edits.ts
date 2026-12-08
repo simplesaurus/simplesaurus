@@ -12,6 +12,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { Mark as ProseMark, type Fragment, type Node as ProseNode } from "@milkdown/kit/prose/model";
+import { widget } from "./a11y/widgets";
 
 /** How long what an agent added stays highlighted, then how long it fades. */
 export const HIGHLIGHT_MS = 5000;
@@ -231,7 +232,7 @@ function decorations(state: EditorState): DecorationSet {
       return !n.isTextblock;
     });
   }
-  if (s.cursor !== null) decos.push(Decoration.widget(Math.min(s.cursor, doc.content.size), cursorWidget, { key: "agent-cursor", side: 10, ignoreSelection: true }));
+  if (s.cursor !== null) decos.push(widget("agent-cursor", Math.min(s.cursor, doc.content.size), cursorWidget, { key: "agent-cursor", side: 10, ignoreSelection: true }));
   return DecorationSet.create(doc, decos);
 }
 

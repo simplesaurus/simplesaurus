@@ -8,6 +8,7 @@ import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { el } from "../ui";
+import { widget } from "../a11y/widgets";
 
 const STALE = /^(?:Suggested edit|Note on “[\s\S]*?”)(?: \([^)\n]*\))?:/;
 
@@ -49,7 +50,7 @@ export const staleReviewPlugin = $prose(
           if (hit) return hit;
           const decos = staleQuotes(state.doc).flatMap((q) => [
             // The bar sits on the quote's first line, so Remove finds the quote just after it.
-            Decoration.widget(q.pos, (view, getPos) => bar(view, () => (getPos() === undefined ? undefined : getPos())), { side: -1, key: `stale-${q.pos}`, ignoreSelection: true }),
+            widget("stale-review", q.pos, (view, getPos) => bar(view, () => (getPos() === undefined ? undefined : getPos())), { side: -1, key: `stale-${q.pos}`, ignoreSelection: true }),
             Decoration.node(q.pos, q.pos + q.size, { class: "stale-review-quote" }),
           ]);
           const set = DecorationSet.create(state.doc, decos);

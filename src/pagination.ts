@@ -34,6 +34,7 @@ import { Fragment, type Node as PMNode } from "@milkdown/kit/prose/model";
 import { pageZoom, setPageZoom } from "./page-zoom";
 import { LAYOUTS, getDefaultLayout, layoutBlock, parseLayout, type Layout } from "./format/meta";
 import { findMeta, replaceMeta } from "./meta-blocks";
+import { widget } from "./a11y/widgets";
 
 export { LAYOUTS, type Layout };
 
@@ -484,11 +485,11 @@ export const pagination = $prose(
                   class: "row-break",
                   style: `--fill: ${b.fill + MARGIN}px; --gap: ${GAP}px; --top: ${MARGIN}px; --spacer: ${spacer}px; --page-label: "${b.page}";`,
                 }));
-              } else decos.push(Decoration.widget(b.pos, breakWidget(b), { side: -10, key: `pb-${b.page}-${Math.round(b.fill)}`, ignoreSelection: true }));
+              } else decos.push(widget("page-break", b.pos, breakWidget(b), { side: -10, key: `pb-${b.page}-${Math.round(b.fill)}`, ignoreSelection: true }));
             }
           }
           // A layer for the page gaps inside code blocks (drawn by measure).
-          if (isPaged()) decos.push(Decoration.widget(0, () => gapLayer, { side: -2, key: "page-gaps", ignoreSelection: true }));
+          if (isPaged()) decos.push(widget("page-gaps", 0, () => gapLayer, { side: -2, key: "page-gaps", ignoreSelection: true }));
           if (current() === "a4-book" && s) {
             // Each block moves to its page's place in the grid of pairs.
             let page = 1;

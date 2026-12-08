@@ -1,0 +1,264 @@
+// @vitest-environment jsdom
+// The law of the screen reader registry (src/a11y/registry.ts): nothing is
+// part of a document, or drawn into one, without an entry saying how a
+// screen reader reads it. A new block, mark, widget or key fails here
+// until it has one.
+import fs from "node:fs";
+import path from "node:path";
+import { describe as group, expect, it } from "vitest";
+import { Editor, rootCtx, defaultValueCtx, schemaCtx, editorViewCtx } from "@milkdown/kit/core";
+import { commonmark } from "@milkdown/kit/preset/commonmark";
+import { gfm } from "@milkdown/kit/preset/gfm";
+import { imageBlockComponent } from "@milkdown/kit/component/image-block";
+import { TextSelection } from "@milkdown/kit/prose/state";
+import { highlightMark } from "../src/highlight";
+import { reviewSchema } from "../src/review/model";
+import { maths } from "../src/maths";
+import { references } from "../src/references";
+import { describe, drawingInWords, KEYS, MARKS, NODES, stopOf, unregistered, WIDGETS, wordsOfDrawing } from "../src/a11y/registry";
+import { a11y, act, actionOf, nextStop, sectionOf, whereInWords } from "../src/a11y/plugin";
+import { dress } from "../src/a11y/widgets";
+import { announcer, lastSaid } from "../src/a11y/announce";
+import { asDialog, regions } from "../src/a11y/regions";
+import { sectionsOf } from "../src/a11y/sections";
+import { enlarge, close } from "../src/a11y/read-aloud";
+import { paced, wordsOf } from "../src/a11y/speech";
+import { KINDS } from "../src/diagrams/render";
+import { diagramInWords, IN_WORDS } from "../src/diagrams/in-words";
+
+// jsdom lays nothing out; scrolling to the cursor asks where it is.
+const nowhere = () => [{ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }] as unknown as DOMRectList;
+Range.prototype.getClientRects = nowhere;
+Element.prototype.getClientRects = nowhere;
+Range.prototype.getBoundingClientRect = () => nowhere()[0] as DOMRect;
+
+/** Every file of the app's own code. */
+function sources(dir = "src"): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []));
+}
+
+/** The files that add a kind of block or mark to documents: each is in the editor made below. */
+const SCHEMA_FILES = ["src/highlight.ts", "src/maths.ts", "src/review/model.ts"];
+
+async function editor(markdown = "") {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const e = await Editor.make()
+    .config((ctx) => {
+      ctx.set(rootCtx, root);
+      ctx.set(defaultValueCtx, markdown);
+    })
+    .use(commonmark)
+    .use(gfm)
+    .use(imageBlockComponent)
+    .use(highlightMark)
+    .use(reviewSchema)
+    .use(maths)
+    .use(references)
+    .use(a11y(() => "Plan"))
+    .create();
+  return { e, root, view: e.ctx.get(editorViewCtx) };
+}
+
+const DOC = ["# Plan", "", "Opening words.", "", "## Parts", "", "- one", "- two", "", "| a | b |", "| - | - |", "| 1 | 2 |", "", "```text", "┌────────┐   ┌────────┐", "│ Client │──▶│ Server │", "└────────┘   └────────┘", "```", "", "## Costs", "", "> quoted", "", "Last words."].join("\n");
+
+group("the screen reader registry", () => {
+  it("has an entry for every kind of block and mark a document can hold, and none for kinds that are gone", async () => {
+    const { e } = await editor();
+    const schema = e.ctx.get(schemaCtx);
+    expect(unregistered(schema)).toEqual([]);
+    expect(Object.keys(NODES).filter((n) => !(n in schema.nodes))).toEqual([]);
+    expect(Object.keys(MARKS).filter((m) => !(m in schema.marks))).toEqual([]);
+    await e.destroy();
+  });
+
+  it("is checked against every file that adds a kind of block or mark", () => {
+    const adding = sources().filter((f) => /\$(node|mark)Schema\(/.test(fs.readFileSync(f, "utf8")));
+    expect(adding.sort(), "a new file adds to the schema: use it in this test's editor, add its names to the registry, then list it here").toEqual(SCHEMA_FILES);
+  });
+
+  it("says what every top-level kind of block is, and each labelled kind has its label", () => {
+    for (const [name, entry] of Object.entries(NODES)) {
+      if (entry.reads === "part") continue;
+      expect(entry.says, `${name} needs words for what it is`).toBeTypeOf("function");
+      if (entry.reads === "labelled") expect(entry.label ?? entry.says, name).toBeTypeOf("function");
+    }
+  });
+
+  it("draws every widget through the one helper, with a kind the registry knows", () => {
+    // (The helper's kind is typed as a key of WIDGETS, so a call with another kind doesn't compile.)
+    const direct = sources().filter((f) => f !== "src/a11y/widgets.ts" && /Decoration\s*\.widget\(/.test(fs.readFileSync(f, "utf8")));
+    // CodeMirror's own widgets (another library's Decoration): each hides itself.
+    expect(direct).toEqual(["src/code-pages.ts"]);
+    expect(fs.readFileSync("src/code-pages.ts", "utf8")).toMatch(/aria-hidden/);
+    const used = new Set(sources().flatMap((f) => [...fs.readFileSync(f, "utf8").matchAll(/\bwidget\("([a-z-]+)",/g)].map((m) => m[1])));
+    expect(Object.keys(WIDGETS).filter((k) => !used.has(k)), "entries for widgets nothing draws").toEqual([]);
+    for (const [kind, entry] of Object.entries(WIDGETS)) expect(entry.why.length, kind).toBeGreaterThan(5);
+  });
+
+  it("hides what is only for the eye and names what isn't, keeping a name the widget gave itself", () => {
+    const ink = dress("selection-ink", document.createElement("div")) as HTMLElement;
+    expect(ink.getAttribute("aria-hidden")).toBe("true");
+    const bar = dress("diagram-bar", document.createElement("div")) as HTMLElement;
+    expect([bar.getAttribute("role"), bar.getAttribute("aria-label"), bar.hasAttribute("aria-hidden")]).toEqual(["toolbar", "Diagram", false]);
+    const own = document.createElement("div");
+    own.setAttribute("aria-label", "Page 3");
+    expect((dress("page-break", own) as HTMLElement).getAttribute("aria-label")).toBe("Page 3");
+  });
+
+  it("lists every key it adds in the guide", () => {
+    const guide = fs.readFileSync("src/docs/guide.md", "utf8");
+    for (const k of KEYS) for (const keys of k.keys.split(" / ")) expect(guide, keys).toContain(keys);
+  });
+});
+
+group("a document, for a screen reader", () => {
+  it("is named, keeps its blocks' own elements, and labels a drawing with its words", async () => {
+    const { e, root } = await editor(DOC);
+    const pm = root.querySelector(".ProseMirror")!;
+    expect(pm.getAttribute("aria-label")).toBe("Plan, document");
+    // A multi-line text box, as rich text editors are, with its blocks the ordinary elements inside it.
+    expect([pm.getAttribute("role"), pm.getAttribute("aria-multiline")]).toEqual(["textbox", "true"]);
+    expect([pm.querySelectorAll("h1, h2").length, pm.querySelectorAll("ul > li").length, pm.querySelectorAll("table").length, pm.querySelectorAll("blockquote").length]).toEqual([3, 2, 1, 1]);
+    const drawing = pm.querySelector("[aria-roledescription='diagram']")!;
+    // (Drawn by hand, with no source: its words. One made by the app is described from its source.)
+    expect(drawing.getAttribute("aria-label")).toBe("Diagram with 2 labels: Client, Server.");
+    // Each paragraph is a section with a name: its heading's, when it is straight under one.
+    expect([...pm.querySelectorAll("p[role=group]")].map((p) => p.getAttribute("aria-label"))).toEqual(["Plan", "Paragraph starting Last words."]);
+    await e.destroy();
+  });
+
+  it("puts a drawing into words without its lines", () => {
+    expect(wordsOfDrawing("┌──────────┐\n│ Read (1) │──▶ Write 50%\n└──────────┘")).toEqual(["Read (1)", "Write 50%"]);
+    expect(drawingInWords("────")).toBe("Diagram");
+  });
+
+  it("moves by heading and by any stop, and says where it landed", async () => {
+    announcer();
+    const { e, view } = await editor(DOC);
+    const { doc } = view.state;
+    const kinds: (string | null)[] = [];
+    doc.forEach((n) => kinds.push(stopOf(n)));
+    expect(kinds).toEqual(["heading", null, "heading", "list", "table", "diagram", "heading", "quote", null]);
+    expect(nextStop(doc, 0, 1, ["heading"])?.index).toBe(2);
+    expect(nextStop(doc, 2, 1)?.index).toBe(3);
+    expect(nextStop(doc, 0, -1)).toBeNull();
+    expect(sectionOf(doc, 3)).toEqual(["Plan", "Parts"]);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 1)));
+    expect(act(view, "next-heading")).toBe(true);
+    expect(view.state.selection.$from.parent.textContent).toBe("Parts");
+    act(view, "next-stop");
+    act(view, "next-stop");
+    expect(whereInWords(view.state)).toBe("Table, 2 rows, 2 columns: a, b. In Plan, Parts. Block 5 of 9");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(lastSaid()).toBe(describe(view.state.doc.child(4)));
+    // The end: said, and the cursor stays.
+    for (let i = 0; i < 6; i++) act(view, "next-heading");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(lastSaid()).toBe("No more headings");
+    await e.destroy();
+  });
+
+  it("takes the keys the registry lists, and leaves every other key alone", () => {
+    const key = (key: string, mods: Partial<Record<"altKey" | "shiftKey" | "ctrlKey" | "metaKey", boolean>> = {}) => actionOf({ key, altKey: false, shiftKey: false, ctrlKey: false, metaKey: false, ...mods });
+    expect([key("PageDown", { altKey: true }), key("PageUp", { altKey: true }), key("PageDown", { altKey: true, shiftKey: true }), key("Enter", { altKey: true })]).toEqual(["next-heading", "previous-heading", "next-stop", "follow-citation"]);
+    expect([key("PageDown"), key("Enter"), key("PageDown", { altKey: true, ctrlKey: true }), key("F2"), key("h", { altKey: true })]).toEqual([null, null, null, null, null]);
+    expect([key("r", { ctrlKey: true }), key("e", { ctrlKey: true }), key("E", { ctrlKey: true, shiftKey: true }), key("r")]).toEqual(["read-aloud", "enlarge", null, null]);
+  });
+});
+
+group("the window, for a screen reader and the keyboard", () => {
+  it("names a window opened over the app by its heading", () => {
+    const d = document.createElement("div");
+    d.innerHTML = "<h2>Export</h2><button>Close</button>";
+    asDialog(d);
+    expect([d.getAttribute("role"), d.getAttribute("aria-modal"), document.createElement("div").id, d.querySelector("h2")!.id === d.getAttribute("aria-labelledby")]).toEqual(["dialog", "true", "", true]);
+  });
+
+  it("finds the parts of the window F6 moves between, by what they are", () => {
+    const page = document.createElement("div");
+    page.innerHTML = `<header class="doc-bar"><button>Back</button></header><div class="editor-body"><aside><button>Attach</button></aside><div class="editor-center"><div contenteditable="true"></div></div><div data-region="Sources"><button>Add</button></div><div class="empty"></div></div>`;
+    document.body.append(page);
+    // (jsdom lays nothing out: every element counts as on the screen only if offsetParent is given.)
+    for (const el of page.querySelectorAll<HTMLElement>("*")) Object.defineProperty(el, "offsetParent", { value: page });
+    expect(regions(page).map((r) => r.name)).toEqual(["Toolbar", "Panel", "Document", "Sources"]);
+    page.remove();
+  });
+});
+
+group("sections, enlarged and read aloud", () => {
+  it("describes every kind of diagram in plain English, from its own example", () => {
+    expect(Object.keys(IN_WORDS).sort()).toEqual(KINDS.map((k) => k.kind).sort());
+    for (const k of KINDS) {
+      const words = diagramInWords(k.kind, k.example);
+      expect(words, k.kind).toMatch(/^[A-Z0-9][^─-╿]{30,}\.$/);
+      expect(words, k.kind).not.toMatch(/undefined|NaN|\[object/);
+    }
+    expect(diagramInWords("flow", "Request -> Cache hit?\nCache hit? -> Return cached: yes")).toBe("Flowchart with 3 steps. Request goes to Cache hit?. Cache hit? goes to Return cached, when yes.");
+    expect(diagramInWords("state", "[*] -> Idle\nIdle -> Running: start\nRunning -> [*]")).toBe("State machine with 2 states: Idle and Running. It starts at Idle. From Idle, start goes to Running. Running is an end state.");
+    expect(diagramInWords("sequence", "Browser -> API: POST\nAPI ..> Browser: 202")).toBe("Sequence of 2 messages between Browser and API. 1. Browser calls API: POST. 2. API replies to Browser: 202.");
+    expect(diagramInWords("tree", "app/\n  src/\n    main.ts\n  docs/")).toBe("Tree of 4 items. At the top: app/. app/ holds src/ and docs/. src/ holds main.ts.");
+    expect(diagramInWords("layers", "Browser\nAuth | Masking\nPostgres")).toBe("Layer diagram with 3 layers, from top to bottom. At the top: Browser. Below that: Auth and Masking, side by side. At the bottom: Postgres.");
+    expect(diagramInWords("events", "2026-09: Spike\n2026-10: Demo\nnow: 1.5")).toBe("Timeline of 2 events, earliest first. 2026-09: Spike. 2026-10: Demo. Now is past event 1, 50% of the way to event 2.");
+    expect(diagramInWords("bar", "Postgres: 120 ms\nOracle: 60 ms")).toBe("Bar chart with 2 bars. The largest is Postgres at 120 ms; the smallest is Oracle at 60 ms. Postgres: 120 ms. Oracle: 60 ms.");
+    expect(diagramInWords("treemap", "Rust: 75\nSQL: 25")).toContain("Rust: 75, 75% of the whole.");
+    expect(diagramInWords("progress", "Build: 7/10 tasks\nTest: 25%")).toBe("Progress of 2 things. Build: 7 of 10 tasks done. Test: 25% done.");
+    expect(diagramInWords("line", "x: 1, 2, 4\nMeasured: 1, 5, 3")).toBe("Line chart with 1 line over 3 points, from 1 to 4. Measured rises from 1 to 3, with a high of 5 at 2.");
+    expect(diagramInWords("heatmap", "x: am, pm\nMon: 3, 8\nTue: 0, 2")).toBe("Heatmap of 2 rows by 2 columns. The highest is 8, for Mon at pm; the lowest is 0, for Tue at am. Mon: am 3, pm 8. Tue: am 0, pm 2.");
+  });
+
+  it("names every block as a section, and says a table by its rows and a list by its items", async () => {
+    const { e, view } = await editor(DOC);
+    const all = sectionsOf(view.state.doc);
+    expect(all.map((s) => s.name)).toEqual([
+      "Heading level 1: Plan",
+      "Plan",
+      "Heading level 2: Parts",
+      "List, 2 items: one",
+      "Table, 2 rows, 2 columns: a, b",
+      "Diagram with 2 labels: Client, Server",
+      "Heading level 2: Costs",
+      "Quote: quoted",
+      "Paragraph starting Last words.",
+    ]);
+    expect(all[3]!.spoken).toBe("one. two.");
+    expect(all[4]!.spoken).toBe("Table with 2 columns: a, b. Row 1. a: 1, b: 2.");
+    expect(all[5]!.art).toContain("│ Client │");
+    // Moving on from a drawing (the cursor is put beside it, not in its own editor) goes past it.
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)));
+    for (let i = 0; i < 4; i++) act(view, "next-stop");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(lastSaid()).toBe("Diagram with 2 labels: Client, Server");
+    act(view, "next-stop");
+    act(view, "previous-stop");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(lastSaid()).toBe("Diagram with 2 labels: Client, Server");
+    await e.destroy();
+  });
+
+  it("shows a section enlarged with each word its own element, and takes it away when asked again", async () => {
+    const { e, view } = await editor(DOC);
+    const all = sectionsOf(view.state.doc);
+    enlarge(view, all[8]!, false);
+    const card = document.querySelector(".read-aloud")!;
+    expect([card.querySelector(".read-aloud-title")!.textContent, [...card.querySelectorAll(".read-word")].map((w) => w.textContent), card.getAttribute("aria-label")]).toEqual(["Paragraph starting Last words.", ["Last", "words."], "Enlarged: Paragraph starting Last words."]);
+    // A drawing is shown with its description beside it.
+    enlarge(view, all[5]!, false);
+    expect(document.querySelectorAll(".read-aloud").length).toBe(1);
+    expect(document.querySelector(".read-aloud-art")!.textContent).toContain("Server");
+    enlarge(view, all[5]!, false);
+    expect(document.querySelector(".read-aloud")).toBeNull();
+    enlarge(view, all[1]!, false);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(document.querySelector(".read-aloud")).toBeNull();
+    close();
+    await e.destroy();
+  });
+
+  it("gives every word its turn, longer words and sentence ends longer", () => {
+    const words = wordsOf("Hi, there.  Extraordinary");
+    expect(words).toEqual([{ text: "Hi,", at: 0 }, { text: "there.", at: 4 }, { text: "Extraordinary", at: 12 }]);
+    const ms = paced(words);
+    expect(ms[0]! < ms[1]! && ms[2]! > 170 + 42 * 12).toBe(true);
+  });
+});

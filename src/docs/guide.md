@@ -846,9 +846,31 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | : | Emoji |
 | [^ | Cite |
 | → at the end of formatted text | Leave the formatting |
+| F6 / Shift+F6 | Next or previous part of the window: the toolbar, the document, a panel beside it |
+| Alt+PageDown / Alt+PageUp | Next or previous heading |
+| Alt+Shift+PageDown / Alt+Shift+PageUp | Next or previous heading, list, table, picture, diagram, code, maths or quote |
+| Alt+Enter | From a citation to its reference entry, and back |
+| Ctrl+E | Show the paragraph, table or diagram under the pointer enlarged, until the pointer leaves it |
+| Ctrl+R | Read it aloud, enlarged, marking each word as it is said; again or Esc to stop |
 | Enter, Tab, Shift+Tab, Ctrl+Enter | Table navigation (section 4.2) |
 | `$$` then Enter | A block of maths; Esc or Ctrl+Enter leaves it (section 4.7) |
 | Escape | Close a menu, card or dialog |
+
+### 21.1 Screen readers and the keyboard
+
+Simplesaurus is built to work the way a screen reader already works with a web page and a text editor:
+
+- **A document is ordinary structure.** Headings are headings, lists are lists, tables are tables with header cells, quotes are quotes, and maths carries its TeX as its description. Your screen reader's own commands (its list of headings, its keys for the next heading, table or list) work on a document.
+- **Turn on Settings → Editor → Accessibility → Keep the whole document in the page.** In a long document the parts far from the screen are normally left undrawn to keep typing quick, and a screen reader can't find what isn't drawn. With this on, the whole document is always there to read.
+- **Every paragraph is a section with a name:** its heading, when it comes straight under one; otherwise "Paragraph starting" and its first words.
+- **Diagrams and charts are described in plain English.** They are drawn with line characters, which read aloud as noise, so each carries a description made from what it shows: "Flowchart with 4 steps. Request goes to Cache hit? …", "Bar chart with 4 bars. The largest is SQL Server at 140 ms …". A drawing made by hand is described by the words in it.
+- **Ctrl+E enlarges** the paragraph, list, table or diagram under the pointer, over where it is. It stays while the pointer is on it and goes when the pointer leaves; you don't hold the keys. **Esc** also takes it away.
+- **Ctrl+R reads it aloud**, enlarged, marking each word as it is said. A table is read row by row with each cell's heading; a diagram by its description. **Ctrl+R** again or **Esc** stops. With no pointer over the document, both keys use the section the cursor is in. Reading uses the window's own voice where it has one (it then marks exactly the word being said), and otherwise your computer's speech program (on Linux: speech-dispatcher or espeak-ng), marking words at a reading pace. **Ctrl+E no longer makes inline code:** use a backtick either side.
+- **What happens is said.** Messages that appear for a moment, a save or sync that failed, and where a jump landed are announced. What is only for the eye (the drawn selection, a suggested word ending, an agent's cursor) is hidden from a screen reader.
+- **Windows** opened over the app are dialogs named by their heading. **Tab** stays inside one, **Esc** closes it, and the keyboard goes back to where it was.
+- **F6** and **Shift+F6** move between the parts of the window: the toolbar, the document, and a panel beside it.
+- **With the cursor in the text:** **Alt+PageDown** and **Alt+PageUp** go to the next and previous heading, and with **Shift** to the next heading, list, table, picture, diagram, code, maths or quote. What you land on is said. **Alt+Enter** on a citation goes to its reference entry, and from the entry back to where it is cited.
+- **Reduced motion and high contrast** follow the system's settings.
 
 ## 22. The `simplesaurus` command
 

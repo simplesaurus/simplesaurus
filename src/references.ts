@@ -29,6 +29,7 @@ import { openSourcePanel } from "./source-panel";
 import { archivedCopy } from "./archive-store";
 import { originalOf } from "./format/archived-url";
 import { scrolling } from "./ui";
+import { widget } from "./a11y/widgets";
 
 const EDIT_ICON = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`;
 const BESIDE_ICON = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M13.5 4.5v15M15.8 9h2.4M15.8 12h2.4M15.8 15h2.4"/></svg>`;
@@ -278,8 +279,7 @@ const decorations = $prose(
             const para = node.firstChild;
             if (para?.isTextblock) {
               decos.push(
-                Decoration.widget(
-                  pos + 1 + para.nodeSize - 1,
+                widget("citation-tools", pos + 1 + para.nodeSize - 1,
                   (view) => {
                     const b = document.createElement("button");
                     b.className = "bib-beside bib-edit";
@@ -298,8 +298,7 @@ const decorations = $prose(
             if (url && para?.isTextblock) {
               const end = pos + 1 + para.nodeSize - 1;
               decos.push(
-                Decoration.widget(
-                  end,
+                widget("citation-tools", end,
                   () => {
                     const b = document.createElement("button");
                     b.className = "bib-beside";

@@ -27,6 +27,7 @@ import { chartTable, chartTableSource, drawnChartSource, hasTable, isPlainKind, 
 import { sourceOfArt } from "./read-art";
 import { isRemote } from "../collab";
 import { NARRATIVE } from "../review/model";
+import { widget } from "../a11y/widgets";
 
 /** A citation in the text (references.ts `REF`, named here so this file
  *  doesn't load the references to draw a diagram). */
@@ -396,8 +397,7 @@ export function diagrams(openEditor: OpenEditor) {
               decos.push(Decoration.node(link.block, link.block + block.nodeSize, { class: "diagram-block" }));
               const name = KINDS.find((k) => k.kind === link.kind)!.name;
               decos.push(
-                Decoration.widget(
-                  link.block,
+                widget("diagram-bar", link.block,
                   (view, getPos) => {
                     const bar = document.createElement("div");
                     bar.className = "diagram-bar";
@@ -415,13 +415,16 @@ export function diagrams(openEditor: OpenEditor) {
                       const pos = getPos();
                       return findLinks(view.state.doc).find((l) => l.block === pos) ?? null;
                     };
-                    edit.addEventListener("mousedown", (e) => {
-                      e.preventDefault();
+                    // On the press, for the mouse (the cursor stays where it is); on the click a keyboard or a screen reader sends.
+                    const pressed = (b: HTMLButtonElement, run: () => void) => {
+                      b.addEventListener("mousedown", (e) => (e.preventDefault(), run()));
+                      b.addEventListener("click", (e) => e.detail === 0 && run());
+                    };
+                    pressed(edit, () => {
                       const l = current();
                       if (l) openEditor(view, l);
                     });
-                    detach.addEventListener("mousedown", (e) => {
-                      e.preventDefault();
+                    pressed(detach, () => {
                       const l = current();
                       if (l) detachDiagram(view, l);
                     });

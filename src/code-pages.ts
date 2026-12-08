@@ -30,6 +30,8 @@ class Spacer extends WidgetType {
   toDOM() {
     const d = document.createElement("div");
     d.className = "cm-page-spacer";
+    // Room between pages, nothing to read (a11y/registry.ts covers ProseMirror's widgets; this one is CodeMirror's).
+    d.setAttribute("aria-hidden", "true");
     d.style.height = `${this.h}px`;
     return d;
   }

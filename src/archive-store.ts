@@ -11,6 +11,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import type { Mark, Node as PMNode } from "@milkdown/kit/prose/model";
+import { widget } from "./a11y/widgets";
 
 const WAYBACK = /https?:\/\/web\.archive\.org\/web\/\S+/;
 
@@ -200,7 +201,7 @@ export function archivePlugin(open: (url: string) => void) {
             const decos: Decoration[] = [];
             if (pos !== null && map.size) {
               const key = `archive-section-${[...map].flat().join("|")}`;
-              decos.push(Decoration.widget(pos, (view) => archiveSection(view, map, open), { side: -1, key, ignoreSelection: true }));
+              decos.push(widget("archive-section", pos, (view) => archiveSection(view, map, open), { side: -1, key, ignoreSelection: true }));
             }
             if (map.size) {
               // One icon after each archived link (a link may span several text nodes).
@@ -212,7 +213,7 @@ export function archivePlugin(open: (url: string) => void) {
                   const copy = href && isArchived(href) ? href : undefined;
                   if (copy && end >= 0) {
                     decos.push(
-                      Decoration.widget(end, () => {
+                      widget("archived-mark", end, () => {
                         const b = document.createElement("button");
                         b.className = "archived-mark";
                         b.contentEditable = "false";

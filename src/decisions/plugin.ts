@@ -15,6 +15,7 @@ import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { RE_CHOOSE, RE_DECISION_HEAD, RE_WHY, parseOptionHead } from "./format";
 import { markInternal } from "../meta-blocks";
 import { el, openOverlay, toast } from "../ui";
+import { widget } from "../a11y/widgets";
 
 interface Block {
   pos: number;
@@ -283,13 +284,13 @@ function decorations(state: EditorState): DecorationSet {
     const open = shown.has(d.id);
     // Each widget's key says everything it shows, so it's made again only when that changes.
     const sig = `${d.id}:${d.chose}:${d.why}:${d.ticked.join("")}`;
-    decos.push(Decoration.widget(d.head.pos, headWidget(d), { side: -1, key: `dh:${sig}:${d.options.length}`, ignoreSelection: true }));
+    decos.push(widget("decision-head", d.head.pos, headWidget(d), { side: -1, key: `dh:${sig}:${d.options.length}`, ignoreSelection: true }));
     decos.push(Decoration.node(d.head.pos, d.head.pos + d.head.size, { class: "decision-part decision-question" }));
     blocks(d.introFrom, d.options[0].head.pos, "decision-part decision-intro");
     d.options.forEach((o) => {
       const folded = !!d.chose && d.chose !== o.key && !open;
       const cls = `decision-part decision-option${d.chose === o.key ? " chosen" : ""}${d.chose && d.chose !== o.key ? " not-chosen" : ""}${folded ? " folded" : ""}`;
-      if (!folded) decos.push(Decoration.widget(o.head.pos + o.head.size - 1, optionWidget(d, o), { side: 1, key: `do:${sig}:${o.key}:${o.recommended}:${o.title}`, ignoreSelection: true }));
+      if (!folded) decos.push(widget("decision-option", o.head.pos + o.head.size - 1, optionWidget(d, o), { side: 1, key: `do:${sig}:${o.key}:${o.recommended}:${o.title}`, ignoreSelection: true }));
       decos.push(Decoration.node(o.head.pos, o.head.pos + o.head.size, { class: `${cls.replace("decision-part ", "")} decision-option-title` }));
       if (o.rec) decos.push(Decoration.inline(o.head.pos + 1 + o.rec[0], o.head.pos + 1 + o.rec[1], { class: "decision-rec" }));
       blocks(o.from, o.to, cls);
@@ -298,7 +299,7 @@ function decorations(state: EditorState): DecorationSet {
     if (d.choose) decos.push(Decoration.node(d.choose.pos, d.choose.pos + d.choose.size, { class: "decision-list" }));
     decos.push(Decoration.node(d.list.pos, d.list.pos + d.list.size, { class: "decision-list" }));
     if (d.whyBlock) decos.push(Decoration.node(d.whyBlock.pos, d.whyBlock.pos + d.whyBlock.size, { class: "decision-part decision-why-para" }));
-    decos.push(Decoration.widget(d.end, footWidget(d, open), { side: -1, key: `df:${sig}:${open}`, ignoreSelection: true }));
+    decos.push(widget("decision-foot", d.end, footWidget(d, open), { side: -1, key: `df:${sig}:${open}`, ignoreSelection: true }));
   }
   const set = DecorationSet.create(state.doc, decos);
   decoCache.set(state.doc, { shown: unfolded(state), set });

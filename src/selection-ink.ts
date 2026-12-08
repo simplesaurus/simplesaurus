@@ -12,6 +12,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import { pageZoom } from "./page-zoom";
+import { widget } from "./a11y/widgets";
 
 /** How far past the window's edges strokes are drawn, in window heights:
  *  they are drawn again once the page has scrolled half of it. */
@@ -103,7 +104,7 @@ export const selectionInk = $prose(() => {
     key: new PluginKey("selection-ink"),
     props: {
       decorations: (state) =>
-        DecorationSet.create(state.doc, [Decoration.widget(0, layer, { side: -1, key: "selection-ink", ignoreSelection: true }), ...coveredCode(state)]),
+        DecorationSet.create(state.doc, [widget("selection-ink", 0, () => layer, { side: -1, key: "selection-ink", ignoreSelection: true }), ...coveredCode(state)]),
     },
     view(view) {
       let frame = 0;

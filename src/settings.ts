@@ -81,6 +81,8 @@ export interface Settings {
   minimapMarks: boolean;
   /** The minimap fades out until the pointer is over it or the document scrolls. */
   minimapFade: boolean;
+  /** Every block of a document is kept drawn, for a screen reader (culling.ts). */
+  wholeDocument: boolean;
   /** What the developer views show on screen (dev-panel.ts). */
   devLayout: boolean;
   devContent: boolean;
@@ -134,7 +136,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -340,6 +342,7 @@ function applySettings(tell = true) {
   root.dataset.docFont = settings.docFont;
   root.dataset.lineSpacing = settings.lineSpacing;
   root.dataset.textWidth = settings.textWidth;
+  root.dataset.wholeDocument = String(settings.wholeDocument);
   root.dataset.codeNumbers = String(settings.codeLineNumbers);
   root.dataset.codeWrap = String(settings.codeWrap);
   setDefaultLayout(settings.defaultLayout);
@@ -1144,6 +1147,13 @@ function buildSettings(section?: string) {
             row("Show section titles", "The main headings' words in the picture, to find a section at a glance. Off, the picture is shapes only, and the section under the pointer is named as you move over it.", toggle("minimapTitles")),
             row("Show marks", "Coloured marks along its edge for notes, suggestions, find results and sentences flagged as needing a source.", toggle("minimapMarks")),
             row("Fade when not in use", "The minimap stays out of sight until the pointer is over it or the document scrolls.", toggle("minimapFade")),
+          ],
+        },
+        {
+          id: "accessibility",
+          name: "Accessibility",
+          rows: () => [
+            row("Keep the whole document in the page", "Turn this on if you use a screen reader. In a long document, the parts far from the screen are normally left undrawn to keep typing quick, and a screen reader can't find what isn't drawn: its list of headings would be short and reading from the top would skip. On, everything is drawn, and a very long document is slower to open. Documents laid out as pages are always whole.", toggle("wholeDocument")),
           ],
         },
         {
