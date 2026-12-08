@@ -83,7 +83,8 @@ export function blocks(md: string): Block[] {
     }
     cur.push(line);
     const f = FENCE.exec(line);
-    if (f) fence = f[1];
+    // (Maths opened and closed on one line, "$$x^2$$", opens nothing.)
+    if (f && !(f[1]![0] === "$" && line.indexOf("$$", line.indexOf("$$") + 2) > 0)) fence = f[1]!;
     else if (line.trimStart().startsWith("<!--") && !line.includes("-->")) comment = true;
   }
   end();

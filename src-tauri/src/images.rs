@@ -264,6 +264,9 @@ pub fn find_named(library: &Path, doc: &str, name: &str) -> Result<PathBuf, Stri
                 if seen > 200_000 {
                     return Err(missing());
                 }
+                if path.is_symlink() {
+                    continue;
+                }
                 if path.is_dir() {
                     next.push(path);
                 } else if file_name.eq_ignore_ascii_case(name) {
@@ -279,8 +282,11 @@ pub fn find_named(library: &Path, doc: &str, name: &str) -> Result<PathBuf, Stri
 /// The picture an embed names, as raw bytes.
 #[tauri::command(async)]
 pub fn image_find(doc: String, name: String) -> Result<tauri::ipc::Response, String> {
+    // A file outside the library (outside.rs) has no library to look
+    // through: its picture is beside it, or not found.
+    let outside = crate::outside::is_outside(&doc);
     let (root, doc) = root_of(&doc)?;
-    let file = find_named(&root, &doc, &name)?;
+    let file = if outside { resolve(&root, &doc, &name).ok().filter(|f| f.is_file()).ok_or("This picture's file wasn't found beside the document.")? } else { find_named(&root, &doc, &name)? };
     std::fs::read(&file).map(tauri::ipc::Response::new).map_err(|_| "This picture's file couldn't be read.".to_string())
 }
 

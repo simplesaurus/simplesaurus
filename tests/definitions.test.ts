@@ -20,6 +20,12 @@ describe("a source entry in the middle of a file", () => {
     for (const md of ["Text.\n\n```\n[^a]: not an entry\n```\n\nMore.\n", "Text.[^a]\n\n[^a]: Entry.\n", "Text.[^a]\n\n[^a]: Entry.\n\n[link]: https://example.com\n", "No entries.\n"]) expect(definitionsToEnd(md)).toBe(md);
   });
 
+  it("stays put when something else is straight under it, and after one-line maths", () => {
+    const list = "One.[^a]\n\n[^a]: First.\n- an item\n\nTwo.\n";
+    expect(definitionsToEnd(list)).toBe(list);
+    expect(definitionsToEnd("$$x^2$$\n\n[^a]: First.\n\nTwo.[^a]\n")).toBe("$$x^2$$\n\nTwo.[^a]\n\n[^a]: First.\n");
+  });
+
   it("is moved by a save and when the file is read for the editor", () => {
     const md = "One.[^a]\n\n[^a]: First.\n\nTwo.\n";
     expect(metaToEnd(md)).toBe("One.[^a]\n\nTwo.\n\n[^a]: First.\n");

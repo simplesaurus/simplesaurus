@@ -9,6 +9,9 @@ import { blocks, type Block } from "./opening";
 const ENTRY = /^ {0,3}\[\^[^\]\s]+\]:/;
 const LINK = /^ {0,3}\[[^\]\n]+\]:/;
 const INDENTED = /^(?: {4}|\t)/;
+/** A line that ends an entry though no blank line is before it: a list
+ *  item, a quote, a table row, a heading, a code fence. */
+const OTHER = /^ {0,3}(?:[-*+] |\d+[.)] |>|\||#{1,6}\s|`{3,}|~{3,}|\$\$)/;
 
 type Kind = "entry" | "more" | "end" | "text";
 
@@ -19,7 +22,9 @@ function kinds(all: Block[]): Kind[] {
   const out: Kind[] = [];
   for (const b of all) {
     const before = out.at(-1);
-    if (ENTRY.test(b.text)) out.push("entry");
+    // (An entry with something else straight under it is left where it is:
+    // only part of that block is the entry.)
+    if (ENTRY.test(b.text) && !b.text.split("\n").some((l) => OTHER.test(l))) out.push("entry");
     else if ((before === "entry" || before === "more") && b.text.split("\n").every((l) => INDENTED.test(l))) out.push("more");
     else if (LINK.test(b.text) || b.text.trimStart().startsWith("<!--")) out.push("end");
     else out.push("text");

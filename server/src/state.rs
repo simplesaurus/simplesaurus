@@ -120,6 +120,11 @@ pub struct Invite {
     pub role: Role,
     #[serde(default)]
     pub org_admin: bool,
+    /// For a member already there: whether they were a server admin when
+    /// it was made. A link is for the member as they were: it stops
+    /// working if their organisation or admin rights change.
+    #[serde(default)]
+    pub server_admin: bool,
     /// The admin who made it.
     pub made_by: String,
     pub created: u64,
@@ -201,6 +206,12 @@ fn free_label(m: &Member, wanted: &str) -> String {
 pub const ADMIN_KEY: &str = "Admin key";
 
 /// Names of people and organisations: trimmed, no control characters, 1–80 characters.
+/// A member's name as it is stored: what a request's name must be made
+/// into before it is looked up or checked.
+pub fn member_name(name: &str) -> Result<String, String> {
+    clean_name(name, "member")
+}
+
 fn clean_name(name: &str, what: &str) -> Result<String, String> {
     let n: String = name.trim().chars().filter(|c| !c.is_control()).collect();
     if n.is_empty() || n.chars().count() > 80 {
@@ -455,12 +466,12 @@ impl Store {
         let invite = self.change(|d| {
             let t = now();
             d.invites.retain(|i| i.expires > t);
-            let (role, org_admin) = match d.members.iter().find(|m| m.name == name) {
+            let (role, org_admin, server_admin) = match d.members.iter().find(|m| m.name == name) {
                 Some(m) if m.org != org.id => return Err(format!("{name} is a member of another organisation.")),
-                Some(m) => (m.role, m.org_admin),
-                None => (role, org_admin),
+                Some(m) => (m.role, m.org_admin, m.server_admin),
+                None => (role, org_admin, false),
             };
-            let i = Invite { id: random_hex(4), token_sha256: sha256(&token), name, org: org.id, role, org_admin, made_by: by.to_owned(), created: t, expires: t + INVITE_LASTS };
+            let i = Invite { id: random_hex(4), token_sha256: sha256(&token), name, org: org.id, role, org_admin, server_admin, made_by: by.to_owned(), created: t, expires: t + INVITE_LASTS };
             d.invites.push(i.clone());
             Ok(i)
         })?;
@@ -504,6 +515,14 @@ impl Store {
                 return Err("This invitation's organisation is no longer on the server.".into());
             }
             let key = |label: String| Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: t, last_used: 0 };
+            // For a member, the link is for them as they were when it was
+            // made: not for someone of that name in another organisation,
+            // nor for rights they have gained since.
+            if let Some(m) = d.members.iter().find(|m| m.name == i.name) {
+                if m.org != i.org || m.server_admin != i.server_admin || m.org_admin != i.org_admin {
+                    return Err("This invitation no longer fits the member it was made for. Ask an admin for a new one.".into());
+                }
+            }
             let label = d.members.iter().find(|m| m.name == i.name).map_or(label.clone(), |m| free_label(m, &label));
             let m = match d.members.iter_mut().find(|m| m.name == i.name) {
                 Some(m) => {
@@ -767,8 +786,17 @@ mod tests {
         let (old, _) = s.invite("Lee", "Acme", Role::Edit, false, "Ollie").unwrap();
         s.lock().invites[0].expires = now() - 1;
         assert!(s.accept_invite(&old, "x").is_err() && s.invites(None).is_empty());
+        // A link is for the member as they were: not once they are an admin, nor for a namesake elsewhere.
+        let (stale, _) = s.invite("Sam", "Acme", Role::Edit, false, "Ollie").unwrap();
+        s.update_member("Sam", None, Some(true), None).unwrap();
+        assert!(s.accept_invite(&stale, "x").is_err());
+        let (acme, _) = s.invite("Kim", "Acme", Role::Edit, false, "Ollie").unwrap();
+        let (globex, _) = s.invite("Kim", "Globex", Role::Edit, false, "Ollie").unwrap();
+        s.accept_invite(&globex, "Kim's laptop").unwrap();
+        assert!(s.accept_invite(&acme, "x").is_err() && s.member("Kim").unwrap().keys.len() == 1);
+        s.remove_member("Kim").unwrap();
         // Joining is in the activity list, newest first; the admin's key still works.
-        assert_eq!(s.events(None).iter().map(|e| format!("{} {}", e.who, e.what)).collect::<Vec<_>>(), ["Sam joined from Sam's laptop 2", "Sam joined from Sam's laptop"]);
+        assert_eq!(s.events(None).iter().map(|e| format!("{} {}", e.who, e.what)).collect::<Vec<_>>(), ["Kim joined from Kim's laptop", "Sam joined from Sam's laptop 2", "Sam joined from Sam's laptop"]);
         assert!(s.member_by_key(&admin).is_some());
         std::fs::remove_dir_all(&dir).unwrap();
     }

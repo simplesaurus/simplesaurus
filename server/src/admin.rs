@@ -309,7 +309,9 @@ async fn add_member(State(app): State<App>, headers: HeaderMap, Json(req): Json<
     };
     match app.store.add_member(&req.name, &org, req.role, req.org_admin, false, req.label.as_deref()) {
         Ok(key) => {
-            app.store.note(&me.name, &org, format!("added {}", req.name.trim()));
+            // (Filed under the organisation's id, whichever of id or name was sent.)
+            let m = app.store.member_by_key(&key);
+            app.store.note(&me.name, m.as_ref().map_or(org.as_str(), |m| m.org.as_str()), format!("added {}", m.as_ref().map_or(req.name.trim(), |m| m.name.as_str())));
             Json(serde_json::json!({ "key": key })).into_response()
         }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
@@ -419,7 +421,12 @@ pub fn invite_link(base: &str, token: &str) -> String {
 /// answer holds the link, which is shown once.
 async fn invite(State(app): State<App>, headers: HeaderMap, Json(req): Json<NewInvite>) -> Response {
     let (me, scope) = admin_or_return!(app, headers);
-    let existing = app.store.member(req.name.trim());
+    // The name as the store will read it: what is checked is what is invited.
+    let name = match crate::state::member_name(&req.name) {
+        Ok(n) => n,
+        Err(e) => return refuse(StatusCode::BAD_REQUEST, &e),
+    };
+    let existing = app.store.member(&name);
     if let Some(m) = &existing {
         // A member's own organisation, whoever asks; and only by an admin who may manage them.
         if let Err(r) = managed(&app, &scope, &m.name) {
@@ -431,7 +438,7 @@ async fn invite(State(app): State<App>, headers: HeaderMap, Json(req): Json<NewI
         (None, Scope::Server) => req.org.unwrap_or(me.org.clone()),
         (None, Scope::Org(o)) => o,
     };
-    match app.store.invite(&req.name, &org, req.role, req.org_admin, &me.name) {
+    match app.store.invite(&name, &org, req.role, req.org_admin, &me.name) {
         Ok((token, i)) => {
             app.store.note(&me.name, &i.org, if existing.is_some() { format!("made a link for another computer for {}", i.name) } else { format!("invited {}", i.name) });
             let link = invite_link(&app.base(&headers), &token);
@@ -485,9 +492,11 @@ async fn new_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<St
         Ok(m) => m,
         Err(r) => return r,
     };
-    app.store.note(&me.name, &m.org, format!("replaced all of {name}'s keys with a new one"));
     match app.store.new_member_key(&name, None) {
-        Ok(key) => Json(serde_json::json!({ "key": key })).into_response(),
+        Ok(key) => {
+            app.store.note(&me.name, &m.org, format!("replaced all of {name}'s keys with a new one"));
+            Json(serde_json::json!({ "key": key })).into_response()
+        }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
 }
@@ -737,6 +746,9 @@ mod tests {
         let (_, more) = ask(&app, &ada, Method::POST, "/api/v1/admin/invites", invite("Lee")).await;
         assert_eq!(more["member"].as_bool(), Some(true));
         assert_eq!(ask(&app, &ada, Method::POST, "/api/v1/admin/invites", invite("Ollie")).await.0, StatusCode::FORBIDDEN);
+        // …however the name is dressed: it is checked as the store reads it.
+        assert_eq!(ask(&app, &ada, Method::POST, "/api/v1/admin/invites", invite("Ol\u{1}lie ")).await.0, StatusCode::FORBIDDEN);
+        assert!(app.store.invites(None).iter().all(|i| i.name != "Ollie"));
         // Cancelled: the link stops working. Removing a member cancels theirs.
         let id = more["id"].as_str().unwrap();
         assert_eq!(ask(&app, &ada, Method::DELETE, &format!("/api/v1/admin/invites/{id}"), None).await.0, StatusCode::NO_CONTENT);
