@@ -58,3 +58,34 @@ export function definitionsToEnd(md: string): string {
   });
   return out.join("\n");
 }
+
+/** A citation marker written with a backslash before it (`\[^key]`) where
+ *  `key` has a source entry in the document: it was a citation, read once
+ *  as plain text (its entry out of sight of whatever read it) and so
+ *  written back escaped. It is a citation again. Code, and a marker whose
+ *  key has no entry, are left as they are. */
+export function citedAgain(md: string): string {
+  if (!md.includes("\\[^")) return md;
+  const keys = new Set<string>();
+  const all = blocks(md);
+  for (const b of all) {
+    const m = /^ {0,3}\[\^([^\]\s]+)\]:/.exec(b.text);
+    if (m) keys.add(m[1]!);
+  }
+  if (!keys.size) return md;
+  const lines = md.split("\n");
+  for (const b of all) {
+    // A code fence, a block of maths, a hidden block: not text.
+    if (/^ {0,3}(?:`{3,}|~{3,}|\$\$|<!--)/.test(b.text)) continue;
+    for (let l = b.from; l < b.to; l++) {
+      const line = lines[l]!;
+      if (!line.includes("\\[^") || INDENTED.test(line)) continue;
+      // Outside `inline code` only: the odd pieces between backticks are code.
+      lines[l] = line
+        .split(/(`+[^`]*`+)/)
+        .map((piece, i) => (i % 2 ? piece : piece.replace(/\\\[\^([^\]\s]+)\](?!:)/g, (whole, key: string) => (keys.has(key) ? `[^${key}]` : whole))))
+        .join("");
+    }
+  }
+  return lines.join("\n");
+}

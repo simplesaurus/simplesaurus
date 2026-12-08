@@ -2,7 +2,7 @@
 // others (format/definitions.ts).
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { definitionsToEnd } from "../src/format/definitions";
+import { citedAgain, definitionsToEnd } from "../src/format/definitions";
 import { forEditor, metaToEnd } from "../src/format/meta";
 
 describe("a source entry in the middle of a file", () => {
@@ -43,5 +43,14 @@ describe("a source entry in the middle of a file", () => {
         expect(lines(once)).toEqual(lines(md));
       }),
     );
+  });
+
+  it("makes an escaped citation marker a citation again when its entry is in the document, and leaves the rest", () => {
+    const md = ["Drafted here\\[^ai-1] and `\\[^ai-1]` in code, \\[^none] too.", "", "```", "\\[^ai-1]", "```", "", "    \\[^ai-1] indented", "", "[^ai-1]: Anthropic (2026)."].join("\n");
+    const out = citedAgain(md);
+    expect(out.split("\n")[0]).toBe("Drafted here[^ai-1] and `\\[^ai-1]` in code, \\[^none] too.");
+    expect(out.split("\n").slice(1)).toEqual(md.split("\n").slice(1));
+    expect(citedAgain(out)).toBe(out);
+    expect(citedAgain("No entry \\[^x] here.")).toBe("No entry \\[^x] here.");
   });
 });
