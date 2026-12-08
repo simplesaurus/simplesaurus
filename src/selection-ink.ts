@@ -9,14 +9,21 @@
 // every engine (WebKitGTK drew a blended layer over the text, greying it).
 
 import { $prose } from "@milkdown/kit/utils";
-import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
+import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import { pageZoom } from "./page-zoom";
 
-const MAX_TEXT_NODES = 4000;
+/** How far past the window's edges strokes are drawn, in window heights:
+ *  they are drawn again once the page has scrolled half of it. */
+const SLACK = 1;
 
-/** Rectangles of the selected text (not of whole selected elements). */
-function textRects(range: Range): DOMRect[] {
+/** Rectangles of the selected text (not of whole selected elements) that
+ *  is on screen or within `SLACK` of it. Only that: a selection can be the
+ *  whole of a long document, and what is far from the screen is neither
+ *  seen nor (culling.ts) drawn. (It used to walk the selection's text from
+ *  its start and stop after 4,000 pieces, so past that point of a long
+ *  document Select all showed nothing.) */
+export function textRects(range: Range, height = innerHeight): DOMRect[] {
   const root = range.commonAncestorContainer;
   const out: DOMRect[] = [];
   const add = (node: Text, start: number, end: number) => {
@@ -30,14 +37,25 @@ function textRects(range: Range): DOMRect[] {
     add(root as Text, range.startOffset, range.endOffset);
     return out;
   }
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let n = 0;
-  for (let node = walker.nextNode() as Text | null; node && n < MAX_TEXT_NODES; node = walker.nextNode() as Text | null, n++) {
-    if (!range.intersectsNode(node)) continue;
-    // CodeMirror (code blocks) draws its own selection.
-    if (node.parentElement?.closest(".cm-editor, .simplesaurus-meta, .selection-ink")) continue;
-    add(node, node === range.startContainer ? range.startOffset : 0, node === range.endContainer ? range.endOffset : node.length);
-  }
+  const from = -SLACK * height;
+  const to = (1 + SLACK) * height;
+  const walk = (parent: Node) => {
+    for (let node = parent.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (range.intersectsNode(node)) add(node as Text, node === range.startContainer ? range.startOffset : 0, node === range.endContainer ? range.endOffset : (node as Text).length);
+        continue;
+      }
+      if (!(node instanceof HTMLElement) && !(node instanceof SVGElement)) continue;
+      // CodeMirror (code blocks) draws its own selection.
+      if (node.matches(".cm-editor, .simplesaurus-meta, .selection-ink")) continue;
+      const box = node.getBoundingClientRect();
+      // Not drawn at all, or wholly off to one side of the window.
+      if (!box.width && !box.height && !node.getClientRects().length) continue;
+      if ((box.width || box.height) && (box.bottom < from || box.top > to)) continue;
+      if (range.intersectsNode(node)) walk(node);
+    }
+  };
+  walk(root);
   return out;
 }
 
@@ -58,6 +76,24 @@ export function lines(rects: { left: number; right: number; top: number; bottom:
   return out;
 }
 
+/** The code blocks (diagrams too) a selection covers whole, marked so the
+ *  stylesheet can tint their lines. The strokes are behind the text, and a
+ *  code block's own background is in front of them; and its editor draws a
+ *  selection only when the selection is inside it. So a selection from the
+ *  text above a code block to the text below left the block looking
+ *  unselected. */
+function coveredCode(state: EditorState): Decoration[] {
+  const { from, to, empty } = state.selection;
+  if (empty) return [];
+  const out: Decoration[] = [];
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.name !== "code_block") return !node.isTextblock;
+    if (pos >= from && pos + node.nodeSize <= to) out.push(Decoration.node(pos, pos + node.nodeSize, { class: "in-selection" }));
+    return false;
+  });
+  return out;
+}
+
 export const selectionInk = $prose(() => {
   const layer = document.createElement("div");
   layer.className = "selection-ink";
@@ -67,13 +103,14 @@ export const selectionInk = $prose(() => {
     key: new PluginKey("selection-ink"),
     props: {
       decorations: (state) =>
-        DecorationSet.create(state.doc, [Decoration.widget(0, layer, { side: -1, key: "selection-ink", ignoreSelection: true })]),
+        DecorationSet.create(state.doc, [Decoration.widget(0, layer, { side: -1, key: "selection-ink", ignoreSelection: true }), ...coveredCode(state)]),
     },
     view(view) {
       let frame = 0;
       const draw = () => {
         frame = 0;
         if (view.isDestroyed) return;
+        drawnAt = scroller?.scrollTop ?? 0;
         const sel = document.getSelection();
         const range = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
         if (!range || !view.dom.contains(range.commonAncestorContainer)) return void layer.replaceChildren();
@@ -95,6 +132,14 @@ export const selectionInk = $prose(() => {
       const schedule = () => {
         if (!frame) frame = requestAnimationFrame(draw);
       };
+      // Only the strokes near the screen are drawn: again as it scrolls.
+      const scroller = view.dom.closest<HTMLElement>(".editor-root");
+      let drawnAt = 0;
+      const scrolled = () => {
+        if (!scroller || !layer.firstChild && document.getSelection()?.isCollapsed !== false) return;
+        if (Math.abs(scroller.scrollTop - drawnAt) > (SLACK * innerHeight) / 2) schedule();
+      };
+      scroller?.addEventListener("scroll", scrolled, { passive: true });
       const resize = new ResizeObserver(schedule);
       resize.observe(view.dom);
       document.addEventListener("selectionchange", schedule);
@@ -103,6 +148,7 @@ export const selectionInk = $prose(() => {
         update: schedule,
         destroy() {
           cancelAnimationFrame(frame);
+          scroller?.removeEventListener("scroll", scrolled);
           resize.disconnect();
           document.removeEventListener("selectionchange", schedule);
           window.removeEventListener("resize", schedule);
