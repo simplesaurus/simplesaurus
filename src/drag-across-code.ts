@@ -17,8 +17,8 @@ import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { editorOf } from "./code-pages";
 
-/** Code blocks with text to select (a diagram is selected whole). */
-const CODE = ".milkdown-code-block:not(.diagram-block)";
+/** Code blocks: diagrams too, whose drawing is text in one. */
+const CODE = ".milkdown-code-block";
 
 /** How long after the button is let go the drag's selection is still held:
  *  the editor reads the browser's selection once more when it is. */
