@@ -240,7 +240,7 @@ function readyOnHover(card: HTMLElement, id: string, title: string, builtIn = fa
 }
 
 function guideCard(): HTMLElement {
-  const card = h("article", { class: "doc-card guide-card", tabIndex: 0, title: "Simplesaurus documentation (read only)" });
+  const card = h("article", { class: "doc-card guide-card", tabIndex: 0, title: "Open the Simplesaurus documentation (read only)", role: "button", ariaLabel: "Open the Simplesaurus documentation" });
   card.append(
     thumbnail(guide.slice(0, 1500)),
     h(
@@ -360,7 +360,8 @@ async function moveTo(id: string, folder: string) {
 }
 
 function docCard(d: DocSummary, viewing = ""): HTMLElement {
-  const card = h("article", { class: "doc-card", tabIndex: 0 });
+  // The whole card opens the document, and says so wherever the pointer rests on it (its picture too).
+  const card = h("article", { class: "doc-card", tabIndex: 0, title: `Open “${d.title}”`, role: "button", ariaLabel: `Open ${d.title}` });
   // Drag a card onto a folder tab to move it there.
   makeDraggable(card, { kind: "doc", id: d.id }, () => document.querySelector<HTMLElement>(".home:not(.parked) .home-scroll"));
   const here = d.id.includes("/") ? d.id.slice(0, d.id.lastIndexOf("/")) : "";
@@ -407,7 +408,7 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
     h(
       "div",
       { class: "doc-meta" },
-      h("div", { class: "doc-title", textContent: d.title, title: d.title }),
+      h("div", { class: "doc-title", textContent: d.title }),
       h(
         "div",
         { class: "doc-sub" },
@@ -429,7 +430,7 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
  *  Its menu takes it off the list or shows it in its folder; it can't be
  *  moved into a folder or trashed from here (it isn't the library's). */
 function otherCard(d: DocSummary): HTMLElement {
-  const card = h("article", { class: "doc-card", tabIndex: 0, title: d.id });
+  const card = h("article", { class: "doc-card", tabIndex: 0, title: `Open “${d.title}” (${d.id})`, role: "button", ariaLabel: `Open ${d.title}` });
   const dir = d.id.slice(0, Math.max(d.id.lastIndexOf("/"), d.id.lastIndexOf("\\")));
   const menu = (at: HTMLElement | { x: number; y: number }) =>
     showMenu({ kind: "documentCard", doc: docId(d.id) }, at, [
@@ -456,7 +457,7 @@ function otherCard(d: DocSummary): HTMLElement {
     h(
       "div",
       { class: "doc-meta" },
-      h("div", { class: "doc-title", textContent: d.title, title: d.title }),
+      h("div", { class: "doc-title", textContent: d.title }),
       h(
         "div",
         { class: "doc-sub" },

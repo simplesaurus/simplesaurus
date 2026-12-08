@@ -18,6 +18,7 @@ import { settingsSection } from "./layout/kinds";
 import { LAYOUTS, setDefaultLayout, type Layout } from "./format/meta";
 import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
 import { PACKS } from "./word-packs";
+import { hoverHints } from "./a11y/hints";
 
 export interface Settings {
   theme: ThemeChoice;
@@ -83,6 +84,8 @@ export interface Settings {
   minimapFade: boolean;
   /** Every block of a document is kept drawn, for a screen reader (culling.ts). */
   wholeDocument: boolean;
+  /** The popups that say what a button does when the pointer rests on it (a11y/hints.ts). */
+  hoverHints: boolean;
   /** What the developer views show on screen (dev-panel.ts). */
   devLayout: boolean;
   devContent: boolean;
@@ -136,7 +139,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -343,6 +346,7 @@ function applySettings(tell = true) {
   root.dataset.lineSpacing = settings.lineSpacing;
   root.dataset.textWidth = settings.textWidth;
   root.dataset.wholeDocument = String(settings.wholeDocument);
+  hoverHints(settings.hoverHints);
   root.dataset.codeNumbers = String(settings.codeLineNumbers);
   root.dataset.codeWrap = String(settings.codeWrap);
   setDefaultLayout(settings.defaultLayout);
@@ -1157,6 +1161,7 @@ function buildSettings(section?: string) {
           name: "Accessibility",
           rows: () => [
             row("Keep the whole document in the page", "Turn this on if you use a screen reader. In a long document, the parts far from the screen are normally left undrawn to keep typing quick, and a screen reader can't find what isn't drawn: its list of headings would be short and reading from the top would skip. On, everything is drawn, and a very long document is slower to open. Documents laid out as pages are always whole.", toggle("wholeDocument")),
+            row("Show what a button does when the pointer rests on it", "The small popup with a button's name and its keys. Off, no popups appear; every button keeps its name for a screen reader, and Ctrl+E still shows it enlarged.", toggle("hoverHints")),
           ],
         },
         {

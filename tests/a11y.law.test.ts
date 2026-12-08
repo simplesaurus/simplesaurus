@@ -21,9 +21,10 @@ import { dress } from "../src/a11y/widgets";
 import { announcer, lastSaid } from "../src/a11y/announce";
 import { asDialog, regions } from "../src/a11y/regions";
 import { sectionsOf } from "../src/a11y/sections";
-import { enlarge, close, targetAt } from "../src/a11y/read-aloud";
+import { clock, enlarge, close, HOLD, pressed, targetAt, watchReading } from "../src/a11y/read-aloud";
 import { describeElement, unnamed } from "../src/a11y/element";
 import { nameTopBar, topBarName } from "../src/a11y/names";
+import { hoverHints } from "../src/a11y/hints";
 import { paced, wordsOf } from "../src/a11y/speech";
 import { KINDS } from "../src/diagrams/render";
 import { diagramInWords, IN_WORDS } from "../src/diagrams/in-words";
@@ -327,5 +328,76 @@ group("sections, enlarged and read aloud", () => {
     expect(bar.querySelectorAll("button")[1]!.getAttribute("aria-label")).toBe("Brand new thing");
     undo();
     bar.remove();
+  });
+
+  it("closes an enlarged window on Ctrl+E instead of opening another, and on letting go of a long hold", async () => {
+    expect([pressed(false, false, false), pressed(false, true, false), pressed(false, true, true), pressed(true, true, true), pressed(true, true, false), pressed(true, false, false)]).toEqual(["open", "close", "close", "close", "open", "open"]);
+    watchReading();
+    const page = document.createElement("div");
+    page.innerHTML = `<button id="one">Export</button><button id="two">Share</button>`;
+    document.body.append(page);
+    const key = (type: string, more: KeyboardEventInit = {}) => document.dispatchEvent(new KeyboardEvent(type, { key: "e", ctrlKey: true, bubbles: true, ...more }));
+    const over = (id: string) => page.querySelector(`#${id}`)!.dispatchEvent(new Event("pointermove", { bubbles: true }));
+    const shown = () => document.querySelector(".read-aloud-text")?.textContent?.trim() ?? null;
+    over("one");
+    key("keydown");
+    key("keyup");
+    expect(shown()).toBe("Export. Button.");
+    // Ctrl+E again closes the window that is open; it doesn't open another.
+    key("keydown");
+    key("keyup");
+    expect(shown()).toBeNull();
+    over("two");
+    // Held: the repeats change nothing, and letting go after more than a second closes it.
+    let now = 1000;
+    const real = clock.now;
+    clock.now = () => now;
+    key("keydown");
+    for (let i = 0; i < 5; i++) key("keydown", { repeat: true });
+    expect(shown()).toBe("Share. Button.");
+    now += HOLD + 50;
+    key("keyup");
+    expect(shown()).toBeNull();
+    // A short press stays open after letting go.
+    key("keydown");
+    now += 200;
+    key("keyup");
+    expect(shown()).toBe("Share. Button.");
+    clock.now = real;
+    close();
+    page.remove();
+  });
+
+  it("turns the hover popups off without taking any button's name, for what is on the page and what comes later, and back on", async () => {
+    const page = document.createElement("div");
+    page.innerHTML = `<button id="icon" title="Add a note (Ctrl+Alt+M)"><svg></svg></button><button id="words" title="Send it as a file">Export</button>`;
+    document.body.append(page);
+    const b = (id: string) => page.querySelector<HTMLElement>(`#${id}`)!;
+    hoverHints(false);
+    expect([b("icon").hasAttribute("title"), b("icon").getAttribute("aria-label"), b("words").hasAttribute("title"), b("words").hasAttribute("aria-label")]).toEqual([false, "Add a note (Ctrl+Alt+M)", false, false]);
+    expect(describeElement(b("words"))?.spoken).toBe("Export. Button. Send it as a file.");
+    const late = Object.assign(document.createElement("button"), { id: "late", title: "Later" });
+    page.append(late);
+    b("words").title = "Changed";
+    await new Promise((r) => setTimeout(r, 20));
+    expect([late.hasAttribute("title"), late.getAttribute("aria-label"), b("words").hasAttribute("title"), b("words").dataset.hint]).toEqual([false, "Later", false, "Changed"]);
+    expect(unnamed(page)).toEqual([]);
+    // The document's own text is left alone (the editor would put it back, for ever); so is anything that keeps putting its title back.
+    const doc = document.createElement("div");
+    doc.className = "ProseMirror";
+    doc.innerHTML = `<p><a id="link" title="Where it goes">a link</a></p><span contenteditable="false"><button id="drawn" title="Edit">Edit</button></span>`;
+    page.append(doc);
+    const stubborn = Object.assign(document.createElement("button"), { title: "Mine" });
+    page.append(stubborn);
+    let puts = 0;
+    const back = new MutationObserver(() => stubborn.hasAttribute("title") || (puts++, (stubborn.title = "Mine")));
+    back.observe(stubborn, { attributes: true });
+    await new Promise((r) => setTimeout(r, 100));
+    back.disconnect();
+    expect([b("link").title, b("drawn").hasAttribute("title"), puts < 12, stubborn.title]).toEqual(["Where it goes", false, true, "Mine"]);
+    stubborn.remove();
+    hoverHints(true);
+    expect([b("icon").title, b("words").title, late.title, b("icon").dataset.hint]).toEqual(["Add a note (Ctrl+Alt+M)", "Changed", "Later", undefined]);
+    page.remove();
   });
 });

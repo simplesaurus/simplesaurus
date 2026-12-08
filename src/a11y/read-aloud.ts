@@ -68,6 +68,21 @@ export function targetAt(el: HTMLElement | null): Target | null {
   return d && { key: d.el, name: d.role || "Text", spoken: d.spoken, over: d.el };
 }
 
+/** Longer than this, Ctrl+E is being held (milliseconds). */
+export const HOLD = 1000;
+let heldSince: number | null = null;
+/** The time (a test sets its own). */
+export const clock = { now: () => performance.now() };
+
+/** What a press of Ctrl+E (or Ctrl+R, `aloud`) does, given whether something
+ *  is enlarged now and whether it is being read: an enlarged window is
+ *  closed by Ctrl+E, and by Ctrl+R when it is reading; otherwise one opens
+ *  (Ctrl+R on a window that is only shown starts reading). */
+export function pressed(aloud: boolean, isOpen: boolean, reading: boolean): "close" | "open" {
+  if (!isOpen) return "open";
+  return !aloud || reading ? "close" : "open";
+}
+
 /** Ctrl+E and Ctrl+R, everywhere in the app: what the pointer is over, or
  *  from the keyboard alone, what the keyboard is on. */
 export function watchReading() {
@@ -88,6 +103,11 @@ export function watchReading() {
       // (Taken either way: Ctrl+R would otherwise load the app again.)
       e.preventDefault();
       e.stopPropagation();
+      // Held down, the key repeats: one press is one ask.
+      if (e.repeat) return;
+      const choice = pressed(k === "r", !!open, !!open?.speaking);
+      if (choice === "close") return close();
+      if (k === "e") heldSince = clock.now();
       const focused = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
       // In a document with the keyboard, and no pointer over anything: the block the cursor is in.
       const cursor = () => {
@@ -99,6 +119,15 @@ export function watchReading() {
     },
     true,
   );
+  // Ctrl+E held for more than a second is a look while it is held: letting go takes it away.
+  const letGo = (e: KeyboardEvent) => {
+    if (heldSince === null || (e.key.toLowerCase() !== "e" && e.key !== "Control" && e.key !== "Meta")) return;
+    const held = clock.now() - heldSince;
+    heldSince = null;
+    if (held > HOLD && open && !open.speaking) close();
+  };
+  document.addEventListener("keyup", letGo, true);
+  window.addEventListener("blur", () => (heldSince = null));
 }
 
 interface Open {

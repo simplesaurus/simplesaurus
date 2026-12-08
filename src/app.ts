@@ -108,7 +108,7 @@ import { citePreview, openExternal } from "./cite-preview";
 import { windowControls } from "./window";
 import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
 import { $prose } from "@milkdown/kit/utils";
-import { Plugin, type Transaction } from "@milkdown/kit/prose/state";
+import { Plugin, TextSelection, type Transaction } from "@milkdown/kit/prose/state";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import type { Ctx } from "@milkdown/kit/ctx";
 import type { ShareConnection } from "./collab";
@@ -1277,7 +1277,18 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
       void flush();
     }
   }
+  cursorAfterTitle(editorView());
   editorView().focus();
+}
+
+/** A document opens with the cursor at the end of its title (its first
+ *  block), ready to go on from it, unless the cursor has been put
+ *  somewhere already. */
+export function cursorAfterTitle(view: EditorView) {
+  const { doc, selection } = view.state;
+  const first = doc.firstChild;
+  if (!first?.isTextblock || !selection.empty || selection.from > 1) return;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 1 + first.content.size)).setMeta("addToHistory", false));
 }
 
 /** After an outside change was put into the open document in place: it is

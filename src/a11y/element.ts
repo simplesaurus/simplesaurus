@@ -4,6 +4,8 @@
 // aloud go by this, so what they show for a button is what a screen reader
 // says for it, and a control with no name is found out either way.
 
+/** What its hover popup says (kept as `data-hint` while the popups are turned off: hints.ts). */
+const hintOf = (el: HTMLElement) => (el.getAttribute("title") || el.dataset.hint || "").trim();
 const text = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 
 /** The name a screen reader is given for `el`, or "" when it has none. */
@@ -23,9 +25,9 @@ export function nameOf(el: HTMLElement): string {
       return text(copy);
     };
     const labels = [...(el.labels ?? [])].map(words).filter(Boolean).join(" ");
-    return labels || el.getAttribute("placeholder")?.trim() || el.title.trim();
+    return labels || el.getAttribute("placeholder")?.trim() || hintOf(el);
   }
-  if (el instanceof HTMLImageElement) return el.alt.trim() || el.title.trim();
+  if (el instanceof HTMLImageElement) return el.alt.trim() || hintOf(el);
   // Its words, without those of anything inside it that is hidden from a screen reader.
   let own = "";
   const walk = (n: Node) => {
@@ -36,7 +38,7 @@ export function nameOf(el: HTMLElement): string {
     }
   };
   el.childNodes.forEach(walk);
-  return own.replace(/\s+/g, " ").trim() || el.title.trim();
+  return own.replace(/\s+/g, " ").trim() || hintOf(el);
 }
 
 const INPUTS: Record<string, string> = { checkbox: "Tick box", radio: "Choice", range: "Slider", search: "Search field", button: "Button", submit: "Button", number: "Number field", password: "Password field", file: "File chooser" };
@@ -114,7 +116,7 @@ export interface Described {
 
 /** Controls, and the pieces of text that stand by themselves. */
 const CONTROL = "button, a[href], input, select, textarea, summary, [role=button], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=switch], [role=link], [role=slider], img, [role=img]";
-const TEXT = "h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, label, legend, figcaption, [role=status], [role=note], [aria-label], [title]";
+const TEXT = "h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, label, legend, figcaption, [role=status], [role=note], [aria-label], [title], [data-hint]";
 
 /** The control or piece of text at `from` (itself, or the nearest thing it is inside), described. */
 export function describeElement(from: HTMLElement): Described | null {
@@ -124,7 +126,7 @@ export function describeElement(from: HTMLElement): Described | null {
   const name = nameOf(el);
   if (!name && !role) return null;
   const said = name || "No name";
-  const more = el.title.trim() && el.title.trim() !== name ? el.title.trim() : (el.getAttribute("aria-description") ?? "");
+  const more = hintOf(el) && hintOf(el) !== name ? hintOf(el) : (el.getAttribute("aria-description") ?? "");
   const value = valueOf(el);
   const parts = [said, [role, ...stateOf(el)].filter(Boolean).join(", "), value && value !== name ? `Holds: ${value}` : "", more];
   return { el, role, name, spoken: parts.filter(Boolean).map((p) => p.replace(/([^.!?…])$/, "$1.")).join(" ") };
