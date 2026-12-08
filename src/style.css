@@ -1559,6 +1559,10 @@ body::before {
   --ink-soft: var(--stroke-ink-soft);
 }
 /* Strokes differ a little from line to line, as by hand. */
+/* A drag begun in the text or that has left its code block: code blocks
+   are passed over by the browser's selecting (drag-across-code.ts). */
+.milkdown .ProseMirror.dragging-across-code .milkdown-code-block:not(.diagram-block),
+.milkdown .ProseMirror.dragging-across-code .milkdown-code-block:not(.diagram-block) * { user-select: none !important; pointer-events: none !important; }
 /* A code block the selection covers whole: its lines tinted (the strokes
    are behind its background; selection-ink.ts). */
 .milkdown .milkdown-code-block.in-selection .cm-line { background: rgb(var(--stroke-ink) / var(--stroke-ink-soft)); }
