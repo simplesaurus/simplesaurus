@@ -84,7 +84,7 @@ addon({
 - `ctx.read()` gives `{ name, text, version }`.
 - `ctx.edit(version, [{ from, to, insert }])`: offsets in UTF-16 code units. An edit against an old version is refused; read again and redo it.
 - `ctx.replace(read, text)`: the whole text, as one edit.
-- `ctx.insert(markdown, { sources, diagrams, at })`: Markdown put in with proper citations, diagrams and figures (see Citations, and Diagrams and figures).
+- `ctx.insert(markdown, { sources, diagrams, at | section | after })`: Markdown put in with proper citations, diagrams and figures (see Citations, and Diagrams and figures).
 - `ctx.blocks(language)` and `ctx.updateBlocks(language, (source, i) => newSource)`: the document's blocks of yours. Use these, not text edits, so the drawing and its source agree.
 - `ctx.notify(message)`, `ctx.storage` (its own folder), and `ctx.post(data)` (to its panel page).
 
@@ -110,9 +110,12 @@ await ctx.insert("P68871 is haemoglobin beta[^uniprot].", {
       version: "release 2026_04",  // in place of the date it was accessed
     },
   },
-  // Where: section: "The target" (the end of that heading's section), or
-  // after: "text in a paragraph" (after that paragraph), or at: an offset.
-  // None: the end of the text, above the references.
+  // Where: section: "The target" (the end of that heading's section, inside
+  // it; nth: 2 for the second of two headings the same), or after: "text in
+  // a paragraph" (after that paragraph), or at: an offset. None: the end of
+  // the text, above the references. Placed in a section, the Markdown's
+  // headings are moved to sit one level under the section's heading, so
+  // write them at any level.
 });
 ```
 

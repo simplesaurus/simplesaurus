@@ -1064,7 +1064,43 @@ function describeDecision(d: Decision): string {
 
 const DIAGRAM_HELP = KINDS.map((k) => `${k.name} (${k.kind})\n  ${k.help}\n  Example:\n${k.example.split("\n").map((l) => "    " + l).join("\n")}`).join("\n\n");
 
+/** Run from a checkout's cli/dist, a bundle older than the code beside it
+ *  is said: what was changed since isn't in it (`npm run build:cli`). */
+function staleBuild(): string | null {
+  const self = process.argv[1] ? path.resolve(process.argv[1]) : "";
+  if (path.basename(path.dirname(self)) !== "dist") return null;
+  const root = path.resolve(path.dirname(self), "..", "..");
+  if (!fs.existsSync(path.join(root, "cli", "simplesaurus.ts"))) return null;
+  let built: number;
+  try {
+    built = fs.statSync(self).mtimeMs;
+  } catch {
+    return null;
+  }
+  const newer = (dir: string): string | null => {
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name === "dist" || e.name === "node_modules" || e.name.startsWith(".")) continue;
+        const n = newer(p);
+        if (n) return n;
+      } else if (/\.(ts|md)$/.test(e.name) && fs.statSync(p).mtimeMs > built) return p;
+    }
+    return null;
+  };
+  const changed = newer(path.join(root, "cli")) ?? newer(path.join(root, "src"));
+  return changed ? `warning: this simplesaurus was built before ${path.relative(root, changed)} last changed, so it may not do what that code does. Run npm run build:cli in ${root}.\n` : null;
+}
+
 async function main() {
+  const stale = staleBuild();
+  if (stale) process.stderr.write(stale);
   // A document that stores no layout has the one chosen in Settings.
   setDefaultLayout(readConfig().defaultLayout);
   const [cmd, ...rest] = positional;

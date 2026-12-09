@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- An add-on's result put into a section goes inside it, under its heading, so the section keeps its subsections and a second result follows the first instead of coming before it.
 - A change made to a document's file outside Simplesaurus (by sync, an agent or another editor) is no longer lost when you leave the document at the moment a slow save is finishing.
 - **Word packs** in Settings → Writing stop the spelling checker underlining the words of your field: Physics, Chemistry, Biology, Medicine, Mathematics, Software engineering, and Data science and machine learning. Switch on the ones you write about. Chemistry, Biology and Medicine work words out from their parts, so long names such as phosphofructokinase, 2-methylpropan-1-ol and cholecystectomy are known without being listed; Biology knows species names (Saccharomyces cerevisiae, E. coli); Software engineering lets camelCase, snake_case and names like utf8 through. Typos of everyday words are still underlined, and word completion suggests the packs' words.
 - **Colour schemes**: Settings → General → Colour scheme puts Simplesaurus, your documents and their code in another scheme's colours. Eleven come with it (Solarized, Gruvbox, Nord, Dracula, Catppuccin, Tokyo Night, One Light, GitHub), and Add… takes any Base16 scheme file: there are hundreds, for most well-known editor themes.
