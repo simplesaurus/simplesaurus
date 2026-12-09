@@ -9,6 +9,7 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
+- In dark mode, the chosen tab in a folder's row of sub-folder tabs is the colour of the page below it, not a different grey.
 
 ## 0.3.0 (2026-12-09)
 
