@@ -29,7 +29,9 @@ const DISTANCE: Record<Side, number> = { right: 1, left: 2, files: 3 };
 // opening and closing one asks the machine, and the panels drawn follow
 // the layout. So a panel goes when the layout says it has (the document
 // was left, another took its slot) with nothing here told to close it.
-const open: Record<Side, { el: HTMLElement; panel: Panel; onClose?: () => void } | null> = { files: null, left: null, right: null };
+/** `onClose` is told the panel taking the slot's place, if any. */
+type OnClose = (next: Panel | null) => void;
+const open: Record<Side, { el: HTMLElement; panel: Panel; onClose?: OnClose } | null> = { files: null, left: null, right: null };
 const watchers = new Set<() => void>();
 const changed = () => watchers.forEach((f) => f());
 
@@ -67,7 +69,7 @@ function remove(slot: Side) {
   open[slot] = null;
   o.el.remove();
   if (slot === "right") document.querySelector(".editor-page")?.classList.remove("with-source");
-  o.onClose?.();
+  o.onClose?.(panelNow(slot));
   changed();
 }
 onLayout(() => {
@@ -92,12 +94,16 @@ export function openPanel(
   slot: Side,
   el: HTMLElement,
   panel: Panel,
-  opts: { onClose?: () => void; width?: { key: string; min: number; onResized?: () => void } } = {},
+  opts: { onClose?: OnClose; width?: { key: string; min: number; onResized?: () => void } } = {},
 ): boolean {
   const body = document.querySelector<HTMLElement>(".editor-body");
   if (!body) return false;
-  // (Closed first, so the same panel asked for again is drawn again.)
-  closePanel(slot);
+  // Another panel in the slot is replaced where it stands: the layout takes
+  // it away as the new one comes (onLayout above), in the same task, so no
+  // frame is drawn without a panel there. Only the same panel asked for
+  // again is closed first, so that it is drawn again.
+  const was = open[slot];
+  if (was && JSON.stringify(was.panel) === JSON.stringify(panel)) closePanel(slot);
   send({ kind: "openPanel", panel });
   if (panelNow(slot) !== panel || open[slot]) {
     refused(`panel ${panel.kind}`);
@@ -108,11 +114,16 @@ export function openPanel(
   place(slot, el, body);
   if (slot === "right") body.closest(".editor-page")?.classList.add("with-source");
   if (opts.width) resizable(slot, el, body, opts.width);
-  // Over the document for its first frame, then beside it: the document
-  // fitting the narrower space (in a long one, a moment's work) comes after
-  // the panel is on screen.
-  el.classList.add("arriving");
-  requestAnimationFrame(() => setTimeout(() => el.classList.remove("arriving")));
+  // A slot that was empty: over the document for its first frame, then
+  // beside it, so the document fitting the narrower space (in a long one, a
+  // moment's work) comes after the panel is on screen. One that had a panel
+  // already had its room: the new panel takes it at once. (Over the
+  // document for a frame, the document would spread into the room and come
+  // back: the window flickered.)
+  if (!was) {
+    el.classList.add("arriving");
+    requestAnimationFrame(() => setTimeout(() => el.classList.remove("arriving")));
+  }
   changed();
   return true;
 }

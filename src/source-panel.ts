@@ -99,9 +99,11 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
   const p = el("aside", "source-panel");
   const shown = openPanel("right", p, { kind: "source", source: sourceId(opts.url) }, {
     width: { key: WIDTH_KEY, min: 300 },
-    onClose: () => {
+    onClose: (next) => {
       setOpenSource(null);
-      void invoke("live_hide", { close: true }).catch(() => null);
+      // Another source in its place keeps the live view, which goes to the
+      // new page (live_open) instead of being made again.
+      void invoke("live_hide", { close: next?.kind !== "source" }).catch(() => null);
       liveCleanup?.();
       liveCleanup = null;
       panel = null;
