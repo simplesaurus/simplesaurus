@@ -458,7 +458,7 @@ Checking uses Harper, an open-source checker compiled to WebAssembly and run in 
 - **Resting on an underline** for 450 ms opens a card with the explanation, up to four fixes and **Ignore** (for this session). Spelling cards also offer **Add to dictionary**, which takes any word-like term, including identifiers such as `utf8` or `jsonb`.
 - **Right-clicking an underline** puts the same choices at the top of the menu: up to three fixes, **Add to dictionary** and **Ignore**.
 - **Settings → Writing → Dictionary** lists the words you've added. Remove one with ✕. Type words to add them, several at once, separated by spaces.
-- **Word packs** (Settings → Writing, under Dictionary) teach the checker a field's words: Physics, Chemistry, Biology, Medicine, Mathematics, Software engineering, and Data science and machine learning. Switch on the ones you write about. A pack is more than a list:
+- **Word packs** (Settings → Writing, under Dictionary) teach the checker a field's words: Physics, Chemistry, Biology, Bioinformatics, Medicine, Mathematics, Software engineering, and Data science and machine learning. Switch on the ones you write about. A pack is more than a list:
   - Plurals, verb endings and both -ise and -ize spellings come with each word (boson, bosons; refactor, refactored).
   - Chemistry, Biology and Medicine build words from their parts, so enzymes, compounds and conditions no list could hold are known too: phosphofructokinase, deoxyribonucleotide, 2-methylpropan-1-ol, cholecystectomy, gastroenteritis.
   - Medicine also has a list of about 77,000 medical terms, drug names among them (from the open-source List of English Medical Terms; see Settings → Help → Open-source licences). These are checked but not offered by word completion.
