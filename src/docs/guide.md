@@ -69,13 +69,14 @@ A document's file name is made from its title:
 
 A template is an ordinary document in `Templates/`. A document made from a template gets a copy of its text, with each `{{date}}` replaced by today's local date (`YYYY-MM-DD`). **Save as template** copies a document into `Templates/` without filling in `{{date}}`.
 
-Simplesaurus has 25 built-in templates in three groups:
+Simplesaurus has 33 built-in templates in four groups:
 
 | Group | Templates |
 | --- | --- |
-| Study | Essay, Literature review, Lab report, Research proposal, Case study, Reflection, Lecture notes, Reading notes |
-| Work | Memo, Project plan, Meeting notes, Status report, Options shortlist, Decision record, Retrospective, Product requirements, Investigation, How-to or runbook |
-| Engineering | Design proposal, Spike report, Code review or audit, Explainer, Incident postmortem, Merge request, Jira ticket |
+| Study | Case study, Essay, Lab report, Lecture notes, Literature review, Reading notes, Reflection, Research proposal |
+| Work | Decision record, How-to or runbook, Investigation, Meeting notes, Memo, Options shortlist, Product requirements, Project plan, Retrospective, Status report |
+| Engineering | Architecture plan, Codebase guide, Explainer, Jira ticket, Merge request, Incident postmortem, Design proposal, Code review or audit, Spike report |
+| Blog | Benchmark results, Bug hunt, How we built it, Lessons learned, Rewrite or migration, Tutorial |
 
 - **Updates.** Built-in templates are added to every library. A newer version replaces a built-in you have not edited. Edited built-ins are not replaced, and removed ones are not added back. `Templates/.builtin` records which built-ins a library has received.
 - **Template details.** A hidden line under a built-in's title gives its name: `<!-- simplesaurus:template name="Essay" category="Study" -->`. Documents made from the template don't get this line. A template without it is listed under **Your templates** by its title.
@@ -86,7 +87,7 @@ Simplesaurus has 25 built-in templates in three groups:
 ### 2.4 The home page
 
 - **Start a new document** shows Blank document, four templates and **All templates**. The four are those you used most recently, then your own, then Essay, Lecture notes, Meeting notes, Memo, Project plan and Design proposal.
-- **All templates** opens a gallery with a search box, grouped into Your templates, Study, Work and Engineering. Each card shows a thumbnail of the first 1,500 characters and what the template is for. **Edit** opens the template.
+- **All templates** opens a gallery with a search box, grouped into Your templates, Study, Work, Engineering and Blog. Each card shows a thumbnail of the first 1,500 characters and what the template is for. **Edit** opens the template.
 - **Documents** lists every document, with this documentation's card last. The menu beside the heading sets the order, and the date on each card matches it:
   - **Last edited**: file modification time.
   - **Last opened**: when you last opened it in Simplesaurus. Documents never opened go last.

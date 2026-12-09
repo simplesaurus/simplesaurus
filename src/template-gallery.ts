@@ -24,7 +24,7 @@ export interface TemplateInfo {
   useFor: string;
 }
 
-export const CATEGORIES = ["Yours", "Study", "Work", "Engineering"] as const;
+export const CATEGORIES = ["Yours", "Study", "Work", "Engineering", "Blog"] as const;
 
 export function templateInfo(t: TemplateDoc): TemplateInfo {
   const meta = /<!--\s*simplesaurus:template\s+([^>]*?)\s*-->/.exec(t.head)?.[1] ?? "";
