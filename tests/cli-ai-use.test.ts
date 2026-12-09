@@ -1,8 +1,7 @@
 // The AI-use line: the command records each Claude Code session that writes
 // to a document and cites it, as agents run it, against a temporary library.
-import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { buildSync } from "esbuild";
+import { copyBundle } from "./cli-bundle";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -67,7 +66,7 @@ describe("ai-use format", () => {
 let bundle = "";
 beforeAll(() => {
   bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-cli-")), "simplesaurus.mjs");
-  buildSync({ entryPoints: [fileURLToPath(new URL("../cli/simplesaurus.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, loader: { ".md": "text" }, logLevel: "warning" });
+  copyBundle(bundle);
 });
 
 function library() {

@@ -1,8 +1,7 @@
 // simplesaurus search, and the documents an unknown name was probably
 // meant to be (cli/find.ts).
-import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { buildSync } from "esbuild";
+import { copyBundle } from "./cli-bundle";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -56,7 +55,7 @@ describe("from the command line", () => {
   let bundle = "";
   beforeAll(() => {
     bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-cli-")), "simplesaurus.mjs");
-    buildSync({ entryPoints: [fileURLToPath(new URL("../cli/simplesaurus.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, loader: { ".md": "text" }, logLevel: "warning" });
+    copyBundle(bundle);
   });
 
   it("search lists documents and lines, and an unknown name says what was meant", () => {

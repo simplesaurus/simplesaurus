@@ -1,8 +1,7 @@
 // Documents kept on this computer: the hidden line that says so
 // (src/format/meta.ts, read by src-tauri/src/kept.rs), and the command.
-import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { buildSync } from "esbuild";
+import { copyBundle } from "./cli-bundle";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,7 +12,7 @@ import { SYNC_OFF, keepHere, keptHere, metaToEnd, stripMeta, cleanMarkdown } fro
 let bundle = "";
 beforeAll(() => {
   bundle = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-cli-")), "simplesaurus.mjs");
-  buildSync({ entryPoints: [fileURLToPath(new URL("../cli/simplesaurus.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", target: "node20", outfile: bundle, loader: { ".md": "text" }, logLevel: "warning" });
+  copyBundle(bundle);
 });
 
 function library(files: Record<string, string>) {
