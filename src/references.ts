@@ -307,7 +307,7 @@ const decorations = $prose(
                     b.setAttribute("aria-label", "Open source beside the document");
                     b.innerHTML = BESIDE_ICON;
                     b.addEventListener("mousedown", (e) => e.preventDefault());
-                    b.addEventListener("click", () => void openSourcePanel({ url, title: node.textContent.slice(0, 140), archived: archivedCopy(state.doc, url), label }));
+                    b.addEventListener("click", () => openEntrySource(state.doc, label, node));
                     return b;
                   },
                   { side: 1, key: `beside-${label}-${url}`, ignoreSelection: true },
@@ -326,8 +326,11 @@ const decorations = $prose(
             // (cite-preview.ts); the card's "Go to entry" jumps.
             if (lastPointer !== "mouse") return false;
             const def = defs.get(node.attrs.label);
-            if (def) flash(view, def.pos);
-            return !!def;
+            if (!def) return false;
+            // Its source opens beside the document; an entry with no link
+            // (a book, say) has nothing to open there, so it is shown instead.
+            if (!openEntrySource(view.state.doc, node.attrs.label, def.node)) flash(view, def.pos);
+            return true;
           }
           // Only the number gutter of an entry (the <dl>/<dt> itself) jumps back.
           if (node.type.name === DEF && (target.tagName === "DL" || target.tagName === "DT")) {
@@ -623,6 +626,15 @@ export function withInTextCitations(doc: PMNode, style: CitationStyle): PMNode {
 }
 
 /** The first web address in an entry (its link, or a bare URL). */
+/** Open a bibliography entry's source in the panel beside the document.
+ *  False when the entry has no link to open. */
+export function openEntrySource(doc: PMNode, label: string, def: PMNode): boolean {
+  const url = entryUrl(def);
+  if (!url) return false;
+  void openSourcePanel({ url, title: def.textContent.slice(0, 140), archived: archivedCopy(doc, url), label });
+  return true;
+}
+
 export function entryUrl(def: PMNode): string | null {
   let found: string | null = null;
   def.descendants((n) => {
