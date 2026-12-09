@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- In dark mode, the chosen tab in a folder's row of sub-folder tabs is the colour of the page below it, not a different grey.
+
 ## 0.3.0 (2026-12-09)
 
 - A new word pack, **Bioinformatics** (Settings → Writing): sequencing, alignment and assembly, the tools people name (BLAST, Bowtie2, samtools, GATK, DESeq2), file formats (FASTQ, BAM, VCF) and databases, with Biology's genes and species names.
