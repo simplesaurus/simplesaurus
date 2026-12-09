@@ -179,6 +179,7 @@ export const WIDGETS = {
   "mark-exit-hint": { hidden: true, why: "an arrow showing that → leaves the formatting" },
   "stale-review": { hidden: false, role: "note", why: "a line of words with buttons" },
   "diagram-bar": { hidden: false, role: "toolbar", label: "Diagram", why: "buttons with labels" },
+  "addon-diagram": { hidden: false, role: "group", label: "Add-on drawing", why: "an add-on's drawing with its bar of labelled buttons; the block's text drawing stays in the document" },
 } as const satisfies Record<string, WidgetEntry>;
 
 export type WidgetKind = keyof typeof WIDGETS;

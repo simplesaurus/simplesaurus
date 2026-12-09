@@ -7,6 +7,7 @@
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
+import { widget } from "../a11y/widgets";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { hash } from "../diagrams/format";
 import { SOURCE_LINE, blockText, splitBlock } from "./file-form";
@@ -98,8 +99,7 @@ export function addonDiagrams(hooks: AddonDiagramHooks) {
               // Off: the text shows, as in any editor.
               decos.push(Decoration.node(link.block, link.block + block.nodeSize, { class: kind ? "diagram-block addon-drawn" : "diagram-block" }));
               decos.push(
-                Decoration.widget(
-                  link.block,
+                widget("addon-diagram", link.block,
                   (view, getPos) => {
                     const box = document.createElement("div");
                     box.className = "addon-diagram";
