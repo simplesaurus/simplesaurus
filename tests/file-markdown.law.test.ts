@@ -151,6 +151,19 @@ describe("the text for a save, a block at a time", () => {
     stop();
   });
 
+  it("holds for a list in a quote, after the list it followed is taken out (found by the law below)", async () => {
+    // The law's counterexample: with the first list gone, the quote's list
+    // was written "- " a block at a time and "* " whole.
+    const { view, ctx, close } = await editor("- *\n\n> * cache cache\n> [^redis]\n\n[^redis]: A source, <https://example.com/redis>\n");
+    try {
+      fileMarkdown(ctx, view.state.doc);
+      view.dispatch(view.state.tr.delete(0, view.state.doc.child(0).nodeSize));
+      expect(fileMarkdown(ctx, view.state.doc)).toBe(wholeFileMarkdown(ctx, view.state.doc));
+    } finally {
+      await close();
+    }
+  });
+
   it("holds for generated documents, as opened and with any one block taken out or doubled", async () => {
     await fc.assert(
       fc.asyncProperty(sharpDoc, fc.nat(), fc.boolean(), async (text, pick, double) => {

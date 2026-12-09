@@ -153,8 +153,16 @@ export const blocksWritten = { count: 0 };
 /** A list's bullet depends on the list before it (two lists in a row take
  *  different bullets, or they would read as one), so lists in a row are
  *  written together. Every other block comes out the same whatever is
- *  around it. */
+ *  around it, except one holding a list straight after a list: the writer
+ *  (remark) carries the bullet it last used into it, so a quote's list
+ *  after a list takes the other bullet. It is written with the lists before
+ *  it; after it the writer starts afresh. */
 const isList = (node: PMNode) => node.type.name === "bullet_list" || node.type.name === "ordered_list";
+const holdsList = (node: PMNode) => {
+  let found = false;
+  node.descendants((n) => !(found ||= isList(n)));
+  return found;
+};
 
 /** `mayWrite` (when given): asked before each group of blocks that isn't
  *  remembered is written out; on "no" the rest is left, and the answer is
@@ -191,6 +199,11 @@ function blocksMarkdown(ctx: Ctx, doc: PMNode, mayWrite?: () => boolean): string
   doc.forEach((block, _at, index) => {
     if (index === leftOut) return;
     if (isList(block)) return void run.push(block);
+    if (run.length && holdsList(block)) {
+      parts.push(write([...run, block]));
+      run = [];
+      return;
+    }
     if (run.length) parts.push(write(run));
     run = [];
     parts.push(write([block]));
