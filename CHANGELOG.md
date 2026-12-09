@@ -27,6 +27,7 @@ now, in the app's words (STYLE.md: Words).
 - Drag a folder's tab onto another folder's tab to put it inside that folder, with everything in it. Onto **All files** brings it back out to the top.
 - A link to another document opens it when pressed: `[[Name]]`, `[[Name#Heading]]` and Markdown links to a `.md` file. `[[A document's title]]` works too, so a link can be written with the name you see. Type `[[` to pick a document from a list by its title. A link shows only its words; its brackets and file name appear when the cursor is in it, or with Alt held as you press it. A link written with a title keeps working when that document is given a new title.
 - A box in a flowchart or state diagram can show its status: `!4401 {failed: CI}` draws ✗ before its name and CI after it, `{here}` gives it a double border, and the marks used are named under the diagram.
+- A new diagram, **Scatter chart**: points placed by two numbers and named in a key, for what each choice costs against what it gains.
 - A new diagram, **Git graph**: branches as rows of commits, where each started and what was merged into it, and where you are (`DM-5718: from r1, a, merge r2, here`).
 - A new diagram, **Board**: columns of cards, as on a ticket board (`Coding: DM-5714 @dm-5714, none DM-5910`), a card's status marked and who has it on its second line.
 - A new diagram, **Stacked bars**: each bar split into its parts (`Disk: Docker 40, cargo 23, free 7 GB`), every bar on one scale and the parts named underneath, with an optional target line.

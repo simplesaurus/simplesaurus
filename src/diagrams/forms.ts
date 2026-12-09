@@ -666,6 +666,10 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
   lanes: (root, src, change) =>
     lineForm(root, src, change, { xs: "Range", xsHint: "Optional: where the time axis starts and ends, 10:00-13:30. A lane called now marks where you are.", xsEg: "10:00-13:30", rows: "Lanes", rowsHint: "One per row: a name, then spans (10:05-10:50) and points (12:24 failed), comma-separated.", add: "Add lane", name: "Lane" }),
   diff: diffForm,
+  scatter: (root, src, change) => {
+    // The axis names are rows of their own: x and y.
+    lineForm(root, src, change, { xs: "", xsHint: "", xsEg: "", rows: "Points", rowsHint: "A row called x names what runs across, one called y what runs up; then one per point: its name, then x, y.", add: "Add point", name: "Point" });
+  },
   gitgraph: (root, src, change) =>
     lineForm(root, src, change, { xs: "", xsHint: "", xsEg: "", rows: "Branches", rowsHint: "One per row: the branch's name, then its items, comma-separated: commit names, from X, merge X, ..., here.", add: "Add branch", name: "Branch" }),
   board: (root, src, change) =>

@@ -61,6 +61,7 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | `stack` | One bar per line, `Disk: Docker 40, cargo 23, free 7 GB`: each bar split into its parts, all on one scale, the parts named underneath. `target: 0.954` draws a line where the bars should reach. For what a total is made of (disk use, time by ticket, mistakes by cause) and scores against a goal. |
 | `board` | One column per line, `Coding: DM-5714 @dm-5714, none DM-5910`: cards in columns, words from ` @` on a card's second line, a status at its start marking it (`here` double, `none` dashed). For tickets by status and who has each. |
 | `gitgraph` | One branch per line, `release: r1, r2, r3` then `DM-5718: from r1, a, merge r2, b, here`: commits named only to refer to them, `from X` where a branch starts, `merge X`, `...` for commits not shown, `here`, and `(words)` after the end. For "what am I rebasing?" and "is it all pushed?"; with `--compare` for before and after a rebase. |
+| `scatter` | `x: what runs across`, `y: what runs up`, then one point per line, `Where unsure: 61, 0.907`: each point a letter, named in a key with its values. For trade-offs, cost against gain. |
 | `treemap` | `Label: value`, one part per line (a unit is kept: `Rust: 120 kloc`); one rectangle divided among the parts, each area in proportion to its value, with its value and share written in it. For the parts of a whole. |
 
 ## Making it read well
