@@ -39,11 +39,12 @@ function screenWords(l: Layout): string {
  *  top) and the open menu. "" when there is nothing. */
 function overWords(l: Layout): string {
   const s = l.screen;
+  const files = s.kind === "document" && s.place !== "outside" && s.files ? "files" : null;
   const left = s.kind === "document" && s.place !== "outside" && s.left ? `left ${s.left.kind}` : null;
   const right = (s.kind === "document" || s.kind === "guestDocument") && s.right ? `right ${s.right.kind}` : null;
   const windows = l.windows.length ? `windows ${l.windows.map((w) => (w.kind === "settings" ? `settings (${w.section})` : w.kind === "confirm" ? `confirm (${w.about})` : w.kind)).join(" › ")}` : null;
   const menu = l.menu ? `menu ${l.menu.kind}` : null;
-  return [left, right, windows, menu].filter(Boolean).join(" · ");
+  return [files, left, right, windows, menu].filter(Boolean).join(" · ");
 }
 
 /** A layout in words: "document notes.md (library, saved, private) · right citations". */
@@ -102,7 +103,8 @@ const TRIED: [string, LayoutEvent][] = [
   ...(["all", "new", "other"] as const).map((kind): [string, LayoutEvent] => [kind, { kind: "chooseTab", tab: { kind } }]),
   ["", { kind: "showTrash" }],
   ["", { kind: "showDocuments" }],
-  ...(["attachments", "citations", "history"] as const).map((kind): [string, LayoutEvent] => [kind, { kind: "openPanel", panel: { kind } }]),
+  ...(["files", "attachments", "citations", "history"] as const).map((kind): [string, LayoutEvent] => [kind, { kind: "openPanel", panel: { kind } }]),
+  ["files", { kind: "closePanel", side: "files" }],
   ["left", { kind: "closePanel", side: "left" }],
   ["right", { kind: "closePanel", side: "right" }],
   ...WINDOWS.map((which): [string, LayoutEvent] => [which.kind, { kind: "openWindow", which }]),

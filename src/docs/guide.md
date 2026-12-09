@@ -109,6 +109,20 @@ Simplesaurus has 25 built-in templates in three groups:
 - **Import…** brings files from outside the library in as documents: Markdown and text files as they are, Word files (`.docx`) turned into Markdown with their images and footnotes, or a whole folder of them, which keeps its folders. The files you chose stay where they were.
 - **Other files.** Opening a Markdown file (`.md` or `.markdown`) with Simplesaurus from the file manager, by double-clicking it or with **Open with**, opens it where it is; it isn't copied into the library. One already in the library opens as that document. Each one opened from outside is added to the top of the **Other files** tab, at the end of the first row of tabs, which appears once there is one. Saving writes to the file itself and never renames it to match its title. Other files have no version history, attachments, sharing, templates or trash, which belong to the library. Pasted images go in an `images` folder beside the file. Their cards show the file's folder. **Show in folder** opens it in the file manager, and **Remove from Other files** takes it off the list without touching the file. The list is kept on this computer only, in `other-files.json` beside the settings.
 
+### 2.5 The files tree
+
+The tree of your documents and folders sits beside the open document, as a code editor shows a project's files. The **folder button** in a bottom corner of the document, or **Ctrl+Alt+B**, opens and closes it. It stays open as you go from one document to the next, and opens again with the next document if you left it open. Only documents show: attachments, images and other files in the library don't.
+
+- **Click a document** to open it. The open document is highlighted, and the folders down to it open.
+- **Click a folder**, or its arrow, to open or close it. **Close all folders** is at the top of the tree.
+- **The workspace** is the folder the tree starts from, named at its top. At first it is the whole library. Right-click a folder and choose **Set as workspace** to see only what is in that folder and the folders inside it. Opening and closing folders never changes the workspace. Right-click the workspace's own row and choose **Widen workspace** to start the tree from the folder that holds it, or **Workspace: the whole library** to go straight back. The workspace is remembered.
+- **Your organisation's folder** (section 17) is a folder in the library, so it appears in the tree's top level, marked as shared, when the workspace is the whole library.
+- **Moving:** drag a document or a folder onto another folder, or onto the workspace's row. Dropping on a document puts it in that document's folder. Hold it over a closed folder to open it, and near the top or bottom of the tree to scroll. Escape cancels. Moving into or out of the organisation's folder asks first, as on the home page. The open document can be moved too: it is saved first, and stays open.
+- **Renaming:** **Rename** in a row's menu, or **F2**. A document's name is its title, so renaming it changes its first heading, and its file name follows (section 2.2). The organisation's folder can't be renamed.
+- **Right-click** (or the menu key, or Shift+F10) for the rest: **New document** and **New folder** in a folder, **New document here** beside a document, **Show in file manager**, **Move to trash** and **Delete folder**. A folder holding the open document can't be deleted. The buttons at the top make a new document or folder in the workspace.
+- **Keys:** with the tree focused, the up and down arrows move between rows, right opens a folder or goes into it, left closes it or goes to the folder above, Enter opens, Home and End go to the first and last row, and typing a letter goes to the next row that starts with it. Escape goes back to the text.
+- **Its side:** **Settings → Editor → Side panels** puts the tree, attachments, and citations, sources and version history each on the left or the right. Panels on the same side sit side by side, the tree nearest the window's edge. Drag a panel's inner edge to resize it; its width is remembered.
+
 ## 3. Saving and outside changes
 
 ```sequence
@@ -269,7 +283,7 @@ To refer to a section, type `[^` and some of its heading's words, and choose it:
 
 ## 6. Attachments
 
-Attach files such as an assignment brief, marking rubric or reading to a document. The **paperclip** at the bottom left of the document opens the attachments panel on the left. Its badge counts the document's attachments.
+Attach files such as an assignment brief, marking rubric or reading to a document. The **paperclip** at the bottom left of the document opens the attachments panel on the left (or on the right: **Settings → Editor → Side panels**). Its badge counts the document's attachments.
 
 - **Adding:** **Attach a file…**, **+**, or drop files on the open panel.
 - **The assignment brief** is the first file, or one named like a brief ("brief", "assignment", "task", "instructions"). The panel opens it first. **⋮ → Mark as the assignment brief** changes it.
@@ -330,7 +344,7 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
 
 ### 7.1 Reading a source beside the document
 
-**Open beside** on a citation's card, or the panel icon shown on hover at the end of a reference, opens the source in a panel right of the document. Drag the panel's left edge to resize it. The width is remembered. While the panel is open, the source's citations and its reference are highlighted.
+**Open beside** on a citation's card, or the panel icon shown on hover at the end of a reference, opens the source in a panel right of the document (or left: **Settings → Editor → Side panels**). Drag the panel's inner edge to resize it. The width is remembered. While the panel is open, the source's citations and its reference are highlighted.
 
 - **Live**, the default, shows the site itself in a browser view over the panel. Scripts run, links work, and you can sign in to sites such as GitLab and Jira. Sign-ins are remembered. The view is hidden while a menu or dialog is open. It isn't a frame, so sites that refuse to be framed still show.
 - **Copy** shows a copy of the page, loaded by this computer, with no scripts running. A clicked link loads in the panel, and **←** goes back. Ctrl+click opens the link in your browser. Sites you've signed in to in Live or a Simplesaurus window use that sign-in.
@@ -749,6 +763,7 @@ The sections are listed at the left of the Settings window. A section with sever
 | Editor → Minimap | Show section titles | On, off: the main headings' words in the picture |
 | Editor → Minimap | Show marks | On, off: notes, suggestions, find results and flagged sentences along its edge |
 | Editor → Minimap | Fade when not in use | Off, on: out of sight until the pointer is over it or the document scrolls |
+| Editor → Side panels | Files, Attachments, Citations sources and history | Left or Right, for each: the side of the document each panel opens on, with its corner button. Files and attachments start on the left, the rest on the right (section 2.5) |
 | Editor → Code blocks | Number lines | Off, on. Diagrams have no numbers |
 | Editor → Code blocks | Wrap long lines | Off, on: off, a long line scrolls sideways. Diagrams never wrap |
 | Editor → Previews | Preview figures | On, off: resting the pointer on “Figure 2” shows the figure |
@@ -843,6 +858,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | --- | --- |
 | Ctrl+N | New document |
 | Ctrl+Alt+Z | Zen mode, on or off |
+| Ctrl+Alt+B | The files tree, open or closed (section 2.5) |
 | Ctrl+S | Save now |
 | Ctrl+W | Back to the home page |
 | Ctrl+, | Settings |

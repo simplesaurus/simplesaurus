@@ -12,7 +12,7 @@
 // was last chosen, as the home page does today.
 
 import type { DocId, FolderPath, SettingsSection } from "./kinds";
-import type { FolderTab, GuestRole, JoinRefusal, LeftPanel, Menu, Place, RightPanel, Window } from "./layout";
+import type { FilesPanel, FolderTab, GuestRole, JoinRefusal, LeftPanel, Menu, Place, RightPanel, Window } from "./layout";
 
 /** A window that an event can open. The two questions about leaving a
  *  document and the closing notice are left out: only step.ts shows those. */
@@ -34,8 +34,9 @@ export type LayoutEvent =
   | { kind: "showTrash" }
   /** "← Documents" above the trash. */
   | { kind: "showDocuments" }
-  | { kind: "openPanel"; panel: LeftPanel | RightPanel }
-  | { kind: "closePanel"; side: "left" | "right" }
+  | { kind: "openPanel"; panel: FilesPanel | LeftPanel | RightPanel }
+  /** A slot's panel closed (its name says the slot, not where it is drawn). */
+  | { kind: "closePanel"; side: "files" | "left" | "right" }
   | { kind: "openWindow"; which: Openable }
   /** The top window's own way out: its Close or Cancel button, or a click
    *  outside it. For a question this is the safe answer. */

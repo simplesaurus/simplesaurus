@@ -1,70 +1,95 @@
-// The two sides of the open document: attachments on the left; a source,
-// the citations list or version history on the right. One panel a side;
-// opening one closes what was there (running its own clean-up). The corner
-// buttons follow along through onPanelsChange.
+// The panels beside the open document, one in each of three slots: the
+// files tree ("files"); attachments ("left"); and a source, the citations
+// list or version history ("right"). Opening a panel closes what was in its
+// slot (running its own clean-up). The corner buttons follow along through
+// onPanelsChange.
+//
+// A slot's name is the layout's; the side of the document it is drawn on
+// is the person's choice (Settings → Editor → Side panels). Two slots on
+// the same side sit next to each other: the files tree outermost, then
+// attachments, then the right-hand slot nearest the text.
 
 import { layoutNow, onLayout, refused, send } from "./layout-driver";
-import type { LeftPanel, RightPanel } from "./layout/layout";
+import type { FilesPanel, LeftPanel, RightPanel } from "./layout/layout";
+import { settings } from "./settings";
 
-export type Side = "left" | "right";
-type Panel = LeftPanel | RightPanel;
+/** A slot beside the document (see above). */
+export type Side = "files" | "left" | "right";
+const SLOTS = ["files", "left", "right"] as const;
+type Panel = FilesPanel | LeftPanel | RightPanel;
 
-// Which panel is on each side is the layout's to say (layout-driver.ts):
+/** Which side of the document `slot` is drawn on. */
+export const drawnSide = (slot: Side): "left" | "right" =>
+  slot === "files" ? settings.filesSide : slot === "left" ? settings.attachmentsSide : settings.sourcesSide;
+
+/** How far from the text each slot sits, when two share a side. */
+const DISTANCE: Record<Side, number> = { right: 1, left: 2, files: 3 };
+
+// Which panel is in each slot is the layout's to say (layout-driver.ts):
 // opening and closing one asks the machine, and the panels drawn follow
 // the layout. So a panel goes when the layout says it has (the document
-// was left, another took its side) with nothing here told to close it.
-const open: Record<Side, { el: HTMLElement; panel: Panel; onClose?: () => void } | null> = { left: null, right: null };
+// was left, another took its slot) with nothing here told to close it.
+const open: Record<Side, { el: HTMLElement; panel: Panel; onClose?: () => void } | null> = { files: null, left: null, right: null };
 const watchers = new Set<() => void>();
 const changed = () => watchers.forEach((f) => f());
 
 /** Told whenever a panel opens or closes. Returns the unsubscribe. */
 export const onPanelsChange = (f: () => void) => (watchers.add(f), () => void watchers.delete(f));
 
-/** The panel on `side`, if it has class `cls` (or any, with no `cls`). */
-export const panelOn = (side: Side, cls?: string) => {
-  const el = open[side]?.el;
+/** The panel in `slot`, if it has class `cls` (or any, with no `cls`). */
+export const panelOn = (slot: Side, cls?: string) => {
+  const el = open[slot]?.el;
   return el && (!cls || el.classList.contains(cls)) ? el : null;
 };
 
-/** The panel the layout has on `side` now. */
-function panelNow(side: Side): Panel | null {
+/** The panel the layout has in `slot` now. */
+function panelNow(slot: Side): Panel | null {
   const screen = layoutNow().screen;
-  if (screen.kind === "guestDocument") return side === "right" ? screen.right : null;
+  if (screen.kind === "guestDocument") return slot === "right" ? screen.right : null;
   if (screen.kind !== "document") return null;
-  if (side === "right") return screen.right;
-  return screen.place === "outside" ? null : screen.left;
+  if (slot === "right") return screen.right;
+  if (screen.place === "outside") return null;
+  return slot === "files" ? screen.files : screen.left;
 }
 
-export function closePanel(side: Side) {
-  if (open[side]) send({ kind: "closePanel", side });
+export function closePanel(slot: Side) {
+  if (open[slot]) send({ kind: "closePanel", side: slot });
 }
 
 export function closeAllPanels() {
-  closePanel("left");
-  closePanel("right");
+  for (const slot of SLOTS) closePanel(slot);
 }
 
-/** The layout no longer has the panel drawn on `side`: its drawing goes. */
-function remove(side: Side) {
-  const o = open[side];
+/** The layout no longer has the panel drawn in `slot`: its drawing goes. */
+function remove(slot: Side) {
+  const o = open[slot];
   if (!o) return;
-  open[side] = null;
+  open[slot] = null;
   o.el.remove();
-  if (side === "right") document.querySelector(".editor-page")?.classList.remove("with-source");
+  if (slot === "right") document.querySelector(".editor-page")?.classList.remove("with-source");
   o.onClose?.();
   changed();
 }
 onLayout(() => {
-  for (const side of ["left", "right"] as const) if (open[side] && open[side].panel !== panelNow(side)) remove(side);
+  for (const slot of SLOTS) if (open[slot] && open[slot].panel !== panelNow(slot)) remove(slot);
 });
 
-/** Show `el` on `side` of the document, as the layout's panel `panel`,
- *  in place of what that side showed. False if the layout has no place
+/** Put `el`, the panel of `slot`, on its side of `body`. */
+function place(slot: Side, el: HTMLElement, body: HTMLElement) {
+  const side = drawnSide(slot);
+  el.classList.toggle("on-left", side === "left");
+  el.classList.toggle("on-right", side === "right");
+  el.style.order = String(side === "left" ? -DISTANCE[slot] : DISTANCE[slot]);
+  if (el.parentElement !== body) body.append(el);
+}
+
+/** Show `el` in `slot` beside the document, as the layout's panel `panel`,
+ *  in place of what that slot showed. False if the layout has no place
  *  for it (no document is open, or a window is on top). With `width`, it
  *  remembers its width (under `width.key`) and gets a grip on its inner
  *  edge to drag. */
 export function openPanel(
-  side: Side,
+  slot: Side,
   el: HTMLElement,
   panel: Panel,
   opts: { onClose?: () => void; width?: { key: string; min: number; onResized?: () => void } } = {},
@@ -72,19 +97,17 @@ export function openPanel(
   const body = document.querySelector<HTMLElement>(".editor-body");
   if (!body) return false;
   // (Closed first, so the same panel asked for again is drawn again.)
-  closePanel(side);
+  closePanel(slot);
   send({ kind: "openPanel", panel });
-  if (panelNow(side) !== panel || open[side]) {
+  if (panelNow(slot) !== panel || open[slot]) {
     refused(`panel ${panel.kind}`);
     return false;
   }
-  open[side] = { el, panel, onClose: opts.onClose };
-  if (side === "left") body.prepend(el);
-  else {
-    body.append(el);
-    body.closest(".editor-page")?.classList.add("with-source");
-  }
-  if (opts.width) resizable(side, el, body, opts.width);
+  open[slot] = { el, panel, onClose: opts.onClose };
+  el.classList.add("side-panel");
+  place(slot, el, body);
+  if (slot === "right") body.closest(".editor-page")?.classList.add("with-source");
+  if (opts.width) resizable(slot, el, body, opts.width);
   // Over the document for its first frame, then beside it: the document
   // fitting the narrower space (in a long one, a moment's work) comes after
   // the panel is on screen.
@@ -94,7 +117,29 @@ export function openPanel(
   return true;
 }
 
-function resizable(side: Side, el: HTMLElement, body: HTMLElement, w: { key: string; min: number; onResized?: () => void }) {
+/** The open document's screen was made again (another document opened)
+ *  with a panel the layout kept, the files tree: it moves into `body`. */
+export function adoptPanels(body: HTMLElement) {
+  for (const slot of SLOTS) {
+    const o = open[slot];
+    if (o && o.el.parentElement !== body) place(slot, o.el, body);
+  }
+}
+
+// A side changed in Settings: each open panel moves there.
+if (typeof window !== "undefined")
+  window.addEventListener("simplesaurus:panel-sides", () => {
+    for (const slot of SLOTS) {
+      const o = open[slot];
+      const body = o?.el.parentElement;
+      if (o && body) place(slot, o.el, body);
+    }
+    changed();
+  });
+
+/** A grip on the panel's inner edge (whichever side it is drawn on) that
+ *  drags its width. */
+function resizable(slot: Side, el: HTMLElement, body: HTMLElement, w: { key: string; min: number; onResized?: () => void }) {
   try {
     const saved = Number(localStorage.getItem(w.key));
     if (saved) el.style.width = `${saved}px`;
@@ -102,15 +147,17 @@ function resizable(side: Side, el: HTMLElement, body: HTMLElement, w: { key: str
     /* no storage: the default width */
   }
   const grip = document.createElement("div");
-  grip.className = side === "left" ? "attach-grip" : "source-grip";
+  grip.className = "panel-grip";
+  grip.setAttribute("aria-hidden", "true");
   grip.addEventListener("mousedown", (e) => {
     e.preventDefault();
     const startX = e.clientX;
     const start = el.offsetWidth;
     const max = body.clientWidth - 360;
+    const onLeft = drawnSide(slot) === "left";
     el.classList.add("resizing");
     const move = (m: MouseEvent) => {
-      const dx = side === "left" ? m.clientX - startX : startX - m.clientX;
+      const dx = onLeft ? m.clientX - startX : startX - m.clientX;
       el.style.width = `${Math.max(w.min, Math.min(max, start + dx))}px`;
     };
     const up = () => {

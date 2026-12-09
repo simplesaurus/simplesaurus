@@ -371,6 +371,28 @@ export class DocSaves {
     });
   }
 
+  /** Move the open document's file (to another folder): what is waiting
+   *  is saved first, then `move` runs in turn with the saves and gives its
+   *  new id, which later saves use. Anything the move changed in the file
+   *  (its images' paths) is taken in as a change from outside. Null if it
+   *  didn't move. */
+  async relocate(move: (id: string) => Promise<string | null>): Promise<string | null> {
+    if (this.lost) return null;
+    await this.flush();
+    const session = this.session;
+    let to: string | null = null;
+    await this.inTurn(async () => {
+      const id = this.id;
+      if (id === null || session !== this.session) return;
+      to = await move(id);
+      if (to === null || to === id || session !== this.session) return;
+      this.id = to;
+      this.hooks.renamed?.(to, id);
+    });
+    if (to !== null) await this.changedOnDisk([to]);
+    return to;
+  }
+
   /** Text waiting to be saved. */
   get pendingText(): string | null {
     return this.pending?.text ?? null;

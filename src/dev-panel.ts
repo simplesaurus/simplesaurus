@@ -64,10 +64,12 @@ const CONTROLS: [string, string, string][] = [
   [".share-button", "openWindow", "share"],
   ['.doc-bar button[title^="Export as"]', "openWindow", "export"],
   ['.doc-bar button[title="More"]', "openMenu", "more"],
+  [".files-button", "openPanel", "files"],
+  [".files-button", "closePanel", "files"],
   [".attach-button", "openPanel", "attachments"],
   [".attach-button", "closePanel", "left"],
-  [".corner-button.corner-right", "openPanel", "citations"],
-  [".corner-button.corner-right", "closePanel", "right"],
+  [".cites-button", "openPanel", "citations"],
+  [".cites-button", "closePanel", "right"],
 ];
 
 /** The last change of layout since a view was shown. */

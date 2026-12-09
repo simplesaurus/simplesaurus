@@ -49,11 +49,16 @@ export type Saves = "saved" | "failed" | "fileGone";
  *  open for the others when this app leaves it. */
 export type Sharing = { kind: "private" } | { kind: "hosting"; people: boolean; kept: boolean };
 
-/** The panel on the left of a document. */
+/** The panel in a document's "left" slot. (Each slot is drawn on the side
+ *  Settings → Editor → Side panels gives it: side-panel.ts.) */
 export type LeftPanel = { kind: "attachments" };
 
-/** The panel on the right of a document. `addon`: the page an add-on draws
- *  (addons/panel.ts), by the add-on's id. */
+/** The library's files as a tree (file-tree.ts), in a slot of its own, so
+ *  it stays open beside attachments and from one document to the next. */
+export type FilesPanel = { kind: "files" };
+
+/** The panel in a document's "right" slot. `addon`: the page an add-on
+ *  draws (addons/panel.ts), by the add-on's id. */
 export type RightPanel = { kind: "citations" } | { kind: "history" } | { kind: "source"; source: SourceId } | { kind: "addon"; addon: string };
 
 /** A panel that needs no library: these are the ones a file outside the
@@ -69,8 +74,8 @@ export type Place = "library" | "template" | "outside";
 
 /** An open document of the person's own. */
 export type DocumentScreen =
-  | { kind: "document"; place: "library"; doc: DocId; saves: Saves; sharing: Sharing; left: LeftPanel | null; right: RightPanel | null }
-  | { kind: "document"; place: "template"; doc: DocId; saves: Saves; left: LeftPanel | null; right: RightPanel | null }
+  | { kind: "document"; place: "library"; doc: DocId; saves: Saves; sharing: Sharing; files: FilesPanel | null; left: LeftPanel | null; right: RightPanel | null }
+  | { kind: "document"; place: "template"; doc: DocId; saves: Saves; files: FilesPanel | null; left: LeftPanel | null; right: RightPanel | null }
   | { kind: "document"; place: "outside"; doc: DocId; saves: Saves; right: PlainRightPanel | null };
 
 export type LibraryScreen = HomeScreen | CreatingScreen | GuideScreen | DocumentScreen | ClosedScreen;
@@ -197,6 +202,8 @@ export type Menu =
   | { kind: "pageLayout" }
   | { kind: "claude" }
   | { kind: "attachment" }
+  /** A document's or a folder's menu in the files tree. */
+  | { kind: "fileTree" }
   | { kind: "context" }
   | { kind: "member" };
 

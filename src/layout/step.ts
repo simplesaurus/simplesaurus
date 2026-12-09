@@ -42,6 +42,7 @@ import type {
   Destination,
   DocumentScreen,
   EndsSharing,
+  FilesPanel,
   FolderTab,
   GuestLayout,
   GuestMenu,
@@ -78,7 +79,7 @@ const topOf = <W>(windows: readonly W[]): W | null => windows[windows.length - 1
 
 const sameTab = (a: FolderTab, b: FolderTab) => a.kind === b.kind && (a.kind !== "folder" || (b.kind === "folder" && a.path === b.path));
 
-const samePanel = (a: LeftPanel | RightPanel | null, b: LeftPanel | RightPanel) =>
+const samePanel = (a: FilesPanel | LeftPanel | RightPanel | null, b: FilesPanel | LeftPanel | RightPanel) =>
   a !== null &&
   a.kind === b.kind &&
   (a.kind !== "source" || (b.kind === "source" && a.source === b.source)) &&
@@ -95,14 +96,15 @@ const show = (screen: LibraryScreen): LibraryLayout => ({ kind: "library", scree
 
 const home = (tab: FolderTab): LibraryScreen => ({ kind: "home", tab, showing: "documents" });
 
-/** A document as it first opens: saved, private, with no panels. */
-function opened(doc: Destination & { kind: "document" }): DocumentScreen {
+/** A document as it first opens: saved, private, with no panels but the
+ *  files tree, which stays open from the document before (`files`). */
+function opened(doc: Destination & { kind: "document" }, files: FilesPanel | null): DocumentScreen {
   const place: Place = doc.place;
   switch (place) {
     case "library":
-      return { kind: "document", place, doc: doc.doc, saves: "saved", sharing: { kind: "private" }, left: null, right: null };
+      return { kind: "document", place, doc: doc.doc, saves: "saved", sharing: { kind: "private" }, files, left: null, right: null };
     case "template":
-      return { kind: "document", place, doc: doc.doc, saves: "saved", left: null, right: null };
+      return { kind: "document", place, doc: doc.doc, saves: "saved", files, left: null, right: null };
     case "outside":
       return { kind: "document", place, doc: doc.doc, saves: "saved", right: null };
     default: {
@@ -112,13 +114,17 @@ function opened(doc: Destination & { kind: "document" }): DocumentScreen {
   }
 }
 
-/** The layout on arriving at `to`. */
-function arrive(to: Destination): LibraryLayout {
+/** The files tree open on `screen`, if any. The same value is carried to
+ *  the next document, so the tree drawn for it stays. */
+const filesOf = (screen: LibraryScreen): FilesPanel | null => (screen.kind === "document" && screen.place !== "outside" ? screen.files : null);
+
+/** The layout on arriving at `to` from `from`. */
+function arrive(to: Destination, from: LibraryScreen): LibraryLayout {
   switch (to.kind) {
     case "home":
       return show(home(to.tab));
     case "document":
-      return show(opened(to));
+      return show(opened(to, filesOf(from)));
     case "guide":
       return show({ kind: "guide" });
     default: {
@@ -150,7 +156,7 @@ function leave(l: LibraryLayout, to: Destination): LibraryLayout {
   if (asksAboutLeaving(topOf(l.windows))) return l;
   if (cutsPeopleOff(l.screen, false)) return { ...l, windows: [{ kind: "peoplePresent", then: to }], menu: null };
   if (cannotSave(l.screen)) return { ...l, windows: [{ kind: "unsaved", then: to }], menu: null };
-  return arrive(to);
+  return arrive(to, l.screen);
 }
 
 const closeApp: ClosesApp = { kind: "closeApp" };
@@ -192,7 +198,7 @@ function carryOn(l: LibraryLayout, then: EndsSharing): LibraryLayout {
       return { ...withoutTop(l), screen: { ...screen, sharing: { kind: "private" } } };
     case "trashDocument":
       // Nothing is asked about saving: the document is going to the trash.
-      return arrive({ kind: "home", tab: then.tab });
+      return arrive({ kind: "home", tab: then.tab }, screen);
     case "closeApp":
       // The notice takes the question's place.
       return closing(l);
@@ -201,7 +207,7 @@ function carryOn(l: LibraryLayout, then: EndsSharing): LibraryLayout {
     case "guide":
       // The second question, if the document's file has gone.
       if (cannotSave(screen)) return { ...l, windows: [...l.windows.slice(0, -1), { kind: "unsaved", then }] };
-      return arrive(then);
+      return arrive(then, screen);
     default: {
       const never: never = then;
       return never;
@@ -211,6 +217,7 @@ function carryOn(l: LibraryLayout, then: EndsSharing): LibraryLayout {
 
 // ------------------------------------------------ what may open, and where
 
+const filesOpen = (screen: LibraryScreen) => filesOf(screen) !== null;
 const attachmentsOpen = (screen: LibraryScreen) => screen.kind === "document" && screen.place !== "outside" && screen.left !== null;
 const citationsOpen = (screen: LibraryScreen | GuestScreen) => (screen.kind === "document" || screen.kind === "guestDocument") && screen.right?.kind === "citations";
 
@@ -218,12 +225,12 @@ const citationsOpen = (screen: LibraryScreen | GuestScreen) => (screen.kind === 
 function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTopic): boolean {
   switch (about) {
     case "deleteFolder":
-      return top === null && screen.kind === "home" && screen.showing === "documents";
+      return top === null && ((screen.kind === "home" && screen.showing === "documents") || filesOpen(screen));
     case "emptyTrash":
     case "deleteForGood":
       return top === null && screen.kind === "home" && screen.showing === "trash";
     case "changeForEveryone":
-      return top === null && screen.kind === "home" && screen.showing === "documents";
+      return top === null && ((screen.kind === "home" && screen.showing === "documents") || filesOpen(screen));
     case "removeSource":
     case "archiveAll":
       return top === null && citationsOpen(screen);
@@ -333,6 +340,8 @@ function menuFits(screen: LibraryScreen, top: Window | null, menu: Menu): boolea
       return screen.kind === "document" && screen.place !== "template";
     case "attachment":
       return attachmentsOpen(screen);
+    case "fileTree":
+      return filesOpen(screen);
     default: {
       const never: never = menu;
       return never;
@@ -344,10 +353,13 @@ function menuFits(screen: LibraryScreen, top: Window | null, menu: Menu): boolea
 const staysOnEscape = (w: Window) => w.kind === "welcome" || w.kind === "memberKey";
 
 /** Open `panel` beside the document, in place of any panel on its side. */
-function openPanel(l: LibraryLayout, panel: LeftPanel | RightPanel): LibraryLayout {
+function openPanel(l: LibraryLayout, panel: FilesPanel | LeftPanel | RightPanel): LibraryLayout {
   const screen = l.screen;
   if (screen.kind !== "document" || l.windows.length > 0) return l;
   switch (panel.kind) {
+    case "files":
+      if (screen.place === "outside" || samePanel(screen.files, panel)) return l;
+      return { ...l, menu: null, screen: { ...screen, files: panel } };
     case "attachments":
       if (screen.place === "outside" || samePanel(screen.left, panel)) return l;
       return { ...l, menu: null, screen: { ...screen, left: panel } };
@@ -414,6 +426,7 @@ function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
       return openPanel(l, e.panel);
     case "closePanel": {
       if (screen.kind !== "document" || top !== null) return l;
+      if (e.side === "files") return screen.place !== "outside" && screen.files !== null ? { ...l, menu: null, screen: { ...screen, files: null } } : l;
       if (e.side === "left") return screen.place !== "outside" && screen.left !== null ? { ...l, menu: null, screen: { ...screen, left: null } } : l;
       return screen.right !== null ? { ...l, menu: null, screen: { ...screen, right: null } } : l;
     }
@@ -436,7 +449,7 @@ function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
       if (top.kind === "unsaved") {
         if (!e.yes) return dismissed(l, top);
         // Closing anyway: the notice shows again until the rest is done.
-        return top.then.kind === "closeApp" ? withoutTop(l) : arrive(top.then);
+        return top.then.kind === "closeApp" ? withoutTop(l) : arrive(top.then, l.screen);
       }
       if (top.kind === "peoplePresent") return e.yes ? carryOn(l, top.then) : withoutTop(l);
       return l;
@@ -555,6 +568,7 @@ function guestMenu(menu: Menu): GuestMenu | null {
     case "folder":
     case "claude":
     case "attachment":
+    case "fileTree":
     case "member":
       return null;
     default: {
@@ -629,7 +643,7 @@ function stepGuest(l: GuestLayout, e: LayoutEvent): Layout {
       return screen.kind === "guestDocument" && !screen.ended ? { ...l, screen: { ...screen, ended: true } } : l;
     case "openPanel": {
       const panel = e.panel;
-      if (screen.kind !== "guestDocument" || top !== null || panel.kind === "attachments" || panel.kind === "history" || panel.kind === "addon" || samePanel(screen.right, panel)) return l;
+      if (screen.kind !== "guestDocument" || top !== null || panel.kind === "attachments" || panel.kind === "files" || panel.kind === "history" || panel.kind === "addon" || samePanel(screen.right, panel)) return l;
       return { ...l, menu: null, screen: { ...screen, right: panel } };
     }
     case "closePanel":
