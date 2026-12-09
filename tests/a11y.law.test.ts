@@ -36,8 +36,10 @@ Element.prototype.getClientRects = nowhere;
 Range.prototype.getBoundingClientRect = () => nowhere()[0] as DOMRect;
 
 /** Every file of the app's own code. */
+// (Joined with "/" on every system: the lists below are written that way,
+// and Windows's own separator failed them on the v0.3.0 installer.)
 function sources(dir = "src"): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []));
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(path.posix.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.posix.join(dir, e.name)] : []));
 }
 
 /** The files that add a kind of block or mark to documents: each is in the editor made below. */

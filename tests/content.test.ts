@@ -136,7 +136,8 @@ describe("content asked for through the scheduler", () => {
       expect(content.waiting).toBe(0);
     }
     // 125 orders, each settling through thousands of setTimeout(0)s: about
-    // 14s on Linux, past the 30s default on GitHub's Windows runners, whose
-    // timers are coarser.
-  }, 120_000);
+    // 14s on Linux, and past two minutes on GitHub's Windows runners, whose
+    // timers are coarser (which failed the v0.3.0 installer). Ten minutes:
+    // still a bound, for a walk that never ends.
+  }, 600_000);
 });
