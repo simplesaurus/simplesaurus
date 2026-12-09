@@ -87,6 +87,6 @@ The server backs up its own data once a day while it runs, and keeps the newest 
 
 The server has its own version, apart from the app's: it changes only when the server does. `server/CHANGELOG.md` lists what each version changed. A release is the tag `server-v<version>` on the commit whose `server/Cargo.toml` has that version; the tag builds the Docker image and publishes it as `ghcr.io/simplesaurus/simplesaurus-server:<version>` and `:latest` (`.github/workflows/server-image.yml`).
 
-**Administer → Overview** shows the version a server runs. The admin API has a version in its path (`/api/v1/admin/…`); `GET /api/version` answers `{ "server": "simplesaurus", "version", "api" }` without a key. A newer app works with an older server, without the parts that server lacks, and says which. The paths from before the version (`/api/admin/…`) still answer, for apps older than 0.2.3.
+**Administer → Overview** shows the version a server runs. The admin API has a version in its path (`/api/v1/admin/…`); `GET /api/version` answers `{ "server": "simplesaurus", "version", "api" }` without a key. A newer app works with an older server, without the parts that server lacks, and says which. The paths from before the version (`/api/admin/…`) still answer, for apps older than 0.3.0.
 
 To update: pull the new image (or build the new program), stop the server, start the new one on the same data folder. `data/state.json` is read as it is and written in the new form; nothing else changes.

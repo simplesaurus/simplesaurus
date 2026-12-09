@@ -1,6 +1,6 @@
 # Future features
 
-## Planned for 0.2.2
+## Planned for 0.3.0
 
 Nothing waiting: the two things left out of 0.2.1 (the editor's code loading in steps, and VS Code themes) are built. The thumbnail worker of the old `split-editor` branch was left out: 0.2.1 redesigned `src/thumb.ts` and no longer needs it.
 

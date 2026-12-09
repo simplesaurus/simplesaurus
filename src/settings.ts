@@ -72,7 +72,7 @@ export interface Settings {
   minimap: boolean;
   /** The minimap names the main sections in its picture (minimap.ts). */
   /** The minimap was turned on once for a library from before it was on
-   *  to begin with (0.2.3): every setting is saved together, so "off" in
+   *  to begin with (0.3.0): every setting is saved together, so "off" in
    *  the file didn't say whether anyone chose it. */
   minimapOnce: boolean;
   minimapTitles: boolean;

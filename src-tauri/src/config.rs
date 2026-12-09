@@ -41,7 +41,7 @@ fn load() -> Value {
         .filter(Value::is_object)
         .unwrap_or_else(|| serde_json::json!({}));
     if key_from_keychain(&mut v, &keychain::Real) {
-        // A key found in the file (from before 0.2.3) is now in the keychain: take it out of the file.
+        // A key found in the file (from before 0.3.0) is now in the keychain: take it out of the file.
         if let Some(file) = config_file() {
             let _ = write_private(&file, serde_json::to_string_pretty(&for_file(&v, &keychain::Real)).unwrap());
         }

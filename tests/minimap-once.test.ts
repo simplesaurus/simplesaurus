@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The minimap is on to begin with from 0.2.3. Every setting is saved
+// The minimap is on to begin with from 0.3.0. Every setting is saved
 // together, so a library from before has "minimap: false" in its file
 // whether or not anyone chose that: it is turned on once, and a later
 // choice to turn it off is kept.

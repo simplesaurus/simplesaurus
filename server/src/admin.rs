@@ -23,7 +23,7 @@ use std::path::Path as FsPath;
 pub const API_VERSION: u32 = 1;
 
 /// The admin API under `/api/v1/admin`, and under `/api/admin` as it was
-/// before it had a version (kept for apps from before 0.2.3).
+/// before it had a version (kept for apps from before 0.3.0).
 pub fn routes() -> Router<App> {
     under("/api/v1/admin").merge(under("/api/admin"))
 }

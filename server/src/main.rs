@@ -176,7 +176,7 @@ const JOIN_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><meta name="view
 <p>The link works once, for 7 days after it was made.</p>
 <p><button onclick="location.href = 'simplesaurus://join?link=' + encodeURIComponent(location.href)" style="font: inherit; padding: .4em 1em">Open in Simplesaurus</button>
 <button onclick="navigator.clipboard.writeText(location.href).then(() => this.textContent = 'Copied')" style="font: inherit; padding: .4em 1em">Copy the link</button></p>
-<p style="color: #666; font-size: .9em">If <b>Open in Simplesaurus</b> does nothing, the app isn't installed here or is older than 0.2.3: copy the link and paste it instead.</p>"#;
+<p style="color: #666; font-size: .9em">If <b>Open in Simplesaurus</b> does nothing, the app isn't installed here or is older than 0.3.0: copy the link and paste it instead.</p>"#;
 
 async fn open_room(State(app): State<App>, headers: HeaderMap, Json(req): Json<OpenRoom>) -> Response {
     let member = match app.member(&headers) {
