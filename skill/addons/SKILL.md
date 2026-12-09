@@ -24,7 +24,7 @@ Every part is optional: an add-on that is only a panel, with no blocks or comman
 
 The Gantt example, with `addon.json`, `main.mjs`, `sdk.mjs`, `gantt.mjs`, `panel.html` and `skill.md`, shows every part. If it is installed, its folder is `gantt` in the add-ons folder: `~/.config/simplesaurus/addons` on Linux, `~/Library/Application Support/simplesaurus/addons` on a Mac, `%APPDATA%\simplesaurus\addons` on Windows. `simplesaurus addons` lists what is installed there.
 
-`sdk.mjs` is the add-on library: copy it from the example unchanged. Its header lists everything it offers. Otherwise, write the files below.
+`sdk.mjs` is the add-on library: copy it from the example unchanged. Its header lists everything it offers. When Simplesaurus is updated, copy it again: an older copy drops options it doesn't know without an error, and Simplesaurus warns (`its copy of the add-on library … is older`) when it starts one. Otherwise, write the files below.
 
 ## addon.json
 

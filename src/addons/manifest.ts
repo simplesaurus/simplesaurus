@@ -26,6 +26,21 @@
  *  (`api`); one asking for a later version than this isn't started. */
 export const API_VERSION = 1;
 
+/** The add-on library's version (addons/sdk.mjs `SDK_VERSION`), counted up
+ *  whenever it learns something new to pass on, such as an option. An
+ *  add-on carries its own copy of the library, which falls behind the one
+ *  shipped here without anything failing: an option it doesn't know is
+ *  dropped. It says its version when it starts, so an older one is said. */
+export const SDK_VERSION = 2;
+
+/** What to say when an add-on's library (`initialize`'s answer `sdk`) is
+ *  older than this Simplesaurus's; null when it isn't, or it has none. */
+export function sdkBehind(name: string, answer: unknown): string | null {
+  const sdk = typeof answer === "object" && answer !== null ? (answer as { sdk?: unknown }).sdk : undefined;
+  if (typeof sdk !== "number" || sdk >= SDK_VERSION) return null;
+  return `${name}: its copy of the add-on library (sdk.mjs, version ${sdk}) is older than this Simplesaurus's (version ${SDK_VERSION}), so options added since are dropped without a word. Copy sdk.mjs from the example add-on over it.`;
+}
+
 /** What an add-on may ask Simplesaurus for, each shown when it is turned on. */
 export const PERMISSIONS = {
   "document:read": "Read the open document",

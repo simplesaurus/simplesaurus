@@ -211,6 +211,31 @@ function memoryDoc(text: string, document: string | null = "plan.md") {
   return { doc, answers };
 }
 
+describe("an add-on's copy of the library", () => {
+  it("is the version Simplesaurus ships, and an older copy is said when it starts", async () => {
+    const { SDK_VERSION, sdkBehind } = await import("../src/addons/manifest");
+    const sdk = fs.readFileSync(path.join(ADDONS, "sdk.mjs"), "utf8");
+    expect(sdk).toContain(`export const SDK_VERSION = ${SDK_VERSION};`);
+    expect(sdkBehind("Plans", { sdk: SDK_VERSION })).toBeNull();
+    expect(sdkBehind("Plans", {})).toBeNull(); // no library: its own protocol code
+    expect(sdkBehind("Plans", { sdk: 1 })).toMatch(/^Plans: its copy of the add-on library \(sdk\.mjs, version 1\) is older/);
+
+    const root = installGantt();
+    const file = path.join(root, "gantt", "sdk.mjs");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(`SDK_VERSION = ${SDK_VERSION};`, "SDK_VERSION = 1;"));
+    const [addon] = findAddons(root).addons;
+    const said: string[] = [];
+    const write = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((t: string) => (said.push(String(t)), true)) as typeof process.stderr.write;
+    try {
+      await withAddon(addon!, memoryDoc("").answers, async () => {});
+    } finally {
+      process.stderr.write = write;
+    }
+    expect(said.join("")).toMatch(/warning: Gantt charts: its copy of the add-on library \(sdk\.mjs, version 1\)/);
+  });
+});
+
 describe("an add-on run as a program", () => {
   it("is found, with a folder that isn't an add-on said why", () => {
     const root = installGantt();

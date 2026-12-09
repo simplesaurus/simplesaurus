@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Simplesaurus says when an add-on carries an older copy of the add-on library (sdk.mjs) than it ships, which drops options it doesn't know without an error: once a session in the app, and on the command line each time it runs.
 - An add-on's result put into a section goes inside it, under its heading, so the section keeps its subsections and a second result follows the first instead of coming before it.
 - A change made to a document's file outside Simplesaurus (by sync, an agent or another editor) is no longer lost when you leave the document at the moment a slow save is finishing.
 - **Word packs** in Settings → Writing stop the spelling checker underlining the words of your field: Physics, Chemistry, Biology, Medicine, Mathematics, Software engineering, and Data science and machine learning. Switch on the ones you write about. Chemistry, Biology and Medicine work words out from their parts, so long names such as phosphofructokinase, 2-methylpropan-1-ol and cholecystectomy are known without being listed; Biology knows species names (Saccharomyces cerevisiae, E. coli); Software engineering lets camelCase, snake_case and names like utf8 through. Typos of everyday words are still underlined, and word completion suggests the packs' words.

@@ -11,7 +11,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
-import { API_VERSION, ManifestError, blockOwner, parseManifest, type Manifest } from "./manifest";
+import { API_VERSION, ManifestError, sdkBehind, blockOwner, parseManifest, type Manifest } from "./manifest";
 import { Connection, allowed, documentHandlers, type RenderResult, type RunResult, type Theme } from "./protocol";
 
 export interface Addon {
@@ -105,7 +105,13 @@ class Process {
     try {
       // Started in its sandbox (addons.rs); `storage` is its data folder.
       const storage = await invoke<string>("addon_start", { id });
-      await c.request("initialize", { api: API_VERSION, app: { name: "Simplesaurus", version: await getVersion().catch(() => "0.0.0") }, theme: this.host.hooks.theme(), storage });
+      const hello = await c.request("initialize", { api: API_VERSION, app: { name: "Simplesaurus", version: await getVersion().catch(() => "0.0.0") }, theme: this.host.hooks.theme(), storage });
+      const behind = sdkBehind(this.addon.manifest.name, hello);
+      // Said once a session, to whoever is writing it.
+      if (behind && !this.host.saidBehind.has(id)) {
+        this.host.saidBehind.add(id);
+        this.host.hooks.notify(behind);
+      }
       return c;
     } catch (e) {
       // Not started, or started and not answering: stopped, and the next
@@ -146,6 +152,8 @@ export class AddonHost {
   broken: BrokenAddon[] = [];
   private readonly processes = new Map<string, Process>();
   readonly stopping = new Set<string>();
+  /** The add-ons whose old library (sdkBehind) has been said this session. */
+  readonly saidBehind = new Set<string>();
   private doc: OpenDocument | null = null;
   private listening: Promise<void> | null = null;
 

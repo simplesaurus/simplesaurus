@@ -10,7 +10,7 @@
 // Version 1 (API_VERSION in manifest.ts):
 //
 //   Simplesaurus asks the add-on
-//     initialize   { api, app, theme, storage }                -> {}
+//     initialize   { api, app, theme, storage }                -> { sdk? }
 //     block/render { language, source, theme }                 -> { svg?, text?, error? }
 //     command/run  { command, args, document: string | null }  -> { message? }
 //     panel/message { data, document: string | null } -> anything  (its panel page asked: panel.ts)

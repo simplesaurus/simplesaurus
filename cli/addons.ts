@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseManifest, ManifestError, type Manifest } from "../src/addons/manifest";
-import { API_VERSION } from "../src/addons/manifest";
+import { API_VERSION, sdkBehind } from "../src/addons/manifest";
 import { prepareSandbox, sandboxArgs, sandboxEnv } from "./sandbox";
 import { Connection, allowed, documentHandlers, lineSplitter, type RenderResult, type RunResult, type Theme } from "../src/addons/protocol";
 
@@ -94,7 +94,9 @@ export async function startAddon(addon: Found, answers: Answers, node = process.
     });
   });
   child.stdin.on("error", () => {}); // it stopped while being written to: the exit says so
-  await connection.request("initialize", { api: API_VERSION, app: { name: "simplesaurus", version: appVersion }, theme, storage: real.data }, START_MS);
+  const hello = await connection.request("initialize", { api: API_VERSION, app: { name: "simplesaurus", version: appVersion }, theme, storage: real.data }, START_MS);
+  const behind = sdkBehind(addon.manifest.name, hello);
+  if (behind) process.stderr.write(`warning: ${behind} (${path.join(addon.dir, "sdk.mjs")})\n`);
   return {
     connection,
     log: () => log,

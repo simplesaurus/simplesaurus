@@ -7,6 +7,9 @@
 //     commands: { sort: async (ctx) => { const d = await ctx.read(); … } },
 //   });
 //
+// SDK_VERSION is this copy's version: Simplesaurus warns when an add-on's
+// copy is older than the one it ships, so copy the new file over it.
+//
 // It speaks the add-on protocol (version 1, src/addons/protocol.ts in
 // Simplesaurus) on standard input and output, so don't print to standard
 // output yourself: console.log is sent to standard error, which is the
@@ -72,6 +75,8 @@
 import { createInterface } from "node:readline";
 
 export const API = 1;
+/** Counted up with each option or method added (Simplesaurus SDK_VERSION). */
+export const SDK_VERSION = 2;
 
 // --- Blocks in the file (src/addons/file-form.ts in Simplesaurus) ---------
 //
@@ -157,7 +162,8 @@ export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
     initialize: async (p) => {
       storage = typeof p.storage === "string" ? p.storage : null;
       if (init) await init(p);
-      return {};
+      // Simplesaurus says when this copy is older than its own.
+      return { sdk: SDK_VERSION };
     },
     "block/render": async (p) => {
       const draw = blocks[p.language];

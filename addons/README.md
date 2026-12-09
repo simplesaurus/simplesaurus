@@ -297,7 +297,7 @@ message, with its version. In version 1:
 
 | Asked by | Method | Gives | Answer |
 |---|---|---|---|
-| Simplesaurus | `initialize` | `api`, `app`, `theme` | `{}` |
+| Simplesaurus | `initialize` | `api`, `app`, `theme`, `storage` | `{ sdk }`: the add-on library's version (sdk.mjs), so an older copy is warned of |
 | Simplesaurus | `block/render` | `language`, `source`, `theme` | `svg`, `text` or `error` |
 | Simplesaurus | `command/run` | `command`, `args`, `document` | `message` |
 | Simplesaurus | `panel/message` | `data`, `document` | whatever the add-on answers |
