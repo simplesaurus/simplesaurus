@@ -480,7 +480,12 @@ mod tests {
 
     #[test]
     fn the_source_examples_are_offered_in_a_development_build() {
-        assert!(addons_examples().iter().any(|p| p.ends_with("gantt")));
+        // And never in a release build (the macOS packages' tests run as one).
+        if cfg!(debug_assertions) {
+            assert!(addons_examples().iter().any(|p| p.ends_with("gantt")));
+        } else {
+            assert!(addons_examples().is_empty());
+        }
     }
 
     #[test]

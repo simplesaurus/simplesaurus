@@ -88,7 +88,10 @@ describe("an add-on's sandbox", () => {
   it("isn't started with a link in its folders, which could reach outside them", async () => {
     const { dir, outside, addon } = install();
     fs.symlinkSync(outside, path.join(dir, "notes.txt"));
-    expect(linkIn(dir)).toBe(path.join(fs.realpathSync(dir), "notes.txt"));
+    // (Compared with the links taken out of both: on macOS the temporary
+    // folder is itself a link, /var to /private/var.)
+    const found = linkIn(dir);
+    expect(found && path.join(fs.realpathSync(path.dirname(found)), path.basename(found))).toBe(path.join(fs.realpathSync(dir), "notes.txt"));
     await expect(startAddon(addon, answers)).rejects.toThrow(/has a link in its folders/);
   });
 
