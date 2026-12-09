@@ -33,9 +33,9 @@
 // command imports it.
 
 import { stripReview } from "../review/format";
-import { figuresToEnd, stripFigures } from "../figures";
-import { stripNumbered, tieNumbered } from "../numbered";
-import { stripContentsMark } from "../headings";
+import { figuresIn, figuresToEnd, renumberFigures, stripFigures } from "../figures";
+import { readNumbered, renumberNumbered, stripNumbered, tieNumbered } from "../numbered";
+import { renumberHeadings, stripContentsMark } from "../headings";
 import { stripDecisions, upgradeDecisions } from "../decisions/format";
 import { redrawCharts, upgradeCharts } from "../diagrams/chart-file";
 import { reviewIn } from "../review/file-form";
@@ -161,11 +161,27 @@ export const withoutFrontMatter = (md: string): string => {
  *  keyed form (figures.ts), and front matter as a hidden properties block
  *  at the end (its head is the number of blank lines after it). Decisions in
  *  the old comment form are written in the new (decisions/format.ts). */
+/** A file's reference placeholders ([[sec:Words]], [[fig:id]], [[tbl:id]],
+ *  [[eq:id]], [[thm:id]]) as references, as the command's save makes them
+ *  and in its order (cli/core.ts). A file with none is returned as it is. */
+export function resolvePlaceholders(md: string): string {
+  if (!/\[\[(?:fig|tbl|eq|thm|sec):/.test(md)) return md;
+  // One that points at nothing stays as written, as in the editor (the
+  // command's save makes it "Figure ?"): set aside while the rest are made.
+  const ids = new Set([...figuresIn(md).map((f) => f.id), ...readNumbered(md).items.map((x) => x.id)]);
+  const aside = "\u0001";
+  const held = md.replace(/\[\[(fig|tbl|eq|thm):\s*([a-z0-9-]+)\s*\]\]/g, (whole, kind: string, id: string) =>
+    ids.has(kind === "fig" || id.startsWith(`${kind}-`) ? id : `${kind}-${id}`) ? whole : whole.replace("[[", aside));
+  return renumberHeadings(renumberNumbered(renumberFigures(held))).replaceAll(aside, "[[");
+}
+
 export function forEditor(md: string): string {
   // Suggestions and notes, written for people in the file, as the editor's inline form (review/file-form.ts).
   // Archived copies kept in a hidden block (older files): put in their links (format/archive.ts).
   // A source entry left in the middle goes to the end with the others (definitions.ts).
   md = definitionsToEnd(citedAgain(reviewIn(upgradeDecisions(applyArchiveBlock(figuresToEnd(md))))));
+  // References written as placeholders, as an agent writes them, as references.
+  md = resolvePlaceholders(md);
   // Charts in the old form in the new, drawn from their data (chart-file.ts).
   if (/^```(?:bar|line|progress)\b|simplesaurus:diagram (?:bar|line|tree|layers|timeline|sequence)\b/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
   const { front, body } = splitFrontMatter(md);

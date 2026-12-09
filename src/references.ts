@@ -15,7 +15,7 @@
 import { commands } from "./bindings";
 import { reveal } from "./culling";
 import { $prose } from "@milkdown/kit/utils";
-import { Plugin, PluginKey, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { Fragment, Slice, type Node as PMNode, type Schema } from "@milkdown/kit/prose/model";
 import { suggest, textBeforeCursor, type SuggestItem } from "./suggest";
@@ -431,25 +431,9 @@ const picker = suggest({
         detail: d.text.slice(0, 70) || "(empty entry)",
         icon: order.has(label) ? `[${order.get(label)}]` : "·",
       }));
-    // Figures can be referred to from here too: "Figure 2" in the text.
-    const figs = figuresOf(state.doc)
-      .filter((f) => !q || `figure ${f.number} ${f.caption}`.toLowerCase().includes(q) || f.id.includes(q))
-      .slice(0, 6)
-      .map((f) => ({ key: `fig:${f.id}`, label: `Figure ${f.number}`, detail: f.caption.slice(0, 70), icon: "▣" }));
-    found.push(...figs);
-    // And tables, equations, theorems and sections.
-    const numbered = numberedOf(state.doc)
-      .filter((x) => !q || `${x.word} ${x.number} ${x.text}`.toLowerCase().includes(q) || x.id.includes(q))
-      .slice(0, 6)
-      .map((x) => ({ key: `fig:${x.id}`, label: `${x.word} ${x.number}`, detail: x.text.slice(0, 70), icon: x.kind === "table" ? "▦" : x.kind === "equation" ? "∑" : "¶" }));
-    found.push(...numbered);
-    if (q) {
-      const secs = sectionsOf(state.doc)
-        .filter((x) => `${x.label} ${x.words}`.toLowerCase().includes(q))
-        .slice(0, 6)
-        .map((x) => ({ key: `sec:${x.slug}`, label: x.label, detail: x.label === x.words ? "Section" : x.words.slice(0, 70), icon: "§" }));
-      found.push(...secs);
-    }
+    // Figures, tables, equations, theorems and sections can be referred to
+    // from here too ("Figure 2" in the text); sections once something is typed.
+    found.push(...referenceItems(state.doc, q, q ? ALL_KINDS : ["fig", "tbl", "eq", "thm"]));
     if (q && !defs.has(query)) {
       found.push({ key: "new", label: `New source “${query}”`, detail: "add an entry at the end", icon: "+" });
     }
@@ -470,17 +454,48 @@ const picker = suggest({
       }
     } else if (item.key.startsWith("use:")) {
       insertCitation(view, range.from, range.to, item.key.slice(4));
-    } else if (item.key.startsWith("sec:")) {
-      const { schema } = view.state;
-      const text = schema.text(item.label, [schema.marks.link.create({ href: `#${item.key.slice(4)}` })]);
-      view.dispatch(view.state.tr.replaceWith(range.from, range.to, text).removeStoredMark(schema.marks.link).scrollIntoView());
-    } else if (item.key.startsWith("fig:")) {
-      const { schema } = view.state;
-      const text = schema.text(item.label, [schema.marks[FIGREF].create({ id: item.key.slice(4) })]);
-      view.dispatch(view.state.tr.replaceWith(range.from, range.to, text).removeStoredMark(schema.marks[FIGREF]).scrollIntoView());
+    } else if (item.key.startsWith("sec:") || item.key.startsWith("fig:")) {
+      view.dispatch(insertReference(view.state.tr, item, range.from, range.to).scrollIntoView());
     }
   },
 });
+
+/** What a reference can point at, by the word its placeholder starts
+ *  with: [[fig:…]], [[tbl:…]], [[eq:…]], [[thm:…]], [[sec:…]]. */
+export type RefKind = "fig" | "tbl" | "eq" | "thm" | "sec";
+export const ALL_KINDS: RefKind[] = ["fig", "tbl", "eq", "thm", "sec"];
+const NUMBERED_KIND = { table: "tbl", equation: "eq" } as Record<string, RefKind>;
+
+/** The things of these kinds in the document that `q` (lower case) finds,
+ *  as picker items: key "sec:slug" for a section, "fig:id" for the rest. */
+export function referenceItems(doc: PMNode, q: string, kinds: RefKind[]): SuggestItem[] {
+  const out: SuggestItem[] = [];
+  if (kinds.includes("fig"))
+    out.push(...figuresOf(doc)
+      .filter((f) => !q || `figure ${f.number} ${f.caption}`.toLowerCase().includes(q) || f.id.includes(q))
+      .slice(0, 6)
+      .map((f) => ({ key: `fig:${f.id}`, label: `Figure ${f.number}`, detail: f.caption.slice(0, 70), icon: "▣" })));
+  out.push(...numberedOf(doc)
+    .filter((x) => kinds.includes(NUMBERED_KIND[x.kind] ?? "thm"))
+    .filter((x) => !q || `${x.word} ${x.number} ${x.text}`.toLowerCase().includes(q) || x.id.includes(q))
+    .slice(0, 6)
+    .map((x) => ({ key: `fig:${x.id}`, label: `${x.word} ${x.number}`, detail: x.text.slice(0, 70), icon: x.kind === "table" ? "▦" : x.kind === "equation" ? "∑" : "¶" })));
+  if (kinds.includes("sec"))
+    out.push(...sectionsOf(doc)
+      .filter((x) => !q || `${x.label} ${x.words}`.toLowerCase().includes(q))
+      .slice(0, 8)
+      .map((x) => ({ key: `sec:${x.slug}`, label: x.label, detail: x.label === x.words ? "Section" : x.words.slice(0, 70), icon: "§" })));
+  return out;
+}
+
+/** Put a reference from `referenceItems` in place of from–to: a link to
+ *  the heading for a section, the numbered reference for the rest. */
+export function insertReference(tr: Transaction, item: SuggestItem, from: number, to: number): Transaction {
+  const { schema } = tr.doc.type;
+  const mark = item.key.startsWith("sec:") ? schema.marks.link! : schema.marks[FIGREF]!;
+  const attrs = item.key.startsWith("sec:") ? { href: `#${item.key.slice(4)}` } : { id: item.key.slice(4) };
+  return tr.replaceWith(from, to, schema.text(item.label, [mark.create(attrs)])).removeStoredMark(mark);
+}
 
 /** The key of the entry for `address` already in the document, if any: a
  *  source is listed once, however many times it's cited. */
