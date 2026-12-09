@@ -160,9 +160,9 @@ let watched: { center: HTMLElement | null; page: Element | null } = { center: nu
 const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => nudge());
 
 /** With panels open on the left only, the page sits a little to the left
- *  of the middle of the room they leave: by up to half their width, so it
- *  stays near where it was in the window, and never closer to them than
- *  GAP. It is moved as drawn (its own `left`), so no line of the
+ *  of the middle of the room they leave: by up to a quarter of their width
+ *  and half the room beside it, so it still looks centred, and never closer
+ *  to them than GAP. It is moved as drawn (its own `left`), so no line of the
  *  text wraps differently. Measured again whenever the panels, the window
  *  or the page change size. */
 function nudge() {
@@ -184,7 +184,10 @@ function nudge() {
     // The room left of the page as it would be without a nudge.
     const room = page.getBoundingClientRect().left - center.getBoundingClientRect().left + was;
     const width = left.reduce((sum, slot) => sum + open[slot]!.el.offsetWidth, 0);
-    by = Math.round(Math.max(0, Math.min(width / 2, room - GAP)));
+    // A quarter of the panels' width, and at most half the room beside the
+    // page: nearer the middle of the window, while still sitting between
+    // the panels and the window's edge.
+    by = Math.round(Math.max(0, Math.min(width / 4, (room - GAP) / 2)));
   }
   // Set on the page itself: a value its ancestors pass down would restyle
   // every element of the document at each change, as when an edge is dragged.
