@@ -4,6 +4,9 @@
 // of diagram doesn't compile until it has its own.
 import type { DiagramKind } from "./render";
 import { fmt, lines, splitValue } from "./charts";
+import { readGrid } from "./grid";
+import { lanesInWords } from "./lanes";
+import { markInWords, marksUsed } from "./marks";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const list = (items: string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
@@ -192,6 +195,16 @@ function heatmap(src: string): string {
   return [`Heatmap of ${count(rows.length, "row")} by ${count(xs.length, "column")}.`, `The highest is ${fmt(most.v)}, for ${most.row} at ${most.col}; the lowest is ${fmt(least.v)}, for ${least.row} at ${least.col}.`, ...says].join(" ");
 }
 
+function gridChart(src: string): string {
+  const { xs, rows } = readGrid(src);
+  if (!rows.length) return "Grid with nothing in it.";
+  const cells = rows.flatMap((r) => r.cells);
+  const used = marksUsed(cells);
+  const counts = used.length ? ` ${list(used.map(({ mark, said }) => `${cells.filter((c) => c.mark === mark).length} ${said}`))}.` : "";
+  const says = rows.map((r) => `${r.name}: ${r.cells.map((c, i) => `${xs[i] ? `${xs[i]} ` : ""}${markInWords(c) || "empty"}`).join("; ")}.`);
+  return [`Grid of ${count(rows.length, "row")} by ${count(Math.max(xs.length, ...rows.map((r) => r.cells.length)), "column")}.${counts}`, ...says].join(" ");
+}
+
 export const IN_WORDS: Record<DiagramKind, (source: string) => string> = {
   flow,
   state,
@@ -205,6 +218,8 @@ export const IN_WORDS: Record<DiagramKind, (source: string) => string> = {
   heatmap,
   progress,
   treemap: bars("Proportional rectangles", "part"),
+  grid: gridChart,
+  lanes: lanesInWords,
 };
 
 /** A diagram of `kind` in plain English. */

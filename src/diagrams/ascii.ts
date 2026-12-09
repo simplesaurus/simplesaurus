@@ -7,6 +7,8 @@
 // Each character becomes one character, so every column stays where it was.
 // Shared by the app's Export window and `simplesaurus export --ascii`.
 
+import { MARKS } from "./marks";
+
 const PLAIN: Record<string, string> = {
   "─": "-", "│": "|", "╌": ".", "┈": ".",
   // Corners rounded: . at the top, ' at the bottom. A line that meets or
@@ -26,6 +28,10 @@ const PLAIN: Record<string, string> = {
   "·": ".", "╭": ".", "╮": ".", "╰": "'", "╯": "'", "╎": ":",
   "━": "-", "┃": "|", "┏": ".", "┓": ".", "┗": "'", "┛": "'",
   "═": "=", "║": "|", "╔": ".", "╗": ".", "╚": "'", "╝": "'",
+  // Lanes' time ticks.
+  "┆": ":",
+  // Status marks (marks.ts): ✓ ✗ ◌ ! ▶ ·.
+  ...Object.fromEntries(MARKS.map((m) => [m.glyph, m.plain])),
 };
 
 const DRAWING = new RegExp(`[${Object.keys(PLAIN).join("")}]`, "g");

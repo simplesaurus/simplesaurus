@@ -631,6 +631,10 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
   progress: (root, src, change) => barForm(root, src, change, { title: "Bars", hint: "One per row, each out of its own total: 60%, 3/5 or 3 of 5. Words after it are shown: 3/5 tasks.", value: "60% or 3/5", add: "Add bar" }),
   events: eventsForm,
   treemap: (root, src, change) => barForm(root, src, change, { title: "Parts", hint: "One per row: a label and its value. A unit after the number is shown: 120 kloc.", value: "120 kloc", add: "Add part" }),
+  grid: (root, src, change) =>
+    lineForm(root, src, change, { xs: "Columns", xsHint: "Their labels, comma-separated, in order: 5b3540be, 2a0492d9.", xsEg: "first, second, third", rows: "Rows", rowsHint: "One per row: a name, then one cell per column, comma-separated. A cell starting with done, failed, waiting, warning, here or - gets a mark.", add: "Add row", name: "Row" }),
+  lanes: (root, src, change) =>
+    lineForm(root, src, change, { xs: "Range", xsHint: "Optional: where the time axis starts and ends, 10:00-13:30. A lane called now marks where you are.", xsEg: "10:00-13:30", rows: "Lanes", rowsHint: "One per row: a name, then spans (10:05-10:50) and points (12:24 failed), comma-separated.", add: "Add lane", name: "Lane" }),
   heatmap: (root, src, change) =>
     lineForm(root, src, change, { xs: "Columns", xsHint: "Their labels, comma-separated, in order: Mon, Tue, Wed or 9am, 12pm, 3pm.", xsEg: "Mon, Tue, Wed", rows: "Rows", rowsHint: "One per row: a name, then one number per column, comma-separated.", add: "Add row", name: "Row" }),
 };

@@ -3,9 +3,11 @@
 
 import { Canvas, strWidth } from "./canvas";
 import { treemap, treemapWarnings } from "./treemap";
+import { gridChart, gridWarnings } from "./grid";
+import { lanesChart, lanesWarnings } from "./lanes";
 import { barChart, barWarnings, heatChart, heatWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
 
-export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap";
+export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes";
 
 export interface KindInfo {
   kind: DiagramKind;
@@ -87,6 +89,18 @@ export const KINDS: KindInfo[] = [
     help: "Label: value — one part per line. One rectangle is divided among the parts, each part's area in proportion to its value (a treemap): for the parts of a whole. A unit after the number is shown (Rust: 120 kloc).",
     example: "Rust: 120 kloc\nTypeScript: 85 kloc\nPython: 40 kloc\nSQL: 22 kloc\nShell: 12 kloc",
   },
+  {
+    kind: "grid",
+    name: "Grid",
+    help: "x: the columns, comma-separated. Then one row per line — Name: cell, cell, … (one cell per column; | between cells when a cell has a comma). A cell is a few words; one starting with a status (done, failed, waiting, warning, here, or - for not run) is drawn as ✓ ✗ ◌ ! ▶ ·, with a key underneath.",
+    example: "x: 5b3540be, 2a0492d9, 79967b8f\nUnit tests: done 76, done 76, done 76\nFile tasks: done 67, failed 65/67, done 67\nIntegration: -, waiting, done",
+  },
+  {
+    kind: "lanes",
+    name: "Lanes",
+    help: "One lane per line — Name: items, comma-separated. An item is a span (10:05-10:50) or a point (12:24), optionally followed by a status (done, failed, waiting, here…): a point is drawn as its mark, a waiting span as ░. Times are clock times, dates (2026-12-09) or numbers. Optionally x: 10:00-13:30 for the range, and now: 13:28 to show where you are.",
+    example: "x: 10:00-13:30\nPlanning: 10:05-10:30, 13:00-13:20\nBuild: 10:30-11:45\nReview: 11:45-12:30 waiting, 12:30 done\nnow: 13:10",
+  },
 ];
 
 const lines = (src: string) =>
@@ -117,6 +131,8 @@ export function render(kind: DiagramKind, src: string): string {
     case "progress": return progressChart(src);
     case "heatmap": return heatChart(src);
     case "treemap": return treemap(src);
+    case "grid": return gridChart(src);
+    case "lanes": return lanesChart(src);
   }
 }
 
@@ -154,6 +170,8 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "progress") return progressWarnings(src);
   if (kind === "heatmap") return heatWarnings(src);
   if (kind === "treemap") return treemapWarnings(src);
+  if (kind === "grid") return gridWarnings(src);
+  if (kind === "lanes") return lanesWarnings(src);
   if (kind === "tree") return treeWarnings(src);
   if (kind === "events") {
     const w = Math.max(0, ...eventsAcross(src).split("\n").map(strWidth));
