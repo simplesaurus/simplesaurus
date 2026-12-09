@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- The Tools icon beside a document no longer shows when no add-on that is on has a page for it.
+
 ## 0.3.0 (2026-12-09)
 
 - A new word pack, **Bioinformatics** (Settings → Writing): sequencing, alignment and assembly, the tools people name (BLAST, Bowtie2, samtools, GATK, DESeq2), file formats (FASTQ, BAM, VCF) and databases, with Biology's genes and species names.
