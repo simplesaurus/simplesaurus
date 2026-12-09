@@ -108,6 +108,14 @@ describe("links follow a document from the command line", () => {
     expect(read("Work/plan.md")).toBe("# Plan\n\n[Notes](../notes.md)\n");
   });
 
+  it("reports the numbered destination and updates links to that name", () => {
+    const { run, read } = library({ "plan.md": "# Moving plan\n", "Work/plan.md": "# Other plan\n", "index.md": "[Plan](plan.md)\n" });
+    expect(run("move", "plan.md", "--to", "Work")).toMatchObject({ code: 0, out: "Work/plan-2.md\n" });
+    expect(read("Work/plan.md")).toBe("# Other plan\n");
+    expect(read("Work/plan-2.md")).toBe("# Moving plan\n");
+    expect(read("index.md")).toBe("[Plan](Work/plan-2.md)\n");
+  });
+
   it("a new title that renames the file renames links to it", () => {
     const { runWith, read } = library({ "plan.md": "# Plan\n", "notes.md": "# Notes\n\n[[plan|the plan]] ![[plan#Goals]] [p](plan.md)\n" });
     const r = runWith("# Project plan\n\nGoals.\n", "write", "plan");

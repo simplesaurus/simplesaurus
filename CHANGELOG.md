@@ -8,6 +8,10 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Moving a document with the command keeps an existing document at the destination, even when the two names differ only in case on a case-insensitive disk.
+- Typing while an outside edit or live-room change is being merged no longer lets an older merge replace the latest keystrokes.
+- When two people edit the same `~~~` code block, sync keeps the local block intact and offers the other version in the conflict editor.
+
 ## 0.3.0 (2026-12-09)
 
 - A new word pack, **Bioinformatics** (Settings → Writing): sequencing, alignment and assembly, the tools people name (BLAST, Bowtie2, samtools, GATK, DESeq2), file formats (FASTQ, BAM, VCF) and databases, with Biology's genes and species names.

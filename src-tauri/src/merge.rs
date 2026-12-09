@@ -27,6 +27,10 @@ fn enc(s: &str) -> String {
 /// every line from both sides.
 const LISTS: &[&str] = &["<!-- simplesaurus:archive", "<!-- simplesaurus:attachments", "<!-- simplesaurus:not-claims"];
 
+fn fence_marker(trimmed: &str) -> Option<&'static str> {
+    ["```", "~~~"].into_iter().find(|f| trimmed.starts_with(f))
+}
+
 /// A text's lines, with each fenced code block and each comment block
 /// spanning several lines made into one unit.
 fn units(text: &str) -> Vec<String> {
@@ -34,7 +38,7 @@ fn units(text: &str) -> Vec<String> {
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
         let t = line.trim_start();
-        let fence = ["```", "~~~"].into_iter().find(|f| t.starts_with(f));
+        let fence = fence_marker(t);
         let comment = t.starts_with("<!--") && !t.contains("-->");
         let mut unit = line.to_owned();
         if fence.is_some() || comment {
@@ -200,7 +204,7 @@ fn split_lead(line: &str) -> (&str, &str) {
 /// Lines a suggestion can't sit inside: code fences, tables, comments, blank.
 fn plain(line: &str) -> bool {
     let t = line.trim();
-    !t.is_empty() && !t.starts_with("```") && !t.starts_with('|') && !t.starts_with("<!--") && !t.starts_with("    ")
+    !t.is_empty() && fence_marker(t).is_none() && !t.starts_with('|') && !t.starts_with("<!--") && !t.starts_with("    ")
 }
 
 /// Where both sides changed the same lines: ours, with theirs offered as
@@ -324,16 +328,19 @@ mod tests {
 
     #[test]
     fn code_blocks_get_no_suggestions_inside() {
-        let base = "# T\n\n```rust\nlet a = 1;\n```\n\nEnd.\n";
-        let ours = base.replace("let a = 1;", "let a = 2;");
-        let theirs = base.replace("let a = 1;", "let a = 3;");
-        let m = merge3(base, &ours, &theirs);
-        assert_eq!(m.text, ours, "ours stays, whole");
-        // Changed on one side only: taken whole.
-        let m = merge3(base, base, &theirs);
-        assert_eq!(m.text, theirs);
-        let both = merge3(base, &ours.replace("End.", "The end."), &theirs);
-        assert_eq!(both.text, "# T\n\n```rust\nlet a = 2;\n```\n\nThe end.\n");
+        for fence in ["```", "~~~"] {
+            let base = format!("# T\n\n{fence}rust\nlet a = 1;\n{fence}\n\nEnd.\n");
+            let ours = base.replace("let a = 1;", "let a = 2;");
+            let theirs = base.replace("let a = 1;", "let a = 3;");
+            let m = merge3(&base, &ours, &theirs);
+            assert_eq!(m.text, ours, "{fence}: ours stays, whole");
+            assert_eq!(m.conflicts, 1);
+            assert_eq!(m.clashes[0].theirs, format!("{fence}rust\nlet a = 3;\n{fence}"));
+            // Only theirs changed the block; our edit to the prose still merges.
+            let m = merge3(&base, &base.replace("End.", "The end."), &theirs);
+            assert_eq!(m.text, theirs.replace("End.", "The end."));
+            assert_eq!(m.conflicts, 0);
+        }
     }
 
     #[test]
