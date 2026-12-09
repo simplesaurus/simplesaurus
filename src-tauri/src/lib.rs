@@ -6,6 +6,7 @@ mod archive;
 mod cite;
 mod agent_targets;
 mod agents;
+mod agent_here;
 mod kiro_agent;
 mod claude;
 mod config;
@@ -895,6 +896,8 @@ pub fn run() {
             library::rename_folder,
             library::move_folder,
             library::rename_doc,
+            library::duplicate_doc,
+            agent_here::start_agent_here,
             history_commit,
             agent_wrote,
             import::import_read,

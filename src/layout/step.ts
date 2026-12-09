@@ -284,7 +284,8 @@ function mayOpen(screen: LibraryScreen, top: Window | null, w: Openable): boolea
     case "memberKey":
       return top?.kind === "admin";
     case "syncLocation":
-      return top?.kind === "settings" || (top === null && screen.kind === "home" && screen.showing === "documents");
+      // From Settings, a folder tab's menu, or a folder's menu in the files tree.
+      return top?.kind === "settings" || (top === null && ((screen.kind === "home" && screen.showing === "documents") || (screen.kind === "document" && !!filesOf(screen))));
     case "templates":
     case "welcome":
       return top === null && screen.kind === "home";

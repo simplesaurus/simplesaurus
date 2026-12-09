@@ -1,7 +1,7 @@
 // The home page: start a document (blank or from a template), folders, and
 // every document, with search and the trash.
 
-import { syncLocations, locationOf, shortAddress, openLocationDialog, withChange, type SyncLocation } from "./sync-locations";
+import { syncLocations, locationOf, shortAddress, withChange, type SyncLocation } from "./sync-locations";
 import { invoke } from "@tauri-apps/api/core";
 import { commands } from "./bindings";
 import { h, iconButton, toast, showMenu, whenPointerRests, scrolling } from "./ui";
@@ -20,7 +20,9 @@ import { importFiles, importSummary, pickForImport, droppedForImport, type Picke
 import { layoutNow, send } from "./layout-driver";
 import { loadFor, orElse } from "./content-driver";
 import { docId, folderPath } from "./layout/kinds";
-import { createFolder, deleteFolder as deleteFolderNow, moveDocument, moveFolder as moveFolderNow, renameFolder as renameFolderTo, trashDocument } from "./library-actions";
+import { documentMenu, folderMenu, type MenuPlace } from "./library-menus";
+import type { Menu } from "./layout/layout";
+import { createFolder, deleteFolder as deleteFolderNow, moveDocument, moveFolder as moveFolderNow, renameDocument, renameFolder as renameFolderTo, trashDocument } from "./library-actions";
 
 export interface DocSummary {
   id: string;
@@ -46,10 +48,8 @@ interface Nav {
 let nav: Nav;
 export const setNav = (n: Nav) => void (nav = n);
 
-/** Today as YYYY-MM-DD in the local time zone (not UTC). */
-export function localDate(d = new Date()): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+import { localDate } from "./library-actions";
+export { localDate };
 
 /** The date that matches the current ordering. */
 function cardDate(d: DocSummary): string {
@@ -265,20 +265,6 @@ let places: SyncLocation[] = [];
 /** The kept folder a path is in, if any ("Work/" for "Work/2026"). */
 const keptIn = (path: string) => keptFolders.find((f) => `${path}/`.startsWith(f) || path.startsWith(f));
 
-/** Keep a document or folder on this computer, or sync it again. */
-async function keepHere(path: string, folder: boolean, on: boolean) {
-  try {
-    await invoke("keep_here", { path, folder, on });
-    const what = folder ? "Folder" : "Document";
-    toast(on ? `Cloud sync disabled for this ${what.toLowerCase()}: it stays on this computer` : `Cloud sync enabled for this ${what.toLowerCase()}`);
-  } catch (e) {
-    toast(String(e));
-  }
-  void nav.home();
-}
-const KEEP = "Disable Cloud Sync";
-const UNKEEP = "Enable Cloud Sync";
-const KEEP_HINT = "Stays on this computer";
 
 
 async function renameFolder(folder: string, anchor: HTMLElement) {
@@ -286,6 +272,25 @@ async function renameFolder(folder: string, anchor: HTMLElement) {
   if (to) await renameFolderTo(folder, to);
   void nav.home();
 }
+
+/** Draw the folder tabs again, from what is known (set by renderHome). */
+let redrawTabs = () => {};
+
+/** The home page as a place menus are opened from (library-menus.ts). */
+const menuPlace = (submenu: Menu): MenuPlace => ({
+  library: () => ({ folders: homeFolders, kept: keptFolders, places }),
+  submenu,
+  changed: () => void nav.home(),
+  // A new sync location shows on its tab at the press.
+  syncPressed: (folder, url) => ((places = withChange(places, folder, url)), redrawTabs()),
+  open: (id) => nav.open(id),
+  newDocument: (folder) => void newDocument(null, false, folder),
+  newFolder: (parent) => {
+    // The folder's row of tabs, and its + made ready to type in.
+    setCurrentFolder(parent);
+    void nav.home().then(() => document.querySelector<HTMLElement>(".home:not(.parked) .folder-row:last-child .folder-add")?.click());
+  },
+});
 
 /** A folder into another ("" for the library itself), with everything in it. */
 async function moveFolder(folder: string, into: string) {
@@ -312,31 +317,17 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
   const here = d.id.includes("/") ? d.id.slice(0, d.id.lastIndexOf("/")) : "";
   // The card's menu: from its ⋮ button, or a right-click on the card.
   const menu = (at: HTMLElement | { x: number; y: number }) =>
-    showMenu({ kind: "documentCard", doc: docId(d.id) }, at, [
-      { label: "Open", run: () => nav.open(d.id) },
-      {
-        label: "Move to…",
-        // Where it can go: New (no folder), then every folder; not where it is.
-        run: () =>
-          showMenu({ kind: "moveTo", doc: docId(d.id) }, at, [
-            { label: "New (no folder)", disabled: here === "", run: () => void moveTo(d.id, "") },
-            ...(homeFolders.length ? (["sep"] as const) : []),
-            ...homeFolders.map((f) => ({ label: `${"\u2003".repeat(f.split("/").length - 1)}${f.split("/").pop()}`, disabled: f === here, run: () => void moveTo(d.id, f) })),
-          ]),
-      },
-      // Out of sync, or back in. One kept by its folder is the folder's to change.
-      d.kept
-        ? { label: UNKEEP, disabled: keptIn(d.id) ? `Cloud sync is disabled for its folder “${keptIn(d.id)!.slice(0, -1)}”` : false, run: () => void keepHere(d.id, false, false) }
-        : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(d.id, false, true) },
-      "sep",
-      { label: "Save as template", run: async () => {
-        await invoke("create_doc", { template: d.id, asTemplate: true, today: localDate() });
-        toast("Saved as a template");
-        void nav.home();
-      } },
-      "sep",
-      { label: "Move to trash", danger: true, run: () => trash(d.id, "Document") },
-    ]);
+    showMenu(
+      { kind: "documentCard", doc: docId(d.id) },
+      at,
+      documentMenu(d, at, menuPlace({ kind: "moveTo", doc: docId(d.id) }), {
+        rename: () => {
+          const title = card.querySelector<HTMLElement>(".doc-title");
+          if (title) void renameInPlace(title, d.title, "Document name").then(async (to) => (to && (await renameDocument(d.id, to)), nav.home()));
+        },
+        trash: () => trash(d.id, "Document"),
+      }),
+    );
   const more = iconButton(ICON.more, "More actions", (e) => {
     e.stopPropagation();
     menu(more);
@@ -521,23 +512,14 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
           drawTabs();
         },
         menu: (f, anchor) =>
-          showMenu({ kind: "folder", path: folderPath(f) }, anchor, [
-            { label: "Rename folder", run: () => void renameFolder(f, anchor) },
-            keptIn(f)
-              ? { label: UNKEEP, disabled: keptIn(f) !== `${f}/` ? `Cloud sync is disabled for the folder “${keptIn(f)!.slice(0, -1)}” it is in` : false, run: () => void keepHere(f, true, false) }
-              : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(f, true, true) },
-            // Its own git location, or the library's.
-            ((at) => ({
-              label: "Sync location…",
-              hint: at ? shortAddress(at.url) || "No address yet" : "The library's",
-              disabled: at && at.folder !== f ? `It syncs with the location of the folder “${at.folder}” it is in` : false,
-              // The tab shows it at the press; the page is drawn again
-              // from the backend once that has answered.
-              run: () => openLocationDialog(f, at?.url ?? "", { pressed: (folder, url) => ((places = withChange(places, folder, url)), drawTabs()), settled: () => void nav.home() }),
-            }))(locationOf(places, f)),
-            "sep",
-            { label: "Delete folder…", danger: true, run: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length) },
-          ]),
+          showMenu(
+            { kind: "folder", path: folderPath(f) },
+            anchor,
+            folderMenu(f, anchor, menuPlace({ kind: "folder", path: folderPath(f) }), {
+              rename: () => void renameFolder(f, anchor),
+              remove: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length),
+            }),
+          ),
         create: async (parent, name) => {
           const made = await createFolder(parent, name);
           if (made) setCurrentFolder(made);
@@ -546,6 +528,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
       }),
     );
   };
+  redrawTabs = drawTabs;
   const heading = h("h2", { textContent: "Documents" });
   const recent = h("section", { class: "recent" });
   // The trash: out of the way at the bottom, not one of the folders.

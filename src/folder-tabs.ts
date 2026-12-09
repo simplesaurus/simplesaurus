@@ -269,13 +269,15 @@ export function folderTabs(opts: {
   return box;
 }
 
-/** Ask for a folder's new name in place of its tab's label. */
-export function renameInPlace(anchor: HTMLElement, current: string): Promise<string | null> {
+/** Ask for a new name in place of a label (a folder's tab, a card's title). */
+export function renameInPlace(anchor: HTMLElement, current: string, label = "Folder name"): Promise<string | null> {
   return new Promise((resolve) => {
     const tab = anchor.closest<HTMLElement>(".folder-tab") ?? anchor;
     const input = el("input", "folder-new");
     input.value = current;
-    input.setAttribute("aria-label", "Folder name");
+    input.setAttribute("aria-label", label);
+    // Inside a card that opens on a press: typing and clicking here are the input's.
+    for (const type of ["click", "pointerdown", "mousedown", "keydown", "dblclick"]) input.addEventListener(type, (e) => e.stopPropagation());
     tab.replaceWith(input);
     input.focus();
     input.select();
