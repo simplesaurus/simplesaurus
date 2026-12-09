@@ -310,7 +310,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(33373);
+    expect(layouts.length).toBe(33583);
   });
 
   it("never makes step throw, whatever the event", () => {
@@ -483,7 +483,7 @@ describe("every layout the machine can reach", () => {
           if (underSettings.includes(w.kind)) return windowsOf(layout)[i - 1]?.kind === "settings";
           if (alone.includes(w.kind)) return i === 0;
           if (w.kind === "memberKey") return windowsOf(layout)[i - 1]?.kind === "admin";
-          if (w.kind === "syncLocation") return windowsOf(layout)[i - 1]?.kind === "settings" || (i === 0 && screen === "home");
+          if (w.kind === "syncLocation") return windowsOf(layout)[i - 1]?.kind === "settings" || (i === 0 && (screen === "home" || (layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.files !== null)));
           if (w.kind === "share") return layout.screen.kind === "document" && layout.screen.place === "library";
           if (w.kind === "attachmentName") return layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.left !== null;
           if (w.kind === "unsaved" && w.then.kind === "closeApp") return true;
@@ -547,7 +547,7 @@ describe("every layout the machine can reach", () => {
     const lists = ["documentList", "folderList", "keptFolders", "otherFiles", "trashList", "syncLocations", "templateList"];
     const tree = (layout: Layout) => layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.files !== null;
     expect(
-      breaking((layout) => layout.screen.kind === "home" || needs(layout).every((k) => !lists.includes(k.kind) || (tree(layout) && (k.kind === "documentList" || k.kind === "folderList")))),
+      breaking((layout) => layout.screen.kind === "home" || needs(layout).every((k) => !lists.includes(k.kind) || (tree(layout) && ["documentList", "folderList", "keptFolders", "syncLocations"].includes(k.kind)))),
     ).toEqual([]);
   });
 });

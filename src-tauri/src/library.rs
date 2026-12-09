@@ -528,6 +528,25 @@ fn rename_doc_in(root: &Path, id: &str, title: &str) -> Result<String, String> {
     Ok(saved.id)
 }
 
+/// A copy of a document beside it, titled "… (copy)"; returns the copy's id.
+#[tauri::command(async)]
+pub fn duplicate_doc(id: String) -> Result<String, String> {
+    duplicate_doc_in(&library_dir()?, &id)
+}
+
+fn duplicate_doc_in(root: &Path, id: &str) -> Result<String, String> {
+    if !valid_id(id) || id.starts_with("Templates/") {
+        return Err(format!("invalid document id: {id}"));
+    }
+    let text = fs::read_to_string(root.join(id)).map_err(|e| e.to_string())?;
+    let title = format!("{} (copy)", title_of(&text).unwrap_or_else(|| "Untitled".into()));
+    let folder = id.rfind('/').map_or("", |at| &id[..at]);
+    let dir = if folder.is_empty() { root.to_path_buf() } else { root.join(folder) };
+    let name = free_name(&dir, &slugify(&title), None);
+    write_atomic(&dir.join(&name), retitled(&text, &title))?;
+    Ok(if folder.is_empty() { name } else { format!("{folder}/{name}") })
+}
+
 /// `markdown` with `title` as its title: in place of its first `# ` line
 /// (outside front matter and code), or as a new first line.
 fn retitled(markdown: &str, title: &str) -> String {
@@ -1293,6 +1312,22 @@ mod folder_tests {
         // Saved with no file seen (the person chose to keep it here): written.
         assert_eq!(save_doc_in(&d, "plan.md", "# Plan\n\nTyped.\n".into(), None).unwrap().gone, false);
         assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nTyped.\n");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn duplicating_a_document_puts_a_retitled_copy_beside_it() {
+        let d = library("duplicate-doc");
+        let root = d.as_path();
+        fs::create_dir_all(root.join("Work")).unwrap();
+        fs::write(root.join("Work/plan.md"), "# Plan\n\nText.\n").unwrap();
+        let id = duplicate_doc_in(root, "Work/plan.md").unwrap();
+        assert!(id.starts_with("Work/") && id != "Work/plan.md", "{id}");
+        assert_eq!(fs::read_to_string(root.join(&id)).unwrap(), "# Plan (copy)\n\nText.\n");
+        assert_eq!(fs::read_to_string(root.join("Work/plan.md")).unwrap(), "# Plan\n\nText.\n");
+        let again = duplicate_doc_in(root, "Work/plan.md").unwrap();
+        assert_ne!(again, id);
+        assert!(duplicate_doc_in(root, "../x.md").is_err());
         fs::remove_dir_all(&d).unwrap();
     }
 

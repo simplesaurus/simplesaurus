@@ -17,10 +17,11 @@
 // shared with the home page; what the rows are is file-tree-model.ts.
 
 import { invoke } from "@tauri-apps/api/core";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { closePanel, openPanel, panelOn } from "./side-panel";
 import { onLayout } from "./layout-driver";
-import { loadFor } from "./content-driver";
+import { documentMenu, folderMenu, type MenuPlace } from "./library-menus";
+import { syncLocations, type SyncLocation } from "./sync-locations";
+import { loadFor, orElse } from "./content-driver";
 import { el, errorText, placeholder, scrolling, showMenu, toast, type MenuItem } from "./ui";
 import { ICON } from "./icons";
 import { settings } from "./settings";
@@ -82,6 +83,10 @@ function setWorkspace(path: string) {
   store(WORKSPACE, path);
   keepOpen();
 }
+
+/** For the menus, as last read: the folders kept out of sync, where
+ *  folders sync, and the documents kept out of sync. */
+let menuData: { kept: string[]; places: SyncLocation[]; keptDocs: Set<string> } = { kept: [], places: [], keptDocs: new Set() };
 
 /** The library as last read: drawn at once when the tree opens again,
  *  then read afresh. */
@@ -229,10 +234,14 @@ export function openFiles(focus = false) {
   };
 
   const reload = async () => {
-    const [docs, folders] = await Promise.all([
-      loadFor({ kind: "documentList" }, () => invoke<{ id: string; title: string }[]>("list_docs", { templates: false })),
+    const [docs, folders, kept, synced] = await Promise.all([
+      loadFor({ kind: "documentList" }, () => invoke<{ id: string; title: string; kept: boolean }[]>("list_docs", { templates: false })),
       loadFor({ kind: "folderList" }, () => invoke<string[]>("list_folders")),
+      // For the menus: what is kept out of sync, and where folders sync.
+      loadFor({ kind: "keptFolders" }, () => invoke<string[]>("kept_folders")),
+      loadFor({ kind: "syncLocations" }, syncLocations),
     ]);
+    menuData = { kept: orElse(kept, menuData.kept) ?? menuData.kept, places: orElse(synced, menuData.places) ?? menuData.places, keptDocs: docs.is === "ready" ? new Set(docs.value.filter((d) => d.kept).map((d) => d.id)) : menuData.keptDocs };
     if (docs.is === "dropped" || folders.is === "dropped" || !p.isConnected) return;
     if (docs.is === "failed" || folders.is === "failed") {
       if (!lists) tree.replaceChildren(el("p", "files-empty", `Couldn't read the library: ${errorText(docs.is === "failed" ? docs.error : (folders as { error: unknown }).error)}`));
@@ -257,42 +266,36 @@ export function openFiles(focus = false) {
 
   // ------------------------------------------------------------ the menus
 
-  const showInFileManager = (path: string) =>
-    void invoke<string>("library_path")
-      .then((root) => revealItemInDir(path ? `${root}/${path}` : root))
-      .catch((e) => toast(errorText(e)));
+  const place: MenuPlace = {
+    library: () => ({ folders: lists?.folders ?? [], kept: menuData.kept, places: menuData.places }),
+    submenu: { kind: "fileTree" },
+    changed: () => refreshFiles(),
+    open: (id) => host?.open(id),
+    newDocument: (folder) => host?.newDocument(folder),
+    newFolder: (parent) => newFolderIn(parent),
+    openId: () => host?.openId() ?? null,
+    keys: true,
+  };
 
   const menuFor = (r: Row, at: HTMLElement | { x: number; y: number }) => {
     const openId = host?.openId() ?? null;
     let items: MenuItem[];
     if (r.kind === "doc") {
-      const isOpen = r.id === openId;
-      items = [
-        { label: "Open", disabled: isOpen ? "It's open" : false, run: () => host?.open(r.id) },
-        { label: "Rename", hint: "F2", run: () => startRename(r) },
-        { label: "New document here", run: () => host?.newDocument(r.folder) },
-        { label: "Show in file manager", run: () => showInFileManager(r.id) },
-        "sep",
-        { label: "Move to trash", hint: "Delete", danger: true, run: () => void trash(r) },
-      ];
+      items = documentMenu({ id: r.id, title: r.title, kept: menuData.keptDocs.has(r.id) }, at, place, { rename: () => startRename(r), trash: () => void trash(r) });
     } else {
-      const fixed = r.path !== "" && holdsShared(r.path);
       const hasOpen = !!openId && r.path !== "" && within(folderOfDoc(openId), r.path);
-      items = [
-        { label: "New document", run: () => host?.newDocument(r.path) },
-        { label: "New folder", run: () => newFolderIn(r.path) },
-        "sep",
-        r.kind === "folder"
-          ? { label: "Set as workspace", run: () => (setWorkspace(r.path), focusKey = `r:${r.path}`, draw()) }
-          : { label: r.path ? `Widen workspace to ${folderName(parentFolder(r.path))}` : "Widen workspace", disabled: r.path ? false : "It is the whole library", run: () => widen() },
-        ...(r.kind === "root" && parentFolder(r.path) ? [{ label: "Workspace: the whole library", run: () => (setWorkspace(""), (focusKey = "r:"), draw()) }] : []),
-        "sep",
-        ...(r.kind === "folder" ? [{ label: "Rename", hint: "F2", disabled: fixed ? "The organisation's folder is everyone's" : false, run: () => startRename(r) }] : []),
-        { label: "Show in file manager", run: () => showInFileManager(r.path) },
-        ...(r.kind === "folder"
-          ? ["sep" as const, { label: "Delete folder", hint: "Delete", danger: true, disabled: fixed ? "The organisation's folder is everyone's" : hasOpen ? "The open document is in it" : false, run: () => void trash(r) }]
-          : []),
-      ];
+      items = folderMenu(r.path, at, place, {
+        top: r.kind === "root",
+        rename: () => startRename(r),
+        remove: () => void trash(r),
+        removeBlocked: hasOpen ? "The open document is in it" : false,
+        extra: [
+          r.kind === "folder"
+            ? { label: "Set as workspace", run: () => (setWorkspace(r.path), (focusKey = `r:${r.path}`), draw()) }
+            : { label: r.path ? `Widen workspace to ${folderName(parentFolder(r.path))}` : "Widen workspace", disabled: r.path ? false : "It is the whole library", run: () => widen() },
+          ...(r.kind === "root" && parentFolder(r.path) ? [{ label: "Workspace: the whole library", run: () => (setWorkspace(""), (focusKey = "r:"), draw()) }] : []),
+        ],
+      });
     }
     showMenu({ kind: "fileTree" }, at, items);
   };
@@ -634,7 +637,15 @@ export function openFiles(focus = false) {
 // Another document came on screen (or the open one took a new name): its
 // row is marked, and shown.
 let shownDoc: string | null = null;
-onLayout((now) => {
+onLayout((now, was) => {
+  // A document opened from the home page: the workspace is the folder
+  // whose tab it was opened from (the whole library from All, New or
+  // Other). Moving between documents keeps whatever was set since.
+  if (was.screen.kind === "home" && now.screen.kind === "document") {
+    const tab = was.screen.tab;
+    const to = tab.kind === "folder" ? String(tab.path) : "";
+    if (to !== workspace) setWorkspace(to);
+  }
   const doc = now.screen.kind === "document" ? now.screen.doc : null;
   if (doc === shownDoc) return;
   shownDoc = doc;

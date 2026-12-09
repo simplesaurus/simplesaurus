@@ -35,9 +35,15 @@ interface Running {
 const running = new Map<string, Running>();
 let ready: Promise<string[]> | null = null;
 /** The agents on this computer the button can start (agents.rs). */
-export const runnableAgents = () => (ready ??= invoke<string[]>("runnable_agents").catch(() => [] as string[]));
+export const runnableAgents = () => (ready ??= invoke<string[]>("runnable_agents").catch(() => [] as string[]).then((list) => (known = list)));
+let known: string[] | null = null;
 /** The one the button uses: the one chosen in Settings if it's here, else the first. */
 const chosen = (list: string[]) => (list.includes(settings.docAgent) ? settings.docAgent : (list[0] ?? null));
+/** The agent "Start agent here" would start: undefined while that is
+ *  still being found out, null when there is none. */
+export const agentToStart = (): string | null | undefined => (known ? chosen(known) : undefined);
+/** That agent, once known. */
+export const agentToStartSoon = async () => chosen(await runnableAgents());
 
 const WORKING = { review: (n: string) => `${n} is reviewing`, address: (n: string) => `${n} is addressing suggestions` };
 const DONE = {

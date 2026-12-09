@@ -7,10 +7,17 @@
 // or false, so the caller only redraws.
 
 import { invoke } from "@tauri-apps/api/core";
-import { confirm, toast } from "./ui";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { confirm, errorText, toast } from "./ui";
+import { agentName, agentToStartSoon } from "./ai-actions";
 import { docMoved, settings } from "./settings";
 import { send } from "./layout-driver";
 import { folderPath } from "./layout/kinds";
+
+/** Today as YYYY-MM-DD in the local time zone (not UTC). */
+export function localDate(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 /** The last part of a folder's path, its name. */
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -141,5 +148,74 @@ export async function renameDocument(id: string, title: string): Promise<string 
   } catch (e) {
     toast(String(e));
     return null;
+  }
+}
+
+/** Keep a document or folder on this computer (out of sync), or sync it again. */
+export async function keepHere(path: string, folder: boolean, on: boolean): Promise<boolean> {
+  try {
+    await invoke("keep_here", { path, folder, on });
+    const what = folder ? "folder" : "document";
+    toast(on ? `Cloud sync disabled for this ${what}: it stays on this computer` : `Cloud sync enabled for this ${what}`);
+    return true;
+  } catch (e) {
+    toast(errorText(e));
+    return false;
+  }
+}
+
+/** A copy of document `id` beside it, titled "… (copy)"; its id, or null. */
+export async function duplicateDocument(id: string): Promise<string | null> {
+  try {
+    const made = await invoke<string>("duplicate_doc", { id });
+    toast("Made a copy");
+    return made;
+  } catch (e) {
+    toast(errorText(e));
+    return null;
+  }
+}
+
+/** Document `id` as a new template. */
+export async function saveAsTemplate(id: string): Promise<boolean> {
+  try {
+    await invoke("create_doc", { template: id, asTemplate: true, today: localDate() });
+    toast("Saved as a template");
+    return true;
+  } catch (e) {
+    toast(errorText(e));
+    return false;
+  }
+}
+
+/** Where `path` (a document or folder in the library; "" for the library) is on disk. */
+const onDisk = async (path: string) => {
+  const root = await invoke<string>("library_path");
+  return path ? `${root}/${path}` : root;
+};
+
+/** Show a document or folder in the system's file manager. */
+export const showInFileManager = (path: string) =>
+  void onDisk(path)
+    .then(revealItemInDir)
+    .catch((e) => toast(errorText(e)));
+
+/** Put the full path of a document or folder on the clipboard. */
+export const copyPath = (path: string) =>
+  void onDisk(path)
+    .then((full) => navigator.clipboard.writeText(full))
+    .then(() => toast("Path copied"))
+    .catch((e) => toast(errorText(e)));
+
+/** A terminal in a folder (or a document's folder, the agent told which
+ *  document) running the agent chosen in Settings → Agents (agent_here.rs). */
+export async function startAgentHere(at: { folder: string } | { doc: string }) {
+  const agent = await agentToStartSoon();
+  if (!agent) return toast("No agent with the Simplesaurus skill is set up on this computer. See Settings → Agents.");
+  try {
+    await invoke("start_agent_here", { agent, folder: "folder" in at ? at.folder : "", doc: "doc" in at ? at.doc : null });
+    toast(`${agentName(agent)} is starting in a terminal`);
+  } catch (e) {
+    toast(errorText(e));
   }
 }
