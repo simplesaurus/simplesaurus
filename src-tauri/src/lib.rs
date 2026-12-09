@@ -6,6 +6,7 @@ mod addon_packages;
 mod addon_skills;
 mod addons;
 mod archive;
+mod calendar;
 mod cite;
 mod agent_targets;
 mod agents;
@@ -890,6 +891,8 @@ pub fn run() {
             library::list_docs,
             library::read_doc,
             library::create_doc,
+            calendar::fetch_calendar,
+            calendar::create_quick_note,
             library::list_folders,
             library::keep_here,
             library::kept_folders,

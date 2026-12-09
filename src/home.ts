@@ -14,6 +14,8 @@ import { makeDraggable } from "./card-drag";
 import { showTrash, BIN_ICON } from "./trash-view";
 import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { makeQuickNote, onNow, quickNoteText } from "./calendar";
+import type { Happening } from "./ics";
 import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
 import { windowControls } from "./window";
 import { importFiles, importSummary, pickForImport, droppedForImport, type Picked } from "./import";
@@ -148,6 +150,35 @@ export async function newDocument(template: string | null, asTemplate = false) {
   }
   newlyMade.add(id);
   await nav.open(id);
+}
+
+/** The note for what's on now (calendar.ts): made in the quick-notes
+ *  folder, or the one already made for it opened. */
+export async function newQuickNote(event: Happening) {
+  send({ kind: "newDocument", template: false });
+  nav.opening?.(event.summary, false);
+  let id: string;
+  try {
+    id = await makeQuickNote(event);
+  } catch (e) {
+    toast(`Couldn't make the note: ${e}`);
+    send({ kind: "createFailed", tab: homeTab() });
+    return nav.home();
+  }
+  await nav.open(id);
+}
+
+/** The first card in the strip while an event is on: a note for it, there
+ *  only until it ends. */
+function quickNoteCard(event: Happening): HTMLElement {
+  const card = h("div", { class: "template-card quick-note-card" });
+  const until = new Date(event.end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const open = h("button", { class: "template-open", title: `Notes for “${event.summary}”, on now until ${until}` }, thumbnail(quickNoteText(event), "thumb-template"));
+  open.addEventListener("click", () => newQuickNote(event));
+  const name = h("div", { class: "template-name" }, h("span", { textContent: event.summary }));
+  const when = h("div", { class: "quick-note-when", textContent: `On now · until ${until}` });
+  card.append(open, name, when);
+  return card;
 }
 
 export async function trash(id: string, what: string) {
@@ -518,7 +549,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   homeFolders = folders;
   keepCards(docs);
   // Nothing changed since it was drawn, and it's what's on screen: kept as it is.
-  const shown = JSON.stringify([docs, others, templates, folders, inTrash, currentFolder(), settings.sortBy, settings.sortBy === "opened" ? settings.opened : 0, search]);
+  const shown = JSON.stringify([docs, others, templates, folders, inTrash, currentFolder(), settings.sortBy, settings.sortBy === "opened" ? settings.opened : 0, search, onNow()]);
   if (shown === lastShown && lastHome?.parentElement === app && !lastHome.inert && app.children.length === 1) return;
   lastShown = shown;
 
@@ -631,6 +662,8 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   renderGrid();
   recent.append(h("div", { class: "recent-head" }, heading, sortMenu()), tabsSlot, grid);
 
+  const happening = onNow();
+  const quickNote = happening ? [quickNoteCard(happening)] : [];
   const newTemplate = h("button", { class: "text-button", textContent: "New template" });
   newTemplate.addEventListener("click", () => newDocument(null, true));
   // Import: Markdown, text and Word files, or a folder of them (import.ts).
@@ -666,7 +699,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
             "div",
             { class: "band-inner" },
             h("div", { class: "band-head" }, h("h2", { textContent: "Start a new document" }), h("div", { class: "band-actions" }, importBtn, newTemplate)),
-            h("div", { class: "template-strip" }, templateCard(null), ...stripTemplates(templates).map(templateCard), galleryCard(templates)),
+            h("div", { class: "template-strip" }, ...quickNote, templateCard(null), ...stripTemplates(templates, quickNote.length ? 3 : 4).map(templateCard), galleryCard(templates)),
           ),
         ),
         recent,

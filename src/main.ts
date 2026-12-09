@@ -37,6 +37,7 @@ import { watchRegions } from "./a11y/regions";
 import { watchReading } from "./a11y/read-aloud";
 import { watchUnnamed } from "./a11y/names";
 import { renderHome, setNav } from "./home";
+import { startCalendar } from "./calendar";
 import { installWindowFrame } from "./window";
 import { installFastPress, installSideScroll, nextPaint, placeholder } from "./ui";
 import { watchForFreezes } from "./freeze-log";
@@ -136,6 +137,7 @@ else {
         });
         void invoke("keep_diagram_skill").catch(() => {});
         void invoke("keep_addon_skills").catch(() => {});
+        startCalendar();
       }, 4000),
     );
 }

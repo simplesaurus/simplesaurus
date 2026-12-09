@@ -232,6 +232,8 @@ input { font: inherit; color: inherit; }
 .template-open { display: block; padding: 0; border-radius: 4px; }
 .template-open .thumb { width: 140px; height: 182px; border: 1px solid var(--border); border-radius: 4px; transition: border-color 0.12s; }
 .template-open:hover .thumb { border-color: var(--accent); }
+.quick-note-card .template-open .thumb { border-color: var(--accent); }
+.quick-note-when { margin-top: -4px; font-size: 12px; color: var(--muted); }
 .thumb-blank { display: grid; place-items: center; background: var(--page); }
 .template-name { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin-top: 6px; font-size: 13px; font-weight: 500; min-height: 28px; }
 .template-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

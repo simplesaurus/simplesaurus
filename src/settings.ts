@@ -17,6 +17,7 @@ import { STYLES, type CitationStyle } from "./citestyle";
 import { layoutNow, send } from "./layout-driver";
 import { settingsSection } from "./layout/kinds";
 import { LAYOUTS, setDefaultLayout, type Layout } from "./format/meta";
+import { calendarStatus, DEFAULT_QUICK_NOTES_FOLDER, refreshCalendar } from "./calendar";
 import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
 import { PACKS } from "./word-packs";
 import { hoverHints } from "./a11y/hints";
@@ -133,6 +134,11 @@ export interface Settings {
   seaTheme: number;
   /** The add-ons turned on, by id (addons/host.ts): only these run. */
   addons: string[];
+  /** A calendar's iCal (.ics) link: while an event in it is on, the home
+   *  page offers a note for it (calendar.ts). "" for none. */
+  calendarUrl: string;
+  /** The folder those notes go in ("" for "Quick Notes"). */
+  quickNotesFolder: string;
 }
 
 /** The sea theme's levels, by name: a level is its place in the list. */
@@ -142,7 +148,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -314,7 +320,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
 
 export async function update(patch: Partial<Settings>) {
   chosen = { ...chosen, ...patch };
@@ -374,6 +380,36 @@ export function unencrypted(address: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Settings → Calendar: the calendar's link, and the folder notes go in. */
+function calendarRows(): HTMLElement[] {
+  const url = el("input", "settings-input");
+  url.placeholder = "https://… or webcal://… (.ics)";
+  url.value = chosenSettings().calendarUrl;
+  url.spellcheck = false;
+  url.autocomplete = "off";
+  const status = el("div", "sync-status", calendarStatus());
+  const showStatus = () => (status.isConnected ? (status.textContent = calendarStatus()) : stopShowing());
+  const stopShowing = () => ["simplesaurus:calendar", "simplesaurus:calendar-status"].forEach((e) => window.removeEventListener(e, showStatus));
+  ["simplesaurus:calendar", "simplesaurus:calendar-status"].forEach((e) => window.addEventListener(e, showStatus));
+  url.addEventListener("change", async () => {
+    await update({ calendarUrl: url.value.trim() });
+    status.textContent = calendarStatus();
+    await refreshCalendar();
+  });
+  const urlBox = el("div", "sync-box");
+  urlBox.append(url, status);
+
+  const folder = el("input", "settings-input");
+  folder.placeholder = DEFAULT_QUICK_NOTES_FOLDER;
+  folder.value = chosenSettings().quickNotesFolder;
+  folder.spellcheck = false;
+  folder.addEventListener("change", () => void update({ quickNotesFolder: folder.value.trim().replace(/^\/+|\/+$/g, "") }));
+  return [
+    row("Calendar link", "The calendar's secret iCal address: in Google Calendar, Settings → your calendar → Secret address in iCal format; in Outlook, Publish a calendar → ICS. It is read every 15 minutes and sent nowhere else. Empty: no notes from a calendar.", urlBox),
+    row("Quick notes folder", "Where notes for events are made, in your documents folder. A folder inside another is written like Uni/Notes.", folder),
+  ];
 }
 
 /** The server: its address, this member's access key, and Connect. */
@@ -1278,6 +1314,12 @@ function buildSettings(section?: string) {
           return [row("Server", "The invitation link your admin sent you, or the server's address and your access key.", serverBox(redraw)), row("Your organisation", null, holder)];
         }),
       ],
+    },
+    {
+      id: "calendar",
+      name: "Calendar",
+      intro: "Notes for what's on your calendar. While a meeting, class or other event is on, the first template on the home page is a note for it, titled with the date and the event's name.",
+      groups: [only(() => calendarRows())],
     },
     {
       id: "local-ai",
