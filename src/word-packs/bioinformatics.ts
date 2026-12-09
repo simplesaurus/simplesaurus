@@ -62,8 +62,9 @@ const pack: PackData = {
     in-silico insilico in-vitro in-vivo
     pipeline+s workflow+s containerised containerized
   `,
-  parts: biology.parts,
-  allows: biology.allows,
+  // (Biology has both: spread so that neither is written as undefined.)
+  ...(biology.parts && { parts: biology.parts }),
+  ...(biology.allows && { allows: biology.allows }),
 };
 
 export default pack;
