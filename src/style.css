@@ -1970,6 +1970,13 @@ html.guest .window-controls { display: none; }
    they narrow (to their least widths) before it does. */
 .editor-body > .editor-center { flex: 1; min-width: min(380px, 40%); display: flex; position: relative; }
 .editor-center > .editor-root { flex: 1; min-width: 0; }
+/* With panels on the left only, the page sits a little left of the middle
+   (side-panel.ts nudge). Moved as drawn, not laid out again, so no line
+   wraps differently and the formatting bar stays where it is. */
+.editor-center .milkdown .ProseMirror { position: relative; left: calc(-1 * var(--doc-nudge, 0px)); }
+/* A panel's edge being dragged: the document keeps its width, cut off where the panel covers it (side-panel.ts). */
+.editor-body.panel-resizing > .editor-center { overflow: hidden; }
+.editor-body.panel-resizing { cursor: col-resize; user-select: none; }
 .source-panel { position: relative; width: min(44%, 640px); min-width: 300px; display: flex; flex-direction: column; background: var(--surface); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
 .source-panel.resizing { user-select: none; }
 .source-panel.resizing .source-frame { pointer-events: none; }
