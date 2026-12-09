@@ -5,6 +5,7 @@ import { Canvas, strWidth } from "./canvas";
 import { treemap, treemapWarnings } from "./treemap";
 import { gridChart, gridWarnings } from "./grid";
 import { lanesChart, lanesWarnings } from "./lanes";
+import { isHere, markKey, markedLabel, outsideBraces, readBoxMark, type Marked } from "./marks";
 import { barChart, barWarnings, heatChart, heatWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
 
 export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes";
@@ -20,13 +21,13 @@ export const KINDS: KindInfo[] = [
   {
     kind: "flow",
     name: "Flowchart",
-    help: "One arrow per line: A -> B. Chain them: A -> B -> C. Label the last arrow with  : text",
+    help: "One arrow per line: A -> B. Chain them: A -> B -> C. Label the last arrow with  : text. A status in braces after a box marks it: B {done}, C {failed: CI}, D {here}.",
     example: "Request -> Cache hit?\nCache hit? -> Return cached: yes\nCache hit? -> Query DB: no\nQuery DB -> Store in cache -> Return cached",
   },
   {
     kind: "state",
     name: "State machine",
-    help: "One transition per line: A -> B: event. [*] -> A makes A the start state; A -> [*] makes A an end state. A -> A: event loops on A. Arrows back to an earlier state point up, and an arrow and its reverse are one two-way line.",
+    help: "One transition per line: A -> B: event. [*] -> A makes A the start state; A -> [*] makes A an end state. A -> A: event loops on A. Arrows back to an earlier state point up, and an arrow and its reverse are one two-way line. A status in braces after a state marks it: Running {here}.",
     example: "[*] -> Idle\nIdle -> Running: start\nRunning -> Paused: pause\nPaused -> Running: resume\nRunning -> Running: tick\nRunning -> Idle: stop\nRunning -> [*]: crash",
   },
   {
@@ -112,8 +113,8 @@ const lines = (src: string) =>
 /** Split "X: label" on the first ": " (a colon followed by a space). A
  *  colon with nothing after it is an empty label, not part of the name. */
 function splitLabel(s: string): [string, string] {
-  if (/:\s*$/.test(s) && !/:\s/.test(s.replace(/:\s*$/, ""))) return [s.replace(/:\s*$/, "").trim(), ""];
-  const i = s.search(/:\s/);
+  if (/:\s*$/.test(s) && !/:\s/.test(outsideBraces(s).replace(/:\s*$/, ""))) return [s.replace(/:\s*$/, "").trim(), ""];
+  const i = outsideBraces(s).search(/:\s/);
   return i < 0 ? [s.trim(), ""] : [s.slice(0, i).trim(), s.slice(i + 1).trim()];
 }
 
@@ -208,6 +209,15 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     return n;
   };
 
+  // A box's status, from "{done}" after its name; the last one given counts.
+  const marks = new Map<number, Marked>();
+  const markedNode = (p: string) => {
+    const { name, marked } = readBoxMark(p);
+    const n = node(name);
+    if (marked) marks.set(n.id, marked);
+    return n;
+  };
+
   let edges: FEdge[] = [];
   for (const line of lines(src)) {
     const parts = line.split(/\s*->\s*/);
@@ -215,12 +225,17 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
     if (parts.length > 1) [parts[parts.length - 1], label] = splitLabel(parts[parts.length - 1]);
     // In a state machine, [*] first is the start and [*] last an end.
     const named = parts.filter(Boolean).map((p) => p.trim());
-    const ns = named.map((p, i) => (states && p === "[*]" && (i === 0 || i === named.length - 1) ? node("", false, i === 0 ? "start" : "end") : node(p)));
+    const ns = named.map((p, i) => (states && p === "[*]" && (i === 0 || i === named.length - 1) ? node("", false, i === 0 ? "start" : "end") : markedNode(p)));
     for (let i = 0; i + 1 < ns.length; i++) {
       edges.push({ from: ns[i].id, to: ns[i + 1].id, label: i + 2 === ns.length ? label : "" });
     }
   }
   if (nodes.length === 0) return { art: "", lost: [] };
+  for (const [id, m] of marks) {
+    const n = nodes[id]!;
+    n.label = markedLabel(n.label, m);
+    n.w = strWidth(n.label) + 4;
+  }
   // Several arrows between the same two boxes are one arrow, labelled with
   // all their labels ("punctuation, space, unassigned").
   {
@@ -578,7 +593,10 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       if (n.dummy) cv.vline(n.x, top, top + H - 1);
       else if (n.kind === "start") cv.put(top + H - 1, n.x, "●");
       else if (n.kind === "end") cv.put(top, n.x, "◉");
-      else cv.labelBox(top, n.x, n.label, n.w, n.h);
+      else {
+        cv.labelBox(top, n.x, n.label, n.w, n.h);
+        if (isHere(marks.get(n.id) ?? null)) cv.doubleBox(top, n.x, n.w, n.h);
+      }
     }
     if (l === depth - 1) break;
 
@@ -881,6 +899,8 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
 
   // A start (●) under rows left for nothing: those rows go.
   let art = cv.render().replace(/^(\n)+/, "");
+  const key = markKey([...marks.values()]);
+  if (key) art += `\n\n${key}`;
   // An arrow spanning layers runs through hidden routing points: name the
   // box it starts from.
   const origin = (n: FNode): FNode => (n.dummy ? origin(preds(n)[0] ?? n) : n);

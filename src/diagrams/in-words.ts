@@ -6,7 +6,7 @@ import type { DiagramKind } from "./render";
 import { fmt, lines, splitValue } from "./charts";
 import { readGrid } from "./grid";
 import { lanesInWords } from "./lanes";
-import { markInWords, marksUsed } from "./marks";
+import { markInWords, marksUsed, outsideBraces, readBoxMark, type Marked } from "./marks";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const list = (items: string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
@@ -28,22 +28,42 @@ function arrows(src: string): Arrow[] {
     if (parts.length < 3) continue;
     let label = "";
     const last = parts[parts.length - 1]!;
-    const colon = last.indexOf(":");
+    const colon = outsideBraces(last).indexOf(":");
     if (colon >= 0) {
       label = last.slice(colon + 1).trim();
       parts[parts.length - 1] = last.slice(0, colon).trim();
     }
+    const name = (p: string) => readBoxMark(p).name;
     for (let i = 0; i + 2 < parts.length; i += 2) {
-      out.push({ from: parts[i]!.trim(), to: parts[i + 2]!.trim(), label: i + 2 === parts.length - 1 ? label : "", dashed: parts[i + 1] === "..>" });
+      out.push({ from: name(parts[i]!), to: name(parts[i + 2]!), label: i + 2 === parts.length - 1 ? label : "", dashed: parts[i + 1] === "..>" });
     }
   }
   return out;
 }
 
+/** Each box's status, from "{done}" after its name (the last given), as a
+ *  sentence: "!4401 is failed, CI. You are here: !4409." */
+function statuses(src: string): string {
+  const of = new Map<string, Marked>();
+  for (const line of lines(src)) {
+    const parts = line.split(/\s*(?:\.\.>|-+>)\s*/);
+    const last = parts[parts.length - 1]!;
+    const colon = outsideBraces(last).search(/:\s/);
+    if (colon >= 0) parts[parts.length - 1] = last.slice(0, colon);
+    for (const p of parts) {
+      const { name, marked } = readBoxMark(p);
+      if (marked) of.set(name, marked);
+    }
+  }
+  const here = [...of].filter(([, m]) => m.mark!.name === "here").map(([n, m]) => (m.rest ? `${n} (${m.rest})` : n));
+  const rest = [...of].filter(([, m]) => m.mark!.name !== "here").map(([n, m]) => `${n}: ${markInWords(m)}.`);
+  return [...rest, ...(here.length ? [`You are here: ${list(here)}.`] : [])].join(" ");
+}
+
 function flow(src: string): string {
   const all = arrows(src);
   const steps = unique(all.flatMap((a) => [a.from, a.to]));
-  return [`Flowchart with ${count(steps.length, "step")}.`, ...all.map((a) => `${a.from} goes to ${a.to}${a.label ? `, when ${a.label}` : ""}.`)].join(" ");
+  return [`Flowchart with ${count(steps.length, "step")}.`, ...all.map((a) => `${a.from} goes to ${a.to}${a.label ? `, when ${a.label}` : ""}.`), statuses(src)].join(" ").trim();
 }
 
 function state(src: string): string {
@@ -56,7 +76,7 @@ function state(src: string): string {
     if (a.from === a.to) return `${a.from} stays ${a.from}${a.label ? ` on ${a.label}` : ""}.`;
     return `From ${a.from}, ${a.label || "a step"} goes to ${a.to}.`;
   });
-  return [`State machine with ${count(states.length, "state")}: ${list(states)}.`, ...says].join(" ");
+  return [`State machine with ${count(states.length, "state")}: ${list(states)}.`, ...says, statuses(src)].join(" ").trim();
 }
 
 function sequence(src: string): string {

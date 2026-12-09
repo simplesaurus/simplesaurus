@@ -37,8 +37,17 @@ export function strWidth(s: string): number {
   return w;
 }
 
+/** A double border's characters, where a single line may meet it. */
+const DOUBLE: Record<number, string> = {
+  [L | R]: "═", [U | D]: "║",
+  [D | R]: "╔", [D | L]: "╗", [U | R]: "╚", [U | L]: "╝",
+  [L | R | U]: "╧", [L | R | D]: "╤", [U | D | R]: "╟", [U | D | L]: "╢",
+};
+
 export class Canvas {
   private bits = new Map<string, number>();
+  /** Cells of double borders. */
+  private doubled = new Set<string>();
   private text = new Map<string, string>();
   width = 0;
   height = 0;
@@ -79,6 +88,13 @@ export class Canvas {
     return w;
   }
 
+  /** Draw a box's border double: ╔═╗ for the one that stands out. Lines
+   *  that meet it stay single (╤ ╧ ╟ ╢). */
+  doubleBox(r: number, c: number, w: number, h: number) {
+    for (let x = c; x < c + w; x++) this.doubled.add(`${r},${x}`).add(`${r + h - 1},${x}`);
+    for (let y = r; y < r + h; y++) this.doubled.add(`${y},${c}`).add(`${y},${c + w - 1}`);
+  }
+
   /** Write text; it takes precedence over any line in the same cells. */
   put(r: number, c: number, s: string) {
     for (const ch of s) {
@@ -110,7 +126,7 @@ export class Canvas {
         if (t !== undefined) line += t;
         else {
           const b = this.bits.get(k);
-          line += b ? GLYPH[b] : " ";
+          line += b ? ((this.doubled.has(k) && DOUBLE[b]) || GLYPH[b]) : " ";
         }
       }
       rows.push(line.trimEnd());

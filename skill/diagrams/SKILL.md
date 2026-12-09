@@ -25,8 +25,8 @@ Draw without being asked when one of these happens. Each is a moment where agent
 
 | When | Draw |
 |---|---|
-| The user asks the same thing again ("is it ready?", "do I need to do anything?", "how long?") | Where things are now: a `state` diagram of the steps, `lanes` with one lane per person or system and `now:`, or a `grid` of what has passed, saying which step waits on whom. |
-| The user has lost track of several moving parts (stacked merge requests, branches, sessions, repositories) | What depends on what: a `flow` of the parts, with each one's state in its label. |
+| The user asks the same thing again ("is it ready?", "do I need to do anything?", "how long?") | Where things are now: a `state` diagram of the steps with the current one `{here}`, `lanes` with one lane per person or system and `now:`, or a `grid` of what has passed, saying which step waits on whom. |
+| The user has lost track of several moving parts (stacked merge requests, branches, sessions, repositories) | What depends on what: a `flow` of the parts, each marked with its state (`{merged}`, `{failed: CI}`) and the next one `{here}`. |
 | You are about to write a table of numbers to compare, a table of results, or a long list of times | A `bar`, `line`, `heatmap` or `progress` chart for numbers, a `grid` for results (passed, failed, not run), `lanes` or a `timeline` for times. Keep the table only if the user needs the exact figures. |
 | The user has to trust your account of what changed ("did you change anything else?", "is everything committed?") | The before and the after, as two small diagrams of the same kind one above the other. |
 | You are explaining how something works in more than a paragraph (a pipeline, a lookup, a settings scope, where files live) | A `flow`, `layers`, `sequence` or `tree` diagram, then the explanation. |
@@ -38,8 +38,8 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 
 | Kind | Source |
 |---|---|
-| `flow` | One arrow per line, `A -> B`; chain them, `A -> B -> C`; label the last arrow with `: text`. |
-| `state` | `A -> B: event`, one transition per line; `[*] -> A` is the start, `A -> [*]` an end, `A -> A: event` a loop. Arrows back to earlier states point up; an arrow and its reverse are one two-way line. |
+| `flow` | One arrow per line, `A -> B`; chain them, `A -> B -> C`; label the last arrow with `: text`. A status in braces after a box's name marks it, `!4401 {failed: CI}` or `Review {here}` (a double border): for what state each part is in and where things are now. |
+| `state` | `A -> B: event`, one transition per line; `[*] -> A` is the start, `A -> [*]` an end, `A -> A: event` a loop. Arrows back to earlier states point up; an arrow and its reverse are one two-way line. A status in braces after a box's name marks it, `!4401 {failed: CI}` or `Review {here}` (a double border): for what state each part is in and where things are now. |
 | `sequence` | `A -> B: message`, `A ..> B: reply` (dashed), `A -> A: self call`. Columns follow first mention; list `participant Name` lines first to set the order. |
 | `tree` | One item per line; indent children with spaces. `--from-folder DIR` draws a real folder. |
 | `layers` | One layer per line, top to bottom; split a layer into boxes side by side with `\|`. |

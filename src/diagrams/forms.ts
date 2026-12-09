@@ -2,6 +2,7 @@
 // source text into a small model, shows it as a form, and writes the text
 // back on every change, so the text format (and the file) stays the same.
 
+import { outsideBraces } from "./marks";
 import type { DiagramKind } from "./render";
 import { el } from "../ui";
 
@@ -80,7 +81,7 @@ const clean = (s: string) => s.replace(/\s*->\s*|\s*\.\.>\s*/g, " → ").replace
 const lines = (src: string) => src.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() && !l.trim().startsWith("#"));
 
 function splitLabel(s: string): [string, string] {
-  const i = s.search(/:\s/);
+  const i = outsideBraces(s).search(/:\s/);
   return i < 0 ? [s.trim(), ""] : [s.slice(0, i).trim(), s.slice(i + 1).trim()];
 }
 

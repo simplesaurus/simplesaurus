@@ -66,3 +66,26 @@ export function markKey(used: Marked[]): string {
 
 /** A marked piece in plain English: "done, 76". */
 export const markInWords = (m: Marked): string => [m.mark ? (m.word === "-" ? m.mark.name : m.word.toLowerCase()) : "", m.rest].filter(Boolean).join(", ");
+
+/** Text with each `{…}` blanked out, the same length: for finding the ": "
+ *  that starts an arrow's label without taking the one in "{failed: CI}". */
+export const outsideBraces = (s: string) => s.replace(/\{[^{}]*\}/g, (m) => "\u0000".repeat(m.length));
+
+/** A box's name with a status after it in braces: "!4401 {failed: CI}" is
+ *  the box "!4401", failed, with "CI" written after its name. Braces that
+ *  don't start with a status word are part of the name. */
+export function readBoxMark(text: string): { name: string; marked: Marked | null } {
+  const m = /^(.*?)\s*\{([^{}]*)\}\s*$/.exec(text.trim());
+  if (m && m[1]) {
+    const marked = readMark(m[2]!);
+    if (marked.mark) return { name: m[1].trim(), marked };
+  }
+  return { name: text.trim(), marked: null };
+}
+
+/** A box's label with its mark: "✗ !4401 · CI". */
+export const markedLabel = (name: string, marked: Marked | null): string =>
+  marked?.mark ? `${marked.mark.glyph} ${name}${marked.rest ? ` · ${marked.rest}` : ""}` : name;
+
+/** The mark whose box is drawn with a double border: where you are. */
+export const isHere = (marked: Marked | null) => marked?.mark?.name === "here";
