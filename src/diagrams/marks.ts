@@ -29,7 +29,7 @@ export const MARKS: Mark[] = [
   { glyph: "▶", plain: ">", name: "here", words: ["here", "now", "current", "next"], border: "double" },
   { glyph: "+", plain: "+", name: "new", words: ["new", "added"] },
   { glyph: "×", plain: "x", name: "gone", words: ["gone", "removed", "deleted"], border: "dashed" },
-  { glyph: "·", plain: ".", name: "not run", words: ["-", "skip", "skipped", "n/a", "none"] },
+  { glyph: "·", plain: ".", name: "not run", words: ["-", "skip", "skipped", "n/a", "none"], border: "dashed" },
 ];
 
 const BY_WORD = new Map(MARKS.flatMap((m) => m.words.map((w) => [w, m] as const)));

@@ -59,6 +59,7 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | `lanes` | One lane per line, `Build: 10:05-10:50, 12:40-13:20`: spans and points (`12:24 failed`) along one time axis; a status after an item makes a point its mark and a waiting span ░, and words after that are written beside it where there is room. Times are clock times, dates or numbers. `x: 10:00-13:30` sets the range, `now: 13:28` marks where you are. For where time went, what ran at once, and gaps between events. |
 | `diff` | One pair per line, `got int => got number`: drawn side by side with the words that changed underlined. For text the user sees, a renamed name, a line of config. |
 | `stack` | One bar per line, `Disk: Docker 40, cargo 23, free 7 GB`: each bar split into its parts, all on one scale, the parts named underneath. `target: 0.954` draws a line where the bars should reach. For what a total is made of (disk use, time by ticket, mistakes by cause) and scores against a goal. |
+| `board` | One column per line, `Coding: DM-5714 @dm-5714, none DM-5910`: cards in columns, words from ` @` on a card's second line, a status at its start marking it (`here` double, `none` dashed). For tickets by status and who has each. |
 | `treemap` | `Label: value`, one part per line (a unit is kept: `Rust: 120 kloc`); one rectangle divided among the parts, each area in proportion to its value, with its value and share written in it. For the parts of a whole. |
 
 ## Making it read well

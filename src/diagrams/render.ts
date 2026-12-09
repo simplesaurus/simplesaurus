@@ -7,10 +7,11 @@ import { gridChart, gridWarnings } from "./grid";
 import { lanesChart, lanesWarnings } from "./lanes";
 import { diffChart, diffWarnings } from "./diff";
 import { stackChart, stackWarnings } from "./stack";
+import { boardChart, boardWarnings } from "./board";
 import { borderOf, markKey, markedLabel, outsideBraces, readBoxMark, type Marked } from "./marks";
 import { barChart, barWarnings, heatChart, heatWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
 
-export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes" | "diff" | "stack";
+export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes" | "diff" | "stack" | "board";
 
 export interface KindInfo {
   kind: DiagramKind;
@@ -116,6 +117,12 @@ export const KINDS: KindInfo[] = [
     help: "One bar per line — Label: part value, part value, … with a unit after the last if you like (Disk: Docker 40, cargo 23, free 7 GB). Each bar is split into its parts, all bars on one scale, each part shaded the same in every bar and named underneath. A bar of one number has no parts. Optionally target: 0.954 for a line where the bars should reach.",
     example: "Monday: tickets 5, meetings 2, other 1 h\nTuesday: tickets 3, meetings 4, other 1 h\nWednesday: tickets 6, meetings 1 h\ntarget: 6",
   },
+  {
+    kind: "board",
+    name: "Board",
+    help: "One column per line — Name: card, card, … A card's words from \" @\" on go on its second line (who has it: DM-5714 @dm-5714). A status at its start marks it (failed DM-5714); here draws it double, and none (nobody on it) dashed.",
+    example: "Coding: DM-5714 @dm-5714, none DM-5910\nCode Review: DM-5718 @dm-5718\nIn Test:\nWaiting Merge: DM-6037 @dm-6038",
+  },
 ];
 
 const lines = (src: string) =>
@@ -150,6 +157,7 @@ export function render(kind: DiagramKind, src: string): string {
     case "lanes": return lanesChart(src);
     case "diff": return diffChart(src);
     case "stack": return stackChart(src);
+    case "board": return boardChart(src);
   }
 }
 
@@ -191,6 +199,7 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "lanes") return lanesWarnings(src);
   if (kind === "diff") return diffWarnings(src);
   if (kind === "stack") return stackWarnings(src);
+  if (kind === "board") return boardWarnings(src);
   if (kind === "tree") return treeWarnings(src);
   if (kind === "events") {
     const w = Math.max(0, ...eventsAcross(src).split("\n").map(strWidth));

@@ -8,6 +8,7 @@ import { readGrid } from "./grid";
 import { lanesInWords } from "./lanes";
 import { diffInWords } from "./diff";
 import { stackInWords } from "./stack";
+import { boardInWords } from "./board";
 import { markInWords, marksUsed, outsideBraces, readBoxMark, type Marked } from "./marks";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -244,6 +245,7 @@ export const IN_WORDS: Record<DiagramKind, (source: string) => string> = {
   lanes: lanesInWords,
   diff: diffInWords,
   stack: stackInWords,
+  board: boardInWords,
 };
 
 /** A diagram of `kind` in plain English. */

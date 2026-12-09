@@ -621,14 +621,18 @@ function lineForm(
 ) {
   const ls = lines(src);
   let xs = ls.find((l) => /^x\s*:/i.test(l))?.replace(/^x\s*:/i, "").trim() ?? "";
-  let m = ls.filter((l) => !/^x\s*:/i.test(l) && l.includes(":")).map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]);
+  let m = ls.filter((l) => (words.xs === "" || !/^x\s*:/i.test(l)) && l.includes(":")).map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]);
   if (m.length === 0) m = [["", ""]];
-  const emit = () => change([`x: ${clean(xs)}`, ...m.filter(([a, b]) => a.trim() || b.trim()).map(([a, b]) => `${clean(a).replace(/:/g, "") || words.name}: ${clean(b)}`)].join("\n"));
+  // A kind with no axis (a board) has no x line and no field for it.
+  const axis = words.xs !== "";
+  const emit = () => change([...(axis ? [`x: ${clean(xs)}`] : []), ...m.filter(([a, b]) => a.trim() || b.trim()).map(([a, b]) => `${clean(a).replace(/:/g, "") || words.name}: ${clean(b)}`)].join("\n"));
   const draw = () => {
     root.replaceChildren();
-    const ax = section(words.xs, words.xsHint);
-    ax.append(input(xs, words.xsEg, (v) => ((xs = v), emit()), "f-input"));
-    root.append(ax);
+    if (axis) {
+      const ax = section(words.xs, words.xsHint);
+      ax.append(input(xs, words.xsEg, (v) => ((xs = v), emit()), "f-input"));
+      root.append(ax);
+    }
     const s = section(words.rows, words.rowsHint);
     m.forEach((ser, i) => {
       const row = el("div", "f-row");
@@ -662,6 +666,8 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
   lanes: (root, src, change) =>
     lineForm(root, src, change, { xs: "Range", xsHint: "Optional: where the time axis starts and ends, 10:00-13:30. A lane called now marks where you are.", xsEg: "10:00-13:30", rows: "Lanes", rowsHint: "One per row: a name, then spans (10:05-10:50) and points (12:24 failed), comma-separated.", add: "Add lane", name: "Lane" }),
   diff: diffForm,
+  board: (root, src, change) =>
+    lineForm(root, src, change, { xs: "", xsHint: "", xsEg: "", rows: "Columns", rowsHint: "One per row: the column's name, then its cards, comma-separated. Words from @ on go on a card's second line: DM-5714 @dm-5714.", add: "Add column", name: "Column" }),
   stack: (root, src, change) => barForm(root, src, change, { title: "Bars", hint: "One per row: a label, then its parts, each a name and a number, comma-separated: Docker 40, cargo 23 GB. A row called target draws a line where the bars should reach.", value: "Docker 40, cargo 23 GB", add: "Add bar" }),
   heatmap: (root, src, change) =>
     lineForm(root, src, change, { xs: "Columns", xsHint: "Their labels, comma-separated, in order: Mon, Tue, Wed or 9am, 12pm, 3pm.", xsEg: "Mon, Tue, Wed", rows: "Rows", rowsHint: "One per row: a name, then one number per column, comma-separated.", add: "Add row", name: "Row" }),
