@@ -295,6 +295,7 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
   - **By hand.**
 
   Every detail is an editable field. The preview shows the citation in the text, in the chosen citation style, and its line in the references.
+- **Clicking a citation** in the text opens its source in the panel on the right, beside the document. A source with no link, such as a book, is shown in the references instead. Hover a citation for its card, which also has **Go to entry**.
 - **The citations list.** The list icon at the bottom right of the window opens it: every source in numbered order, then the figures. It shares the right-hand side with an open source.
   - **Sources:**
     - **Click one** to open its edit window. **Cite** cites it at the cursor. **Open** shows the source in the panel, and **‹ Citations** returns to the list. **Remove** asks, then deletes the source and its citations in the text. Ctrl+Z undoes it.
