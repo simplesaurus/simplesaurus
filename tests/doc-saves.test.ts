@@ -401,6 +401,32 @@ describe("a save over a file that changed since the window saw it", () => {
     expect(file.text).toBe("# A\n\nTyped.\n\nAn agent's line.\n");
   });
 
+  it("keeps both edits when leaving before an outside change has been merged", async () => {
+    let disk = "outside";
+    let finish!: () => void;
+    let started!: () => void;
+    const merging = new Promise<void>((resolve) => { started = resolve; });
+    const saves = new DocSaves({
+      status: () => {},
+      read: async () => disk,
+      outside: () => new Promise<void>((resolve) => { finish = resolve; started(); }),
+      save: async (id, content, base) => {
+        if (base !== disk) return { id, found: disk };
+        disk = content;
+        return { id };
+      },
+      mergeLeft: async (_base, mine, theirs) => `${mine} + ${theirs}`,
+    });
+    saves.open("a.md", "base");
+    saves.edit("typed");
+    const change = saves.changedOnDisk();
+    await merging;
+    const saved = saves.leave();
+    finish();
+    await Promise.all([change, saved]);
+    expect(disk).toBe("typed + outside");
+  });
+
   it("writes the text it is given with what the window last saw", async () => {
     const { saves, file, writes } = guarded("# A\n", (ours) => ours);
     expect(await saves.write("# A\n\nAn earlier version.\n")).toBe("a.md");
@@ -458,7 +484,8 @@ describe("work made from the editor's text that takes a moment (a merge in the b
     const merges: string[] = [];
     // The merge adds the agent's line to whatever it was given; the person
     // types one more letter while the first one is away.
-    const merged = await whileUnchanged(
+    const apply = vi.fn();
+    await whileUnchanged(
       () => editor,
       async () => {
         const ours = editor;
@@ -466,18 +493,28 @@ describe("work made from the editor's text that takes a moment (a merge in the b
         if (merges.length === 1) editor = "Typed!";
         return `${ours} + the agent's line`;
       },
+      apply,
     );
     expect(merges).toEqual(["Typed", "Typed!"]);
-    expect(merged).toBe("Typed! + the agent's line");
+    expect(apply).toHaveBeenCalledExactlyOnceWith("Typed! + the agent's line");
   });
 
-  it("gives up after a few goes with someone who never stops typing, and uses the last", async () => {
-    let n = 0;
-    const merged = await whileUnchanged(
-      () => n,
-      async () => ++n,
-    );
-    expect(merged).toBe(3);
+  it("keeps the last keystroke when all three immediate attempts go stale", async () => {
+    let editor = "abc";
+    const apply = vi.fn();
+    await whileUnchanged(() => editor, async () => {
+      const snapshot = editor;
+      if (snapshot.length < 6) editor += "x";
+      return snapshot + " outside";
+    }, apply);
+    expect(apply).toHaveBeenCalledExactlyOnceWith("abcxxx outside");
+  });
+
+  it("does not apply a merge after leaving the document or room", async () => {
+    let stamp: string | null = "open";
+    const apply = vi.fn();
+    await whileUnchanged(() => stamp, async () => { stamp = null; return "stale"; }, apply);
+    expect(apply).not.toHaveBeenCalled();
   });
 });
 

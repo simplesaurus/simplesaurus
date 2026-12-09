@@ -1560,19 +1560,20 @@ async function joinOrgRoom(id: string, first: boolean, bind: (c: ShareConnection
   if (base !== null && ours !== base) {
     // (Made again with the room's text as it is now if anyone typed while
     // the merge was away: its text replaces the room's, for everyone.)
-    const m = await whileUnchanged(
-      () => crepe && editorView().state.doc,
+    await whileUnchanged(
+      () => orgLive === conn && saves.id === id && crepe === editor ? editorView().state.doc : null,
       () => {
         if (crepe === editor) shared = currentText();
         return invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: shared, path: id });
       },
+      (m) => {
+        replaceText(m.text);
+        if (m.conflicts) void showConflicts();
+        const what = first ? "Your changes made offline were merged with everyone's" : "Back in live editing. What you typed meanwhile was merged with everyone's changes";
+        // (Typed as the document opened: it is simply there, nothing to say.)
+        if (from !== "filled" || m.conflicts) toast(m.conflicts ? `${what}; where they overlap someone else's, theirs are shown as suggestions.` : `${what}.`);
+      },
     );
-    if (orgLive !== conn || saves.id !== id || crepe !== editor) return true;
-    replaceText(m.text);
-    if (m.conflicts) void showConflicts();
-    const what = first ? "Your changes made offline were merged with everyone's" : "Back in live editing. What you typed meanwhile was merged with everyone's changes";
-    // (Typed as the document opened: it is simply there, nothing to say.)
-    if (from !== "filled" || m.conflicts) toast(m.conflicts ? `${what}; where they overlap someone else's, theirs are shown as suggestions.` : `${what}.`);
   } else if (!first) toast("Back in live editing.");
   if (orgLive === conn && saves.id === id) markLive(id, currentText());
   return true;
@@ -1861,18 +1862,20 @@ async function tookOutsideChange(id: string, text: string, base: string | null) 
     // (Made again if something was typed while the merge was away: its
     // text replaces what's on screen.)
     const from = base;
-    const m = await whileUnchanged(
-      () => crepe && editorView().state.doc,
+    const editor = crepe;
+    await whileUnchanged(
+      () => saves.id === id && crepe === editor ? editorView().state.doc : null,
       async () => {
         if (id !== saves.id || !crepe) return { text, conflicts: 0 };
         const ours = currentText();
         return ours === from ? { text, conflicts: 0 } : invoke<{ text: string; conflicts: number }>("merge_text", { base: from, ours, theirs: text, path: id, from: "Outside Simplesaurus" });
       },
+      (m) => {
+        replaceText(m.text, { agent });
+        if (m.conflicts) void showConflicts();
+        if (m.conflicts || !agent) toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
+      },
     );
-    if (id !== saves.id || !crepe) return;
-    replaceText(m.text, { agent });
-    if (m.conflicts) void showConflicts();
-    if (m.conflicts || !agent) toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
     return;
   }
   // Loaded: the change goes in where it is, as the few edits it is (no

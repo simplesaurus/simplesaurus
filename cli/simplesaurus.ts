@@ -16,6 +16,7 @@ import ignore from "ignore";
 import { KINDS, diagramWarnings, type DiagramKind } from "../src/diagrams/render";
 import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
+import { moveDocument } from "./move";
 import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "./files";
 import { configRoot, documentsRoot } from "./paths";
 import { libraryIds, orgFolder, reanchorLibrary, relinkLibrary, titled, type Titles } from "./links";
@@ -1248,11 +1249,15 @@ async function main() {
       const dir = path.join(library(), to);
       fs.mkdirSync(dir, { recursive: true });
       if (path.resolve(dir) === path.resolve(path.dirname(doc.file))) return console.log(doc.id);
-      const name = freeName(new Set<string>(fs.readdirSync(dir)), path.basename(doc.file, ".md"));
       // Its images from this computer go with it.
-      let text = readDoc(doc.file);
+      let text = fs.readFileSync(doc.file, "utf8");
       let moved = carryImages(library(), path.dirname(doc.file), dir, text);
-      fs.renameSync(doc.file, path.join(dir, name));
+      const name = moveDocument(doc.file, dir);
+      const latest = fs.readFileSync(path.join(dir, name), "utf8");
+      if (latest !== text) {
+        text = latest;
+        moved = carryImages(library(), path.dirname(doc.file), dir, text);
+      }
       // Its image links, rewritten for the new folder: over the text they
       // were made from only (Simplesaurus may have saved it meanwhile; then
       // from what it holds now).

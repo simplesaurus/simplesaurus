@@ -84,13 +84,19 @@ export function inTime<T>(promise: Promise<T>, ms: number, what: string): Promis
  *  its result is about to replace what the editor holds, and one made from
  *  a moment ago would take out what was typed (or, in a live room, what
  *  others typed) since. `stamp` gives something that is the same only while
- *  the editor's document is (the document itself). A few goes at most:
- *  someone who never pauses gets the last one. */
-export async function whileUnchanged<T>(stamp: () => unknown, run: () => Promise<T>, tries = 3): Promise<T> {
+ *  the editor's document is (the document itself), or null once this
+ *  opening/connection is gone. Apply in the same turn as the check. */
+export async function whileUnchanged<T>(stamp: () => unknown, run: () => Promise<T>, apply: (result: T) => void): Promise<void> {
   for (let n = 1; ; n++) {
     const was = stamp();
+    if (was == null) return;
     const result = await run();
-    if (n >= tries || stamp() === was) return result;
+    const now = stamp();
+    if (now == null) return;
+    if (now === was) return apply(result);
+    // A busy room or continuous typing: give it a pause rather than
+    // flooding the backend or accepting a result we know is stale.
+    if (n >= 3) await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
 
@@ -539,22 +545,15 @@ export class DocSaves {
     }
   }
 
-  /** Hand `text`, which the file holds and the window hasn't seen, to
-   *  `outside`. The file's text counts as seen from here on (the saves
-   *  `outside` asks for are made against it), unless taking it in fails:
-   *  then it is still unseen, so the next save is refused and it is taken
-   *  in again, where a save against it would write over it. */
+  /** Acknowledge the new disk base only after the editor has taken in the
+   *  change. Leaving during a merge must save against the old base. */
   private async takeIn(id: string, text: string) {
-    const base = this.disk;
     const session = this.session;
-    this.disk = text;
     this.changedHere = true;
-    this.takenIn++;
-    try {
-      await this.hooks.outside?.(id, text, base);
-    } catch (e) {
-      if (session === this.session && this.disk === text) this.disk = base;
-      throw e;
+    await this.hooks.outside?.(id, text, this.disk);
+    if (this.session === session) {
+      this.disk = text;
+      this.takenIn++;
     }
   }
 
