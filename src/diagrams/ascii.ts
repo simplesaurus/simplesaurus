@@ -20,8 +20,9 @@ const PLAIN: Record<string, string> = {
   // Bar charts: a full block, and part of one (an eighth to seven eighths);
   // under half a block is left out.
   "█": "#", "▉": "#", "▊": "#", "▋": "#", "▌": "#", "▍": " ", "▎": " ", "▏": " ",
-  // Progress bars' track.
-  "░": "-",
+  // Progress bars' track, and the shades of heatmaps and stacked bars,
+  // lightest to darkest: ░ ▒ ▓ █ as - + = #, and ▞ as /.
+  "░": "-", "▒": "+", "▓": "=", "▞": "/",
   // Line charts' and timelines' markers.
   "●": "*", "○": "o", "◆": "+", "◇": "o", "■": "#", "✕": "x", "◉": "@",
   // Line charts' lines: light, heavy, double and dashed, with rounded turns.
