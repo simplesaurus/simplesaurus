@@ -82,6 +82,38 @@ export interface InsertParts {
   at?: number | null | undefined;
   section?: string | undefined;
   after?: string | undefined;
+  /** With `section`: which of several headings with that text, from 1. */
+  nth?: number | undefined;
+}
+
+/** A place in the text, and the level of the heading whose section it is
+ *  in (0: before any heading). */
+interface Place {
+  at: number;
+  level: number;
+}
+
+const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/gm;
+
+/** The headings outside code and comments, before `bodyEnd`. */
+function headingsIn(text: string, bodyEnd: number): { level: number; text: string; at: number }[] {
+  const skip = hiddenRanges(text);
+  return [...text.matchAll(HEADING)]
+    .filter((m) => m.index! < bodyEnd && !skip.some(([a, b]) => m.index! >= a && m.index! < b))
+    .map((m) => ({ level: m[1]!.length, text: m[2]!.trim(), at: m.index! }));
+}
+
+/** `markdown` with its headings (outside code) moved as one, so the
+ *  highest is at `top` (at most 6 deep). */
+export function nestHeadings(markdown: string, top: number): string {
+  const hs = headingsIn(markdown, markdown.length);
+  if (!hs.length) return markdown;
+  const by = top - Math.min(...hs.map((h) => h.level));
+  if (!by) return markdown;
+  const at = new Set(hs.map((h) => h.at));
+  return markdown.replace(HEADING, (line, marks: string, _t, offset: number) =>
+    at.has(offset) ? "#".repeat(Math.min(6, Math.max(1, marks.length + by))) + line.slice(marks.length) : line,
+  );
 }
 
 /** Where code blocks and HTML comments are: no heading or text is found there. */
@@ -92,30 +124,35 @@ function hiddenRanges(text: string): [number, number][] {
 }
 
 /** The end of the section under the heading `name` (its exact text, or the
- *  start of just one heading's), before the next heading of its level or
- *  higher, or `bodyEnd`. */
-export function sectionEnd(text: string, name: string, bodyEnd: number): number {
-  const skip = hiddenRanges(text);
-  const hs = [...text.matchAll(/^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/gm)]
-    .filter((m) => m.index! < bodyEnd && !skip.some(([a, b]) => m.index! >= a && m.index! < b))
-    .map((m) => ({ level: m[1]!.length, text: m[2]!.trim(), at: m.index! }));
+ *  start of just one heading's; `nth` picks among several), before the next
+ *  heading of its level or higher, or `bodyEnd`; and that heading's level. */
+export function sectionEnd(text: string, name: string, bodyEnd: number, nth?: number): Place {
+  const hs = headingsIn(text, bodyEnd);
   const want = name.replace(/^#+\s*/, "").trim().toLowerCase();
   const exact = hs.filter((h) => h.text.toLowerCase() === want);
   const found = exact.length ? exact : hs.filter((h) => h.text.toLowerCase().startsWith(want));
   const list = hs.map((h) => `${"#".repeat(h.level)} ${h.text}`).join("; ") || "it has none";
-  if (found.length !== 1) throw new InsertError(found.length ? `“${name}” matches ${found.length} headings: use the full heading text (${list})` : `no heading “${name}” (${list})`);
-  const h = found[0]!;
+  if (!found.length) throw new InsertError(`no heading “${name}” (${list})`);
+  if (nth !== undefined && (!Number.isInteger(nth) || nth < 1)) throw new InsertError("nth is a number from 1");
+  if (nth === undefined && found.length > 1) {
+    const line = (at: number) => text.slice(0, at).split("\n").length;
+    throw new InsertError(`“${name}” matches ${found.length} headings (${found.map((h, k) => `${k + 1}: line ${line(h.at)}, ${"#".repeat(h.level)} ${h.text}`).join("; ")}): give the full heading text, or nth`);
+  }
+  const h = found[(nth ?? 1) - 1];
+  if (!h) throw new InsertError(`“${name}” matches ${found.length} heading${found.length === 1 ? "" : "s"}, so there is no ${nth}`);
   const next = hs.find((n) => n.at > h.at && n.level <= h.level);
-  return Math.min(next ? next.at : bodyEnd, bodyEnd);
+  return { at: Math.min(next ? next.at : bodyEnd, bodyEnd), level: h.level };
 }
 
 /** The end of the paragraph holding `phrase` (outside code and comments). */
-export function paragraphEnd(text: string, phrase: string, bodyEnd: number): number {
+export function paragraphEnd(text: string, phrase: string, bodyEnd: number): Place {
   const skip = hiddenRanges(text);
   for (let i = text.indexOf(phrase); i >= 0 && i < bodyEnd; i = text.indexOf(phrase, i + 1)) {
     if (skip.some(([a, b]) => i < b && i + phrase.length > a)) continue;
     const end = text.indexOf("\n\n", i);
-    return Math.min(end < 0 ? bodyEnd : end, bodyEnd);
+    const at = Math.min(end < 0 ? bodyEnd : end, bodyEnd);
+    const above = headingsIn(text, i).at(-1);
+    return { at, level: above ? above.level : 0 };
   }
   throw new InsertError(`no paragraph has “${phrase}”`);
 }
@@ -173,18 +210,28 @@ export function insertMarkdown(text: string, markdown: string, parts: InsertPart
       throw new InsertError(Object.hasOwn(given, ref) ? `[[fig:${ref}]]: diagram ${ref} has no caption, so it isn't a figure` : `[[fig:${ref}]] is no figure: name a captioned diagram given here, or a figure id in the document (${taken.join(", ") || "it has none"})`);
   }
   const body = markdown.replace(FIG_REF, (_, ref: string) => `[[fig:${figures[ref] ?? ref}]]`).replace(DIAGRAM_LINE, (_, name: string) => blocks.get(name)!);
-  const r = insertWithCitations(text, body, parts.sources ?? {}, placeOf(text, parts));
+  // Placed in a section, its headings go under that section's: so the
+  // section's subsections stay its own, and a second insert follows the first.
+  const place = placeOf(text, parts);
+  const nested = place ? nestHeadings(body, place.level + 1) : body;
+  if (place && parts.after && nested !== body) {
+    const rest = text.slice(place.at, mainEndOf(text)).replace(/^\n+/, "");
+    if (rest && !/^#{1,6}[ \t]/.test(rest)) warnings.push("the text after that paragraph now comes under the inserted heading; to keep it in its own section, insert at the section's end (section) instead");
+  }
+  const r = insertWithCitations(text, nested, parts.sources ?? {}, place ? place.at : (parts.at ?? null));
   // Numbered, and the references made links, as a save does.
   return { text: renumberFigures(r.text), keys: r.keys, figures, warnings };
 }
 
-/** The offset `parts` asks for (one way only), or null for the end. */
-function placeOf(text: string, parts: InsertParts): number | null {
+/** The section place `parts` asks for (one way only), or null: at `at`,
+ *  or the end. */
+function placeOf(text: string, parts: InsertParts): Place | null {
   const ways = [parts.at !== undefined && parts.at !== null, !!parts.section, !!parts.after].filter(Boolean).length;
   if (ways > 1) throw new InsertError("give one of at, section and after");
-  if (typeof parts.section === "string" && parts.section.trim()) return sectionEnd(text, parts.section, mainEndOf(text));
+  if (parts.nth !== undefined && !(typeof parts.section === "string" && parts.section.trim())) throw new InsertError("nth goes with section");
+  if (typeof parts.section === "string" && parts.section.trim()) return sectionEnd(text, parts.section, mainEndOf(text), parts.nth);
   if (typeof parts.after === "string" && parts.after.trim()) return paragraphEnd(text, parts.after, mainEndOf(text));
-  return parts.at ?? null;
+  return null;
 }
 
 /** Where the text before the reference list (and the hidden blocks) ends. */

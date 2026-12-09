@@ -117,3 +117,20 @@ describe("where an insert goes", () => {
     expect(freeKey("", keyForUrl("https://example.com/report.pdf"))).toBe("example-report");
   });
 });
+
+describe("an insert placed in a section", () => {
+  const DOC = "# Notes\n\n## Alignment\n\nText about alignment.\n\n### A subsection\n\nBelongs to Alignment.\n\n## Trees\n\nT.\n";
+  it("goes inside it, under its heading, and a second one follows the first", async () => {
+    const { insertMarkdown } = await import("../src/format/insert");
+    const one = insertMarkdown(DOC, "## Run 1\n\nA.", { section: "Alignment" }).text;
+    expect(one).toContain("Belongs to Alignment.\n\n### Run 1\n\nA.\n\n## Trees");
+    const two = insertMarkdown(one, "## Run 2\n\nB.", { section: "Alignment" }).text;
+    expect(two).toContain("### Run 1\n\nA.\n\n### Run 2\n\nB.\n\n## Trees");
+  });
+  it("picks one of two headings the same with nth, and lists them without", async () => {
+    const { insertMarkdown } = await import("../src/format/insert");
+    const doc = "# D\n\n## R\n\nOne.\n\n## R\n\nTwo.\n";
+    expect(() => insertMarkdown(doc, "X.", { section: "R" })).toThrow(/matches 2 headings \(1: line 3, ## R; 2: line 7, ## R\)/);
+    expect(insertMarkdown(doc, "X.", { section: "R", nth: 1 }).text).toContain("One.\n\nX.\n\n## R");
+  });
+});

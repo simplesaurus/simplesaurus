@@ -19,7 +19,7 @@
 //   The add-on asks Simplesaurus (each checked against its permissions)
 //     document/read                                  -> { name, text, version }  (document:read)
 //     document/edit { version, edits: [{ from, to, insert }] } -> { version }   (document:edit)
-//     document/insert { version, markdown, sources?, diagrams?, at? | section? | after? }
+//     document/insert { version, markdown, sources?, diagrams?, at? | section? (nth?) | after? }
 //                   -> { version, keys, figures, warnings }               (document:edit)
 //                   markdown citing [^ref] for each sources.ref, placing
 //                   [[diagram:name]] for each diagrams.name, referring to
@@ -334,7 +334,7 @@ export function documentHandlers(doc: { name: () => string | null; read: () => s
     },
     "document/insert": (params): { version: string; keys: Record<string, string>; figures: Record<string, string>; warnings: string[] } => {
       open();
-      const p = (params ?? {}) as { version?: unknown; markdown?: unknown; sources?: unknown; diagrams?: unknown; at?: unknown; section?: unknown; after?: unknown };
+      const p = (params ?? {}) as { version?: unknown; markdown?: unknown; sources?: unknown; diagrams?: unknown; at?: unknown; section?: unknown; after?: unknown; nth?: unknown };
       const text = doc.read();
       if (p.version !== versionOf(text)) throw new RpcError(ERRORS.STALE, "the document changed since it was read: read it again");
       try {
@@ -344,6 +344,7 @@ export function documentHandlers(doc: { name: () => string | null; read: () => s
           at: p.at === undefined || p.at === null ? null : (p.at as number),
           section: typeof p.section === "string" ? p.section : undefined,
           after: typeof p.after === "string" ? p.after : undefined,
+          nth: typeof p.nth === "number" ? p.nth : undefined,
         });
         doc.write(r.text);
         return { version: versionOf(r.text), keys: r.keys, figures: r.figures, warnings: r.warnings };
