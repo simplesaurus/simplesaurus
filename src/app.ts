@@ -69,7 +69,7 @@ import { dragMove } from "./drag-move";
 import { figurePlugin, figuresOpened } from "./figure-plugin";
 import { culling } from "./culling";
 import { a11y } from "./a11y/plugin";
-import { nameTopBar } from "./a11y/names";
+import { nameTableButtons, nameTopBar } from "./a11y/names";
 import { announce } from "./a11y/announce";
 import { addTableCaption, insertTheorem, numberEquation, numberedOpened, numberedPlugin } from "./numbered-plugin";
 import { goToHeading, headingsNumbered, headingsPlugin, insertContents, setHeadingNumbers } from "./headings-plugin";
@@ -1211,7 +1211,10 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   try {
     await crepe.create();
     unnameTopBar?.();
-    unnameTopBar = nameTopBar(document.querySelector<HTMLElement>(".editor-root") ?? document.body, topBarKeys);
+    const editorRoot = document.querySelector<HTMLElement>(".editor-root") ?? document.body;
+    const untopBar = nameTopBar(editorRoot, topBarKeys);
+    const untables = nameTableButtons(editorRoot);
+    unnameTopBar = () => (untopBar(), untables());
   } catch (e) {
     if (crepe === making) setPartlyOpen(false);
     throw e;

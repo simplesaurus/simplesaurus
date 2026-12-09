@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
+
 ## 0.3.0 (2026-12-09)
 
 - A new word pack, **Bioinformatics** (Settings → Writing): sequencing, alignment and assembly, the tools people name (BLAST, Bowtie2, samtools, GATK, DESeq2), file formats (FASTQ, BAM, VCF) and databases, with Biology's genes and species names.

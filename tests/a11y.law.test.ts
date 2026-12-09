@@ -23,7 +23,7 @@ import { asDialog, regions } from "../src/a11y/regions";
 import { sectionsOf } from "../src/a11y/sections";
 import { clock, enlarge, close, HOLD, pressed, targetAt, watchReading } from "../src/a11y/read-aloud";
 import { describeElement, unnamed } from "../src/a11y/element";
-import { nameTopBar, topBarName } from "../src/a11y/names";
+import { nameTableButtons, nameTopBar, topBarName } from "../src/a11y/names";
 import { hoverHints } from "../src/a11y/hints";
 import { paced, wordsOf } from "../src/a11y/speech";
 import { KINDS } from "../src/diagrams/render";
@@ -330,6 +330,22 @@ group("sections, enlarged and read aloud", () => {
     expect(bar.querySelectorAll("button")[1]!.getAttribute("aria-label")).toBe("Brand new thing");
     undo();
     bar.remove();
+  });
+
+  it("names the table handles' icon buttons by what each does, and a table drawn later too", async () => {
+    const icon = "<button type='button'><span class='milkdown-icon'><svg></svg></span></button>";
+    const table = `<div class="milkdown-table-block"><div data-role="col-drag-handle"><div class="button-group">${icon.repeat(4)}</div></div><div data-role="row-drag-handle"><div class="button-group">${icon}</div></div><div data-role="x-line-drag-handle">${icon}</div><div data-role="y-line-drag-handle">${icon}</div></div>`;
+    const root = document.createElement("div");
+    root.innerHTML = table;
+    document.body.append(root);
+    expect(unnamed(root).length).toBe(7);
+    const undo = nameTableButtons(root);
+    expect([...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Align column left", "Centre column", "Align column right", "Delete column", "Delete row", "Add row", "Add column"]);
+    root.insertAdjacentHTML("beforeend", table);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(unnamed(root).length).toBe(0);
+    undo();
+    root.remove();
   });
 
   it("closes an enlarged window on Ctrl+E instead of opening another, and on letting go of a long hold", async () => {

@@ -34,6 +34,8 @@ function addBtn(label: string, onClick: () => void): HTMLButtonElement {
 
 function select(options: string[], value: number, onChange: (i: number) => void, placeholder = "Choose…"): HTMLSelectElement {
   const s = el("select", "f-select");
+  // (Named by what it is for: once chosen, the placeholder isn't shown.)
+  if (placeholder) s.setAttribute("aria-label", placeholder.replace(/…$/, ""));
   const blank = el("option", "", placeholder);
   blank.value = "-1";
   s.append(blank);
@@ -357,6 +359,7 @@ function seqForm(root: HTMLElement, src: string, change: Change) {
         ...m.msgs.map((x, i) => {
           const row = el("div", "f-row");
           const kind = select(["→ call", "⇢ reply"], x.reply ? 1 : 0, (v) => ((x.reply = v === 1), emit()), "");
+          kind.setAttribute("aria-label", "Call or reply");
           kind.classList.add("f-kind");
           kind.querySelector("option[value='-1']")?.remove();
           row.append(

@@ -65,6 +65,43 @@ export function nameTopBar(root: HTMLElement, keys: string[]): () => void {
   };
 }
 
+/** The table handles' buttons, drawn by the editor library with an icon
+ *  alone: by the handle they are on, in the order it draws them. */
+export const TABLE_BUTTONS: Record<string, string[]> = {
+  "col-drag-handle": ["Align column left", "Centre column", "Align column right", "Delete column"],
+  "row-drag-handle": ["Delete row"],
+  "x-line-drag-handle": ["Add row"],
+  "y-line-drag-handle": ["Add column"],
+};
+
+/** Name the buttons on the tables' handles in `root`, and keep them named
+ *  as tables are drawn. Returns the undo. */
+export function nameTableButtons(root: HTMLElement): () => void {
+  const name = () => {
+    root.querySelectorAll<HTMLElement>(".milkdown-table-block [data-role]").forEach((handle) => {
+      const names = TABLE_BUTTONS[handle.dataset.role ?? ""];
+      if (!names) return;
+      handle.querySelectorAll<HTMLElement>("button").forEach((b, i) => {
+        const said = names[i];
+        if (!said || b.getAttribute("aria-label") === said) return;
+        b.setAttribute("aria-label", said);
+        b.title = said;
+      });
+    });
+  };
+  let frame = 0;
+  const later = () => {
+    if (!frame) frame = requestAnimationFrame(() => ((frame = 0), name()));
+  };
+  const watch = new MutationObserver(later);
+  name();
+  watch.observe(root, { childList: true, subtree: true });
+  return () => {
+    cancelAnimationFrame(frame);
+    watch.disconnect();
+  };
+}
+
 /** In a development build: say when a control appears that a screen reader would have no name for. */
 export function watchUnnamed() {
   if (!import.meta.env?.DEV || typeof MutationObserver !== "function") return;
