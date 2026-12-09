@@ -37,6 +37,12 @@ const TEMPLATES: &str = "Templates";
 /// template stays removed).
 const STARTER_TEMPLATES: &[(&str, &str)] = &[
     ("architecture-plan.md", include_str!("../templates/architecture-plan.md")),
+    ("blog-benchmark.md", include_str!("../templates/blog-benchmark.md")),
+    ("blog-bug-hunt.md", include_str!("../templates/blog-bug-hunt.md")),
+    ("blog-how-we-built-it.md", include_str!("../templates/blog-how-we-built-it.md")),
+    ("blog-lessons-learned.md", include_str!("../templates/blog-lessons-learned.md")),
+    ("blog-rewrite-or-migration.md", include_str!("../templates/blog-rewrite-or-migration.md")),
+    ("blog-tutorial.md", include_str!("../templates/blog-tutorial.md")),
     ("case-study.md", include_str!("../templates/case-study.md")),
     ("codebase-guide.md", include_str!("../templates/codebase-guide.md")),
     ("decision-record.md", include_str!("../templates/decision-record.md")),
