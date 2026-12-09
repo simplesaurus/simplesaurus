@@ -35,6 +35,7 @@ import { pageZoom, setPageZoom } from "./page-zoom";
 import { LAYOUTS, getDefaultLayout, layoutBlock, parseLayout, type Layout } from "./format/meta";
 import { findMeta, replaceMeta } from "./meta-blocks";
 import { widget } from "./a11y/widgets";
+import { resizing, unlessResizing } from "./resizing";
 
 export { LAYOUTS, type Layout };
 
@@ -800,9 +801,17 @@ export const pagination = $prose(
           clearTimeout(checkTimer);
           checkTimer = window.setTimeout(() => measure(true), 600);
         };
+        // A new width while a panel's edge is dragged: measured once it's let go (resizing.ts).
+        const newWidth = () => {
+          const w = Math.round(view.dom.getBoundingClientRect().width);
+          if (w === width) return;
+          width = w;
+          fresh();
+        };
         const ro = new ResizeObserver((entries) => {
           const w = Math.round(entries[entries.length - 1]?.contentRect.width ?? 0);
           if (w !== width) {
+            if (resizing()) return unlessResizing(newWidth);
             width = w;
             return fresh();
           }
@@ -820,7 +829,13 @@ export const pagination = $prose(
         // A narrower or wider window changes how much the pages are scaled.
         const scroller = view.dom.closest<HTMLElement>(".editor-root");
         let outer = scroller?.offsetWidth ?? 0;
+        const outerWidth = () => {
+          if (!scroller || scroller.offsetWidth === outer) return;
+          outer = scroller.offsetWidth;
+          fresh();
+        };
         const widthWatch = new ResizeObserver(() => {
+          if (resizing()) return unlessResizing(outerWidth);
           if (!scroller || scroller.offsetWidth === outer) return;
           outer = scroller.offsetWidth;
           fresh();

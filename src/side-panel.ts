@@ -12,6 +12,7 @@
 import { layoutNow, onLayout, refused, send } from "./layout-driver";
 import type { FilesPanel, LeftPanel, RightPanel } from "./layout/layout";
 import { settings } from "./settings";
+import { endResizing, startResizing } from "./resizing";
 
 /** A slot beside the document (see above). */
 export type Side = "files" | "left" | "right";
@@ -161,32 +162,33 @@ const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserve
 /** With panels open on the left only, the page sits a little to the left
  *  of the middle of the room they leave: by up to half their width, so it
  *  stays near where it was in the window, and never closer to them than
- *  GAP. It is moved as drawn (`--doc-nudge`, style.css), so no line of the
+ *  GAP. It is moved as drawn (its own `left`), so no line of the
  *  text wraps differently. Measured again whenever the panels, the window
  *  or the page change size. */
 function nudge() {
   if (typeof document === "undefined") return;
   const center = document.querySelector<HTMLElement>(".editor-body > .editor-center");
-  const page = center?.querySelector(".ProseMirror") ?? null;
+  const page = center?.querySelector<HTMLElement>(".ProseMirror") ?? null;
   if (resized && (center !== watched.center || page !== watched.page)) {
     resized.disconnect();
     if (center) resized.observe(center);
     if (page) resized.observe(page);
     watched = { center, page };
   }
-  // Not while a panel's edge is dragged: the document is held (resizable).
-  if (!center || center.closest(".panel-resizing")) return;
+  if (!center || !page) return;
   const shown = SLOTS.filter((slot) => open[slot]?.el.isConnected && !open[slot]!.el.classList.contains("arriving"));
   const left = shown.filter((slot) => drawnSide(slot) === "left");
-  const was = parseFloat(center.style.getPropertyValue("--doc-nudge")) || 0;
+  const was = -parseFloat(page.style.left) || 0;
   let by = 0;
-  if (page && left.length && left.length === shown.length) {
+  if (left.length && left.length === shown.length) {
     // The room left of the page as it would be without a nudge.
     const room = page.getBoundingClientRect().left - center.getBoundingClientRect().left + was;
     const width = left.reduce((sum, slot) => sum + open[slot]!.el.offsetWidth, 0);
     by = Math.round(Math.max(0, Math.min(width / 2, room - GAP)));
   }
-  if (Math.abs(by - was) >= 1) center.style.setProperty("--doc-nudge", `${by}px`);
+  // Set on the page itself: a value its ancestors pass down would restyle
+  // every element of the document at each change, as when an edge is dragged.
+  if (Math.abs(by - was) >= 1) page.style.left = by ? `${-by}px` : "";
 }
 // A new document's screen: measured once it is drawn.
 onLayout(() => requestAnimationFrame(nudge));
@@ -203,23 +205,20 @@ function resizable(slot: Side, el: HTMLElement, body: HTMLElement, w: { key: str
   const grip = document.createElement("div");
   grip.className = "panel-grip";
   grip.setAttribute("aria-hidden", "true");
-  grip.addEventListener("mousedown", (e) => {
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     const startX = e.clientX;
     const start = el.offsetWidth;
     const max = body.clientWidth - 360;
     const onLeft = drawnSide(slot) === "left";
     el.classList.add("resizing");
-    // While the edge is dragged the document keeps its width, and the panel
-    // slides over it or away from it: a new width for the document is a new
-    // layout of all of it (and in page layouts, of its pages), far too slow
-    // to do at every move. It takes its new width once, when let go.
-    const held = body.querySelector<HTMLElement>(".editor-center > .editor-root");
-    if (held) {
-      held.style.flex = "none";
-      held.style.width = `${held.offsetWidth}px`;
-      body.classList.add("panel-resizing");
-    }
+    // The document reflows as the edge moves; the editor's own measuring
+    // of a new width waits until it is let go (resizing.ts).
+    startResizing();
+    // The pointer stays the grip's wherever it goes, over a page shown in
+    // the panel or out of the window.
+    grip.setPointerCapture(e.pointerId);
     // One new width a frame, however many moves arrive in it.
     let x = startX;
     let frame = 0;
@@ -227,23 +226,20 @@ function resizable(slot: Side, el: HTMLElement, body: HTMLElement, w: { key: str
       frame = 0;
       const dx = onLeft ? x - startX : startX - x;
       el.style.width = `${Math.max(w.min, Math.min(max, start + dx))}px`;
+      nudge();
     };
-    const move = (m: MouseEvent) => {
+    const move = (m: PointerEvent) => {
       x = m.clientX;
       if (!frame) frame = requestAnimationFrame(apply);
     };
     const up = () => {
       if (frame) cancelAnimationFrame(frame);
       apply();
-      if (held) {
-        held.style.flex = "";
-        held.style.width = "";
-        body.classList.remove("panel-resizing");
-      }
-      nudge();
       el.classList.remove("resizing");
-      document.removeEventListener("mousemove", move);
-      document.removeEventListener("mouseup", up);
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+      endResizing();
       try {
         localStorage.setItem(w.key, String(el.offsetWidth));
       } catch {
@@ -251,8 +247,9 @@ function resizable(slot: Side, el: HTMLElement, body: HTMLElement, w: { key: str
       }
       w.onResized?.();
     };
-    document.addEventListener("mousemove", move);
-    document.addEventListener("mouseup", up);
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
   });
   el.prepend(grip);
 }

@@ -254,6 +254,7 @@ src/
 ├── file-tree.ts: the files tree (its rows: file-tree-model.ts)
 ├── library-actions.ts: moving, renaming and trashing documents and folders
 ├── library-menus.ts: a document's and a folder's menu, the same in the tree and on the home page
+├── resizing.ts: while a panel's edge is dragged, the measuring a new width sets off waits until it is let go
 ├── minimap.ts: a small picture of the document
 ├── sea.ts: the sea theme, loaded only when it's on
 ├── pagination.ts: A4 and book pages

@@ -27,6 +27,7 @@ import { findFlags, isChecking } from "./claims-check";
 import { collectItems } from "./review/model";
 import { findMatches, findQueryOf } from "./find-replace";
 import { pageRects } from "./pagination";
+import { unlessResizing } from "./resizing";
 
 // ---------------------------------------------------------------- shapes
 
@@ -262,7 +263,7 @@ class Minimap {
     window.addEventListener("simplesaurus:settings", this.schedule);
     this.dark.addEventListener("change", this.schedule);
     this.phone.addEventListener("change", this.schedule);
-    this.ro = new ResizeObserver(this.schedule);
+    this.ro = new ResizeObserver(() => unlessResizing(this.schedule));
     this.ro.observe(this.root);
     this.ro.observe(view.dom);
     this.schedule();
