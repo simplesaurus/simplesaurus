@@ -33,6 +33,7 @@ import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
 import { loadSettings, openSettings } from "./settings";
 import { renderHome, setNav } from "./home";
+import { startCalendar } from "./calendar";
 import { installWindowFrame } from "./window";
 import { installFastPress, installSideScroll, nextPaint, placeholder } from "./ui";
 import { watchForFreezes } from "./freeze-log";
@@ -92,6 +93,7 @@ else {
           await u.checkAfterLaunch();
         });
         void invoke("keep_diagram_skill").catch(() => {});
+        startCalendar();
       }, 4000),
     );
 }

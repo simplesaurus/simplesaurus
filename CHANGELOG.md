@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Settings → Calendar** takes your calendar's iCal link (Google Calendar, Outlook or a university timetable). While a meeting, class or other event in it is on, the first template on the home page is a note for it, titled with the date and the event's name, made in a **Quick Notes** folder (change the folder in the same place). The card goes when the event ends; clicking it again during the event opens the note you already made. All-day events are left out.
+
 ## 0.2.0 (2026-12-05)
 
 - **Settings → Agents** connects more than Claude Code: Kiro, Codex, Gemini CLI, GitHub Copilot, Cursor, Windsurf, Cline, OpenCode and Amp get the Simplesaurus skill in their own skills folder, so they can write documents here with the `simplesaurus` command. Simplesaurus finds the ones on your computer (the welcome offers to connect them), and **Diagrams in chat** and `simplesaurus skill diagrams` cover every agent you've connected. Settings → Claude is now part of Agents.

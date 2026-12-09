@@ -1603,6 +1603,11 @@ async function tookOutsideChange(id: string, text: string, base: string | null) 
 }
 
 void listen<string[]>("library-changed", (e) => void onLibraryChanged(e.payload));
+// An event on the calendar started or ended: the home page's note for it
+// comes or goes (calendar.ts).
+window.addEventListener("simplesaurus:calendar", () => {
+  if (!crepe && !layoutNow().windows.length && !layoutNow().menu) void showHome();
+});
 // Background syncs: say when documents came in from elsewhere, or when
 // overlapping edits became suggestions; say a failure once, not every time.
 let lastSyncError = "";

@@ -11,6 +11,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { STYLES, type CitationStyle } from "./citestyle";
 import { layoutNow, send } from "./layout-driver";
 import { settingsSection } from "./layout/kinds";
+import { calendarStatus, DEFAULT_QUICK_NOTES_FOLDER, refreshCalendar } from "./calendar";
 import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
 
 export interface Settings {
@@ -75,6 +76,11 @@ export interface Settings {
   /** How much of the plesiosaur's sea is around the documents (sea.ts):
    *  0, none, to 5, too much. */
   seaTheme: number;
+  /** A calendar's iCal (.ics) link: while an event in it is on, the home
+   *  page offers a note for it (calendar.ts). "" for none. */
+  calendarUrl: string;
+  /** The folder those notes go in ("" for "Quick Notes"). */
+  quickNotesFolder: string;
 }
 
 /** The sea theme's levels, by name: a level is its place in the list. */
@@ -84,7 +90,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, seaTheme: 0 };
+const DEFAULTS: Settings = { theme: "system", docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: false, minimapTitles: true, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, seaTheme: 0, calendarUrl: "", quickNotesFolder: "Quick Notes" };
 
 export let settings: Settings = { ...DEFAULTS };
 
@@ -183,7 +189,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapTitles", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "calendarUrl", "quickNotesFolder"]);
 
 export async function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
@@ -228,6 +234,36 @@ export function unencrypted(address: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Settings → Calendar: the calendar's link, and the folder notes go in. */
+function calendarRows(): HTMLElement[] {
+  const url = el("input", "settings-input");
+  url.placeholder = "https://… or webcal://… (.ics)";
+  url.value = settings.calendarUrl;
+  url.spellcheck = false;
+  url.autocomplete = "off";
+  const status = el("div", "sync-status", calendarStatus());
+  const showStatus = () => (status.isConnected ? (status.textContent = calendarStatus()) : stopShowing());
+  const stopShowing = () => ["simplesaurus:calendar", "simplesaurus:calendar-status"].forEach((e) => window.removeEventListener(e, showStatus));
+  ["simplesaurus:calendar", "simplesaurus:calendar-status"].forEach((e) => window.addEventListener(e, showStatus));
+  url.addEventListener("change", async () => {
+    await update({ calendarUrl: url.value.trim() });
+    status.textContent = calendarStatus();
+    await refreshCalendar();
+  });
+  const urlBox = el("div", "sync-box");
+  urlBox.append(url, status);
+
+  const folder = el("input", "settings-input");
+  folder.placeholder = DEFAULT_QUICK_NOTES_FOLDER;
+  folder.value = settings.quickNotesFolder;
+  folder.spellcheck = false;
+  folder.addEventListener("change", () => void update({ quickNotesFolder: folder.value.trim().replace(/^\/+|\/+$/g, "") }));
+  return [
+    row("Calendar link", "The calendar's secret iCal address: in Google Calendar, Settings → your calendar → Secret address in iCal format; in Outlook, Publish a calendar → ICS. It is read every 15 minutes and sent nowhere else. Empty: no notes from a calendar.", urlBox),
+    row("Quick notes folder", "Where notes for events are made, in your documents folder. A folder inside another is written like Uni/Notes.", folder),
+  ];
 }
 
 /** The server: its address, this member's access key, and Connect. */
@@ -825,6 +861,12 @@ function buildSettings(section?: string) {
         redraw();
         return [row("Server", "Its address, and the access key your admin gave you.", serverBox(redraw)), row("Your organisation", null, holder)];
       },
+    },
+    {
+      id: "calendar",
+      name: "Calendar",
+      intro: "Notes for what's on your calendar. While a meeting, class or other event is on, the first template on the home page is a note for it, titled with the date and the event's name.",
+      rows: () => calendarRows(),
     },
     {
       id: "local-ai",
