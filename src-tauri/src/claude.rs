@@ -208,6 +208,24 @@ fn install_command_in(home: &Path, bundled: Option<&Path>, helper: Option<&Path>
     Ok(())
 }
 
+/// At launch: the command brought up to date with this version, when the app
+/// installed it (its launcher runs the script in ~/.local/share/simplesaurus).
+/// Without this an agent goes on running the command of whichever version
+/// was installed first, and what it writes lags the app. One the app didn't
+/// install (a developer's `npm run install:cli`), or none, is left alone.
+/// Whether it was brought up to date.
+fn keep_command_in(home: &Path, bundled: Option<&Path>, helper: Option<&Path>) -> Result<bool, String> {
+    let script = home.join(".local/share/simplesaurus/simplesaurus.mjs");
+    let launcher = fs::read_to_string(home.join(".local/bin/simplesaurus")).unwrap_or_default();
+    let shown = script.display().to_string();
+    let ours = launcher.contains(&shown) || launcher.contains(&shown.replace('\\', "/"));
+    if !ours || fs::read_to_string(&script).ok().as_deref() == Some(CLI) {
+        return Ok(false);
+    }
+    install_command_in(home, bundled, helper)?;
+    Ok(true)
+}
+
 /// Write a skill where Claude Code finds it, keeping a different older copy.
 pub(crate) fn install_skill(dir: &Path, text: &str) -> Result<String, String> {
     let file = dir.join("SKILL.md");
@@ -270,12 +288,17 @@ pub fn diagram_skill_on() -> Result<bool, String> {
     Ok(skill_on(&diagram_skill_dir()?))
 }
 
-/// At launch: for each agent that is connected (the Simplesaurus skill is
-/// installed in its skills folder), bring the files beside it up to date with
-/// this version, and unless Diagrams in chat is turned off for it, install the
-/// diagram skill or bring it up to date too.
+/// At launch: the command the app installed brought up to date with this
+/// version (`keep_command_in`); then for each agent that is connected (the
+/// Simplesaurus skill is installed in its skills folder), bring the files
+/// beside it up to date, and unless Diagrams in chat is turned off for it,
+/// install the diagram skill or bring it up to date too.
 #[tauri::command(async)]
 pub fn keep_diagram_skill() -> Result<(), String> {
+    // Best effort: the skills are still kept if it can't be written.
+    if let Err(e) = keep_command_in(&home()?, bundled_node().as_deref(), crate::local_ai::helper_path().as_deref()) {
+        eprintln!("the simplesaurus command couldn't be brought up to date: {e}");
+    }
     for skills in crate::agent_targets::connected_skills_dirs() {
         install_skill_files(&skills.join("simplesaurus"))?;
         let dir = skills.join(DIAGRAM_SKILL_DIR);
@@ -437,6 +460,34 @@ mod tests {
         let out = Command::new(home.join(".local/bin/simplesaurus")).arg("help").env("PATH", "/usr/bin:/bin").env("HOME", &home).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         assert!(String::from_utf8_lossy(&out.stdout).contains("simplesaurus"));
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn the_command_the_app_installed_is_kept_up_to_date_and_no_other() {
+        let home = std::env::temp_dir().join(format!("simplesaurus-keep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        // (A stand-in for the bundled Node.js: any file will do.)
+        fs::create_dir_all(&home).unwrap();
+        let node = home.join("node-stand-in");
+        fs::write(&node, "#!/bin/sh\n").unwrap();
+        let script = home.join(".local/share/simplesaurus/simplesaurus.mjs");
+        let launcher = home.join(".local/bin/simplesaurus");
+        // None installed: none is made.
+        assert!(!keep_command_in(&home, Some(&node), None).unwrap());
+        assert!(!launcher.exists());
+        // A developer's own: left as it is.
+        fs::create_dir_all(launcher.parent().unwrap()).unwrap();
+        let own = "#!/bin/sh\nexec node /src/cli/dist/simplesaurus.mjs \"$@\"\n";
+        fs::write(&launcher, own).unwrap();
+        assert!(!keep_command_in(&home, Some(&node), None).unwrap());
+        assert_eq!(fs::read_to_string(&launcher).unwrap(), own);
+        // The app's, from an older version: brought up to date, once.
+        install_command_in(&home, Some(&node), None).unwrap();
+        fs::write(&script, "// an older version").unwrap();
+        assert!(keep_command_in(&home, Some(&node), None).unwrap());
+        assert_eq!(fs::read_to_string(&script).unwrap(), CLI);
+        assert!(!keep_command_in(&home, Some(&node), None).unwrap());
         fs::remove_dir_all(&home).unwrap();
     }
 

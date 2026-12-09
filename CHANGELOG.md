@@ -43,6 +43,7 @@ now, in the app's words (STYLE.md: Words).
 - Pressing Enter at the end of a "Contents" heading no longer cuts its list off from it.
 - Text typed into a new document in the organisation's folder before it has finished joining is kept, where it could be replaced by the empty document.
 - Simplesaurus answers a press sooner while it starts: the editor's code is loaded a part at a time, with room for a press between the parts.
+- The `simplesaurus` command an agent runs is brought up to date when the app starts, as the agent skills already were: before, it stayed at the version installed by **Connect**, so after an update agents wrote documents the old way (references written as `[[sec:…]]` stayed as text, and new diagram kinds were missing).
 - **References written as `[[sec:Heading words]]`** (and `[[fig:…]]`, `[[tbl:…]]`, `[[eq:…]]`, `[[thm:…]]`), as agents write them, become links to the section, figure or table when the document is opened and as soon as one is typed; typing `[[sec:` lists the sections to choose from. Before, only a save by the `simplesaurus` command made them links, so in the app they stayed as text.
 - Pressing a citation in the text opens its source in the panel beside the document, where before it took you to the references at the end. A source with no link (a book, say) is still shown in the references.
 - A change made to a document's file outside Simplesaurus (by sync, an agent or another editor) is no longer lost when you leave the document at the moment a slow save is finishing.
