@@ -21,6 +21,15 @@ export const ICON = {
   export: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 8.5 12 4l4.5 4.5" fill="none"/><path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14" fill="none"/></svg>`,
   more: `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5.5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="18.5" r="1.6"/></svg>`,
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
+  // The files tree (file-tree.ts): its corner button, a folder, a shared
+  // folder, and the arrow that opens a folder in it.
+  files: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M7 11.5h6M7 15h9"/>'),
+  folder: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/>', 16),
+  sharedFolder: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><circle cx="10" cy="12.5" r="1.6"/><circle cx="14.5" cy="12.5" r="1.6"/><path d="M7.5 17c.4-1.3 1.3-2 2.5-2s2.1.7 2.5 2M12.3 15.3c.6-.2 1.3-.3 2.2-.3 1.2 0 2.1.7 2.5 2"/>', 16),
+  chevron: svg('<path d="M9.5 6.5l5.5 5.5-5.5 5.5"/>', 14),
+  newFolder: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M12 10.5v6M9 13.5h6"/>', 18),
+  newDoc: svg('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5A.5.5 0 0 1 6.5 20V4a.5.5 0 0 1 .5-.5z"/><path d="M12 10.5v6M9 13.5h6"/>', 18),
+  collapse: svg('<path d="M7 9l5-5 5 5M7 15l5 5 5-5"/>', 18),
   doc: svg('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5A.5.5 0 0 1 6.5 20V4a.5.5 0 0 1 .5-.5z"/><path d="M13.5 3.5V8h4.5"/>', 16),
   // The agent button (ai-actions.ts): a spark, so the button still shows
   // something where a narrow window hides the tools' words.

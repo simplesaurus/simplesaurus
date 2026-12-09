@@ -99,7 +99,9 @@ import { docId } from "./layout/kinds";
 import type { EndsSharing, Place, Window } from "./layout/layout";
 import { openHistoryPanel } from "./history-panel";
 import { forgetAhead, loadAhead, takeAhead } from "./ahead";
-import { onPanelsChange } from "./side-panel";
+import { adoptPanels, drawnSide, onPanelsChange, type Side } from "./side-panel";
+import { filesWanted, isFilesOpen, openFiles, refreshFiles, setTreeHost, toggleFiles } from "./file-tree";
+import { moveDocument } from "./library-actions";
 
 import { markExit } from "./mark-exit";
 import { agentEdits, changeTo, showAgentEdit, agentPeople, onAgentPresence } from "./agent-edits";
@@ -467,6 +469,48 @@ async function discardNew(made: { id: string; text: string }) {
   if (gone) await docMoved(made.id, null);
 }
 
+/** Move the open document to the trash (its ⋮ menu, or the files tree),
+ *  once any question about leaving it is answered, and go home. */
+async function trashOpen(isTemplate: boolean) {
+  const asked = request({ kind: "trashDocument", tab: homeTab() });
+  if (asked === "no" || (asked === "ask" && !(await answerQuestions()))) return;
+  await flush();
+  const target = saves.id!;
+  saves.discard();
+  // To the trash as asked, new or not.
+  openedNew = null;
+  await closeEditor();
+  await trash(target, isTemplate ? "Template" : "Document");
+}
+
+/** Give the open document the title `title`: its first top-level heading
+ *  says it (one is added at the top if it has none), and the save that
+ *  follows renames its file. */
+function retitleOpen(title: string) {
+  if (!crepe || readOnly) return;
+  const view = editorView();
+  const { state } = view;
+  let at: { pos: number; size: number } | null = null;
+  state.doc.forEach((node, pos) => {
+    if (!at && node.type.name === "heading" && node.attrs.level === 1) at = { pos, size: node.nodeSize };
+  });
+  const found = at as { pos: number; size: number } | null;
+  const tr = found
+    ? state.tr.replaceWith(found.pos + 1, found.pos + found.size - 1, state.schema.text(title))
+    : state.tr.insert(0, state.schema.nodes.heading.create({ level: 1 }, state.schema.text(title)));
+  view.dispatch(tr);
+}
+
+// What the files tree asks of the open document (file-tree.ts).
+setTreeHost({
+  open: (id) => void openEditor(id),
+  openId: () => (crepe && !guest && saves.id && !isOutside(saves.id) ? saves.id : null),
+  newDocument: (folder) => void newDocument(null, false, folder),
+  renameOpen: retitleOpen,
+  trashOpen: () => void trashOpen(!!saves.id?.startsWith("Templates/")),
+  moveOpen: (folder) => saves.relocate((id) => moveDocument(id, folder, titleEl?.textContent || "this document")),
+});
+
 /** Zen mode on or off (the ⋮ menu, Ctrl+Alt+Z): a document with almost
  *  nothing around it. What it keeps is chosen in Settings → Zen mode. */
 function toggleZen() {
@@ -796,17 +840,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         await invoke("create_doc", { template: saves.id, asTemplate: true, today: localDate() });
         toast("Saved as a template");
       }) },
-      owns && !outside && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
-        const asked = request({ kind: "trashDocument", tab: homeTab() });
-        if (asked === "no" || (asked === "ask" && !(await answerQuestions()))) return;
-        await flush();
-        const target = saves.id!;
-        saves.discard();
-        // To the trash as asked, new or not.
-        openedNew = null;
-        await closeEditor();
-        await trash(target, isTemplate ? "Template" : "Document");
-      } },
+      owns && !outside && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: () => trashOpen(isTemplate) },
     ];
     showMenu({ kind: "more" }, more, items.filter((i): i is MenuItem => !!i));
   });
@@ -817,14 +851,20 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     if (id && !readOnly && role !== "suggest" && !guest && !outside) loadAhead("history", id, () => invoke("history_versions", { id }));
   });
 
-  // Corner buttons: attachments (the brief, a rubric…) on the left, the
-  // citations list on the right; each opens its panel on that side.
+  // Corner buttons: the files tree, attachments (the brief, a rubric…) and
+  // the citations list; each sits in the bottom corner of the side its
+  // panel opens on (Settings → Editor → Side panels).
+  const filesBtn = iconButton(ICON.files, "Files: your documents and folders (Ctrl+Alt+B)", () => {
+    toggleFiles();
+    filesBtn.classList.toggle("on", isFilesOpen());
+  });
+  filesBtn.classList.add("corner-button", "files-button");
   const attachBtn = iconButton(ICON.attach, "Attachments: the assignment brief, the rubric, readings", () => {
     if (isAttachmentsOpen()) closeAttachments(saves.id ?? undefined);
     else if (saves.id) void openAttachments(editorView(), saves.id);
     attachBtn.classList.toggle("on", isAttachmentsOpen());
   });
-  attachBtn.classList.add("corner-button", "corner-left", "attach-button");
+  attachBtn.classList.add("corner-button", "attach-button");
   // Resting on it fetches what shows a PDF or a Word file, if this document
   // has one attached: the panel then opens with the file, not a wait.
   whenPointerRests(attachBtn, () => crepe && warmAttachments(editorView()));
@@ -833,13 +873,24 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     else openCitations(editorView(), () => openCiteDialog(editorView()));
     citesBtn.classList.toggle("on", isCitationsOpen());
   });
-  citesBtn.classList.add("corner-button", "corner-right");
+  citesBtn.classList.add("corner-button", "cites-button");
+  const corners = { left: h("div", { class: "corner-group corner-left" }), right: h("div", { class: "corner-group corner-right" }) };
+  const cornerButtons: [Side, HTMLElement][] = builtIn ? [] : outside ? [["right", citesBtn]] : [["files", filesBtn], ["left", attachBtn], ["right", citesBtn]];
+  /** Each button in the corner of its panel's side, the outermost panel's
+   *  nearest the window's edge. */
+  const placeCorners = () => {
+    corners.left.replaceChildren(...cornerButtons.filter(([slot]) => drawnSide(slot) === "left").map(([, b]) => b));
+    corners.right.replaceChildren(...cornerButtons.filter(([slot]) => drawnSide(slot) === "right").map(([, b]) => b).reverse());
+  };
+  placeCorners();
+  window.addEventListener("simplesaurus:panel-sides", () => (corners.left.isConnected ? placeCorners() : undefined));
   const attachCount = () => {
     const n = crepe ? readAttachments(editorView().state.doc).length : 0;
     attachBtn.dataset.count = n ? String(n) : "";
     // Closed from inside the panel: the button follows.
     attachBtn.classList.toggle("on", isAttachmentsOpen());
     citesBtn.classList.toggle("on", isCitationsOpen());
+    filesBtn.classList.toggle("on", isFilesOpen());
   };
 
   const root = h("div", { class: "editor-root" });
@@ -880,9 +931,9 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         more,
         ...(guest ? [] : [settingsButton(), windowControls()]),
       ),
-      // The document, with attachments on its left and a source or the
-      // citations list on its right; corner buttons open them.
-      h("div", { class: "editor-body" }, h("div", { class: "editor-center", role: "main" }, root, ...(builtIn ? [] : outside ? [citesBtn] : [attachBtn, citesBtn]))),
+      // The document, with its side panels beside it (side-panel.ts);
+      // corner buttons open them.
+      h("div", { class: "editor-body" }, h("div", { class: "editor-center", role: "main" }, root, corners.left, corners.right)),
     );
   // What Zen mode leaves in the bar when it hides the tools (style.css).
   for (const stays of [back, home, more, presence]) stays.classList.add("zen-stays");
@@ -941,6 +992,10 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // placeholder is the shape the document most likely has.
   assumeDefaultLayout();
   app.append(screen.page);
+  // The files tree stays open from the document before (the layout kept
+  // it), or opens as it was when last left.
+  adoptPanels(screen.page.querySelector<HTMLElement>(".editor-body")!);
+  if (!builtIn && !guest && placeOf(id) !== "outside" && filesWanted() && !isFilesOpen()) openFiles();
   // A guest's document arrives from the host (through the shared document).
   let markdown: string;
   // Left with changes that aren't saved yet: opened as it was left.
@@ -1583,6 +1638,9 @@ document.addEventListener("keydown", (e) => {
   } else if (mod && e.altKey && e.key.toLowerCase() === "m" && crepe) {
     e.preventDefault();
     noteAtCursor();
+  } else if (mod && e.altKey && k === "b" && crepe && !guest && saves.id && !isOutside(saves.id)) {
+    e.preventDefault();
+    toggleFiles();
   } else if (mod && e.altKey && k === "z" && crepe && !guest) {
     e.preventDefault();
     toggleZen();
@@ -1704,6 +1762,7 @@ async function onLibraryChanged(ids: string[]) {
     }, 250);
     return;
   }
+  if (isFilesOpen()) refreshFiles();
   if (!saves.id) return;
   await saves.changedOnDisk(ids);
 }

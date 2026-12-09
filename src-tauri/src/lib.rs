@@ -894,6 +894,7 @@ pub fn run() {
             library::move_doc,
             library::rename_folder,
             library::move_folder,
+            library::rename_doc,
             history_commit,
             agent_wrote,
             import::import_read,

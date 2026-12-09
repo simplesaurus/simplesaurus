@@ -76,6 +76,12 @@ export interface Settings {
   minimapTitles: boolean;
   /** Which side of the window the minimap is on. */
   minimapSide: "left" | "right";
+  /** Which side of a document each side panel is drawn on (side-panel.ts):
+   *  the files tree, attachments, and the right-hand slot (a source, the
+   *  citations list, version history). */
+  filesSide: "left" | "right";
+  attachmentsSide: "left" | "right";
+  sourcesSide: "left" | "right";
   /** How wide the minimap may be (minimap.ts `MINIMAP_WIDTHS`). */
   minimapSize: "small" | "normal" | "large";
   /** The minimap marks notes, suggestions, flagged claims and find results along its edge. */
@@ -139,7 +145,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -311,7 +317,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed"]);
 
 export async function update(patch: Partial<Settings>) {
   chosen = { ...chosen, ...patch };
@@ -325,6 +331,8 @@ export async function update(patch: Partial<Settings>) {
   // A code block measures itself again when the window's size changes: its
   // gutter and its wrapping change the room its lines have.
   if ("codeLineNumbers" in patch || "codeWrap" in patch) window.dispatchEvent(new Event("resize"));
+  // The side panels and their corner buttons move to their new sides.
+  if ("filesSide" in patch || "attachmentsSide" in patch || "sourcesSide" in patch) window.dispatchEvent(new Event("simplesaurus:panel-sides"));
   if ("claudeButton" in patch || "docAgent" in patch || "aiOff" in patch) window.dispatchEvent(new Event("simplesaurus:claude-button"));
   if (Object.keys(patch).some((k) => k.startsWith("dev"))) window.dispatchEvent(new Event("simplesaurus:dev"));
   const saved = chosen;
@@ -1154,6 +1162,15 @@ function buildSettings(section?: string) {
             row("Show section titles", "The main headings' words in the picture, to find a section at a glance. Off, the picture is shapes only, and the section under the pointer is named as you move over it.", toggle("minimapTitles")),
             row("Show marks", "Coloured marks along its edge for notes, suggestions, find results and sentences flagged as needing a source.", toggle("minimapMarks")),
             row("Fade when not in use", "The minimap stays out of sight until the pointer is over it or the document scrolls.", toggle("minimapFade")),
+          ],
+        },
+        {
+          id: "side-panels",
+          name: "Side panels",
+          rows: () => [
+            row("Files", "The tree of your documents and folders, opened with the folder button in a bottom corner.", choice("filesSide", [["left", "Left"], ["right", "Right"]])),
+            row("Attachments", "The brief, the rubric and the other files attached to a document, opened with the paperclip.", choice("attachmentsSide", [["left", "Left"], ["right", "Right"]])),
+            row("Citations, sources and history", "The citations list, a source opened beside the document, and version history. They take turns in one panel.", choice("sourcesSide", [["left", "Left"], ["right", "Right"]])),
           ],
         },
         {

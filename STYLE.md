@@ -77,7 +77,7 @@ Rules:
   for a text button. Never a red outline.
 - **Destructive actions ask once** (a dialog or a confirm step) unless
   undoable.
-- **Corner buttons** (attachments, citations): the icon only, no fill,
+- **Corner buttons** (files, attachments, citations): the icon only, no fill,
   border or shadow, no count.
 - **Sizes:** 14px text in dialogs and settings; 13px in side panels and bars,
   with `padding: 5px 14px`.
