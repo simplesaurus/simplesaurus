@@ -63,8 +63,10 @@ const ONE = new RegExp(`^<!--\\s*simplesaurus:(${KINDS})(?:[ \\t]+([^\\n]*?))?[ 
 const ANYWHERE = new RegExp(`^<!--\\s*simplesaurus:(?:${KINDS})\\s[\\s\\S]*?-->[ \\t]*\\n*`, "gm");
 
 // "-->" would end the comment early: it is written "-&#45;>" and read back.
-const escape = (s: string) => s.replace(/&(?=#45;)/g, "&amp;").replace(/--(?=>)/g, "-&#45;");
-const unescape = (s: string) => s.replace(/-&#45;>/g, "-->").replace(/&amp;(?=#45;)/g, "&");
+// A "&" that could be read as the start of an escape is escaped itself, and
+// both are read back in one pass, so what one gives back isn't read again.
+const escape = (s: string) => s.replace(/&(?=#45;|amp;)/g, "&amp;").replace(/--(?=>)/g, "-&#45;");
+const unescape = (s: string) => s.replace(/-&#45;>|&amp;(?=#45;|amp;)/g, (m) => (m === "-&#45;>" ? "-->" : "&"));
 
 /** A block's text → its parts, or null if it isn't one. */
 export function parseMeta(text: string): Meta | null {

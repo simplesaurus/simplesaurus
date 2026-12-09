@@ -8,16 +8,20 @@ export const NARRATIVE_MARKER = "<!--cite: narrative-->";
 
 // ------------------------------------------------------------ encoding
 
-/** Make text safe inside an inline HTML comment on every parser. */
+/** Make text safe inside an inline HTML comment on every parser. A "&"
+ *  that `dec` would read as the start of an escape ("&#45;", "&amp;") is
+ *  escaped itself, so whatever was typed comes back as it was. */
 export function enc(s: string): string {
   return s
-    .replace(/&(?=#45;)/g, "&amp;")
+    .replace(/&(?=#45;|amp;)/g, "&amp;")
     .replace(/--/g, "-&#45;")
     .replace(/-$/, "&#45;")
     .replace(/\n+/g, " ");
 }
+/** `enc` undone, in one pass: what one escape gives back is never read as
+ *  the start of another. */
 export function dec(s: string): string {
-  return s.replace(/&#45;/g, "-").replace(/&amp;(?=#45;)/g, "&");
+  return s.replace(/&#45;|&amp;(?=#45;|amp;)/g, (m) => (m === "&#45;" ? "-" : "&"));
 }
 
 export const RE_ADD = /^<!--add: ?([\s\S]*?)-->$/;

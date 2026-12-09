@@ -20,7 +20,7 @@ import { wordsIn } from "../src/format/words";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
-import { staleReviews } from "../src/review/file-form";
+import { LINE_MARKUP, staleReviews } from "../src/review/file-form";
 import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
 
 // ------------------------------------------------------------- naming
@@ -222,11 +222,34 @@ const marker = (md: string, at: number, m: string) => (atLineStart(md, at) ? ZWS
 
 // --------------------------------------------------------- notes, edits
 
+/** The line holding `at`, when it has markup before its words (a heading's
+ *  #s, a list item's marker and box, a quote's >): where the line starts
+ *  and where its words do. A marker put there, or a line starting with
+ *  one, ends the heading or list item: the line becomes a paragraph. */
+function markupOf(md: string, at: number): { line: number; words: number } | null {
+  const line = md.lastIndexOf("\n", at - 1) + 1;
+  const m = LINE_MARKUP.exec(md.slice(line));
+  return m && m[0].length ? { line, words: line + m[0].length } : null;
+}
+const inMarkup = (md: string, at: number) => {
+  const m = markupOf(md, at);
+  return m !== null && at >= m.line && at < m.words;
+};
+const MARKUP_REFUSED = (words: string) =>
+  new Error(`“${words}” would change the start of a heading, list item or quote (its #, marker or >), and a suggestion can only change words: suggest the change to the words after it`);
+
+/** A note on `phrase`. Where it starts in a line's markup it starts at the
+ *  line's words instead, and where it ends in a later line's markup it
+ *  ends with the line before: it is on the same words for a reader. */
 export function addNote(md: string, phrase: string, note: string): string {
   const at = findPhrase(md, phrase);
   if (at < 0) throw notFound(md, phrase);
-  const open = marker(md, at, `<!--note: ${enc(note.trim())}-->`);
-  return md.slice(0, at) + open + phrase + "<!--/note-->" + md.slice(at + phrase.length);
+  let [from, to] = [at, at + phrase.length];
+  if (inMarkup(md, from)) from = markupOf(md, from)!.words;
+  if (to > from && inMarkup(md, to)) to = Math.max(from, markupOf(md, to)!.line - 1);
+  if ((from !== at || to !== at + phrase.length) && !md.slice(from, to).trim()) throw new Error(`“${phrase}” has no words outside a heading's #, a list item's marker or a quote's > to put a note on`);
+  const open = marker(md, from, `<!--note: ${enc(note.trim())}-->`);
+  return md.slice(0, from) + open + md.slice(from, to) + "<!--/note-->" + md.slice(to);
 }
 
 /** Suggest replacing `old` with `next` (empty: suggest deleting). Only the
@@ -242,6 +265,7 @@ export function suggestEdit(md: string, old: string, next: string): string {
   const to = at + old.length - s;
   const added = next.slice(p, next.length - s);
   if (from === to && !added) return md;
+  if (inMarkup(md, from) || (to > from && inMarkup(md, to))) throw MARKUP_REFUSED(old);
   let mid = "";
   if (to > from) mid += marker(md, from, "<!--del-->") + md.slice(from, to) + "<!--/del-->";
   if (added) mid += (mid ? "" : marker(md, from, "")) + `<!--add: ${enc(added)}-->`;
@@ -253,6 +277,7 @@ export function suggestInsert(md: string, anchor: string, text: string): string 
   const at = findPhrase(md, anchor);
   if (at < 0) throw notFound(md, anchor);
   const end = at + anchor.length;
+  if (inMarkup(md, end)) throw MARKUP_REFUSED(anchor);
   return md.slice(0, end) + `<!--add: ${enc(text)}-->` + md.slice(end);
 }
 

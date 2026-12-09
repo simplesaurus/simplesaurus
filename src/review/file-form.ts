@@ -31,7 +31,9 @@
 import { ZWSP, dec, enc } from "./format";
 
 /** A review quote's first line. */
-const HEAD = /^>[ \t]*\*\*(Suggested edit|Note on “([\s\S]*?)”)(?: \([^)\n]*\))?:\*\*[ \t]*/;
+// (The words in brackets, if any: where a note's words are, when they are
+// in the paragraph more than once: "(in “words …”)", starting with them.)
+const HEAD = /^>[ \t]*\*\*(Suggested edit|Note on “([\s\S]*?)”)(?: \(([^)\n]*)\))?:\*\*[ \t]*/;
 
 // ------------------------------------------------------------- blocks
 
@@ -169,7 +171,7 @@ const q = (s: string) => `“${s}”`;
 
 /** Where the words of the line holding `at` start: after a heading's #s,
  *  a list item's marker (and box), a quote's >. Quoted words never hold these. */
-const LINE_MARKUP = /^(?:#{1,6}[ \t]+|[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|>[ \t]?)/;
+export const LINE_MARKUP = /^(?:#{1,6}[ \t]+|[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|>[ \t]?)/;
 function floor(plain: string, at: number): number {
   const start = plain.lastIndexOf("\n", at - 1) + 1;
   return start + (LINE_MARKUP.exec(plain.slice(start))?.[0].length ?? 0);
@@ -203,10 +205,19 @@ const safe = (s: string) => !/[“”]/.test(s);
 /** One item as a quote, or null when it can't be written as one. */
 function quoteOf(plain: string, it: Item): string | null {
   if (it.kind === "note") {
-    const [a, b] = unique(plain, it.from, it.to);
-    const on = plain.slice(a, b);
-    if (!safe(on) || count(plain, on) !== 1) return null;
-    return quoted(`> **Note on ${q(on)}:** ${it.note}`);
+    // A note on spaces alone can't be named in words: it stays inline,
+    // where its place is kept exactly (widened, it would come back on
+    // the words around it).
+    const own = plain.slice(it.from, it.to);
+    if (!own.trim() || !safe(own)) return null;
+    if (count(plain, own) === 1) return quoted(`> **Note on ${q(own)}:** ${it.note}`);
+    // Words that are there more than once: named with where they are, the
+    // words from them on until those are there once. (Widened instead, the
+    // note would come back on more words than it was on.)
+    const [, b] = unique(plain, it.from, it.to, "right");
+    const where = plain.slice(it.from, b);
+    if (!safe(where) || /[()\n]/.test(where) || count(plain, where) !== 1) return null;
+    return quoted(`> **Note on ${q(own)} (in ${q(where)}):** ${it.note}`);
   }
   if (!safe(it.add)) return null;
   // Spaces both sides share at either end aren't part of the change.
@@ -276,6 +287,12 @@ function itemOf(plain: string, body: string): Item | null {
   if (!head) return null;
   const rest = body.slice(head[0].length).trim();
   if (head[2] !== undefined) {
+    const where = /^in “([\s\S]+)”$/.exec(head[3] ?? "")?.[1];
+    if (where !== undefined) {
+      // Its words start the words that say where they are.
+      const from = where.startsWith(head[2]) ? once(plain, where) : -1;
+      return from < 0 ? null : { kind: "note", from, to: from + head[2].length, note: rest };
+    }
     const from = once(plain, head[2]);
     return from < 0 ? null : { kind: "note", from, to: from + head[2].length, note: rest };
   }
@@ -389,7 +406,10 @@ export function stripReviewQuotes(md: string): string {
     out += md.slice(at, g.start).replace(/\n+$/, "\n");
     at = g.end;
   }
-  return (out + md.slice(at)).replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n");
+  // After a quote that ends the file, only the newline the text had.
+  const tail = md.slice(at);
+  const whole = /\S/.test(tail) ? out + tail : out.replace(/\n+$/, "") + (md.endsWith("\n") ? "\n" : "");
+  return whole.replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n");
 }
 
 /** Inline text with each replacement reduced to the part that differs, as

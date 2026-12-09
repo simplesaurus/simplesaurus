@@ -11,9 +11,8 @@ const word = fc.constantFrom("cache", "Redis", "plan", "résumé", "日本語", 
 
 /** A line of a hidden block's body: words, and what could be taken for
  *  the end of the comment or for the way that is written ("-&#45;>"). */
-// Known fault, reported: a body holding "&amp;#45;" is read back as "&#45;", so that is not among these.
 export const bodyLine: fc.Arbitrary<string> = fc
-  .array(fc.oneof({ weight: 5, arbitrary: word }, { weight: 2, arbitrary: fc.constantFrom("-->", "--", "->", ">", "-", "&", "&amp;", "&#45;", "-&#45;>", "<!--", "A -> B: go", "  indented", "\tkid", "", "#", "|", "https://example.com/a?b=1&c=2") }), { maxLength: 5 })
+  .array(fc.oneof({ weight: 5, arbitrary: word }, { weight: 2, arbitrary: fc.constantFrom("-->", "--", "->", ">", "-", "&", "&amp;", "&#45;", "&amp;#45;", "&amp;amp;", "-&#45;>", "<!--", "A -> B: go", "  indented", "\tkid", "", "#", "|", "https://example.com/a?b=1&c=2") }), { maxLength: 5 })
   .map((a) => a.join(" "));
 
 /** A body of a hidden block: lines, some blank. */

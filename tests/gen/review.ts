@@ -2,7 +2,7 @@
 // cli/review.ts): a document and a few marks to put on it, each on words
 // that are in the document once, apart from one another.
 import fc from "fast-check";
-import { findPhrase } from "../../cli/core";
+import { addNote, findPhrase, suggestEdit, suggestInsert } from "../../cli/core";
 import { plainDoc } from "./markdown";
 import { phraseAt, sectioned } from "./sections";
 
@@ -65,12 +65,27 @@ export const reviewed = (within: (text: string, old: string, at: number) => bool
         // heading, list item or code block it was.)
         if (!phrase || phrase.at < free || phrase.text.endsWith("\n") || findPhrase(text, phrase.text) !== phrase.at || !within(text, phrase.text, phrase.at)) continue;
         const next = w.kind === "edit" ? changed(phrase.text, w.how) : w.kind === "insert" ? w.added : "";
+        // Only marks the command takes: a suggestion that would change a
+        // heading's #, a list item's marker or a quote's > is refused
+        // (tests/review-markup.test.ts).
+        if (!takes(text, w.kind, phrase.text, next, w.note)) continue;
         marks.push({ kind: w.kind, at: phrase.at, old: phrase.text, next, note: w.note });
         free = phrase.at + phrase.text.length + GAP;
       }
       return { text, marks };
     })
     .filter((r) => r.marks.length > 0);
+
+function takes(text: string, kind: Mark["kind"], old: string, next: string, note: string): boolean {
+  try {
+    if (kind === "edit") suggestEdit(text, old, next);
+    else if (kind === "insert") suggestInsert(text, old, next);
+    else addNote(text, old, note);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** The document with these marks' changes made (a note changes nothing). */
 export function direct(text: string, marks: Mark[]): string {

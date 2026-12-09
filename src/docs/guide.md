@@ -439,7 +439,7 @@ In the file, the text stays as it was, and each suggestion or note is a short qu
 | Replaced text, struck through and green | `> **Suggested edit:** “fast and cheap” → “fast, but costs more at scale”` |
 | Deleted text, red and struck through | `> **Suggested edit:** delete “and cheap”` |
 | Inserted text, green | `> **Suggested edit:** after “Redis is fast” add “ in memory”` (or `before “…”` at the start of a paragraph) |
-| A note on some text, highlighted | `> **Note on “40k req/s”:** Source?` |
+| A note on some text, highlighted | `> **Note on “40k req/s”:** Source?`, or `> **Note on “cache” (in “cache we keep”):** Which?` when the words are in the paragraph more than once |
 
 - **Finding the words:** Simplesaurus finds the quoted words in the paragraph above and shows the change there. Quoted words are whole words, long enough to appear only once in it. If they aren't there any more, or appear more than once (the paragraph changed in another editor), the suggestion is never placed on a guess: it stays a quote, marked in red, with **Remove**, and `simplesaurus check` lists it.
 - **By hand in another editor:** make the change and delete the quote to accept it; delete the quote to reject it.

@@ -31,19 +31,14 @@ function marked(r: Reviewed, lastFirst = false): string {
   return md;
 }
 
-/** Is `at` inside the marker that begins a list item's line ("- ", "1. ")? */
-function inListMarker(text: string, at: number): boolean {
-  const start = text.lastIndexOf("\n", at - 1) + 1;
-  // Known fault, reported: the same happens inside a heading's marker
-  // ("#<!--note: …--> cache" is no longer a heading), found by the gate's
-  // run of this law, so that marker counts here too.
-  const marker = /^[ \t]*(?:[-*+]|\d+[.)]|#{1,6})[ \t]/.exec(text.slice(start));
-  return marker !== null && at < start + marker[0].length;
+/** The words a note is put on by the command. */
+function notedWords(text: string, m: Mark): string {
+  const md = addNote(text, m.old, m.note);
+  return /<!--note:[\s\S]*?-->([\s\S]*?)<!--\/note-->/.exec(md)![1]!;
 }
 
 /** Marks on words within one line. */
-// Known fault, reported: a mark put inside a list item's marker ("1.<!--add: …--> text") makes reviewOut read that item as a paragraph of its own, so its quote's words are chosen to be found once in the item, and reviewIn, which reads the whole list, can find them twice and leave the quote unplaced; so no mark starts or ends inside a list marker here.
-const inLine = reviewed((text, old, at) => !old.includes("\n") && !inListMarker(text, at) && !inListMarker(text, at + old.length));
+const inLine = reviewed((_text, old) => !old.includes("\n"));
 
 /** Text with the characters a comment can't hold, and the ones that stand
  *  for them. */
@@ -53,8 +48,6 @@ describe("the laws of a mark's text in a comment", () => {
   it("text written into a comment is read back the same, and as written it can't end the comment early: no two hyphens together, none at the end, no line break", () => {
     fc.assert(
       fc.property(awkward, (s) => {
-        // Known fault, reported: "&amp;#45;" typed as it is comes back as "&#45;" (enc leaves it alone, dec reads it as an escaped "&#45;"); so "&amp;" is never made just before "#45;" here.
-        fc.pre(!s.includes("&amp;#45;"));
         const written = enc(s);
         expect(written).not.toContain("--");
         expect(written.endsWith("-")).toBe(false);
@@ -78,7 +71,9 @@ describe("the laws of suggestions and notes on a document", () => {
         expect(items.map((i) => i.kind)).toEqual(r.marks.map((m) => (m.kind === "note" ? "note" : "suggestion")));
         r.marks.forEach((m, i) => {
           const it = items[i];
-          if (m.kind === "note") expect({ note: it?.note, on: it?.on }).toEqual({ note: m.note.trim(), on: m.old });
+          // (On the words the command put it on: a note starting in a
+          // heading's # or a list item's marker is on the line's words.)
+          if (m.kind === "note") expect({ note: it?.note, on: it?.on }).toEqual({ note: m.note.trim(), on: notedWords(r.text, m) });
           if (m.kind === "insert") expect({ added: it?.added, deleted: it?.deleted }).toEqual({ added: m.next, deleted: "" });
         });
       }),
@@ -148,8 +143,6 @@ describe("the laws of marks written to the file as quotes", () => {
     fc.assert(
       fc.property(inLine, (r) => {
         const file = reviewOut(marked(r));
-        // Known fault, reported: when a file ends with a review quote, stripReviewQuotes leaves a blank line at the end ("cache\n\n" for "cache\n"); so files that end with one are passed over here.
-        fc.pre(!/^> \*\*(?:Suggested edit|Note on)/.test(file.trimEnd().split("\n\n").at(-1) ?? ""));
         expect(stripReview(file)).toBe(r.text);
         // With every mark written as a quote, taking the quotes out is enough.
         if (!/<!--(?:add:|del-->|note:)/.test(file)) expect(stripReviewQuotes(file)).toBe(r.text);
