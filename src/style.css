@@ -1962,7 +1962,7 @@ html.guest .window-controls { display: none; }
    side Settings puts it (side-panel.ts). */
 .editor-body > .side-panel.on-left { border-left: 0; border-right: 1px solid var(--border); }
 .editor-body > .side-panel.on-right { border-right: 0; border-left: 1px solid var(--border); }
-.panel-grip { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 2; }
+.panel-grip { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 2; touch-action: none; }
 .side-panel.on-left > .panel-grip { right: -4px; }
 .side-panel.on-right > .panel-grip { left: -4px; }
 .panel-grip:hover { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
@@ -1973,10 +1973,10 @@ html.guest .window-controls { display: none; }
 /* With panels on the left only, the page sits a little left of the middle
    (side-panel.ts nudge). Moved as drawn, not laid out again, so no line
    wraps differently and the formatting bar stays where it is. */
-.editor-center .milkdown .ProseMirror { position: relative; left: calc(-1 * var(--doc-nudge, 0px)); }
-/* A panel's edge being dragged: the document keeps its width, cut off where the panel covers it (side-panel.ts). */
-.editor-body.panel-resizing > .editor-center { overflow: hidden; }
-.editor-body.panel-resizing { cursor: col-resize; user-select: none; }
+.editor-center .milkdown .ProseMirror { position: relative; }
+/* Over everything while a panel's edge is dragged, for its cursor
+   (resizing.ts): a class on the page would restyle all of it at each end. */
+.resize-cover { position: fixed; inset: 0; z-index: 10000; cursor: col-resize; }
 .source-panel { position: relative; width: min(44%, 640px); min-width: 300px; display: flex; flex-direction: column; background: var(--surface); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
 .source-panel.resizing { user-select: none; }
 .source-panel.resizing .source-frame { pointer-events: none; }

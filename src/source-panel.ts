@@ -19,6 +19,7 @@ import { settings } from "./settings";
 import { el } from "./ui";
 import { sourceId } from "./layout/kinds";
 import { closePanel, openPanel, panelOn } from "./side-panel";
+import { resizing, unlessResizing } from "./resizing";
 
 type Page = { url: string; content_type: string; html: string };
 type Saved = { title: string; text: string; fetched: string; private: boolean };
@@ -206,6 +207,12 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
   const covered = () => !!document.querySelector(".dialog-overlay, .menu, .gallery-overlay");
   const follow = () => {
     if (mode !== "live" || panel !== p) return;
+    // A panel's edge being dragged: the page is out of the way until it is let
+    // go (it would lag behind the edge, and take the pointer as it passed).
+    if (resizing()) {
+      void invoke("live_hide", { close: false });
+      return unlessResizing(follow);
+    }
     if (covered()) void invoke("live_hide", { close: false });
     else void invoke("live_bounds", area());
   };

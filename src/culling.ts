@@ -20,6 +20,7 @@ import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { $prose } from "@milkdown/kit/utils";
 import { cancelIdle, whenIdle } from "./idle";
+import { unlessResizing } from "./resizing";
 
 /** A block's place as last measured: its height, the space between it and
  *  the next block (their margins, collapsed), and where it sits across the
@@ -193,12 +194,14 @@ class Culler {
     this.root?.addEventListener("scroll", this.scrolled, { passive: true });
     if (typeof ResizeObserver === "function") {
       // A new width gives every block a new height: start again.
-      this.watch = new ResizeObserver(() => {
+      const newWidth = () => {
         const w = view.dom.clientWidth;
         if (w === this.width) return;
         this.width = w;
         this.forget();
-      });
+      };
+      // While a panel's edge is dragged, once it's let go (resizing.ts).
+      this.watch = new ResizeObserver(() => unlessResizing(newWidth));
       this.watch.observe(view.dom);
     }
     // Settings that change how tall blocks are (the size of the text, the
