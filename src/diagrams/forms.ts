@@ -666,6 +666,8 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
   lanes: (root, src, change) =>
     lineForm(root, src, change, { xs: "Range", xsHint: "Optional: where the time axis starts and ends, 10:00-13:30. A lane called now marks where you are.", xsEg: "10:00-13:30", rows: "Lanes", rowsHint: "One per row: a name, then spans (10:05-10:50) and points (12:24 failed), comma-separated.", add: "Add lane", name: "Lane" }),
   diff: diffForm,
+  gitgraph: (root, src, change) =>
+    lineForm(root, src, change, { xs: "", xsHint: "", xsEg: "", rows: "Branches", rowsHint: "One per row: the branch's name, then its items, comma-separated: commit names, from X, merge X, ..., here.", add: "Add branch", name: "Branch" }),
   board: (root, src, change) =>
     lineForm(root, src, change, { xs: "", xsHint: "", xsEg: "", rows: "Columns", rowsHint: "One per row: the column's name, then its cards, comma-separated. Words from @ on go on a card's second line: DM-5714 @dm-5714.", add: "Add column", name: "Column" }),
   stack: (root, src, change) => barForm(root, src, change, { title: "Bars", hint: "One per row: a label, then its parts, each a name and a number, comma-separated: Docker 40, cargo 23 GB. A row called target draws a line where the bars should reach.", value: "Docker 40, cargo 23 GB", add: "Add bar" }),

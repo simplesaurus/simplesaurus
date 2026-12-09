@@ -8,10 +8,11 @@ import { lanesChart, lanesWarnings } from "./lanes";
 import { diffChart, diffWarnings } from "./diff";
 import { stackChart, stackWarnings } from "./stack";
 import { boardChart, boardWarnings } from "./board";
+import { gitgraphChart, gitgraphWarnings } from "./gitgraph";
 import { borderOf, markKey, markedLabel, outsideBraces, readBoxMark, type Marked } from "./marks";
 import { barChart, barWarnings, heatChart, heatWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
 
-export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes" | "diff" | "stack" | "board";
+export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes" | "diff" | "stack" | "board" | "gitgraph";
 
 export interface KindInfo {
   kind: DiagramKind;
@@ -123,6 +124,12 @@ export const KINDS: KindInfo[] = [
     help: "One column per line — Name: card, card, … A card's words from \" @\" on go on its second line (who has it: DM-5714 @dm-5714). A status at its start marks it (failed DM-5714); here draws it double, and none (nobody on it) dashed.",
     example: "Coding: DM-5714 @dm-5714, none DM-5910\nCode Review: DM-5718 @dm-5718\nIn Test:\nWaiting Merge: DM-6037 @dm-6038",
   },
+  {
+    kind: "gitgraph",
+    name: "Git graph",
+    help: "One branch per line — Name: items, comma-separated. An item is a commit's name (not drawn: something to refer to), from X (the branch starts at commit X), merge X (a merge bringing in X), ... (commits not shown), here (where you are) or (words) written after the branch's end.",
+    example: "release: r1, r2, r3\nDM-5718: from r1, a, merge r2, b, merge r3, here",
+  },
 ];
 
 const lines = (src: string) =>
@@ -158,6 +165,7 @@ export function render(kind: DiagramKind, src: string): string {
     case "diff": return diffChart(src);
     case "stack": return stackChart(src);
     case "board": return boardChart(src);
+    case "gitgraph": return gitgraphChart(src);
   }
 }
 
@@ -200,6 +208,7 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "diff") return diffWarnings(src);
   if (kind === "stack") return stackWarnings(src);
   if (kind === "board") return boardWarnings(src);
+  if (kind === "gitgraph") return gitgraphWarnings(src);
   if (kind === "tree") return treeWarnings(src);
   if (kind === "events") {
     const w = Math.max(0, ...eventsAcross(src).split("\n").map(strWidth));

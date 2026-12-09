@@ -32,7 +32,7 @@ Draw without being asked when one of these happens. Each is a moment where agent
 | When | Draw |
 |---|---|
 | The user asks the same thing again ("is it ready?", "do I need to do anything?", "how long?") | Where things are now: a `state` diagram of the steps with the current one `{here}`, `lanes` with one lane per person or system and `now:`, or a `grid` of what has passed, saying which step waits on whom. |
-| The user has lost track of several moving parts (stacked merge requests, branches, sessions, repositories) | What depends on what: a `flow` of the parts, each marked with its state (`{merged}`, `{failed: CI}`) and the next one `{here}`. |
+| The user has lost track of several moving parts (stacked merge requests, branches, sessions, repositories) | What depends on what: a `gitgraph` for branches, or a `flow` of the parts, each marked with its state (`{merged}`, `{failed: CI}`) and the next one `{here}`. |
 | You are about to write a table of numbers to compare, a table of results, or a long list of times | A `bar`, `stack`, `line`, `heatmap` or `progress` chart for numbers, a `grid` for results (passed, failed, not run), `lanes` or a `timeline` for times. Keep the table only if the user needs the exact figures. |
 | The user has to trust your account of what changed ("did you change anything else?", "is everything committed?") | The before and the after: `--compare` with any kind (a branch's flow before and after a rebase, a folder tree before and after a move), or `diff` for text. |
 | You are explaining how something works in more than a paragraph (a pipeline, a lookup, a settings scope, where files live) | A `flow`, `layers`, `sequence` or `tree` diagram, then the explanation. |
@@ -60,6 +60,7 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | `diff` | One pair per line, `got int => got number`: drawn side by side with the words that changed underlined. For text the user sees, a renamed name, a line of config. |
 | `stack` | One bar per line, `Disk: Docker 40, cargo 23, free 7 GB`: each bar split into its parts, all on one scale, the parts named underneath. `target: 0.954` draws a line where the bars should reach. For what a total is made of (disk use, time by ticket, mistakes by cause) and scores against a goal. |
 | `board` | One column per line, `Coding: DM-5714 @dm-5714, none DM-5910`: cards in columns, words from ` @` on a card's second line, a status at its start marking it (`here` double, `none` dashed). For tickets by status and who has each. |
+| `gitgraph` | One branch per line, `release: r1, r2, r3` then `DM-5718: from r1, a, merge r2, b, here`: commits named only to refer to them, `from X` where a branch starts, `merge X`, `...` for commits not shown, `here`, and `(words)` after the end. For "what am I rebasing?" and "is it all pushed?"; with `--compare` for before and after a rebase. |
 | `treemap` | `Label: value`, one part per line (a unit is kept: `Rust: 120 kloc`); one rectangle divided among the parts, each area in proportion to its value, with its value and share written in it. For the parts of a whole. |
 
 ## Making it read well
