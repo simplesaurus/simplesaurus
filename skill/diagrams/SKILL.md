@@ -1,6 +1,6 @@
 ---
 name: simplesaurus-diagrams
-description: Draws diagrams in chat replies with the `simplesaurus diagram` command, so boxes, arrows and columns line up instead of being drawn by hand. Use it whenever an answer in the conversation would be clearer as a picture: how a request flows, the states something moves through, which service calls which and in what order, a folder or module tree, the layers of a system, a timeline, or numbers to compare as bars or lines. Not for diagrams inside a Simplesaurus document (the simplesaurus skill does those, with sources the app can edit).
+description: Draws diagrams in chat replies with the `simplesaurus diagram` command, so boxes, arrows and columns line up instead of being drawn by hand. Use it whenever an answer in the conversation would be clearer as a picture: how a request flows, the states something moves through, which service calls which and in what order, a folder or module tree, the layers of a system, a timeline, or numbers to compare as bars or lines; and without being asked when the user asks about status again, loses track of several moving parts, or would otherwise get a long table or a hand-drawn sketch. Not for diagrams inside a Simplesaurus document (the simplesaurus skill does those, with sources the app can edit).
 ---
 
 # Diagrams in chat
@@ -18,6 +18,19 @@ printf 'Browser -> API: POST /mask\nAPI -> Worker: enqueue job\nWorker ..> API: 
 Put the output in your reply inside a ```` ```text ```` fence, exactly as printed: never retype or touch up the art, since one character out of place breaks a column. Say in a sentence what the diagram shows; the picture supports the explanation and doesn't replace it.
 
 A `warning:` on stderr means part of the drawing was lost. Change the source until there's none.
+
+## When to draw
+
+Draw without being asked when one of these happens. Each is a moment where agents have answered in prose or a table and the user still had to ask again.
+
+| When | Draw |
+|---|---|
+| The user asks the same thing again ("is it ready?", "do I need to do anything?", "how long?") | Where things are now: a `state` diagram of the steps, or `events` with `now:`, saying which step waits on whom. |
+| The user has lost track of several moving parts (stacked merge requests, branches, sessions, repositories) | What depends on what: a `flow` of the parts, with each one's state in its label. |
+| You are about to write a table of numbers to compare, or a long list of times | A `bar`, `line`, `heatmap` or `progress` chart, or a `timeline`. Keep the table only if the user needs the exact figures. |
+| The user has to trust your account of what changed ("did you change anything else?", "is everything committed?") | The before and the after, as two small diagrams of the same kind one above the other. |
+| You are explaining how something works in more than a paragraph (a pipeline, a lookup, a settings scope, where files live) | A `flow`, `layers`, `sequence` or `tree` diagram, then the explanation. |
+| You catch yourself drawing boxes or arrows by hand | The same picture with this command. |
 
 ## Kinds and their source
 
