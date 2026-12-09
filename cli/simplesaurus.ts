@@ -31,6 +31,7 @@ import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, 
 import { STYLES, type CitationStyle } from "../src/citestyle";
 import { TARGETS, compatFor, type Target } from "../src/format/targets";
 import { plainArt } from "../src/diagrams/ascii";
+import { compareArt, compareWarnings } from "../src/diagrams/compare";
 import { strWidth } from "../src/diagrams/canvas";
 import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { markdownToWord } from "../src/word";
@@ -120,7 +121,7 @@ DOCUMENTS
                                          code, images as links)
 
 DIAGRAMS (box-drawing art, editable in the app)
-  simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading" | --after "text"]] [--art [--ascii]]
+  simplesaurus diagram <kind> [--file F] [--caption "…"] [--into <doc> [--section "Heading" | --after "text"]] [--art [--ascii] [--compare]]
       kinds: ${KINDS.map((k) => k.kind).join(", ")} (bar, line, heatmap and progress are charts).
       Source from stdin or --file. --caption makes it a numbered figure,
       referred to in text as [[fig:<id>]].
@@ -129,6 +130,10 @@ DIAGRAMS (box-drawing art, editable in the app)
       the paragraph holding that text).
       --art: print the drawing alone (no fence, no hidden source), to show in
       a chat or a terminal; add --ascii for . ' - | > in place of lines.
+      --art --compare: two or three versions of the diagram drawn together,
+      each version's source after a line "--- Title" (side by side when they
+      fit in 80 columns). In a flowchart or state diagram, boxes only in the
+      second of two versions are marked new, and those only in the first gone.
   simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
   simplesaurus diagram --redraw <doc> [--force]
                                          Redraw a document's diagrams from their
@@ -1302,6 +1307,13 @@ async function main() {
         ? (kind === "tree" ? folderTree(flag("from-folder")!, Number(flag("depth") ?? 3), has("hidden")) : fail("--from-folder only works with tree"))
         : input();
       if (!source.trim()) fail("no diagram source (give it on stdin or with --file; see simplesaurus diagram --help)");
+      // Versions of one diagram drawn together, for a chat or a terminal.
+      if (has("compare")) {
+        if (!has("art") || flag("into") || flag("caption")) fail("--compare draws versions together for a chat: use it with --art, without --into or --caption");
+        for (const w of compareWarnings(kind, source)) process.stderr.write(`warning: ${w}\n`);
+        const art = compareArt(kind, source);
+        return void process.stdout.write((has("ascii") ? plainArt(art) : art) + "\n");
+      }
       const drawn = diagramBlock(kind, source.trimEnd());
       const { art } = drawn;
       let { markdown } = drawn;

@@ -19,6 +19,12 @@ Put the output in your reply inside a ```` ```text ```` fence, exactly as printe
 
 A `warning:` on stderr means part of the drawing was lost. Change the source until there's none.
 
+To show two or three versions of one diagram together, add `--compare` and give each version's source after a line `--- Title`. They are drawn side by side when they fit in 80 columns; in a flowchart or state diagram, boxes only in the second version are marked new (+) and those only in the first gone (×, dashed):
+
+```sh
+printf -- '--- Before\nmain -> rebase -> test\n--- After\nmain -> test -> merge\n' | simplesaurus diagram flow --art --compare
+```
+
 ## When to draw
 
 Draw without being asked when one of these happens. Each is a moment where agents have answered in prose or a table and the user still had to ask again.
@@ -28,7 +34,7 @@ Draw without being asked when one of these happens. Each is a moment where agent
 | The user asks the same thing again ("is it ready?", "do I need to do anything?", "how long?") | Where things are now: a `state` diagram of the steps with the current one `{here}`, `lanes` with one lane per person or system and `now:`, or a `grid` of what has passed, saying which step waits on whom. |
 | The user has lost track of several moving parts (stacked merge requests, branches, sessions, repositories) | What depends on what: a `flow` of the parts, each marked with its state (`{merged}`, `{failed: CI}`) and the next one `{here}`. |
 | You are about to write a table of numbers to compare, a table of results, or a long list of times | A `bar`, `line`, `heatmap` or `progress` chart for numbers, a `grid` for results (passed, failed, not run), `lanes` or a `timeline` for times. Keep the table only if the user needs the exact figures. |
-| The user has to trust your account of what changed ("did you change anything else?", "is everything committed?") | The before and the after, as two small diagrams of the same kind one above the other. |
+| The user has to trust your account of what changed ("did you change anything else?", "is everything committed?") | The before and the after: `--compare` with any kind (a branch's flow before and after a rebase, a folder tree before and after a move), or `diff` for text. |
 | You are explaining how something works in more than a paragraph (a pipeline, a lookup, a settings scope, where files live) | A `flow`, `layers`, `sequence` or `tree` diagram, then the explanation. |
 | You catch yourself drawing boxes or arrows by hand | The same picture with this command. |
 
@@ -51,6 +57,7 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | `progress` | `Label: 60%` or `Label: 3/5 tasks`, one bar per line, each out of its own total; the value is shown under its bar. |
 | `grid` | `x: 5b3540be, 2a0492d9` for the columns, then one row per line, `Unit tests: done 76, failed 2/67`; `\|` between cells when a cell has a comma. A cell starting with a status (`done`, `failed`, `waiting`, `warning`, `here`, or `-` for not run, and words like `merged`, `yes`, `no`) is drawn as ✓ ✗ ◌ ! ▶ ·, with a key underneath. For results that are words: tests by commit, findings by fix, options by property. |
 | `lanes` | One lane per line, `Build: 10:05-10:50, 12:40-13:20`: spans and points (`12:24 failed`) along one time axis; a status after an item makes a point its mark and a waiting span ░, and words after that are written beside it where there is room. Times are clock times, dates or numbers. `x: 10:00-13:30` sets the range, `now: 13:28` marks where you are. For where time went, what ran at once, and gaps between events. |
+| `diff` | One pair per line, `got int => got number`: drawn side by side with the words that changed underlined. For text the user sees, a renamed name, a line of config. |
 | `treemap` | `Label: value`, one part per line (a unit is kept: `Rust: 120 kloc`); one rectangle divided among the parts, each area in proportion to its value, with its value and share written in it. For the parts of a whole. |
 
 ## Making it read well

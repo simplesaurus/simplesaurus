@@ -44,10 +44,14 @@ const DOUBLE: Record<number, string> = {
   [L | R | U]: "╧", [L | R | D]: "╤", [U | D | R]: "╟", [U | D | L]: "╢",
 };
 
+/** A dashed border's characters; where lines meet it, they join as usual. */
+const DASHED: Record<number, string> = { [L | R]: "╌", [U | D]: "╎" };
+const STYLES = { double: DOUBLE, dashed: DASHED };
+
 export class Canvas {
   private bits = new Map<string, number>();
-  /** Cells of double borders. */
-  private doubled = new Set<string>();
+  /** Cells of borders drawn double or dashed. */
+  private styled = new Map<string, keyof typeof STYLES>();
   private text = new Map<string, string>();
   width = 0;
   height = 0;
@@ -88,11 +92,11 @@ export class Canvas {
     return w;
   }
 
-  /** Draw a box's border double: ╔═╗ for the one that stands out. Lines
-   *  that meet it stay single (╤ ╧ ╟ ╢). */
-  doubleBox(r: number, c: number, w: number, h: number) {
-    for (let x = c; x < c + w; x++) this.doubled.add(`${r},${x}`).add(`${r + h - 1},${x}`);
-    for (let y = r; y < r + h; y++) this.doubled.add(`${y},${c}`).add(`${y},${c + w - 1}`);
+  /** Draw a box's border double (╔═╗, the one that stands out; lines that
+   *  meet it stay single: ╤ ╧ ╟ ╢) or dashed (╌ ╎, something gone). */
+  styleBox(r: number, c: number, w: number, h: number, style: keyof typeof STYLES) {
+    for (let x = c; x < c + w; x++) this.styled.set(`${r},${x}`, style).set(`${r + h - 1},${x}`, style);
+    for (let y = r; y < r + h; y++) this.styled.set(`${y},${c}`, style).set(`${y},${c + w - 1}`, style);
   }
 
   /** Write text; it takes precedence over any line in the same cells. */
@@ -126,7 +130,8 @@ export class Canvas {
         if (t !== undefined) line += t;
         else {
           const b = this.bits.get(k);
-          line += b ? ((this.doubled.has(k) && DOUBLE[b]) || GLYPH[b]) : " ";
+          const style = this.styled.get(k);
+          line += b ? ((style && STYLES[style][b]) || GLYPH[b]) : " ";
         }
       }
       rows.push(line.trimEnd());

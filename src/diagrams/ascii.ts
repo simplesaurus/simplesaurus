@@ -30,6 +30,8 @@ const PLAIN: Record<string, string> = {
   "═": "=", "║": "|", "╔": ".", "╗": ".", "╚": "'", "╝": "'",
   // Where a single line meets a double border.
   "╤": ".", "╧": "'", "╟": "|", "╢": "|",
+  // Before and after: the arrow between them, and − for a line taken away.
+  "→": ">", "−": "-",
   // Lanes' time ticks.
   "┆": ":",
   // Status marks (marks.ts): ✓ ✗ ◌ ! ▶ ·.

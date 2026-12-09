@@ -551,6 +551,31 @@ function eventsForm(root: HTMLElement, src: string, change: Change) {
 
 /** Label and value rows: a bar chart's, or (with its own wording) a
  *  progress chart's. */
+/** Before and after pairs, one a row: a before and an after field. */
+function diffForm(root: HTMLElement, src: string, change: Change) {
+  let m = lines(src)
+    .filter((l) => l.includes("=>"))
+    .map((l) => [l.slice(0, l.indexOf("=>")).trim(), l.slice(l.indexOf("=>") + 2).trim()]);
+  if (m.length === 0) m = [["", ""]];
+  const emit = () => change(m.filter(([a, b]) => a.trim() || b.trim()).map(([a, b]) => `${a.replace(/\n/g, " ").trim()} => ${b.replace(/\n/g, " ").trim()}`).join("\n"));
+  const draw = () => {
+    root.replaceChildren();
+    const s = section("Pairs", "One per row: the text before, and after. The words that changed are underlined.");
+    m.forEach((pair, i) => {
+      const row = el("div", "f-row");
+      row.append(input(pair[0]!, "Before", (v) => ((pair[0] = v), emit()), "f-input f-label"), input(pair[1]!, "After", (v) => ((pair[1] = v), emit())), rowTools(m, i, () => (draw(), emit())));
+      s.append(row);
+    });
+    s.append(addBtn("Add pair", () => {
+      m.push(["", ""]);
+      draw();
+      focusLast(root, ".f-label");
+    }));
+    root.append(s);
+  };
+  draw();
+}
+
 function barForm(root: HTMLElement, src: string, change: Change, words = { title: "Bars", hint: "One per row. The value is a number, optionally with a unit: 120 ms.", value: "Value", add: "Add bar" }) {
   let m = lines(src).map((l) => {
     const i = l.lastIndexOf(":");
@@ -636,6 +661,7 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
     lineForm(root, src, change, { xs: "Columns", xsHint: "Their labels, comma-separated, in order: 5b3540be, 2a0492d9.", xsEg: "first, second, third", rows: "Rows", rowsHint: "One per row: a name, then one cell per column, comma-separated. A cell starting with done, failed, waiting, warning, here or - gets a mark.", add: "Add row", name: "Row" }),
   lanes: (root, src, change) =>
     lineForm(root, src, change, { xs: "Range", xsHint: "Optional: where the time axis starts and ends, 10:00-13:30. A lane called now marks where you are.", xsEg: "10:00-13:30", rows: "Lanes", rowsHint: "One per row: a name, then spans (10:05-10:50) and points (12:24 failed), comma-separated.", add: "Add lane", name: "Lane" }),
+  diff: diffForm,
   heatmap: (root, src, change) =>
     lineForm(root, src, change, { xs: "Columns", xsHint: "Their labels, comma-separated, in order: Mon, Tue, Wed or 9am, 12pm, 3pm.", xsEg: "Mon, Tue, Wed", rows: "Rows", rowsHint: "One per row: a name, then one number per column, comma-separated.", add: "Add row", name: "Row" }),
 };

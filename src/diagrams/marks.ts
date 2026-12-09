@@ -17,6 +17,8 @@ export interface Mark {
   name: string;
   /** Words in a source that give this mark, lower case; the first is its name. */
   words: string[];
+  /** How a marked box's border is drawn, when not the usual single line. */
+  border?: "double" | "dashed";
 }
 
 export const MARKS: Mark[] = [
@@ -24,7 +26,9 @@ export const MARKS: Mark[] = [
   { glyph: "✗", plain: "x", name: "failed", words: ["failed", "fail", "red", "error", "conflict", "no"] },
   { glyph: "◌", plain: "o", name: "waiting", words: ["waiting", "pending", "running", "queued", "draft", "todo"] },
   { glyph: "!", plain: "!", name: "warning", words: ["warning", "warn", "blocked", "flaky"] },
-  { glyph: "▶", plain: ">", name: "here", words: ["here", "now", "current", "next"] },
+  { glyph: "▶", plain: ">", name: "here", words: ["here", "now", "current", "next"], border: "double" },
+  { glyph: "+", plain: "+", name: "new", words: ["new", "added"] },
+  { glyph: "×", plain: "x", name: "gone", words: ["gone", "removed", "deleted"], border: "dashed" },
   { glyph: "·", plain: ".", name: "not run", words: ["-", "skip", "skipped", "n/a", "none"] },
 ];
 
@@ -87,5 +91,6 @@ export function readBoxMark(text: string): { name: string; marked: Marked | null
 export const markedLabel = (name: string, marked: Marked | null): string =>
   marked?.mark ? `${marked.mark.glyph} ${name}${marked.rest ? ` · ${marked.rest}` : ""}` : name;
 
-/** The mark whose box is drawn with a double border: where you are. */
-export const isHere = (marked: Marked | null) => marked?.mark?.name === "here";
+/** How a marked box's border is drawn: double where you are, dashed for
+ *  what is gone. */
+export const borderOf = (marked: Marked | null) => marked?.mark?.border ?? null;

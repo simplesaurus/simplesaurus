@@ -5,10 +5,11 @@ import { Canvas, strWidth } from "./canvas";
 import { treemap, treemapWarnings } from "./treemap";
 import { gridChart, gridWarnings } from "./grid";
 import { lanesChart, lanesWarnings } from "./lanes";
-import { isHere, markKey, markedLabel, outsideBraces, readBoxMark, type Marked } from "./marks";
+import { diffChart, diffWarnings } from "./diff";
+import { borderOf, markKey, markedLabel, outsideBraces, readBoxMark, type Marked } from "./marks";
 import { barChart, barWarnings, heatChart, heatWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
 
-export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes";
+export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes" | "diff";
 
 export interface KindInfo {
   kind: DiagramKind;
@@ -102,6 +103,12 @@ export const KINDS: KindInfo[] = [
     help: "One lane per line — Name: items, comma-separated. An item is a span (10:05-10:50) or a point (12:24), optionally followed by a status (done, failed, waiting, here…): a point is drawn as its mark, a waiting span as ░. Times are clock times, dates (2026-12-09) or numbers. Optionally x: 10:00-13:30 for the range, and now: 13:28 to show where you are.",
     example: "x: 10:00-13:30\nPlanning: 10:05-10:30, 13:00-13:20\nBuild: 10:30-11:45\nReview: 11:45-12:30 waiting, 12:30 done\nnow: 13:10",
   },
+  {
+    kind: "diff",
+    name: "Before and after",
+    help: "One pair per line — before => after. Drawn side by side with the words that changed underlined on each side (one above the other, − and +, when too wide). Nothing before => is something added; nothing after it, something taken away.",
+    example: "expected a string, got int => expected a string, got number\nunknown key ['ref'] => unknown key [\"ref\"]\nRetry => Retry",
+  },
 ];
 
 const lines = (src: string) =>
@@ -134,6 +141,7 @@ export function render(kind: DiagramKind, src: string): string {
     case "treemap": return treemap(src);
     case "grid": return gridChart(src);
     case "lanes": return lanesChart(src);
+    case "diff": return diffChart(src);
   }
 }
 
@@ -173,6 +181,7 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "treemap") return treemapWarnings(src);
   if (kind === "grid") return gridWarnings(src);
   if (kind === "lanes") return lanesWarnings(src);
+  if (kind === "diff") return diffWarnings(src);
   if (kind === "tree") return treeWarnings(src);
   if (kind === "events") {
     const w = Math.max(0, ...eventsAcross(src).split("\n").map(strWidth));
@@ -595,7 +604,8 @@ function flowchartReport(src: string, states = false): { art: string; lost: stri
       else if (n.kind === "end") cv.put(top, n.x, "◉");
       else {
         cv.labelBox(top, n.x, n.label, n.w, n.h);
-        if (isHere(marks.get(n.id) ?? null)) cv.doubleBox(top, n.x, n.w, n.h);
+        const border = borderOf(marks.get(n.id) ?? null);
+        if (border) cv.styleBox(top, n.x, n.w, n.h, border);
       }
     }
     if (l === depth - 1) break;

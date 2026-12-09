@@ -6,6 +6,7 @@ import type { DiagramKind } from "./render";
 import { fmt, lines, splitValue } from "./charts";
 import { readGrid } from "./grid";
 import { lanesInWords } from "./lanes";
+import { diffInWords } from "./diff";
 import { markInWords, marksUsed, outsideBraces, readBoxMark, type Marked } from "./marks";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -240,6 +241,7 @@ export const IN_WORDS: Record<DiagramKind, (source: string) => string> = {
   treemap: bars("Proportional rectangles", "part"),
   grid: gridChart,
   lanes: lanesInWords,
+  diff: diffInWords,
 };
 
 /** A diagram of `kind` in plain English. */
