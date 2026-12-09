@@ -50,7 +50,7 @@ export const KINDS: KindInfo[] = [
   {
     kind: "layers",
     name: "Layers",
-    help: "One layer per line, top to bottom. Split a layer into side-by-side boxes with  |",
+    help: "One layer per line, top to bottom: a stack of a system's layers, each box on the one below (not steps: use flow for those, nor ranges along an axis: use timeline). Split a layer into side-by-side boxes with  |",
     example: "Browser\nAPI gateway\nAuth | Masking | Reports\nPostgres",
   },
   {

@@ -306,7 +306,11 @@ export function keyForUrl(url: string): string {
   try {
     const u = new URL(url);
     const host = u.hostname.replace(/^www\./, "").split(".").slice(0, -1).join("-");
-    const slug = u.pathname.split("/").filter(Boolean).pop()?.replace(/\.\w+$/, "") ?? "";
+    const last = u.pathname.split("/").filter(Boolean).pop() ?? "";
+    // A DOI's last part is all its own ("science.aaz1776"): no file
+    // extension to drop, or every Science paper would be "doi-science".
+    const doi = /(^|\.)doi\.org$/.test(u.hostname);
+    const slug = doi ? decodeURIComponent(last) : last.replace(/\.\w+$/, "");
     return slug && slug.length <= 24 ? `${host}-${slug}` : host;
   } catch {
     return url.startsWith("10.") ? "doi" : "ref";

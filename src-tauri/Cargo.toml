@@ -49,6 +49,7 @@ specta = "=2.0.0-rc.28"
 specta-typescript = "=0.0.15"
 keyring = "4.2"
 tauri-plugin-deep-link = "2"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }

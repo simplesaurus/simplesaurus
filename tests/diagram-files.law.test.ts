@@ -106,7 +106,7 @@ describe("the laws of a diagram's hidden source", () => {
     );
   });
 
-  it("a file from before charts and plain drawings (every drawing in a text block, its source hidden) is written in today's form: the kinds that read back lose their hidden source, a line chart gets its table, flowcharts stay as they are; and doing it again changes nothing", () => {
+  it("a file from before charts and plain drawings (every drawing in a text block, its source hidden) is written in today's form, with nothing hidden: the kinds that read back lose their hidden source, a line chart gets its table, flowcharts and state machines show theirs under their drawings; and doing it again changes nothing", () => {
     fc.assert(
       fc.property(fc.array(fc.oneof(paragraph, readable, chart, hidden), { minLength: 1, maxLength: 5 }), (blocks) => {
         const diagrams = blocks.filter((b) => typeof b !== "string");
@@ -115,7 +115,8 @@ describe("the laws of a diagram's hidden source", () => {
         const today = (d: Drawn) => chartBlock(d.kind, d.source) + (d.kind === "line" ? `\n\n${lineTable(d.source)}` : "");
         const kept = (d: Drawn) => d.kind === "flow" || d.kind === "state";
         const before = fileOf([...blocks.map((b) => (typeof b === "string" ? b : old(b))), ...diagrams.map(comment)]);
-        const after = fileOf([...blocks.map((b) => (typeof b === "string" ? b : kept(b) ? old(b) : today(b))), ...diagrams.filter(kept).map(comment)]);
+        const inView = (d: Drawn) => "```" + d.kind + "\n" + render(d.kind, d.source) + "\n── source ──\n" + d.source.replace(/\n+$/, "") + "\n```";
+        const after = fileOf(blocks.map((b) => (typeof b === "string" ? b : kept(b) ? inView(b) : today(b))));
         expect([upgradeCharts(before), upgradeCharts(after)]).toEqual([after, after]);
       }),
       { numRuns: fewer },

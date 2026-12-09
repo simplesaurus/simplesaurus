@@ -2,6 +2,9 @@
 //! history and sync, and the app's commands.
 
 mod tls;
+mod addon_packages;
+mod addon_skills;
+mod addons;
 mod archive;
 mod cite;
 mod agent_targets;
@@ -764,6 +767,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(addons::Running::default())
         .manage(updates::Pending::default())
         .manage(updates::Downloaded::default())
         .on_page_load(|_, p| {
@@ -968,11 +972,31 @@ pub fn run() {
             public_check::check_public,
             figures::link_images,
             table_import::fetch_table,
-            tree::folder_tree
+            tree::folder_tree,
+            addons::addons_list,
+            addons::addons_folder,
+            addons::addon_start,
+            addons::addon_send,
+            addons::addon_stop,
+            addons::addon_panel_page,
+            addon_packages::addon_inspect_file,
+            addon_packages::addon_install_file,
+            addon_packages::addon_uninstall,
+            addon_packages::addons_examples,
+            addon_skills::addon_skill_on,
+            addon_skills::set_addon_skill,
+            addon_skills::keep_addon_skills,
+            addon_packages::addons_catalogue,
+            addon_packages::addon_download
         ]))
         .build(tauri::generate_context!())
         .expect("error while running Simplesaurus")
         .run(|app, event| {
+            // Add-ons are programs of their own: none outlives the app.
+            if let tauri::RunEvent::Exit = event {
+                use tauri::Manager;
+                app.state::<addons::Running>().stop_all();
+            }
             // macOS gives a file opened with the app (Finder's Open With, a
             // double click) as an event, never as a program argument.
             #[cfg(target_os = "macos")]
@@ -980,7 +1004,7 @@ pub fn run() {
                 import::opened(app, &urls);
             }
             #[cfg(not(target_os = "macos"))]
-            let _ = (app, event);
+            let _ = event;
         });
 }
 

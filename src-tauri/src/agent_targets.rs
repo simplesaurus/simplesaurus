@@ -174,7 +174,7 @@ pub(crate) fn connected_skills_dirs() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::claude::{DIAGRAM_SKILL, DIAGRAM_SKILL_DIR};
+    use crate::claude::{ADDON_SKILL, ADDON_SKILL_DIR, DIAGRAM_SKILL, DIAGRAM_SKILL_DIR};
     use std::fs;
 
     fn temp(name: &str) -> PathBuf {
@@ -206,7 +206,7 @@ mod tests {
     #[test]
     fn the_skills_are_valid_agent_skills() {
         // agentskills.io/specification: name = folder, lowercase and hyphens, description up to 1024.
-        for (text, folder) in [(SKILL, "simplesaurus"), (DIAGRAM_SKILL, DIAGRAM_SKILL_DIR)] {
+        for (text, folder) in [(SKILL, "simplesaurus"), (DIAGRAM_SKILL, DIAGRAM_SKILL_DIR), (ADDON_SKILL, ADDON_SKILL_DIR)] {
             let front = text.strip_prefix("---\n").and_then(|t| t.split_once("\n---\n")).expect("frontmatter").0;
             let field = |key: &str| front.lines().find_map(|l| l.strip_prefix(&format!("{key}: "))).unwrap_or_else(|| panic!("{folder}: {key}"));
             assert_eq!(field("name"), folder);

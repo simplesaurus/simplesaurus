@@ -39,7 +39,7 @@ const fileOf = (blocks: string[]) => blocks.join("\n\n") + "\n";
 const paragraph = fc.array(label, { minLength: 1, maxLength: 6 }).map((w) => w.join(" "));
 
 describe("the laws of drawing charts", () => {
-  it("a bar chart has a line for each bar: its label, the bar from one column for all of them, and its value as written after forty columns; a bigger value never has a shorter bar, the biggest fills the forty, and nothing or less is empty", () => {
+  it("a bar chart has a line for each bar: its label, the bar from one column for all of them, and its value as written after forty columns; a bigger value never has a shorter bar, the biggest fills the forty, nothing or less is empty, and anything more is never empty", () => {
     const eighths = (bar: string) => [...bar].reduce((n, ch) => n + (ch === "█" ? 8 : "▏▎▍▌▋▊▉".indexOf(ch) + 1), 0);
     fc.assert(
       fc.property(bars, ({ source, rows: wanted }) => {
@@ -57,7 +57,7 @@ describe("the laws of drawing charts", () => {
         // In the order of their values, the bars are in the order of their lengths.
         const byValue = [...lengths].sort((a, b) => a.value - b.value || a.length - b.length);
         expect(byValue.map((b) => b.length)).toEqual(byValue.map((b) => b.length).sort((a, b) => a - b));
-        expect(lengths.filter((b) => (b.value <= 0 ? b.length !== 0 : b.value === biggest && b.length !== BAR_WIDTH * 8))).toEqual([]);
+        expect(lengths.filter((b) => (b.value <= 0 ? b.length !== 0 : b.length === 0 || (b.value === biggest && b.length !== BAR_WIDTH * 8)))).toEqual([]);
       }),
       { numRuns: RUNS },
     );

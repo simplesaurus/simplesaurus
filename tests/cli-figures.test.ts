@@ -31,7 +31,7 @@ function library(files: Record<string, string>) {
   };
   const read = (id: string) => fs.readFileSync(path.join(lib, id), "utf8");
   const write = (id: string, text: string) => fs.writeFileSync(path.join(lib, id), text);
-  return { run, read, write };
+  return { run, read, write, home };
 }
 
 const key = (caption: string) => captionKey(plainCaption(caption));
@@ -44,6 +44,8 @@ const OLD = `${BODY}\n\n<!-- simplesaurus:figure fig-a source=valkey original=ht
 // Saved, references to figures are links.
 const NEW = `${BODY}\n\n## End\n\nDone.\n\n${REFS}\n\n${DETAILS()}\n`.replace(/Figure (\d+|\?)<!--fig: ([a-z0-9-]+)-->/g, "[Figure $1](#$2)");
 const ART = "```text\n┌───┐\n│ A │\n└─┬─┘\n  │\n  ▼\n┌───┐\n│ B │\n└───┘\n```";
+// In the file: the drawing, and its source under it (diagrams/source-line.ts).
+const FILE_ART = "```flow\n┌───┐\n│ A │\n└─┬─┘\n  │\n  ▼\n┌───┐\n│ B │\n└───┘\n── source ──\nA -> B\n```";
 
 describe("figures from the command line", () => {
   it("an old file is listed as before and saved in the new form by any write", () => {
@@ -59,7 +61,7 @@ describe("figures from the command line", () => {
     const r = run("A -> B", "diagram", "flow", "--caption", "The steps", "--into", "report", "--section", "Results");
     expect(r.code).toBe(0);
     const md = read("report.md");
-    expect(md).toContain(`*Figure 1.* ${CAP}\n\n${ART}\n\n*Figure 2.* The steps.\n\n## End`);
+    expect(md).toContain(`*Figure 1.* ${CAP}\n\n${FILE_ART}\n\n*Figure 2.* The steps.\n\n## End`);
     expect(md.endsWith(`${DETAILS()}\n\n<!-- simplesaurus:figure fig-the-steps ${key("The steps.")} diagram -->\n`)).toBe(true);
     expect(run("", "figure", "list", "report").out).toBe("Figure 1\tfig-a\t[^valkey]\thttps://example.com/a.png\nFigure 2\tfig-the-steps\tdiagram or chart\n");
     expect(run("", "check", "report").out).toBe("OK: report.md has no problems.\n");
@@ -118,6 +120,41 @@ describe("figures from the command line", () => {
     );
     // Without --pandoc, as before.
     expect(run("", "export", "report", "--style", "apa").out).toContain(`![Latency](${IMG})\n\n*Figure 1.* Latency by size. From *Valkey*, Linux Foundation (2024)[^valkey].`);
+  });
+});
+
+describe("an add-on's command line", () => {
+  it("refuses an option the command doesn't take, before running anything, and passes words after a lone --", () => {
+    const { run, home } = library({ "plan.md": "# Plan\n" });
+    fs.cpSync(new URL("../addons/gantt", import.meta.url), path.join(homeFor(home).config, "addons", "gantt"), { recursive: true });
+    const r = run("", "addon", "gantt", "add-task", "--doc", "plan", "--section", "Later", "Review");
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/doesn't take --section \(it takes --doc\)\. Nothing was run\./);
+    // After a lone --, "--x" is the task's name: it reaches the add-on, which
+    // then finds no chart to add it to.
+    const passed = run("", "addon", "gantt", "add-task", "--doc", "plan", "--", "--x", "2027-01-01", "2027-01-02");
+    expect(passed.err).toMatch(/no gantt chart/);
+  });
+});
+
+describe("section --delete and --nth", () => {
+  it("takes out the second of two sections with the same heading", () => {
+    const { run, read } = library({ "d.md": "# D\n\n## Liabilities\n\nOne.\n\n## Liabilities\n\nTwo.\n" });
+    expect(run("", "section", "d", "Liabilities").err).toMatch(/matches 2 headings/);
+    expect(run("", "section", "d", "Liabilities", "--delete", "--nth", "2").code).toBe(0);
+    expect(read("d.md")).toBe("# D\n\n## Liabilities\n\nOne.\n");
+  });
+});
+
+describe("check --file", () => {
+  it("checks a Markdown file outside the library, or standard input, as it would be saved", () => {
+    const { run } = library({});
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ss-out-")), "out.md");
+    fs.writeFileSync(file, NEW);
+    expect(run("", "check", "--file", file)).toMatchObject({ code: 0, out: `OK: ${file} has no problems.\n` });
+    const bad = run("# T\n\nSee [[fig:nope]].\n", "check", "--file", "-");
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(/^- figure: .*Figure \?/m);
   });
 });
 

@@ -53,7 +53,9 @@ export function barChart(src: string): string {
   const labelW = Math.max(...rows.map(([l]) => strWidth(l)));
   return rows
     .map(([label, v, unit, written]) => {
-      const eighths = max > 0 ? Math.round((Math.max(0, v) / max) * BAR_WIDTH * 8) : 0;
+      // A value above zero is never drawn as nothing: at least a sliver
+      // (▏), so the drawing doesn't say "none" where the number says some.
+      const eighths = max > 0 && v > 0 ? Math.max(1, Math.round((v / max) * BAR_WIDTH * 8)) : 0;
       const bar = "█".repeat(Math.floor(eighths / 8)) + EIGHTHS[eighths % 8];
       // The value as it was written: 0.001 stays 0.001, 1,000 stays 1,000.
       return `${pad(label, labelW)} │${pad(bar, BAR_WIDTH)} ${written}${unit ? ` ${unit}` : ""}`.trimEnd();

@@ -12,11 +12,12 @@ import { numberedProblems, pandocNumbered, renumberNumbered, tieNumbered } from 
 import { MODEL_FLAG, MODEL_REASON, askModel, claimKey, claimsInMarkdown, notClaims, notClaimsBlock } from "../src/claims";
 import { RENDERER, hash as hashArt, makeComment, parseComment } from "../src/diagrams/format";
 import { applyArchiveBlock, archiveLinks, archivedLinks } from "../src/format/archive";
-import { chartBlock, chartTable, chartsIn, hasTable, plainOk, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
+import { chartsIn, diagramFence, diagramMarkdown, hasTable, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { forTarget, type Compat } from "../src/format/targets";
 import { guideProblems } from "./guide-check";
 import { cleanMarkdown, keepHere, keptHere, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
+import { refsTail } from "../src/format/insert";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
@@ -85,17 +86,6 @@ export function normalise(md: string): string {
   // An older file's hidden archived copies go into its links (format/archive.ts).
   const body = metaToEnd(orderReferences(figuresToEnd(applyArchiveBlock(md.replace(/\r\n/g, "\n")))));
   return redrawCharts(renumberHeadings(renumberNumbered(renumberFigures(metaToEnd(upgradeCharts(body)))))).trimEnd() + "\n";
-}
-
-const REFS_TAIL = /(?:^|\n\n)((?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?![\n[])[^\n]*)*(?:\n\n|\n(?=\[\^)|$))+)$/;
-
-/** The bibliography entries at the end of `body` (its hidden blocks taken
- *  off, no blank lines after it), a blank line or a single line break
- *  apart: where they start and their text. The one reading of "the entries
- *  at the end", for everything that keeps them there or leaves them out. */
-function refsTail(body: string): { index: number; text: string } | null {
-  const tail = REFS_TAIL.exec(body);
-  return tail ? { index: tail.index, text: tail[1] } : null;
 }
 
 /** The reference list at the end in the order of first citation, as
@@ -355,6 +345,17 @@ export function redrawDiagrams(md: string, force = false): { md: string; redrawn
     out = out.replace(best.block, "```text\n" + want + "\n```").replace(d.comment, makeComment(d.kind, want, d.source));
     redrawn++;
   }
+  // With the source in view: a drawing that differs from it is drawn again
+  // only with `force` (it may have been changed by hand).
+  for (const c of chartsIn(out).filter((x) => x.sourced).reverse()) {
+    if (render(c.kind, c.source) === c.art) continue;
+    if (!force) {
+      skipped++;
+      continue;
+    }
+    out = out.slice(0, c.start) + diagramFence(c.kind, c.source) + out.slice(c.end);
+    redrawn++;
+  }
   for (const d of diagramsIn(out).filter((x) => all.some((y) => y.comment === x.comment && y.block))) {
     if (!d.block || !(d.outdated || (d.handEdited && force))) {
       if (d.handEdited) skipped++;
@@ -386,13 +387,11 @@ function likeness(a: string, b: string): number {
 }
 
 export function diagramBlock(kind: DiagramKind, source: string): { art: string; markdown: string } {
-  const art = render(kind, source);
-  if (!art) throw new Error("That source draws nothing: see `simplesaurus diagram --help` for the syntax");
-  // A chart is plain Markdown: a bar chart its drawing, a line chart or a
-  // heatmap its drawing and a table of its data (chart-file.ts).
-  // So is a diagram whose drawing reads back exactly (read-art.ts).
-  if (plainOk(kind, art)) return { art, markdown: chartBlock(kind, source) + (hasTable(kind) ? `\n\n${chartTable(kind, source)}` : "") };
-  return { art, markdown: "```text\n" + art + "\n```\n\n" + makeComment(kind, art, source) };
+  // As the file keeps it (chart-file.ts): the drawing, a line chart's
+  // table, or the source in view under the drawing.
+  const d = diagramMarkdown(kind, source);
+  if (!d) throw new Error("That source draws nothing: see `simplesaurus diagram --help` for the syntax");
+  return d;
 }
 
 /** Insert a block after the paragraph that contains `anchor`. */
@@ -486,6 +485,13 @@ export function replaceAll(md: string, old: string, next: string): { md: string;
   // are in its table, prose replaced above): renamed there, and drawn again
   // on save.
   for (const c of chartsIn(out).reverse()) {
+    // With its source in view: renamed in its source, and drawn again.
+    if (c.sourced) {
+      if (!c.source.includes(old)) continue;
+      out = out.slice(0, c.start) + diagramFence(c.kind, c.source.split(old).join(next)) + out.slice(c.end);
+      count++;
+      continue;
+    }
     if (hasTable(c.kind) || !c.art.includes(old)) continue;
     // A diagram read from its drawing: renamed in its source and drawn again.
     const art = c.kind === "bar" ? c.art.split(old).join(next) : c.source ? render(c.kind, c.source.split(old).join(next)) : null;
@@ -608,8 +614,10 @@ export function headings(md: string): Heading[] {
 
 /** The heading called `name`: its text, or the start of it. Where several
  *  headings share their words (each part's "Its job"), `name` says which by
- *  the headings above it: "Editor > Its job". */
-export function findHeading(md: string, name: string): Heading {
+ *  the headings above it: "Editor > Its job". Two the same all the way up
+ *  (an add-on's result inserted twice) are told apart by `nth`, counting
+ *  from 1 in the order they come. */
+export function findHeading(md: string, name: string, nth?: number): Heading {
   const hs = headings(md);
   const clean = (t: string) => t.replace(/^#+\s*/, "").trim().toLowerCase();
   const among = (from: Heading[], want: string) => {
@@ -624,8 +632,21 @@ export function findHeading(md: string, name: string): Heading {
     const steps = name.split(/\s+>\s+/).map(clean);
     found = steps.reduce<Heading[]>((under, want, i) => among(i === 0 ? hs : hs.filter((h) => under.some((p) => p.start < h.start && h.start < p.end)), want), []);
   }
+  if (nth !== undefined) {
+    if (!Number.isInteger(nth) || nth < 1) throw new Error("--nth is a number from 1");
+    const h = found[nth - 1];
+    if (h) return h;
+    throw new Error(found.length ? `“${name}” matches ${found.length} heading${found.length === 1 ? "" : "s"}, so there is no ${nth}` : `no heading “${name}”`);
+  }
   if (found.length === 1) return found[0]!;
-  if (found.length) throw new Error(`“${name}” matches ${found.length} headings; say which by the heading above it:\n  ${found.map((h) => `"${path(h)}"`).join("\n  ")}`);
+  if (found.length) {
+    const paths = found.map(path);
+    // Told apart by the headings above them; else, by where they are.
+    if (new Set(paths).size === paths.length) throw new Error(`“${name}” matches ${found.length} headings; say which by the heading above it:\n  ${paths.map((p) => `"${p}"`).join("\n  ")}\n(or choose one with --nth N, counting from 1)`);
+    const body = stripSources(md);
+    const lineOf = (at: number) => body.slice(0, at).split("\n").length;
+    throw new Error(`“${name}” matches ${found.length} headings, some the same all the way up:\n  ${found.map((h, i) => `${i + 1}. line ${lineOf(h.start)}: "${paths[i]}"`).join("\n  ")}\nChoose one with --nth N.`);
+  }
   throw new Error(`no heading “${name}”. Headings:\n  ${hs.map((h) => `${"#".repeat(h.level)} ${h.text}`).join("\n  ")}`);
 }
 
@@ -641,8 +662,8 @@ export function outline(md: string): string {
     .join("\n");
 }
 
-export function readSection(md: string, name: string): string {
-  const h = findHeading(md, name);
+export function readSection(md: string, name: string, nth?: number): string {
+  const h = findHeading(md, name, nth);
   return stripSources(md).slice(h.start, h.end).trim() + "\n";
 }
 
@@ -661,8 +682,15 @@ export function createSection(md: string, name: string, content: string, after?:
   return normalise(`${body.slice(0, h.end).trimEnd()}\n\n${block}\n\n${body.slice(h.end).replace(/^\n+/, "")}\n\n${hiddenBlocks(md)}`);
 }
 
-export function writeSection(md: string, name: string, content: string, mode: "replace" | "append"): string {
-  const h = findHeading(md, name);
+/** Take out a section: its heading, its text and its subsections. */
+export function deleteSection(md: string, name: string, nth?: number): { md: string; heading: Heading } {
+  const h = findHeading(md, name, nth);
+  const body = stripSources(md);
+  return { md: normalise(`${body.slice(0, h.start).trimEnd()}\n\n${body.slice(h.end).replace(/^\n+/, "")}\n\n${hiddenBlocks(md)}`), heading: h };
+}
+
+export function writeSection(md: string, name: string, content: string, mode: "replace" | "append", nth?: number): string {
+  const h = findHeading(md, name, nth);
   const body = stripSources(md);
   // The section's heading stays; text that starts with the same heading
   // (a common way to write a section) would otherwise repeat it.
@@ -807,7 +835,11 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
                 ? "A progress chart's drawing isn't a bar line (“Label │███░░░│”) with its value on the line under it, bar after bar."
               : `A ${c.kind} diagram's drawing was changed by hand so that it can't be read back as one: it is kept as it is, but can't be edited as a diagram. Draw it again with simplesaurus diagram ${c.kind}, or mark the block \`\`\`text to keep it as plain text.`,
       });
-    else for (const w of diagramsOk(`${c.kind}\n${c.source}`)) problems.push({ kind: "diagram", detail: w });
+    else {
+      for (const w of diagramsOk(`${c.kind}\n${c.source}`)) problems.push({ kind: "diagram", detail: w });
+      if (c.sourced && render(c.kind, c.source) !== c.art)
+        problems.push({ kind: "diagram", detail: `A ${c.kind} diagram's drawing differs from its source under it (one of them was changed by hand). Draw it again from its source with simplesaurus diagram --redraw <doc> --force, or Edit in the app.` });
+    }
   }
   // Sources no drawing in the file has, or looks like (dropOrphanSources).
   const kept = dropOrphanSources(md).md;

@@ -10,7 +10,7 @@ Knuth argued that a program should be written to be read by people, not only run
 
 Diagrams are drawn in text, so they stay in the file and every app can show them. Press **Edit** above this one to change its source; the drawing follows.
 
-```text
+```flow
  ┌──────┐
  │ Idea │
  └───┬──┘
@@ -30,6 +30,11 @@ Diagrams are drawn in text, so they stay in the file and every app can show them
  ┌───────┐
  │ Share │
  └───────┘
+── source ──
+Idea -> Draft
+Draft -> Review
+Review -> Share
+Review -> Draft: changes
 ```
 
 *Figure 1.* How a document grows.
@@ -42,13 +47,6 @@ Switch **Editing** to **Suggesting** at the top, and your changes show as sugges
 
 In **Settings → Agents**, connect Claude Code, Kiro or another agent, and it can write and edit documents here while you watch.
 
-<!-- simplesaurus:diagram flow 4300ffa3 r15
-Idea -> Draft
-Draft -> Review
-Review -> Share
-Review -> Draft: changes
--->
+[^knuth-1984]: Knuth, D. E. (1984). Literate programming. *The Computer Journal*, 27(2), 97–111. <https://doi.org/10.1093/comjnl/27.2.97>
 
 <!-- simplesaurus:figure fig-how-document-grows 04fa228b diagram -->
-
-[^knuth-1984]: Knuth, D. E. (1984). Literate programming. *The Computer Journal*, 27(2), 97–111. <https://doi.org/10.1093/comjnl/27.2.97>

@@ -100,6 +100,7 @@ import type { EndsSharing, Place, Window } from "./layout/layout";
 import { openHistoryPanel } from "./history-panel";
 import { forgetAhead, loadAhead, takeAhead } from "./ahead";
 import { onPanelsChange } from "./side-panel";
+import { closeTools, isToolsOpen, openTools, panelAddons } from "./addons/panel";
 
 import { markExit } from "./mark-exit";
 import { agentEdits, changeTo, showAgentEdit, agentPeople, onAgentPresence } from "./agent-edits";
@@ -110,6 +111,9 @@ import { windowControls } from "./window";
 import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, TextSelection, type Transaction } from "@milkdown/kit/prose/state";
+import { addonHost, addonMenuItems, drawing, loadAddons, renderAddonBlock, runAddonCommand } from "./addons/app";
+import { addonDiagrams, refreshAddonDiagrams } from "./addons/diagram-plugin";
+import { ERRORS, RpcError } from "./addons/protocol";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import type { Ctx } from "@milkdown/kit/ctx";
 import type { ShareConnection } from "./collab";
@@ -522,6 +526,7 @@ async function closeEditor() {
       h.leave();
     } else await h.stop();
   }
+  addonHost.setDocument(null);
   if (crepe) await crepe.destroy();
   crepe = null;
   statusEl = null;
@@ -790,6 +795,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       edits && checkClaimsItem(),
       edits && { label: "Accept all suggestions", run: () => resolveAll(editorView(), true) },
       edits && { label: "Reject all suggestions", run: () => resolveAll(editorView(), false) },
+      // The add-ons' commands (also in the / menu).
+      ...(edits ? addonMenuItems().filter((i) => i.command) : []).flatMap((i, n) => [n === 0 && ("sep" as const), { label: `${i.label} (${i.addon.manifest.name})`, run: () => void runAddonCommand(i.addon, i.command!) }]),
       owns && !outside && "sep",
       owns && !isTemplate && !outside && { label: "Save as template", run: () => void attempt("Couldn't save it as a template", async () => {
         await flush();
@@ -834,12 +841,22 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     citesBtn.classList.toggle("on", isCitationsOpen());
   });
   citesBtn.classList.add("corner-button", "corner-right");
+  // Above it, the add-ons' own pages (addons/panel.ts), when one has a panel.
+  const toolsBtn = iconButton(ICON.tools, "Tools: pages from your add-ons", () => {
+    if (isToolsOpen()) closeTools();
+    else void openTools();
+    toolsBtn.classList.toggle("on", isToolsOpen());
+  });
+  toolsBtn.classList.add("corner-button", "corner-right", "corner-tools");
+  // Shown while an add-on with a panel is on (panel.ts keeps it so).
+  toolsBtn.hidden = panelAddons().length === 0;
   const attachCount = () => {
     const n = crepe ? readAttachments(editorView().state.doc).length : 0;
     attachBtn.dataset.count = n ? String(n) : "";
     // Closed from inside the panel: the button follows.
     attachBtn.classList.toggle("on", isAttachmentsOpen());
     citesBtn.classList.toggle("on", isCitationsOpen());
+    toolsBtn.classList.toggle("on", isToolsOpen());
   };
 
   const root = h("div", { class: "editor-root" });
@@ -882,7 +899,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       ),
       // The document, with attachments on its left and a source or the
       // citations list on its right; corner buttons open them.
-      h("div", { class: "editor-body" }, h("div", { class: "editor-center", role: "main" }, root, ...(builtIn ? [] : outside ? [citesBtn] : [attachBtn, citesBtn]))),
+      h("div", { class: "editor-body" }, h("div", { class: "editor-center", role: "main" }, root, ...(builtIn ? [] : outside ? [citesBtn, ...(guest ? [] : [toolsBtn])] : [attachBtn, citesBtn, ...(guest ? [] : [toolsBtn])]))),
     );
   // What Zen mode leaves in the bar when it hides the tools (style.css).
   for (const stays of [back, home, more, presence]) stays.classList.add("zen-stays");
@@ -989,6 +1006,10 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // KaTeX, for a document with maths, loads while the editor is made, so
   // the maths at its start is drawn as soon as it shows (maths.ts).
   if (mayHaveMaths(markdown)) void loadKatex();
+  // The add-ons folder, read once (later: from Settings), for the / menu and
+  // the blocks add-ons draw.
+  // (Left meanwhile: the check after the editor is made returns, as there.)
+  if (!guest) await loadAddons();
   crepe = new Crepe({
     root,
     // A long document opens with its start; the rest follows (below).
@@ -1021,6 +1042,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
       },
     },
     // Our own code colours, readable in both themes (code-theme.ts).
+    // A block in an add-on's language is drawn by the add-on (addons/app.ts).
     codeMirror: { theme: codeTheme },
     placeholder: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
     blockEdit: {
@@ -1076,6 +1098,23 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
             },
           });
         }
+        // What the add-ons turned on add (Settings → Add-ons).
+        const fromAddons = addonMenuItems();
+        if (fromAddons.length && !readOnly) {
+          const addons = builder.addGroup("addons", "Add-ons");
+          for (const item of fromAddons) {
+            addons.addItem(item.key, {
+              label: item.label,
+              icon: (item.block ? ICON.diagram : ICON.export).replace(/width="20" height="20"/, 'width="24" height="24"'),
+              onRun: (ctx) => {
+                const view = ctx.get(editorViewCtx);
+                clearSlashText(view);
+                if (item.block) openDiagramEditor(view, null, "flow", { language: item.block.language });
+                else if (item.command) void runAddonCommand(item.addon, item.command);
+              },
+            });
+          }
+        }
       },
     },
   });
@@ -1084,7 +1123,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
-  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(refPlaceholders).use(citePreview).use(diagrams(openDiagramEditor)).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(docLinks)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(refPlaceholders).use(citePreview).use(diagrams(openDiagramEditor)).use(addonDiagramsPlugin).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(docLinks)
     .use(underlineHeading).use(embeds).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragAcrossCode).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary, packs: settings.wordPacks ?? [] }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
@@ -1215,6 +1254,20 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   }
   // The text for its first save, made ahead in idle moments.
   if (!readOnly) whileOpen.push(crepe.editor.action((ctx) => fileMarkdownAhead(ctx, ctx.get(editorViewCtx))));
+  // Add-ons see this document once it's all in (a long one's text is only
+  // part of it before); their edits go in as an agent's do.
+  addonHost.setDocument(
+    builtIn || guest
+      ? null
+      : {
+          name: id,
+          read: currentText,
+          write: (text) => {
+            if (readOnly) throw new RpcError(ERRORS.NOT_ALLOWED, "the document can't be changed now");
+            replaceText(text, { agent: true });
+          },
+        },
+  );
   // The attachments panel as it was left for this document.
   attachCount();
   // (Stopped when the document closes: each holds this document's screen.)
@@ -1669,9 +1722,24 @@ void getCurrentWindow().onCloseRequested(async (event) => {
 });
 
 
-// A new citation style redraws the open document's citations.
+// A new citation style redraws the open document's citations; an add-on
+// turned on or off draws its blocks, or shows their text.
 window.addEventListener("simplesaurus:settings", () => {
-  if (crepe) editorView().dispatch(editorView().state.tr.setMeta("simplesaurus:settings", true));
+  if (!crepe) return;
+  editorView().dispatch(editorView().state.tr.setMeta("simplesaurus:settings", true));
+  refreshAddonDiagrams(editorView());
+});
+
+/** Add-ons' blocks in the file's form (addons/file-form.ts), drawn by them. */
+const addonDiagramsPlugin = addonDiagrams({
+  kindOf: (language) => {
+    const a = addonHost.blockAddon(language);
+    const b = a?.manifest.blocks.find((x) => x.language === language);
+    return a && b ? { title: b.title, addon: a.manifest.name } : null;
+  },
+  draw: (language, source, apply) =>
+    void renderAddonBlock(language, source, (v) => apply(v instanceof HTMLElement ? v : drawing({ error: typeof v === "string" ? v : "Nothing to draw" }, language))),
+  edit: (view, link) => openDiagramEditor(view, null, "flow", { language: link.language, link }),
 });
 
 
@@ -1819,6 +1887,7 @@ if (guestToken) {
 
 /** After main.ts has drawn the home page. */
 export async function start() {
+  void loadAddons();
   // Updating restarts the app: the open document is saved first.
   onBeforeRestart(savedBeforeRestart);
   // The library's folder isn't being watched (the system's limit on

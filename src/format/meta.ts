@@ -37,7 +37,7 @@ import { figuresIn, figuresToEnd, renumberFigures, stripFigures } from "../figur
 import { readNumbered, renumberNumbered, stripNumbered, tieNumbered } from "../numbered";
 import { renumberHeadings, stripContentsMark } from "../headings";
 import { stripDecisions, upgradeDecisions } from "../decisions/format";
-import { redrawCharts, upgradeCharts } from "../diagrams/chart-file";
+import { drawingsOnly, redrawCharts, upgradeCharts } from "../diagrams/chart-file";
 import { reviewIn } from "../review/file-form";
 import { applyArchiveBlock } from "./archive";
 import { citedAgain, definitionsToEnd } from "./definitions";
@@ -129,10 +129,12 @@ export function stripMeta(md: string): string {
 }
 
 /** Markdown for other tools: no hidden blocks, no pending suggestions or
- *  notes, no figure markers, decisions as plain text (decisions/format.ts). Front matter stays at the top. */
+ *  notes, no figure markers, decisions as plain text (decisions/format.ts),
+ *  diagrams as their drawings. Front matter stays at the top. */
 export function cleanMarkdown(md: string): string {
   const { front, body } = splitFrontMatter(metaToEnd(md));
-  const clean = stripDecisions(stripContentsMark(stripNumbered(stripFigures(stripReview(stripMeta(body)))))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  // Diagrams as their drawings alone: their sources are for Simplesaurus.
+  const clean = drawingsOnly(stripDecisions(stripContentsMark(stripNumbered(stripFigures(stripReview(stripMeta(body))))))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
   if (!front) return clean;
   const rest = clean.replace(/^\n+/, "");
   return rest.trim() ? `${front}${/^\n*/.exec(body)![0] || "\n"}${rest}` : `${front}\n`;
@@ -184,8 +186,9 @@ export function forEditor(md: string): string {
   md = definitionsToEnd(citedAgain(reviewIn(upgradeDecisions(applyArchiveBlock(figuresToEnd(md))))));
   // References written as placeholders, as an agent writes them, as references.
   md = resolvePlaceholders(md);
-  // Charts in the old form in the new, drawn from their data (chart-file.ts).
-  if (/^```(?:bar|line|progress)\b|simplesaurus:diagram (?:bar|line|tree|layers|timeline|sequence)\b/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
+  // Charts in the old form in the new, drawn from their data, and diagrams'
+  // hidden sources put in view under their drawings (chart-file.ts).
+  if (/^```(?:bar|line|progress)\b|simplesaurus:diagram \w/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
   const { front, body } = splitFrontMatter(md);
   if (!front) return md;
   const blank = Math.max(0, (/^(?:\r?\n)*/.exec(body)![0].match(/\n/g)?.length ?? 0) - 1);

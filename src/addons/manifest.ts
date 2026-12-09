@@ -1,0 +1,198 @@
+// An add-on's addon.json: who it is, what it adds and what it may do.
+//
+// An add-on is a folder in the add-ons folder beside the settings
+// (<config>/simplesaurus/addons/<id>/), never in the library: the library
+// syncs, and a document folder a colleague pushes must not be able to put a
+// program on this computer. The folder holds addon.json and the program,
+// which Simplesaurus starts with Node.js and talks to over its standard
+// input and output (protocol.ts).
+//
+//   {
+//     "id": "gantt",
+//     "name": "Gantt charts",
+//     "version": "0.1.0",
+//     "api": 1,
+//     "main": "main.mjs",
+//     "permissions": ["document:read", "document:edit"],
+//     "contributes": {
+//       "blocks": [{ "language": "gantt", "title": "Gantt chart", "example": "Design: 2027-01-04 -> 2027-01-15" }],
+//       "commands": [{ "id": "sort", "title": "Sort tasks by start" }],
+//       "skill": "skill.md",
+//       "panel": { "title": "Plan", "page": "panel.html" }
+//     }
+//   }
+
+/** The protocol's version this Simplesaurus speaks. An add-on asks for one
+ *  (`api`); one asking for a later version than this isn't started. */
+export const API_VERSION = 1;
+
+/** The add-on library's version (addons/sdk.mjs `SDK_VERSION`), counted up
+ *  whenever it learns something new to pass on, such as an option. An
+ *  add-on carries its own copy of the library, which falls behind the one
+ *  shipped here without anything failing: an option it doesn't know is
+ *  dropped. It says its version when it starts, so an older one is said. */
+export const SDK_VERSION = 2;
+
+/** What to say when an add-on's library (`initialize`'s answer `sdk`) is
+ *  older than this Simplesaurus's; null when it isn't, or it has none. */
+export function sdkBehind(name: string, answer: unknown): string | null {
+  const sdk = typeof answer === "object" && answer !== null ? (answer as { sdk?: unknown }).sdk : undefined;
+  if (typeof sdk !== "number" || sdk >= SDK_VERSION) return null;
+  return `${name}: its copy of the add-on library (sdk.mjs, version ${sdk}) is older than this Simplesaurus's (version ${SDK_VERSION}), so options added since are dropped without a word. Copy sdk.mjs from the example add-on over it.`;
+}
+
+/** What an add-on may ask Simplesaurus for, each shown when it is turned on. */
+export const PERMISSIONS = {
+  "document:read": "Read the open document",
+  "document:edit": "Change the open document",
+  "notify": "Show messages",
+} as const;
+export type Permission = keyof typeof PERMISSIONS;
+
+export interface BlockKind {
+  /** The code block's language, as written after its ```. */
+  language: string;
+  /** Its name in the / menu. */
+  title: string;
+  /** What a new block starts with. */
+  example: string;
+}
+
+export interface AddonCommand {
+  /** Unique in the add-on: `simplesaurus addon <add-on> <id>`. */
+  id: string;
+  title: string;
+  /** What the agents' skill says it does. */
+  description: string;
+}
+
+/** A page the add-on draws in the panel beside the document (panel.ts). */
+export interface PanelPage {
+  /** Its name on its button and at its top. */
+  title: string;
+  /** The HTML file, a path inside the add-on's folder. */
+  page: string;
+}
+
+export interface Manifest {
+  id: string;
+  name: string;
+  version: string;
+  api: number;
+  /** The program, a path inside the add-on's folder. */
+  main: string;
+  description: string;
+  permissions: Permission[];
+  blocks: BlockKind[];
+  commands: AddonCommand[];
+  /** A file in the folder with what agents should know, if any. */
+  skill: string | null;
+  panel: PanelPage | null;
+}
+
+/** Ids, block languages and command ids: lower case, digits and dashes. */
+const NAME = /^[a-z][a-z0-9-]{0,39}$/;
+
+/** Languages Simplesaurus itself draws or colours; an add-on can't take them. */
+export const RESERVED_LANGUAGES = new Set([
+  "text", "diff", "bar", "line", "progress", "flow", "state", "sequence", "tree", "layers", "timeline",
+  "math", "latex", "tex", "markdown", "md",
+]);
+
+export class ManifestError extends Error {}
+
+/** A path inside the add-on's folder, written with "/": no "..", not absolute. */
+function inside(field: string, p: unknown): string {
+  if (typeof p !== "string" || !p.trim()) throw new ManifestError(`${field} is missing`);
+  const parts = p.replace(/\\/g, "/").split("/");
+  if (/^[a-zA-Z]:/.test(p) || p.startsWith("/") || p.startsWith("\\") || parts.some((s) => s === ".." || s === ""))
+    throw new ManifestError(`${field} must be a path inside the add-on's folder`);
+  return parts.join("/");
+}
+
+function text(field: string, v: unknown, max = 200): string {
+  if (typeof v !== "string" || !v.trim()) throw new ManifestError(`${field} is missing`);
+  if (v.length > max) throw new ManifestError(`${field} is longer than ${max} characters`);
+  return v.trim();
+}
+
+function list(field: string, v: unknown): unknown[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) throw new ManifestError(`${field} must be a list`);
+  return v;
+}
+
+function obj(field: string, v: unknown): Record<string, unknown> {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new ManifestError(`${field} must be an object`);
+  return v as Record<string, unknown>;
+}
+
+/** The manifest in `json`, checked, for the add-on in the folder `folder`
+ *  (whose name must be its id). Throws ManifestError saying what is wrong. */
+export function parseManifest(json: string, folder: string): Manifest {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new ManifestError("addon.json isn't JSON");
+  }
+  const m = obj("addon.json", raw);
+  const id = text("id", m.id, 40);
+  if (!NAME.test(id)) throw new ManifestError("id must be lower-case letters, digits and dashes, starting with a letter");
+  if (id !== folder) throw new ManifestError(`its folder must be called ${id}`);
+  const api = m.api;
+  if (typeof api !== "number" || !Number.isInteger(api) || api < 1) throw new ManifestError("api must be a whole number from 1");
+  if (api > API_VERSION) throw new ManifestError(`it needs a newer Simplesaurus (add-on API ${api}; this one has ${API_VERSION})`);
+  const permissions = list("permissions", m.permissions).map((p) => {
+    if (typeof p !== "string" || !(p in PERMISSIONS)) throw new ManifestError(`unknown permission: ${String(p)}`);
+    return p as Permission;
+  });
+  const c = m.contributes === undefined ? {} : obj("contributes", m.contributes);
+  const languages = new Set<string>();
+  const blocks = list("contributes.blocks", c.blocks).map((b, i) => {
+    const o = obj(`contributes.blocks[${i}]`, b);
+    const language = text(`contributes.blocks[${i}].language`, o.language, 40);
+    if (!NAME.test(language)) throw new ManifestError(`block language ${language} must be lower-case letters, digits and dashes`);
+    if (RESERVED_LANGUAGES.has(language)) throw new ManifestError(`block language ${language} is Simplesaurus's own`);
+    if (languages.has(language)) throw new ManifestError(`block language ${language} is given twice`);
+    languages.add(language);
+    return { language, title: text(`contributes.blocks[${i}].title`, o.title, 60), example: typeof o.example === "string" ? o.example : "" };
+  });
+  const ids = new Set<string>();
+  const commands = list("contributes.commands", c.commands).map((x, i) => {
+    const o = obj(`contributes.commands[${i}]`, x);
+    const cid = text(`contributes.commands[${i}].id`, o.id, 40);
+    if (!NAME.test(cid)) throw new ManifestError(`command id ${cid} must be lower-case letters, digits and dashes`);
+    if (ids.has(cid)) throw new ManifestError(`command ${cid} is given twice`);
+    ids.add(cid);
+    const title = text(`contributes.commands[${i}].title`, o.title, 60);
+    return { id: cid, title, description: typeof o.description === "string" && o.description.trim() ? o.description.trim() : title };
+  });
+  return {
+    id,
+    name: text("name", m.name, 60),
+    version: text("version", m.version, 40),
+    api,
+    main: inside("main", m.main),
+    description: typeof m.description === "string" ? m.description.trim() : "",
+    permissions: [...new Set(permissions)],
+    blocks,
+    commands,
+    skill: c.skill === undefined ? null : inside("contributes.skill", c.skill),
+    panel:
+      c.panel === undefined
+        ? null
+        : (() => {
+            const p = obj("contributes.panel", c.panel);
+            const page = inside("contributes.panel.page", p.page);
+            if (!/\.html?$/i.test(page)) throw new ManifestError("contributes.panel.page must be an .html file");
+            return { title: text("contributes.panel.title", p.title, 40), page };
+          })(),
+  };
+}
+
+/** The add-on, of those given, that draws code blocks in `language`. */
+export function blockOwner<T extends { manifest: Manifest }>(addons: T[], language: string): T | undefined {
+  const lang = language.trim().toLowerCase();
+  return addons.find((a) => a.manifest.blocks.some((b) => b.language === lang));
+}

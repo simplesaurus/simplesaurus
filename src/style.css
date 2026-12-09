@@ -777,6 +777,15 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 :root[data-code-numbers="true"] .milkdown .milkdown-code-block:not(.diagram-block) .cm-gutters { display: flex; border: 0; color: var(--faint); font-family: var(--font-mono); }
 :root[data-code-numbers="true"] .milkdown .milkdown-code-block:not(.diagram-block) .cm-foldGutter { display: none !important; }
 :root[data-code-wrap="true"] .milkdown .milkdown-code-block:not(.diagram-block) .cm-content { white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; flex-shrink: 1; }
+/* A block an add-on draws (addons/app.ts): its picture, its text form, or
+   what is wrong with its source. */
+.addon-block { padding: 8px 0; overflow-x: auto; }
+.addon-block img { display: block; max-width: 100%; height: auto; }
+.addon-block-text { margin: 0; font-family: var(--font-mono); color: var(--text); white-space: pre; }
+.addon-block-error { color: var(--danger); font-family: var(--font-ui); font-size: 13px; }
+/* Settings → Add-ons. */
+.addon-folder { align-items: center; }
+.addon-folder .setting-detail { overflow-wrap: anywhere; }
 .thumb-inner { text-align: left; }
 .doc-icon { color: var(--accent); }
 
@@ -2691,3 +2700,51 @@ body.has-overlay .trash-bin { display: none; }
 .read-word.now { background: var(--accent); color: var(--on-accent); }
 .read-aloud-status { font-size: 0.5em; color: var(--muted); margin-top: 10px; min-height: 1em; }
 @media (forced-colors: active) { .read-word.now { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
+.addon-buttons { display: flex; gap: 8px; flex-shrink: 0; }
+.addons-find { padding-top: 4px; }
+.settings-nav button.settings-nav-sub { padding-left: 30px; font-size: 13px; }
+.addon-open { margin-top: 4px; }
+
+/* The Diagram window: its kinds in a list down the side, in groups (the
+   diagrams, the charts, each add-on's), so it can hold many. */
+.diagram-dialog .dialog-body { grid-template-columns: 170px minmax(340px, 1.25fr) minmax(240px, 1fr); }
+.diagram-kind-title { margin: 0; font-size: 17px; font-weight: 500; }
+.diagram-dialog .mode-switch[hidden], .diagram-caption-field[hidden], .diagram-dialog [hidden] { display: none; }
+.diagram-kinds { display: flex; flex-direction: column; gap: 6px; min-height: 0; height: min(60vh, 520px); }
+.diagram-kinds-filter { font: inherit; font-size: 13px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 16px; background: var(--app-bg); color: var(--text); }
+.diagram-kinds .kind-tabs { flex-direction: column; flex-wrap: nowrap; overflow-y: auto; gap: 1px; }
+.diagram-kinds .kind-tabs button { text-align: left; padding: 6px 12px; font-size: 13.5px; color: var(--text); }
+.diagram-kinds .kind-tabs button[aria-selected="true"] { color: var(--accent); }
+.kind-group { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding: 10px 12px 4px; }
+.kind-group:first-child { padding-top: 2px; }
+.addon-preview { overflow: auto; display: flex; align-items: flex-start; justify-content: center; font: 13px var(--font-ui, inherit); }
+.addon-preview .addon-block { width: 100%; }
+.addon-preview img { max-width: 100%; }
+@media (max-width: 860px) {
+  .diagram-dialog .dialog-body { grid-template-columns: 1fr; }
+  .diagram-kinds { height: auto; }
+  .diagram-kinds .kind-tabs { flex-direction: row; flex-wrap: wrap; }
+}
+
+/* An add-on's block (addons/diagram-plugin.ts): the add-on's drawing in
+   place of its text drawing while the add-on is on. */
+.milkdown .addon-drawn { display: none; }
+.addon-diagram { margin: 8px 0; }
+.addon-diagram-drawing { cursor: default; }
+.addon-diagram-drawing .addon-block { margin: 0; }
+
+/* A diagram with its source in view (diagrams/source-line.ts): shown as
+   its drawing; the block, drawing and source, is what the file holds. */
+.milkdown .diagram-sourced { display: none; }
+.diagram-sourced-view { margin: 8px 0; }
+.diagram-sourced-art { font: 13px/1.15 var(--font-mono); margin: 0; padding: 12px 14px; background: var(--app-bg); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; white-space: pre; cursor: default; }
+
+/* The Tools panel (addons/panel.ts): an add-on's own page, in a frame. */
+.tools-tabs { display: flex; gap: 2px; padding: 0 10px 6px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.tools-tab { font-size: 12.5px; padding: 4px 10px; border-radius: 6px; background: none; border: none; color: var(--muted); white-space: nowrap; }
+.tools-tab:hover { background: var(--hover); color: var(--text); }
+.tools-tab.on { color: var(--text); background: var(--hover); }
+.tools-frame { flex: 1; width: 100%; border: none; background: transparent; }
+.tools-panel.resizing .tools-frame { pointer-events: none; }
+.tools-error { padding: 12px; }
+.corner-right.corner-tools { bottom: 54px; }

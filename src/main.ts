@@ -135,6 +135,7 @@ else {
           await u.checkAfterLaunch();
         });
         void invoke("keep_diagram_skill").catch(() => {});
+        void invoke("keep_addon_skills").catch(() => {});
       }, 4000),
     );
 }

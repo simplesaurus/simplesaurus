@@ -97,6 +97,9 @@ function rightPanelNeeds(doc: DocId, right: RightPanel | null): ContentKey[] {
       return [{ kind: "history", doc }];
     case "source":
       return [{ kind: "source", source: right.source }];
+    case "addon":
+      // The add-on draws it, from its own folder.
+      return [];
     default: {
       const never: never = right;
       return never;

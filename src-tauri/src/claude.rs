@@ -30,6 +30,9 @@ pub(crate) const DIAGRAM_SKILL: &str = include_str!("../../skill/diagrams/SKILL.
 /// `simplesaurus skill diagrams off`; neither is on, the default, until
 /// Claude is connected. The command keeps the same rules (cli/skills.ts).
 pub(crate) const DIAGRAM_SKILL_DIR: &str = "simplesaurus-diagrams";
+/// The third skill, installed with the Simplesaurus skill: writing add-ons.
+pub(crate) const ADDON_SKILL: &str = include_str!("../../skill/addons/SKILL.md");
+pub(crate) const ADDON_SKILL_DIR: &str = "simplesaurus-addons";
 const TURNED_OFF: &str = "turned-off";
 const TURNED_OFF_TEXT: &str = "Diagrams in chat is turned off. Turn it on in Simplesaurus (Settings → Agents) or with: simplesaurus skill diagrams on\n";
 /// The `simplesaurus` command (a single bundled script for Node.js).
@@ -129,7 +132,7 @@ const NODE: &str = if cfg!(windows) { "node.exe" } else { "node" };
 /// (Windows), in ../lib/simplesaurus as the Linux packages install it, or in
 /// a macOS app's Resources; in a
 /// development build, where `npm run fetch:node` leaves it.
-fn bundled_node() -> Option<PathBuf> {
+pub(crate) fn bundled_node() -> Option<PathBuf> {
     let mut places: Vec<PathBuf> = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
         places.push(dir.join(NODE));
@@ -301,6 +304,7 @@ pub fn keep_diagram_skill() -> Result<(), String> {
     }
     for skills in crate::agent_targets::connected_skills_dirs() {
         install_skill_files(&skills.join("simplesaurus"))?;
+        install_skill(&skills.join(ADDON_SKILL_DIR), ADDON_SKILL)?;
         let dir = skills.join(DIAGRAM_SKILL_DIR);
         if skill_on(&dir) {
             install_skill(&dir, DIAGRAM_SKILL)?;
@@ -355,6 +359,8 @@ pub(crate) fn connect_at(skills: &Path, library: String) -> Result<Connection, S
     let dir = skills.join("simplesaurus");
     let skill = install_skill(&dir, SKILL)?;
     install_skill_files(&dir)?;
+    // The add-ons skill goes with it, always.
+    install_skill(&skills.join(ADDON_SKILL_DIR), ADDON_SKILL)?;
     // The diagram skill goes with it, unless it's turned off: here, or for
     // Claude Code, where the switch in Settings is read from (an agent
     // connected after the switch was turned off gets it turned off too).

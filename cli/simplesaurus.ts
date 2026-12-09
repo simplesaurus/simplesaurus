@@ -4,6 +4,7 @@
 //
 // Run `simplesaurus help` for the commands.
 
+import { addonBlocksIn, artOf, drawBlocks, fenced } from "../src/addons/file-form";
 import { addContents, removeContents, anchorChanges, bare, contentsHeading, headingsIn, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
 import { PREFIX, readNumbered } from "../src/numbered";
 import { execFileSync } from "node:child_process";
@@ -41,14 +42,14 @@ import { wordsIn } from "../src/format/words";
 import { sessionUrl } from "../src/format/ai-use";
 import { writingModel } from "./ai-session";
 import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./review";
-import { plainOk } from "../src/diagrams/chart-file";
 import { reviewIn, reviewOut } from "../src/review/file-form";
 import { decide, decisionMarkdown, parseDecisions, parseOptionsText, reopen, upgradeDecisions, type Decision } from "../src/decisions/format";
 import {
-  TREE_SKIP, dropOrphanSources, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
+  TREE_SKIP, deleteSection, dropOrphanSources, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
   freeKey, freeName, namedForTitle, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
+import { findAddons, run as runAddon, render as renderAddon, skillText as addonSkill, withAddon } from "./addons";
 
 const HELP = `simplesaurus — create and edit Simplesaurus documents from the command line.
 
@@ -128,7 +129,7 @@ DIAGRAMS (box-drawing art, editable in the app)
       Prints the Markdown to paste; with --into, appends it to the document
       (with --section, to the end of that section; with --after, just after
       the paragraph holding that text).
-      --art: print the drawing alone (no fence, no hidden source), to show in
+      --art: print the drawing alone (no fence, no source), to show in
       a chat or a terminal; add --ascii for . ' - | > in place of lines.
       --art --compare: two or three versions of the diagram drawn together,
       each version's source after a line "--- Title" (side by side when they
@@ -142,6 +143,17 @@ DIAGRAMS (box-drawing art, editable in the app)
                                          Simplesaurus and lost its source);
                                          --force also redraws hand-edited ones
   simplesaurus skill diagrams [on|off]
+  simplesaurus addons                        The add-ons installed, what each adds
+  simplesaurus addon <add-on> skill          What an add-on's blocks and commands do
+  simplesaurus addon <add-on> <command> [--doc <doc>] [words…]
+                                             Run an add-on's command (on a document)
+  simplesaurus addon <add-on> render <language> [--file f] [--svg] [--dark] [--markdown]
+                                             Draw an add-on's block from its source
+                                             (--markdown: as the file keeps it)
+  simplesaurus addon <add-on> draw --doc <doc>
+                                             Draw its blocks not drawn yet, or edited elsewhere
+  simplesaurus addon <add-on> source|set --doc <doc> [n]
+                                             A block's source; set: a new one (stdin), drawn
       Claude Code's skill for diagrams in chat replies (Simplesaurus →
       Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
       which; on or off when the user asks. Off removes the skill and keeps it
@@ -241,6 +253,11 @@ LONG DOCUMENTS
                                          heading is dropped. A section runs to the
                                          next heading of its level or higher, so
                                          --write replaces its subsections too
+  simplesaurus section <doc> "Heading" --delete
+                                         Take out a section: its heading, text and
+                                         subsections
+                                         Two headings the same? Add --nth N (from 1)
+                                         to read, write or delete the Nth
   simplesaurus section <doc> "New heading" --create [--after "Heading"] [--level N] [--file F]
                                          Add a section (stdin: its body): after
                                          that section and its subsections, at the
@@ -297,6 +314,9 @@ LONG DOCUMENTS
                                          placeholders, template text, empty sections,
                                          citation gaps, broken diagrams, and claims
                                          that may need a source. Exit 1 if any.
+  simplesaurus check --file F               The same for a Markdown file anywhere (- for
+                                         stdin), as it would be saved: for testing
+                                         what a program or add-on writes.
   simplesaurus attachments <doc>            Files attached to the document in the app (an
                                          assignment brief, a rubric…): their names,
                                          and with --read, their text (the brief
@@ -348,6 +368,11 @@ const flags = new Map<string, string | true>();
 const positional: string[] = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
+  // After a bare "--", every word is a word, "--like-this" too.
+  if (a === "--") {
+    positional.push(...argv.slice(i + 1));
+    break;
+  }
   if (a.startsWith("--")) {
     // --key=value: the value is everything after the first "=" (code
     // quoted with --quote= is full of them).
@@ -356,7 +381,7 @@ for (let i = 0; i < argv.length; i++) {
     const v = eq < 0 ? undefined : a.slice(eq + 1);
     const next = argv[i + 1];
     if (v !== undefined) flags.set(k, v);
-    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all"].includes(k)) {
+    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all", "delete"].includes(k)) {
       flags.set(k, next);
       i++;
     } else flags.set(k, true);
@@ -377,6 +402,8 @@ const HOME = os.homedir();
 const SYS = { platform: process.platform, env: process.env, home: HOME };
 const configDir = () => path.join(configRoot(SYS), "simplesaurus");
 const configFile = () => path.join(configDir(), "config.json");
+/** Add-ons: a folder each (cli/addons.ts), on this computer, never in the library. */
+const addonsDir = () => path.join(configDir(), "addons");
 
 /** Whether AI is disabled in the app (Settings → General → Disable all
  *  AI): then every AI feature is off, whatever its own setting says, as
@@ -534,8 +561,8 @@ function save(doc: Doc, text: string, seen?: string): string {
   // A figure deleted by this write takes its details with it (figures.ts).
   // Decisions in the old comment form are written in the new (decisions/format.ts).
   const before = upgradeDecisions(fs.existsSync(doc.file) ? readDoc(doc.file) : "");
-  // A diagram whose drawing was replaced (a section rewritten) takes its
-  // hidden source with it, as a deleted figure takes its details.
+  // A diagram in an older file whose drawing was replaced (a section
+  // rewritten) takes its hidden source with it, as a deleted figure takes its details.
   let body = normalise(dropOrphanSources(upgradeDecisions(dropDeletedFigures(before, text))).md);
   // Written by Claude Code: which session, for the AI-use line (ai-use.ts).
   const session = aiSession();
@@ -1088,7 +1115,43 @@ function describeDecision(d: Decision): string {
 
 const DIAGRAM_HELP = KINDS.map((k) => `${k.name} (${k.kind})\n  ${k.help}\n  Example:\n${k.example.split("\n").map((l) => "    " + l).join("\n")}`).join("\n\n");
 
+/** Run from a checkout's cli/dist, a bundle older than the code beside it
+ *  is said: what was changed since isn't in it (`npm run build:cli`). */
+function staleBuild(): string | null {
+  const self = process.argv[1] ? path.resolve(process.argv[1]) : "";
+  if (path.basename(path.dirname(self)) !== "dist") return null;
+  const root = path.resolve(path.dirname(self), "..", "..");
+  if (!fs.existsSync(path.join(root, "cli", "simplesaurus.ts"))) return null;
+  let built: number;
+  try {
+    built = fs.statSync(self).mtimeMs;
+  } catch {
+    return null;
+  }
+  const newer = (dir: string): string | null => {
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name === "dist" || e.name === "node_modules" || e.name.startsWith(".")) continue;
+        const n = newer(p);
+        if (n) return n;
+      } else if (/\.(ts|md)$/.test(e.name) && fs.statSync(p).mtimeMs > built) return p;
+    }
+    return null;
+  };
+  const changed = newer(path.join(root, "cli")) ?? newer(path.join(root, "src"));
+  return changed ? `warning: this simplesaurus was built before ${path.relative(root, changed)} last changed, so it may not do what that code does. Run npm run build:cli in ${root}.\n` : null;
+}
+
 async function main() {
+  const stale = staleBuild();
+  if (stale) process.stderr.write(stale);
   // A document that stores no layout has the one chosen in Settings.
   setDefaultLayout(readConfig().defaultLayout);
   const [cmd, ...rest] = positional;
@@ -1281,6 +1344,107 @@ async function main() {
       return console.log(path.resolve(out));
     }
 
+    case "addons": {
+      const { addons, broken } = findAddons(addonsDir());
+      if (has("json")) return console.log(JSON.stringify({ addons: addons.map((a) => a.manifest), broken }, null, 2));
+      if (!addons.length && !broken.length) return console.log(`No add-ons. An add-on is a folder in ${addonsDir()}`);
+      for (const { manifest: m } of addons) {
+        console.log(`${m.id}\t${m.name} ${m.version}`);
+        for (const b of m.blocks) console.log(`    \`\`\`${b.language}  ${b.title}`);
+        for (const c of m.commands) console.log(`    ${c.id}  ${c.description}`);
+      }
+      for (const b of broken) console.log(`${path.basename(b.dir)}\tnot working: ${b.error}`);
+      return;
+    }
+
+    case "addon": {
+      const [id, what, ...words] = rest;
+      if (!id || !what) fail("usage: simplesaurus addon <add-on> <command> [--doc <doc>] [words…] (simplesaurus addons lists them)");
+      const { addons, broken } = findAddons(addonsDir());
+      const addon = addons.find((a) => a.manifest.id === id);
+      if (!addon) {
+        const b = broken.find((x) => path.basename(x.dir) === id);
+        fail(b ? `the add-on ${id} isn't working: ${b.error}` : `no add-on ${id} (simplesaurus addons lists them)`);
+      }
+      // Only the options each takes: an unknown one would take the word
+      // after it and be ignored, so the add-on ran without either.
+      const takes = what === "skill" ? [] : what === "render" ? ["file", "dark", "svg", "markdown"] : what === "source" ? ["doc"] : what === "set" ? ["doc", "file"] : ["doc"];
+      const unknown = [...flags.keys()].filter((k) => !takes.includes(k));
+      if (unknown.length)
+        fail(`simplesaurus addon ${id} ${what} doesn't take ${unknown.map((k) => `--${k}`).join(", ")}${takes.length ? ` (it takes ${takes.map((k) => `--${k}`).join(", ")})` : ""}. Nothing was run. To give the add-on a word starting with --, put it after a lone --.`);
+      if (what === "skill") return void process.stdout.write(addonSkill(addon));
+      const doc = flag("doc") ? resolveDoc(flag("doc"), true) : null;
+      let seen = doc ? readDoc(doc.file) : "";
+      let docId = doc?.id ?? null;
+      const answers = {
+        document: docId,
+        read: () => (doc ? (seen = readDoc(doc.file)) : ""),
+        write: (text: string) => {
+          if (!doc) return;
+          docId = save({ ...doc, id: docId! }, text, seen);
+          seen = text;
+        },
+        notify: (m: string) => void process.stderr.write(`${addon.manifest.name}: ${m}\n`),
+      };
+      try {
+        if (what === "render") {
+          const language = words[0] ?? addon.manifest.blocks[0]?.language;
+          if (!language) fail(`${id} draws no blocks`);
+          const given = input();
+          const got = await withAddon(addon, answers, (r) => renderAddon(r, language, given, has("dark") ? "dark" : "light"));
+          if (got.error) fail(got.error);
+          // As the file keeps it (src/addons/file-form.ts): the drawing, then its source.
+          if (has("markdown")) return void process.stdout.write(fenced(language, artOf(got), given.trimEnd()) + "\n");
+          return void process.stdout.write(((has("svg") ? got.svg : got.text ?? got.svg) ?? "").trimEnd() + "\n");
+        }
+        if (what === "source" || what === "set") {
+          // One of its blocks, by number (1, the first, unless given).
+          if (!doc) fail(`usage: simplesaurus addon ${id} ${what} --doc <doc> [n]`);
+          const languages = addon.manifest.blocks.map((b) => b.language);
+          const was = readDoc(doc.file);
+          const all = addonBlocksIn(was, languages);
+          const n = Number(words[0] ?? 1);
+          const d = all[n - 1];
+          if (!d) fail(all.length ? `${doc.id} has ${all.length} ${id} block${all.length === 1 ? "" : "s"}; there is no ${words[0]}` : `${doc.id} has no ${id} blocks`);
+          if (what === "source") return void process.stdout.write(d.source.trimEnd() + "\n");
+          const source = input().trimEnd();
+          if (!source) fail("no source (give it on stdin or with --file)");
+          const got = await withAddon(addon, answers, (r) => renderAddon(r, d.language, source));
+          if (got.error) fail(got.error);
+          docId = save(doc, was.replace(d.whole, fenced(d.language, artOf(got), source)), was);
+          return console.log(`Drew block ${n} again in ${docId}.`);
+        }
+        if (what === "draw") {
+          // Blocks not drawn yet (all source), or edited elsewhere, drawn.
+          if (!doc) fail(`usage: simplesaurus addon ${id} draw --doc <doc>`);
+          const languages = addon.manifest.blocks.map((b) => b.language);
+          const was = readDoc(doc.file);
+          const problems: string[] = [];
+          const { md, drawn } = await withAddon(addon, answers, (r) =>
+            drawBlocks(was, languages, async (language, source) => {
+              const got = await renderAddon(r, language, source);
+              if (got.error) {
+                problems.push(got.error);
+                return null;
+              }
+              return artOf(got);
+            }),
+          );
+          if (drawn) docId = save(doc, md, was);
+          console.log(`Drew ${drawn} block${drawn === 1 ? "" : "s"} in ${docId}.`);
+          for (const p of problems) process.stderr.write(`Not drawn: ${p}\n`);
+          return;
+        }
+        if (!addon.manifest.commands.some((c) => c.id === what)) fail(`${id} has no command ${what}: ${addon.manifest.commands.map((c) => c.id).join(", ") || "it has none"}`);
+        const got = await withAddon(addon, answers, (r) => runAddon(r, what, words, docId));
+        if (got.message) console.log(got.message);
+        if (docId && docId !== doc?.id) console.log(docId);
+        return;
+      } catch (e) {
+        fail(`${id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+
     case "skill": {
       if (rest[0] !== "diagrams" || (rest[1] && rest[1] !== "on" && rest[1] !== "off")) fail("usage: simplesaurus skill diagrams [on|off]");
       if (!rest[1]) return console.log(`Diagrams in chat is ${diagramSkillOn() ? "on" : "off"}.`);
@@ -1322,7 +1486,8 @@ async function main() {
       if (flag("caption")) {
         const taken = flag("into") ? figureIds(fs.readFileSync(resolveDoc(flag("into")!, true).file, "utf8")) : [];
         figId = flag("id") ?? figureId(flag("caption")!, taken);
-        const fence = "```" + (plainOk(kind, art) ? kind : "text") + "\n" + art + "\n```";
+        // After the diagram's block (its drawing, and its source if in view).
+        const fence = /^```[\s\S]*?\n```/.exec(markdown)![0];
         markdown = markdown.replace(fence, `${fence}\n\n${diagramCaption(figId, flag("caption")!)}`);
       }
       for (const w of diagramWarnings(kind, source)) process.stderr.write(`warning: ${w}\n`);
@@ -1350,8 +1515,8 @@ async function main() {
             fail((e as Error).message);
           }
         } else if (section) {
-          // The drawing goes at the end of the section; its hidden source
-          // goes with the others at the end of the file.
+          // The block goes at the end of the section; a figure's hidden
+          // details go with the others at the end of the file.
           const hidden = metaBlocks(markdown)[0] ?? "";
           next = writeSection(md, section, markdown.replace(hidden, "").trim(), "append").trimEnd() + "\n\n" + hidden + "\n";
         } else next = appendBlock(md, markdown);
@@ -1713,17 +1878,28 @@ async function main() {
         process.stderr.write(`Added the section “${name}”${flag("after") ? ` after “${findHeading(md, flag("after")!).text}”` : " at the end"} in ${id}\n`);
         return console.log(id);
       }
-      if (!writing) return void process.stdout.write(readSection(md, name));
+      // Which of several with the same heading (counting from 1).
+      const nth = flag("nth") === undefined ? undefined : Number(flag("nth"));
+      if (has("delete")) {
+        const { md: next, heading } = deleteSection(md, name, nth);
+        const id = save(doc, next, md);
+        process.stderr.write(`Took out the section “${heading.text}” (its text and subsections) from ${id}\n`);
+        return console.log(id);
+      }
+      if (!writing) return void process.stdout.write(readSection(md, name, nth));
       if (!text.trim()) fail("nothing to write into the section (stdin or --file)");
-      const id = save(doc, writeSection(md, name, text, has("append") ? "append" : "replace"), md);
-      process.stderr.write(`${has("append") ? "Added to" : "Rewrote"} “${findHeading(md, name).text}” in ${id}\n`);
+      const id = save(doc, writeSection(md, name, text, has("append") ? "append" : "replace", nth), md);
+      process.stderr.write(`${has("append") ? "Added to" : "Rewrote"} “${findHeading(md, name, nth).text}” in ${id}\n`);
       return console.log(id);
     }
 
     case "check": {
-      const doc = resolveDoc(rest[0], true);
-      const md = readDoc(doc.file);
-      const templates = listDocs(true).map((t) => fs.readFileSync(t.file, "utf8"));
+      // A Markdown file anywhere (or "-": standard input), as it would be
+      // saved, for testing what a program writes: not compared with templates.
+      const file = flag("file");
+      const doc = file ? { id: file === "-" ? "standard input" : file, file: "" } : resolveDoc(rest[0], true);
+      const md = file ? normalise(file === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(file, "utf8")) : readDoc(doc.file);
+      const templates = file ? [] : listDocs(true).map((t) => fs.readFileSync(t.file, "utf8"));
       const problems = checkDocument(md, doc.id.startsWith("Templates/") ? [] : templates, (both) => {
         const [kind, ...src] = both.split("\n");
         const source = src.join("\n");

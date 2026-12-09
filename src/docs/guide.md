@@ -6,7 +6,7 @@ Reference for Simplesaurus: the editor, what it stores where, and all commands o
 
 Simplesaurus is a Markdown editor with a word-processor interface. There is no source view. You edit the formatted document, and Simplesaurus saves it as CommonMark with the GitHub extensions: tables, task lists, strikethrough and footnotes.
 
-```text
+```layers
 ┌───────────────────────────────────────────────┐
 │ Simplesaurus app and the simplesaurus command │
 └───────────────────────┬───────────────────────┘
@@ -111,32 +111,32 @@ Simplesaurus has 25 built-in templates in three groups:
 
 ## 3. Saving and outside changes
 
-```text
-┌────────┐               ┌─────────┐       ┌──────┐   ┌─────────┐
-│ Editor │               │ Backend │       │ Disk │   │ Watcher │
-└────┬───┘               └────┬────┘       └───┬──┘   └────┬────┘
-     ├──┐ typing stops        │                │           │
-     ├◀─┘                     │                │           │
-     │                        │                │           │
-     │        save_doc        │                │           │
-     ├───────────────────────▶┤                │           │
-     │                        │                │           │
-     │                        │  write, rename │           │
-     │                        ├───────────────▶┤           │
-     │                        │                │           │
-     │                        │                │  changed  │
-     │                        │                ├╌╌╌╌╌╌╌╌╌╌▶┤
-     │                        │                │           │
-     │                   library-changed       │           │
-     ├◀╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌┤
-     │                        │                │           │
-┌────┴───┐               ┌────┴────┐       ┌───┴──┐   ┌────┴────┐
-│ Editor │               │ Backend │       │ Disk │   │ Watcher │
-└────────┘               └─────────┘       └──────┘   └─────────┘
+```sequence
+┌────────┐               ┌─────────┐       ┌──────┐          ┌─────────┐
+│ Editor │               │ Backend │       │ Disk │          │ Watcher │
+└────┬───┘               └────┬────┘       └───┬──┘          └────┬────┘
+     ├──┐ typing stops        │                │                  │
+     ├◀─┘                     │                │                  │
+     │                        │                │                  │
+     │        save_doc        │                │                  │
+     ├───────────────────────▶┤                │                  │
+     │                        │                │                  │
+     │                        │  write, rename │                  │
+     │                        ├───────────────▶┤                  │
+     │                        │                │                  │
+     │                        │                │      changed     │
+     │                        │                ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌▶┤
+     │                        │                │                  │
+     │                        │                │  library-changed │
+     ├◀╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+     │                        │                │                  │
+┌────┴───┐               ┌────┴────┐       ┌───┴──┐          ┌────┴────┐
+│ Editor │               │ Backend │       │ Disk │          │ Watcher │
+└────────┘               └─────────┘       └──────┘          └─────────┘
 ```
 
 - **Saving is automatic.** The document is saved as Markdown less than a second after you stop typing. **Ctrl+S** saves at once. Leaving or switching documents, or closing the window, saves any pending change first.
-- **Before writing**, Simplesaurus moves its hidden blocks (diagram sources, figure details, page layout) to the end of the file, so the body stays readable in other tools.
+- **Before writing**, Simplesaurus moves its hidden blocks (figure details, page layout) to the end of the file, so the body stays readable in other tools.
 - **Outside changes.** If the open document's file changes on disk and you have no unsaved edits, the editor reloads it at the same scroll position. It shows "Updated with changes made outside Simplesaurus". If you have unsaved edits, the outside change is merged with them: "Changes made outside Simplesaurus were merged with yours". Where both changed the same words, your text stays and the outside change shows as a suggestion, and the clashes open to resolve (section 17). Simplesaurus doesn't reload for its own saves. A save never writes over a change it hasn't seen: if the file changed after Simplesaurus last read or saved it, the change is merged in first, as above. If the file is renamed, moved or deleted outside Simplesaurus while the document is open (by an agent's new title, say), a bar says so and nothing is saved, so the document isn't made again under its old name. Find it on the home page, or press **Save it here again**.
 - **Deleting** (**⋮ → Move to trash**) moves the file to `.trash/`. **Restore** in the trash puts it back (section 2.4).
 
@@ -392,7 +392,7 @@ Like a figure, each has a hidden line at the end of the file that gives it a nam
 
 ## 9. Diagrams and charts
 
-Diagrams are drawn with Unicode box-drawing characters in a fenced `text` code block, so they display in any Markdown viewer and in plain text. The editable source is kept in a hidden comment at the end of the file, linked to the drawing by the drawing's hash.
+Diagrams are drawn with Unicode box-drawing characters in a fenced code block named after their kind (```` ```flow ````, ```` ```tree ````…), so they display in any Markdown viewer and in plain text. Nothing about them is hidden: a diagram Simplesaurus can read back from its drawing (a tree, a chart…) is its drawing alone, and any other (a flowchart, a state machine) has its source under its drawing, in the same block, after a `── source ──` line. In Simplesaurus the block shows as the drawing; **Edit** changes the source and draws it again. Files from before December 2026 kept that source in a hidden comment at the end of the file; Simplesaurus puts it under the drawing when it opens or saves them.
 
 | Kind | Source syntax |
 | --- | --- |
@@ -498,7 +498,7 @@ Checking uses Harper, an open-source checker compiled to WebAssembly and run in 
 
 A copy saved to the Internet Archive is public and effectively permanent. Simplesaurus checks the link from this computer before sending anything, so the check sends nothing to a third party. The backend repeats the check before archiving, so the dialog can't be bypassed.
 
-```text
+```flow
          ┌─────────────────┐
          │ Archive clicked │
          └────────┬────────┘
@@ -540,6 +540,11 @@ A copy saved to the Internet Archive is public and effectively permanent. Simple
 ┌─────────────────────┐
 │ Send to the archive │
 └─────────────────────┘
+── source ──
+Archive clicked -> Address check -> DNS check -> Anonymous fetch -> Share link?
+Share link? -> Extra confirmation: yes
+Share link? -> Show exact address: no
+Extra confirmation -> Show exact address -> Send to the archive
 ```
 
 | Check | Blocks |
@@ -811,7 +816,7 @@ Speed on a laptop without a graphics card: a phrase in a second or two at most, 
 | `<mark>…</mark>` | Highlight from other editors, kept unchanged | Inline |
 | `> **Suggested edit:** …` / `> **Note on “…”:** …` | A suggestion or note on the paragraph above (section 10) | Own block, after its paragraph |
 | `<!--note: …-->…<!--/note-->`, `<!--add: …-->`, `<!--del-->…<!--/del-->` | The same in older documents | Inline |
-| `<!-- simplesaurus:diagram KIND HASH rN` … `-->` | Diagram source. `HASH` links it to its drawing. `rN` is the version of the drawing code that made it; none means 1. | Own line, end of file |
+| `<!-- simplesaurus:diagram KIND HASH rN` … `-->` | A diagram's source, in files from before December 2026. Simplesaurus now keeps it under the drawing, after a `── source ──` line, and moves it there when it opens or saves the file. | Own line, end of file |
 | `<!-- simplesaurus:archive` … `-->` | Older documents' archived copies, one `address archived-address` pair per line; put into the links on the next save | Own line, end of file |
 | `<!-- simplesaurus:layout NAME -->` | Page layout | Own line, end of file |
 | `<!-- simplesaurus:template name="…" category="…" -->` | A built-in template's name and group (section 2.3) | Own line, under the title |
@@ -925,6 +930,8 @@ Links between documents are kept working when a document's path changes: `move`,
 | --- | --- |
 | `simplesaurus outline <doc>` | Headings with word counts. |
 | `simplesaurus section <doc> "Heading"` | Print one section: the heading and everything up to the next heading of the same or higher level. |
+| `simplesaurus section <doc> "Heading" --delete` | Take out a section: its heading, its text and its subsections. |
+| `simplesaurus section … --nth N` | With two or more headings the same (a result inserted twice), read, write or delete the Nth, counting from 1. Without it, the command lists them with their line numbers. |
 | `simplesaurus section <doc> "Heading" --write [--file F]` | Replace a section's body, subsections included (a section runs to the next heading of its level or higher). If the text starts with the same heading, that line is dropped. |
 | `simplesaurus section <doc> "Heading" --append [--file F]` | Add to the end of a section. |
 | `simplesaurus section <doc> "New heading" --create [--after "Heading"] [--level N]` | Add a section, with its body from standard input. `--after` puts it after that section and its subsections, at the same level. Otherwise it goes at the end, at level 2. |
@@ -932,6 +939,7 @@ Links between documents are kept working when a document's path changes: `move`,
 | `simplesaurus replace <doc> --from-file F` | Several changes at once. F is JSON: a list of `{"old": "…", "new": "…", "all": true}` (`all` optional), applied in order. If any old text isn't found, nothing changes and the error says which. |
 | `simplesaurus pages <doc> [--json]` | Where each page starts in the app's on-screen layout: the line in the file, what is there (a heading, a paragraph, row N of a table, item N of a list, line N of a diagram), the section, and pages that end early. The app saves the layout in the library's hidden `.simplesaurus-pages` folder each time it lays the document out. If the document changed since, the command waits briefly for the app. Failing that, it asks for `simplesaurus open <doc>` first. Change the layout with `simplesaurus layout`. |
 | `simplesaurus check <doc>` | List what keeps the document from being finished. Exit status 1 if anything is found. |
+| `simplesaurus check --file F` | The same checks for a Markdown file anywhere, or standard input with `-`, as it would be saved. For testing what a program or add-on writes. |
 | `simplesaurus claims <doc>` | A second opinion after `check`: the Citation prediction model (section 19) reads each uncited sentence the rules didn't flag and lists those it thinks need a source. Exit status 1 if any, 2 if the model isn't downloaded. |
 | `simplesaurus not-claim <doc> "text"` | The flagged sentence containing the text isn't a claim: `check` and `claims` stop listing it. |
 | `simplesaurus attachments <doc> [--read]` | The document's attachments (section 6), and with `--read` their text, the brief first. |
@@ -955,8 +963,8 @@ Numbered things: `simplesaurus refs <doc>` lists everything the text can refer t
 
 | Command | Does |
 | --- | --- |
-| `simplesaurus diagram KIND [--file F] [--caption "…"] [--into <doc> [--section "Heading" \| --after "text"]]` | Draw a diagram from source (section 9). Prints the drawing and its hidden source as Markdown. `--caption` makes it a numbered figure. `--into` appends it to the document. `--section` appends it to the end of that section; `--after` puts it just after the paragraph holding that text. |
-| `simplesaurus diagram KIND --art [--ascii]` | Print the drawing alone, with no code fence and no hidden source, to show in a chat or a terminal. `--ascii` draws it with `. ' - \| >`. |
+| `simplesaurus diagram KIND [--file F] [--caption "…"] [--into <doc> [--section "Heading" \| --after "text"]]` | Draw a diagram from source (section 9). Prints the diagram's block as Markdown: its drawing, and its source under it when the drawing can't be read back. `--caption` makes it a numbered figure. `--into` appends it to the document. `--section` appends it to the end of that section; `--after` puts it just after the paragraph holding that text. |
+| `simplesaurus diagram KIND --art [--ascii]` | Print the drawing alone, with no code fence and no source, to show in a chat or a terminal. `--ascii` draws it with `. ' - \| >`. |
 | `simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]` | Draw a folder as a tree, folders first. Skips files in `.gitignore`. `--hidden` includes hidden files and ignored ones. |
 | `simplesaurus diagram --redraw <doc> [--force]` | Redraw a document's diagrams from their sources. Drawings from older Simplesaurus versions are redrawn, and so is a drawing changed outside Simplesaurus that lost its tie to its source (found by its likeness to what the source draws). Hand-edited drawings are redrawn only with `--force`. |
 | `simplesaurus diagram --help` | Source syntax and an example for every kind. |
@@ -1055,38 +1063,7 @@ On Linux and Windows Simplesaurus draws its own title bar; on a Mac it keeps the
 | A citation is underlined in red | Its `[^key]: …` definition is missing or misspelt. |
 | Archive says the link can't be archived | The link failed the public-link check (section 12.2). The dialog shows which part failed. |
 | A citation lookup returns only the address | Neither Citoid nor the page gave reference details. Edit the reference by hand. |
-| A diagram says "edited by hand" | Its drawing differs from its source. Editing the diagram redraws it from the source. |
+| A diagram says "edited by hand" or that its drawing differs from its source | Its drawing and its source no longer match: one of them was changed outside the Diagram window. **Edit** draws it again from the source. |
 | Pages break in odd places | Breaks follow the rendered height, which depends on text size and font. Only tables, lists, code blocks and diagrams are split across pages; other blocks move to the next page whole. |
 | `simplesaurus open` does nothing | The app isn't running. The document opens on its next start. |
 | `simplesaurus cite` says the receipt doesn't match | Read every page with `simplesaurus source read ID --page N` and join all the parts in order. |
-
-<!-- simplesaurus:diagram layers bf85c2a4
-Simplesaurus app and the simplesaurus command
-Library folder: plain Markdown files
-Any Markdown viewer or text editor
--->
-
-<!-- simplesaurus:diagram tree ed42ac63
-~/Simplesaurus/
-  my-report.md
-  notes.md
-  Templates/
-    spike-report.md
-  .trash/
-  .simplesaurus-open
--->
-
-<!-- simplesaurus:diagram sequence 7bbcd3e4
-Editor -> Editor: typing stops
-Editor -> Backend: save_doc
-Backend -> Disk: write, rename
-Disk ..> Watcher: changed
-Watcher ..> Editor: library-changed
--->
-
-<!-- simplesaurus:diagram flow ab1c1eaf
-Archive clicked -> Address check -> DNS check -> Anonymous fetch -> Share link?
-Share link? -> Extra confirmation: yes
-Share link? -> Show exact address: no
-Extra confirmation -> Show exact address -> Send to the archive
--->

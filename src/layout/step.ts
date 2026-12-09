@@ -79,7 +79,10 @@ const topOf = <W>(windows: readonly W[]): W | null => windows[windows.length - 1
 const sameTab = (a: FolderTab, b: FolderTab) => a.kind === b.kind && (a.kind !== "folder" || (b.kind === "folder" && a.path === b.path));
 
 const samePanel = (a: LeftPanel | RightPanel | null, b: LeftPanel | RightPanel) =>
-  a !== null && a.kind === b.kind && (a.kind !== "source" || (b.kind === "source" && a.source === b.source));
+  a !== null &&
+  a.kind === b.kind &&
+  (a.kind !== "source" || (b.kind === "source" && a.source === b.source)) &&
+  (a.kind !== "addon" || (b.kind === "addon" && a.addon === b.addon));
 
 /** Is folder `path` the folder `parent`, or somewhere inside it? */
 const isWithin = (path: FolderPath, parent: FolderPath) => path === parent || path.startsWith(`${parent}/`);
@@ -238,6 +241,9 @@ function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTo
       return top === null && attachmentsOpen(screen);
     case "disconnectOrganisation":
     case "deleteModel":
+    case "turnOnAddon":
+    case "installAddon":
+    case "removeAddon":
       return top?.kind === "settings";
     case "restartUnsaved":
       // The update is started from Settings, or from its notice.
@@ -350,6 +356,7 @@ function openPanel(l: LibraryLayout, panel: LeftPanel | RightPanel): LibraryLayo
       return { ...l, menu: null, screen: { ...screen, right: panel } };
     case "citations":
     case "source":
+    case "addon":
       if (samePanel(screen.right, panel)) return l;
       return { ...l, menu: null, screen: { ...screen, right: panel } };
     default: {
@@ -622,7 +629,7 @@ function stepGuest(l: GuestLayout, e: LayoutEvent): Layout {
       return screen.kind === "guestDocument" && !screen.ended ? { ...l, screen: { ...screen, ended: true } } : l;
     case "openPanel": {
       const panel = e.panel;
-      if (screen.kind !== "guestDocument" || top !== null || panel.kind === "attachments" || panel.kind === "history" || samePanel(screen.right, panel)) return l;
+      if (screen.kind !== "guestDocument" || top !== null || panel.kind === "attachments" || panel.kind === "history" || panel.kind === "addon" || samePanel(screen.right, panel)) return l;
       return { ...l, menu: null, screen: { ...screen, right: panel } };
     }
     case "closePanel":

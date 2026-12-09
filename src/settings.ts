@@ -11,6 +11,7 @@ import { confirm, el, onPress, openOverlay, placeholder, toast, errorText, close
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { localAiSection, syncLocalAi } from "./local-ai-settings";
+import { addonHost, addonPage, addonSection, addonsBox } from "./addons/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { STYLES, type CitationStyle } from "./citestyle";
 import { layoutNow, send } from "./layout-driver";
@@ -130,6 +131,8 @@ export interface Settings {
   /** How much of the plesiosaur's sea is around the documents (sea.ts):
    *  0, none, to 5, too much. */
   seaTheme: number;
+  /** The add-ons turned on, by id (addons/host.ts): only these run. */
+  addons: string[];
 }
 
 /** The sea theme's levels, by name: a level is its place in the list. */
@@ -139,7 +142,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
+const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -788,7 +791,7 @@ function updatesBox(whatsNew: () => void): HTMLElement {
 }
 
 let rows = 0;
-function row(title: string, detail: string | null, control: HTMLElement): HTMLElement {
+export function row(title: string, detail: string | null, control: HTMLElement): HTMLElement {
   const el = document.createElement("div");
   el.className = "setting";
   const text = document.createElement("div");
@@ -829,6 +832,8 @@ interface Section {
   groups: Group[];
   /** A new cluster of sections starts here: a gap above it in the list. */
   gap?: boolean;
+  /** Listed under the one before it (an add-on's page, under Add-ons). */
+  sub?: boolean;
 }
 
 /** A section's only group: no name, nothing listed under the section. */
@@ -1282,6 +1287,12 @@ function buildSettings(section?: string) {
       groups: [only(() => [localAiSection(chosen, update)])],
     },
     {
+      id: "addons",
+      name: "Add-ons",
+      intro: "Programs that add to Simplesaurus: new kinds of block, and commands for your documents and for agents.",
+      groups: [only(() => [addonsBox(update)])],
+    },
+    {
       id: "agents",
       name: "Agents",
       intro: "Let AI coding agents write and review documents in your library.",
@@ -1351,6 +1362,20 @@ function buildSettings(section?: string) {
       ],
     },
   ];
+  // Each installed add-on's own page, under Add-ons.
+  const base = sections.slice();
+  const withAddons = () => {
+    const at = base.findIndex((x) => x.id === "addons") + 1;
+    const pages = addonHost.addons.map((a) => ({
+      id: addonSection(a.manifest.id),
+      name: a.manifest.name,
+      intro: a.manifest.description || `The ${a.manifest.name} add-on.`,
+      groups: [only(() => addonPage(a.manifest.id, update, row))],
+      sub: true,
+    }));
+    sections.splice(0, sections.length, ...base.slice(0, at), ...pages, ...base.slice(at));
+  };
+  withAddons();
 
   /** The sections shown: not the ones about AI while AI is disabled. */
   const listed = () => sections.filter((x) => !(settings.aiOff && AI_SECTIONS.has(x.id)));
@@ -1526,6 +1551,7 @@ function buildSettings(section?: string) {
     b.textContent = sec.name;
     b.dataset.id = sec.id;
     if (sec.gap) b.classList.add("gap");
+    if (sec.sub) b.classList.add("settings-nav-sub");
     b.addEventListener("click", () => show(sec.id));
     nav.append(b);
     const named = sec.groups.filter((g) => g.name);
@@ -1547,6 +1573,30 @@ function buildSettings(section?: string) {
    }
   }
   drawNav();
+  // Add-ons installed or removed: their pages follow, made again when shown.
+  // Settings may be made ahead and shown later; once shown and closed, it
+  // stops listening.
+  let wasShown = false;
+  const listening = () => {
+    if (dialog.isConnected) return (wasShown = true);
+    if (wasShown) {
+      window.removeEventListener("simplesaurus:addons-changed", onAddons);
+      window.removeEventListener("simplesaurus:settings-show", onShow);
+    }
+    return false;
+  };
+  const onAddons = () => {
+    if (!listening() && wasShown) return;
+    withAddons();
+    for (const id of [...made.keys()]) if (id.startsWith("addon:")) made.delete(id);
+    drawNav();
+    if (shown.id.startsWith("addon:") && !sections.some((x) => x.id === shown.id)) show("addons");
+  };
+  window.addEventListener("simplesaurus:addons-changed", onAddons);
+  function onShow(e: Event) {
+    if (listening()) show(String((e as CustomEvent).detail));
+  }
+  window.addEventListener("simplesaurus:settings-show", onShow);
   let first = "general";
   try {
     first = section ?? localStorage.getItem("simplesaurus-settings-section") ?? first;

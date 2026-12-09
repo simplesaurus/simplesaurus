@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- The Gantt add-on's panel: the first chart's tasks, and a form that adds
+     one. It runs sandboxed, with no network; it asks the add-on's program
+     (main.mjs, `panel`) with simplesaurus.ask. -->
+<html>
+<head>
+<style>
+  body { margin: 0; padding: 12px 14px; font: 13px/1.45 var(--font, system-ui); color: var(--text, #222); background: transparent; }
+  h3 { font-size: 12px; font-weight: 600; color: var(--muted, #777); text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 6px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 3px 0; border-bottom: 1px solid var(--border, #ddd); }
+  td.d { color: var(--muted, #777); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  label { display: block; margin: 8px 0 2px; color: var(--muted, #777); font-size: 12px; }
+  input { box-sizing: border-box; width: 100%; padding: 5px 7px; font: inherit; color: inherit; background: var(--bg, #fff); border: 1px solid var(--border, #ccc); border-radius: 6px; }
+  .row { display: flex; gap: 8px; } .row > div { flex: 1; }
+  button { margin-top: 10px; padding: 5px 12px; font: inherit; border-radius: 6px; border: 1px solid var(--border, #ccc); background: var(--surface, #f6f6f6); color: inherit; cursor: pointer; }
+  button.primary { background: var(--accent, #2a6); border-color: var(--accent, #2a6); color: #fff; }
+  #status { min-height: 1.4em; margin-top: 8px; color: var(--muted, #777); }
+  #status.error { color: #c33; }
+</style>
+</head>
+<body>
+  <h3>Tasks</h3>
+  <div id="tasks">Reading…</div>
+  <h3>Add a task</h3>
+  <form id="add">
+    <label for="name">Name</label><input id="name" required value="Review">
+    <div class="row">
+      <div><label for="start">Start</label><input id="start" type="date" required></div>
+      <div><label for="end">End</label><input id="end" type="date" required></div>
+    </div>
+    <button class="primary" type="submit">Add</button>
+    <button type="button" id="sort">Sort by start</button>
+  </form>
+  <div id="status"></div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const status = (text, error) => { $("status").textContent = text || ""; $("status").className = error ? "error" : ""; };
+  const iso = (d) => d.toISOString().slice(0, 10);
+
+  function show(r) {
+    const box = $("tasks");
+    box.replaceChildren();
+    if (!r.tasks) return (box.textContent = r.document ? "This document has no gantt chart: add one from the Diagram window." : "No document is open.");
+    if (r.error) return (box.textContent = r.error);
+    const t = document.createElement("table");
+    for (const task of r.tasks) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = task.name;
+      const d = tr.insertCell();
+      d.className = "d";
+      d.textContent = `${task.start} → ${task.end}`;
+    }
+    box.append(t);
+    // The next task starts the day after the last ends.
+    const last = r.tasks.map((x) => x.end).sort().at(-1);
+    if (last) {
+      const start = new Date(last); start.setUTCDate(start.getUTCDate() + 1);
+      const end = new Date(start); end.setUTCDate(end.getUTCDate() + 4);
+      $("start").value = iso(start); $("end").value = iso(end);
+    }
+  }
+
+  async function ask(data) {
+    try { show(await simplesaurus.ask(data)); status(data.do === "add" ? `Added ${data.name}.` : data.do === "sort" ? "Sorted." : ""); }
+    catch (e) { status(e.message, true); }
+  }
+
+  simplesaurus.onPost((p) => p && p.busy && status(p.busy));
+  $("add").addEventListener("submit", (e) => { e.preventDefault(); ask({ do: "add", name: $("name").value, start: $("start").value, end: $("end").value }); });
+  $("sort").addEventListener("click", () => ask({ do: "sort" }));
+  ask({ do: "list" });
+</script>
+</body>
+</html>

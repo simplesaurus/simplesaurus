@@ -1,0 +1,39 @@
+{
+  "id": "gantt",
+  "name": "Gantt charts",
+  "version": "0.1.0",
+  "api": 1,
+  "main": "main.mjs",
+  "description": "Plans as bars along time, written as one line a task.",
+  "permissions": [
+    "document:read",
+    "document:edit",
+    "notify"
+  ],
+  "contributes": {
+    "blocks": [
+      {
+        "language": "gantt",
+        "title": "Gantt chart",
+        "example": "Design: 2027-01-04 -> 2027-01-15\nBuild: 2027-01-11 -> 2027-02-05\nTest: 2027-02-01 -> 2027-02-12"
+      }
+    ],
+    "commands": [
+      {
+        "id": "sort",
+        "title": "Sort tasks by start",
+        "description": "Puts the tasks of every gantt block in the document in order of their start dates."
+      },
+      {
+        "id": "add-task",
+        "title": "Add a task",
+        "description": "Adds a task to the document's first gantt block: add-task <name> <start> <end>, dates as YYYY-MM-DD."
+      }
+    ],
+    "skill": "skill.md",
+    "panel": {
+      "title": "Plan",
+      "page": "panel.html"
+    }
+  }
+}
