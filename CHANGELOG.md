@@ -9,7 +9,7 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - The `simplesaurus` command can ask the running app for two more things: `simplesaurus share <doc>` opens the document with its Share window, and `simplesaurus sync --now` syncs the library and says what it did.
-- **Neovim:** a plugin for writing Simplesaurus documents in Neovim, in the `nvim/` folder of the source: pick and search documents, follow and complete links, draw diagrams from selected lines, export (to a file, Word or the clipboard), read cited sources beside the document and cite them, add notes and suggestions, open the Share window, sync now, and show the document in the Simplesaurus window as you write. See `nvim/README.md` for how to install it.
+- **Neovim:** a plugin for writing Simplesaurus documents in Neovim, installed as `simplesaurus/simplesaurus.nvim`: pick and search documents, follow and complete links, draw diagrams from selected lines, export (to a file, Word or the clipboard), read cited sources beside the document and cite them, add notes and suggestions, open the Share window, sync now, and show the document in the Simplesaurus window as you write. The website's Install for Neovim button has the line to add.
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
 
 ## 0.3.0 (2026-12-09)

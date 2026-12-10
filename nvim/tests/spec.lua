@@ -293,6 +293,12 @@ local function run()
   wait("sync now", function() return said("isn't running") end)
   check("no request left behind", not vim.uv.fs_stat(lib .. "/.simplesaurus-ask"))
 
+  -- A command the plugin has and an older simplesaurus doesn't: say to update.
+  notes = {}
+  local cli = require("simplesaurus.cli")
+  check("an unknown command fails", cli.failed(cli.sync({ "not-a-command-yet" })))
+  check("and says to update Simplesaurus", said("update Simplesaurus"))
+
   -- The short name does the same, completes the same, and can be changed;
   -- a command something else defined is left alone.
   eq("the short name exists", vim.fn.exists(":Sps"), 2)

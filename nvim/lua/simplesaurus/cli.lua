@@ -61,7 +61,13 @@ function M.failed(r)
     return false
   end
   local said = M.trimmed(r.stderr)
-  M.error(said ~= "" and said or M.trimmed(r.stdout))
+  said = said ~= "" and said or M.trimmed(r.stdout)
+  -- The plugin updates with a plugin manager and the command with the app,
+  -- so the plugin can be the newer of the two.
+  if said:find("unknown command", 1, true) then
+    said = said .. "\nThis plugin is newer than your simplesaurus command: update Simplesaurus (Settings → Updates)."
+  end
+  M.error(said)
   return true
 end
 

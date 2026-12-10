@@ -139,6 +139,26 @@ again, for a copy that doesn't say which kind it is).
     install (More info → Run anyway) and Windows 11's Smart App Control
     blocks it. The website says so beside the button.
 
+## The Neovim plugin
+
+The plugin is written and tested in `nvim/` (`tests/nvim-plugin.test.ts`).
+Plugin managers install a repository's top folder, so people install it
+from a repository of its own, `simplesaurus/simplesaurus.nvim` (`plugin.repo`
+in `scripts/publish.config.json`), which holds a copy of `nvim/` and the
+licence and nothing else.
+
+- **Copied at each release.** After the upload, publishing copies `nvim/`
+  as it is at the version's tag to that repository's `main`, as one commit
+  named for the version, and tags it `vX.Y.Z`
+  (`scripts/plugin-mirror.ts`, `tests/plugin-mirror.test.ts`). A release
+  that didn't change the plugin leaves it alone. So the plugin people
+  install is the one that goes with the published app, and never has a
+  command the app's `simplesaurus` lacks.
+- **Never edited there.** A change made in that repository is overwritten
+  by the next release. Its issues are off: problems go to this repository.
+- `npm run publish-release -- plugin` does only this, from the published
+  version's tag: for when the step failed, or was left off.
+
 ## Nix
 
 `nix/package.nix` wraps the released AppImage for Nix and NixOS. It names

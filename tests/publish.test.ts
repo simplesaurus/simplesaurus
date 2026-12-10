@@ -65,7 +65,7 @@ describe("the Linux packages, built here from main", () => {
 
 describe("the commands of publish-release", () => {
   it("are four, none of which publishes; the old per-system ones are not among them", () => {
-    expect(WORDS).toEqual(["status", "login", "site", "builds"]);
+    expect(WORDS).toEqual(["status", "login", "site", "plugin", "builds"]);
     for (const gone of ["windows", "macos"]) expect(WORDS).not.toContain(gone);
   });
 });

@@ -66,25 +66,35 @@ You need Neovim 0.10 or newer and the `simplesaurus` command (in the app:
 Settings → Agents → Connect). `:checkhealth simplesaurus` says whether both
 are in place.
 
-The plugin is the `nvim/` folder of the Simplesaurus repository. With a
-clone of it at `~/simplesaurus`:
+Install `simplesaurus/simplesaurus.nvim` with your plugin manager:
 
 ```lua
 -- lazy.nvim
-{ dir = "~/simplesaurus/nvim" }
+{ "simplesaurus/simplesaurus.nvim" }
 ```
 
 ```vim
 " vim-plug
-Plug 'simplesaurus/simplesaurus', { 'rtp': 'nvim' }
+Plug 'simplesaurus/simplesaurus.nvim'
 ```
 
 Or with no plugin manager, as a Neovim package:
 
 ```sh
-mkdir -p ~/.local/share/nvim/site/pack/simplesaurus/start
-ln -s ~/simplesaurus/nvim ~/.local/share/nvim/site/pack/simplesaurus/start/simplesaurus
+git clone https://github.com/simplesaurus/simplesaurus.nvim \
+  ~/.local/share/nvim/site/pack/simplesaurus/start/simplesaurus.nvim
 ```
+
+Each Simplesaurus release brings the plugin that goes with it, so update the
+two together: a command the plugin has and your Simplesaurus doesn't yet
+says so when you use it.
+
+The plugin is written in the `nvim/` folder of the
+[Simplesaurus repository](https://github.com/simplesaurus/simplesaurus), and
+`simplesaurus/simplesaurus.nvim` is a copy of that folder made at each
+release. Problems and changes go to the Simplesaurus repository. To run the
+plugin from a clone of it, give your plugin manager the folder
+(lazy.nvim: `{ dir = "~/simplesaurus/nvim" }`).
 
 ## Settings
 
