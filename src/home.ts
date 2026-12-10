@@ -168,15 +168,17 @@ export async function newQuickNote(event: Happening) {
   await nav.open(id);
 }
 
-/** The first card in the strip while an event is on: a note for it, there
- *  only until it ends. */
+/** The first card in the strip from five minutes before an event starts
+ *  until it ends: a note for it. */
 function quickNoteCard(event: Happening): HTMLElement {
   const card = h("div", { class: "template-card quick-note-card" });
   const until = new Date(event.end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const open = h("button", { class: "template-open", title: `Notes for “${event.summary}”, on now until ${until}` }, thumbnail(quickNoteText(event), "thumb-template"));
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const soon = event.start > Date.now();
+  const open = h("button", { class: "template-open", title: soon ? `Notes for “${event.summary}”, starting at ${clock(event.start)}` : `Notes for “${event.summary}”, on now until ${until}` }, thumbnail(quickNoteText(event), "thumb-template"));
   open.addEventListener("click", () => newQuickNote(event));
   const name = h("div", { class: "template-name" }, h("span", { textContent: event.summary }));
-  const when = h("div", { class: "quick-note-when", textContent: `On now · until ${until}` });
+  const when = h("div", { class: "quick-note-when", textContent: soon ? `Starts at ${clock(event.start)}` : `On now · until ${until}` });
   card.append(open, name, when);
   return card;
 }

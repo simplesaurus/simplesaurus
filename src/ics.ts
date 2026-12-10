@@ -272,12 +272,13 @@ function occurrenceOn(e: CalendarEvent, r: Rule, n: number): Happening | null {
   return { uid: e.uid, summary: e.summary, location: e.location, start, end: start + (e.end - e.start) };
 }
 
-/** Every event on at `now` (start ≤ now < end), latest start first. */
-export function happeningAt(events: CalendarEvent[], now: number): Happening[] {
+/** Every event on at `now` (start ≤ now < end), latest start first. With
+ *  `lead` (ms), those about to start too: start − lead ≤ now < end. */
+export function happeningAt(events: CalendarEvent[], now: number, lead = 0): Happening[] {
   const on: Happening[] = [];
   for (const e of events) {
     const length = e.end - e.start;
-    if (length <= 0 || e.start > now) continue;
+    if (length <= 0 || e.start - lead > now) continue;
     if (!e.rule) {
       if (now < e.end) on.push({ uid: e.uid, summary: e.summary, location: e.location, start: e.start, end: e.end });
       continue;
@@ -285,11 +286,12 @@ export function happeningAt(events: CalendarEvent[], now: number): Happening[] {
     if (e.rule.until !== null && e.rule.until < now - length) continue;
     // The days an occurrence that is still on could have started: today in
     // the event's own zone, back as far as the event lasts.
-    const today = wallDay(now, e.zone);
+    // (With a lead, one starting just after midnight is tomorrow's.)
+    const today = wallDay(now + lead, e.zone);
     const back = Math.ceil(length / DAY_MS) + 1;
     for (let n = today; n >= today - back; n--) {
       const o = occurrenceOn(e, e.rule, n);
-      if (o && o.start <= now && now < o.end) {
+      if (o && o.start - lead <= now && now < o.end) {
         on.push(o);
         break;
       }

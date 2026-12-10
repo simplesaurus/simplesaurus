@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Calendar notes come early:** the note for a meeting or class is on the home page from five minutes before it starts (it said nothing until the start), and the calendar is read every minute instead of every 15, so a meeting made or moved a few minutes ago has its note too.
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
 
 ## 0.3.0 (2026-12-09)

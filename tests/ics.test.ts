@@ -16,6 +16,22 @@ describe("parseCalendar and happeningAt", () => {
     expect(on(meeting, "2026-12-06T21:30:00Z")).toEqual([]);
   });
 
+  it("with a lead, finds an event that long before it starts, the one about to start first", () => {
+    const lead = (ics: string, at: string) => happeningAt(parseCalendar(ics), utc(at), 5 * 60_000).map((h) => h.summary);
+    expect(lead(meeting, "2026-12-06T20:54:59Z")).toEqual([]);
+    expect(lead(meeting, "2026-12-06T20:55:00Z")).toEqual(["Stand-up"]);
+    expect(lead(meeting, "2026-12-06T21:29:59Z")).toEqual(["Stand-up"]);
+    expect(lead(meeting, "2026-12-06T21:30:00Z")).toEqual([]);
+    // One meeting running up to the next: the next one's note, from five minutes before.
+    const two = cal(ev("UID:a", "SUMMARY:First", "DTSTART:20261206T200000Z", "DTEND:20261206T210000Z"), ev("UID:b", "SUMMARY:Second", "DTSTART:20261206T210000Z", "DTEND:20261206T220000Z"));
+    expect(lead(two, "2026-12-06T20:54:00Z")).toEqual(["First"]);
+    expect(lead(two, "2026-12-06T20:56:00Z")).toEqual(["Second", "First"]);
+    // A weekly event just after midnight (UTC), seen the evening before.
+    const weekly = cal(ev("UID:c", "SUMMARY:Early", "DTSTART:20261207T000200Z", "DTEND:20261207T003000Z", "RRULE:FREQ=WEEKLY"));
+    expect(lead(weekly, "2026-12-13T23:58:00Z")).toEqual(["Early"]);
+    expect(lead(weekly, "2026-12-13T23:56:00Z")).toEqual([]);
+  });
+
   it("undoes escapes and joins folded lines", () => {
     const folded = cal(ev("UID:2", "SUMMARY:A very long", "  name", "DTSTART:20261206T210000Z", "DURATION:PT1H"));
     expect(on(folded, "2026-12-06T21:10:00Z")).toEqual(["A very long name"]);
