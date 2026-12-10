@@ -122,8 +122,10 @@ export const iconButton = (icon: string, title: string, onClick: (e: MouseEvent)
   return b;
 };
 
-export const toolButton = (icon: string, label: string, title: string, onClick: () => unknown) => {
-  const b = h("button", { class: "tool-button", title, html: `${icon}<span>${label}</span>` });
+export const toolButton = (icon: string, label: string, title: string, onClick: (e: MouseEvent) => unknown) => {
+  const b = h("button", { class: "tool-button", title, html: icon });
+  b.append(h("span", { class: "toolbar-label", textContent: label }));
+  b.setAttribute("aria-label", label);
   onPress(b, onClick);
   return b;
 };

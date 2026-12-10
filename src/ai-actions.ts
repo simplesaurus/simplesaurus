@@ -67,7 +67,7 @@ export interface AiButtonContext {
 }
 
 /** The button, hidden until an agent it can start is found. */
-export function agentButton(c: AiButtonContext): HTMLButtonElement {
+export function agentButton(c: AiButtonContext) {
   const b = toolButton(ICON.agent, "Agent", "Ask an agent to review this document or to deal with its notes and suggestions", () => open()) as HTMLButtonElement;
   b.classList.add("claude-button");
   b.hidden = true;
@@ -75,24 +75,17 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
   let found: string[] = [];
   let agent: string | null = null;
   const place = () => {
-    if (!b.isConnected && found.length) return window.removeEventListener("simplesaurus:claude-button", place);
     agent = chosen(found);
     b.hidden = !agent || !settings.claudeButton;
     show();
   };
-  window.addEventListener("simplesaurus:claude-button", place);
-  void runnableAgents().then((list) => {
-    found = list;
-    place();
-    if (list.length) watch();
-  });
-
-  const label = (text: string) => (b.querySelector("span")!.textContent = text);
   const show = () => {
     const r = current();
     const name = agentName(r?.agent ?? agent ?? "");
     b.classList.toggle("working", !!r);
-    label(r ? `${WORKING[r.task](name)}…` : name);
+    const label = r ? `${WORKING[r.task](name)}…` : name || "Agent";
+    b.querySelector(".toolbar-label")!.textContent = label;
+    b.setAttribute("aria-label", label);
     b.title = r ? `${WORKING[r.task](name)}. Its changes appear as it makes them; open the menu to stop it.` : `Ask ${name} to review this document or to deal with its notes and suggestions`;
   };
   const current = () => {
@@ -101,9 +94,11 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
   };
 
   // How each agent is getting on: every few seconds while one runs.
+  let mounted = false;
   let timer = 0;
   const watch = () => {
     clearTimeout(timer);
+    if (!mounted) return;
     show();
     if (!running.size) return;
     timer = window.setTimeout(async () => {
@@ -197,5 +192,20 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
     ]);
   };
 
-  return b;
+  const mount = () => {
+    mounted = true;
+    window.addEventListener("simplesaurus:claude-button", place);
+    void runnableAgents().then((list) => {
+      if (!mounted) return;
+      found = list;
+      place();
+      if (list.length) watch();
+    });
+    return () => {
+      mounted = false;
+      clearTimeout(timer);
+      window.removeEventListener("simplesaurus:claude-button", place);
+    };
+  };
+  return { button: b, mount };
 }

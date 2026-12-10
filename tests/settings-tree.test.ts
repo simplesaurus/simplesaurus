@@ -139,6 +139,20 @@ describe("the editor's settings", () => {
     expect({ ...document.documentElement.dataset }).toMatchObject({ lineSpacing: "normal", codeNumbers: "false" });
   });
 
+  it("defaults to top-bar labels and applies each choice before saving it", async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await openSettings("editor");
+    const title = [...dialog().querySelectorAll(".settings-pane .setting-title")].find((t) => t.textContent === "Show top-bar labels")!;
+    const box = dialog().querySelector<HTMLInputElement>(`input[aria-labelledby="${title.id}"]`)!;
+    expect(box.checked).toBe(true);
+    for (const enabled of [false, true]) {
+      vi.mocked(invoke).mockClear();
+      box.click();
+      expect(document.documentElement.dataset.toolbarLabels).toBe(String(enabled));
+      await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("save_settings", { settings: expect.objectContaining({ toolbarLabels: enabled }) }));
+    }
+  });
+
   it("tell only the minimap about the minimap's own", async () => {
     const heard: string[] = [];
     const note = (e: Event) => heard.push(e.type);

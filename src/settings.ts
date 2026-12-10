@@ -97,6 +97,8 @@ export interface Settings {
   wholeDocument: boolean;
   /** The popups that say what a button does when the pointer rests on it (a11y/hints.ts). */
   hoverHints: boolean;
+  /** Show text beside top-bar icons when there is room. */
+  toolbarLabels: boolean;
   /** What the developer views show on screen (dev-panel.ts). */
   devLayout: boolean;
   devContent: boolean;
@@ -157,7 +159,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", uiScale: 100, schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
+const DEFAULTS: Settings = { theme: "system", uiScale: 100, schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -330,7 +332,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["uiScale", "opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["uiScale", "toolbarLabels", "opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
 
 export async function update(patch: Partial<Settings>) {
   if ("uiScale" in patch) patch = { ...patch, uiScale: uiScale(patch.uiScale) };
@@ -373,6 +375,7 @@ function applySettings(tell = true) {
   root.dataset.textWidth = settings.textWidth;
   root.dataset.wholeDocument = String(settings.wholeDocument);
   hoverHints(settings.hoverHints);
+  root.dataset.toolbarLabels = String(settings.toolbarLabels);
   root.dataset.codeNumbers = String(settings.codeLineNumbers);
   root.dataset.codeWrap = String(settings.codeWrap);
   setDefaultLayout(settings.defaultLayout);
@@ -1241,6 +1244,7 @@ function buildSettings(section?: string) {
           name: "Accessibility",
           rows: () => [
             row("Keep the whole document in the page", "Turn this on if you use a screen reader. In a long document, the parts far from the screen are normally left undrawn to keep typing quick, and a screen reader can't find what isn't drawn: its list of headings would be short and reading from the top would skip. On, everything is drawn, and a very long document is slower to open. Documents laid out as pages are always whole.", toggle("wholeDocument")),
+            row("Show top-bar labels", "Show text beside the top-bar icons, including the suggestion icon, when there is room. Turn this off for icons only.", toggle("toolbarLabels")),
             row("Show what a button does when the pointer rests on it", "The small popup with a button's name and its keys. Off, no popups appear; every button keeps its name for a screen reader, and Ctrl+E still shows it enlarged.", toggle("hoverHints")),
           ],
         },

@@ -340,7 +340,13 @@ input { font: inherit; color: inherit; }
 /* ---------------------------------------------------------------- editor */
 
 .editor-page { display: flex; flex-direction: column; height: 100vh; background: var(--app-bg); }
-.doc-bar { display: flex; align-items: center; gap: 4px; padding: 6px 12px 6px 4px; }
+.doc-bar { display: flex; align-items: center; gap: 4px; padding: 6px 12px 6px 4px; overflow-x: auto; scrollbar-width: none; }
+.doc-bar > :not(.spacer, .doc-heading) { flex: none; }
+.doc-bar:not([data-compact]) > .doc-heading { flex: none; }
+.doc-bar .toolbar-label { white-space: nowrap; }
+.doc-bar[data-compact] .toolbar-label,
+:root[data-toolbar-labels="false"] .doc-bar .toolbar-label { display: none; }
+.doc-bar[data-compact] .tool-button { padding-inline: 8px; }
 .doc-home { padding: 4px; border-radius: 6px; display: inline-flex; }
 .doc-home:hover { background: var(--hover); }
 .doc-heading { min-width: 0; margin-left: 4px; }
@@ -483,8 +489,6 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 
 @media (max-width: 760px) {
   :root[data-page-view="true"] .milkdown .ProseMirror { padding: 40px 24px 80px; min-height: 0; }
-  .tool-button span { display: none; }
-  .tool-button { padding: 0 10px; }
   .cite-input { width: 160px; }
   .app-bar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; padding: 8px 12px; }
   .app-bar .window-controls { margin-left: 4px; }
@@ -2080,7 +2084,6 @@ html.guest .window-controls { display: none; }
   .doc-heading { flex: 0 1 auto; min-width: 96px; max-width: 46vw; }
   .doc-name { font-size: 16px; max-width: 46vw; }
   .doc-bar .spacer { display: none; }
-  .doc-bar .tool-button span, .mode-button span { display: none; }
   .doc-bar .bar-divider { display: none; }
   .cite-input { position: fixed; left: 8px; right: 8px; top: 52px; z-index: 50; width: auto; }
   /* The formatting bar: one row that scrolls, not three. */

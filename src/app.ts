@@ -5,6 +5,7 @@ import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
 import { DocSaves, inTime, pauseBeforeSaving, whileUnchanged } from "./doc-saves";
 import { wordCounter } from "./word-count";
+import { fitToolbarLabels } from "./toolbar-labels";
 import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, attempt, errorText, confirm, type LeavingQuestion, type MenuItem, whenPointerRests } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON, MATHS_ICON } from "./icons";
 import { localImages, imageUploads, setImageDocument, insertImageFromComputer } from "./local-images";
@@ -733,14 +734,18 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
           text: () => (crepe ? currentText() : ""),
           flush,
         });
-  const commentBtn = iconButton(ICON.comment, "Add a note (Ctrl+Alt+M)", () => noteAtCursor());
+  const commentBtn = toolButton(ICON.comment, "Note", "Add a note (Ctrl+Alt+M)", () => noteAtCursor());
+  commentBtn.setAttribute("aria-label", commentBtn.title);
 
   // Editing / Suggesting, as in Google Docs.
   const modeBtn = h("button", { class: "mode-button" });
   const showMode = () => {
     const on = crepe ? isSuggesting(editorView().state) : false;
     modeBtn.classList.toggle("suggesting", on);
-    modeBtn.innerHTML = `${on ? ICON.suggest : ICON.pencil}<span>${on ? "Suggesting" : "Editing"}</span><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+    const label = on ? "Suggesting" : "Editing";
+    modeBtn.setAttribute("aria-label", label);
+    modeBtn.title = label;
+    modeBtn.innerHTML = `${on ? ICON.suggest : ICON.pencil}<span class="toolbar-label">${label}</span><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
   };
   modeBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -752,7 +757,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   showMode();
 
   // Page layout, stored in the document.
-  const layoutBtn = iconButton(ICON.layout, "Page layout", (e) => {
+  const layoutBtn = toolButton(ICON.layout, "Page layout", "Page layout", (e) => {
     e.stopPropagation();
     const now = layoutOf(editorView().state.doc).layout;
     showMenu({ kind: "pageLayout" }, layoutBtn, LAYOUTS.map((l) => ({ label: `${l.id === now ? "✓ " : "\u2003"}${l.name} — ${l.hint}`, run: () => setLayout(editorView(), l.id) })));
@@ -922,7 +927,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       { class: "editor-page" },
       h(
         "header",
-        { class: "doc-bar", dataset: { tauriDragRegion: "" } },
+        { class: "doc-bar", dataset: { tauriDragRegion: "", compact: "" } },
         ...(guest ? [h("span", { class: "doc-home guest-logo", html: ICON.logo })] : [back, home]),
         h(
           "div",
@@ -943,7 +948,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         presence,
         // The guide is read-only: no editing tools. Suggesting guests can't
         // switch to editing; page layout is the host's (or an editor's).
-        ...(claudeBtn ? [claudeBtn] : []),
+        ...(claudeBtn ? [claudeBtn.button] : []),
         ...(readOnly ? [] : [citeInput, citeBtn, diagramBtn, commentBtn, h("span", { class: "bar-divider" }), ...(role === "suggest" ? [] : [modeBtn, layoutBtn])]),
         ...(builtIn || guest || isTemplate || outside ? [] : [shareBtn]),
         exportBtn,
@@ -956,7 +961,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     );
   // What Zen mode leaves in the bar when it hides the tools (style.css).
   for (const stays of [back, home, more, presence]) stays.classList.add("zen-stays");
-  return { page, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport };
+  return { page, claudeBtn, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport };
 }
 
 /** A screen made ahead (prepare), for the document it's for. */
@@ -1011,6 +1016,8 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // placeholder is the shape the document most likely has.
   assumeDefaultLayout();
   app.append(screen.page);
+  whileOpen.push(fitToolbarLabels(screen.page.querySelector<HTMLElement>(".doc-bar")!));
+  if (screen.claudeBtn) whileOpen.push(screen.claudeBtn.mount());
   // The files tree stays open from the document before (the layout kept
   // it), or opens as it was when last left.
   adoptPanels(screen.page.querySelector<HTMLElement>(".editor-body")!);

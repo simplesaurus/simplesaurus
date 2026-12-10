@@ -759,6 +759,7 @@ The sections are listed at the left of the Settings window. A section with sever
 | Editor → Text | Text size | Small (0.875×), Default, Large (1.125×), Larger (1.25×) |
 | Editor → Text | Line spacing | Compact, Default, Relaxed: the room between lines on screen. Exports have their own (section 14) |
 | Editor → Text | Line width | Narrow, Default, Wide: how far a line runs in the full-width layout |
+| Editor → Accessibility | Show top-bar labels | On by default. Labels appear beside the top-bar icons, including the suggestion icon, only when there is room. Turn it off to keep just the icons. |
 | Editor → Minimap | Show a minimap | On, off: a small picture of the whole document beside it (section 4.8). Also **⋮ → Show minimap** |
 | Editor → Minimap | Side | Left, Right |
 | Editor → Minimap | Width | Narrow, Default, Wide |
