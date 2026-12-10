@@ -11,6 +11,9 @@ the app about them.
 
 ## What it does
 
+- **Start from the home page:** `:Simplesaurus` alone (or `:sps`) lists the
+  library's documents, newest first. Enter opens one, and the keys for a new
+  document, a search and the rest are written at the top.
 - **Find documents:** `:Simplesaurus docs` picks one by title;
   `:Simplesaurus search <words>` puts every matching line in the quickfix list.
 - **Make and move them:** `:Simplesaurus new <title>`, `:Simplesaurus template`,
@@ -56,7 +59,7 @@ the app about them.
   keeps at the end of a document are folded, so they aren't changed by
   accident.
 
-`:Simplesaurus` alone lists the subcommands, and `:help simplesaurus` has
+`:Simplesaurus help` lists the subcommands, and `:help simplesaurus` has
 the details. `:Sps` is short for `:Simplesaurus` and can be typed in small letters
 (`:sps docs`, `:'<,'>sps cite`).
 

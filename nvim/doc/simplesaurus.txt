@@ -11,7 +11,14 @@ Settings → Agents → Connect). Run `:checkhealth simplesaurus` to check.
 COMMANDS                                                 *simplesaurus-commands*
 
                                                                  *:Simplesaurus*
-:Simplesaurus           List the subcommands.
+:Simplesaurus           The home page: the library's documents, newest
+                        first. Enter opens the one under the cursor; `n`
+                        makes a new one, `t` one from a template, `s`
+                        searches, `a` shows it in the Simplesaurus window,
+                        `r` reads the library again, `?` lists every
+                        command and `q` closes. Also `:Simplesaurus home`.
+
+:Simplesaurus help      List the subcommands.
 
                                                                          *:Sps*
 :Sps                    Short for :Simplesaurus, with the same subcommands

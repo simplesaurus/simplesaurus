@@ -605,6 +605,12 @@ local function report(row)
 end
 
 M.list = {
+  { "home", "The library's documents, newest first (as :Simplesaurus alone)", function()
+    require("simplesaurus.home").open()
+  end },
+  { "help", "This list", function()
+    M.help()
+  end },
   { "docs", "Pick a document to open", docs },
   { "search", "Search the library; results go to the quickfix list", search },
   { "new", "A new document (beside the current one)", function(o) new(o) end },
@@ -629,19 +635,24 @@ for _, row in ipairs(ACTIONS) do
   M.list[#M.list + 1] = { row[1], row[2], action(row), row[4] }
 end
 
+--- Every command, with what it does.
+function M.help()
+  show("commands", table.concat(vim.tbl_map(function(c)
+    return (":Simplesaurus %-10s %s"):format(c[1], c[2])
+  end, M.list), "\n"))
+end
+
 function M.run(o)
   local name = o.fargs[1]
   if not name then
-    return show("commands", table.concat(vim.tbl_map(function(c)
-      return (":Simplesaurus %-10s %s"):format(c[1], c[2])
-    end, M.list), "\n"))
+    return require("simplesaurus.home").open()
   end
   for _, c in ipairs(M.list) do
     if c[1] == name then
       return c[3]({ args = vim.list_slice(o.fargs, 2), bang = o.bang, range = o.range, line1 = o.line1, line2 = o.line2 })
     end
   end
-  cli.error("No :Simplesaurus " .. name .. " (run :Simplesaurus alone for the list)")
+  cli.error("No :Simplesaurus " .. name .. " (:Simplesaurus help has the list)")
 end
 
 --- `name`: the command as typed (:Simplesaurus, or its short name).

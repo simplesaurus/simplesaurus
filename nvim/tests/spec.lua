@@ -54,6 +54,34 @@ local function run()
   vim.cmd.edit(vim.fs.dirname(lib) .. "/elsewhere.md")
   eq("a file outside the library", here(), nil)
 
+  -- The home page: the command alone. Newest first, Enter opens.
+  local home = require("simplesaurus.home")
+  eq("when: today", home.when(os.date("!%Y-%m-%dT%H:%M:%S.000Z")), "today")
+  eq("when: days ago", home.when(os.date("!%Y-%m-%dT%H:%M:%S.000Z", os.time() - 3 * 86400)), "3 days ago")
+  -- (The date where this computer is, which can be the day either side.)
+  check("when: long ago", home.when("2020-06-15T12:00:00.000Z"):match("^2020%-06%-1[456]$"))
+  local lines, at = home.page({ { id = "a.md", title = "Older", modified = "2026-01-01T00:00:00.000Z" }, { id = "Sub/b.md", title = "Newer", modified = "2026-02-01T00:00:00.000Z" } }, lib, 80)
+  local order = {}
+  for n, line in ipairs(lines) do
+    if at[n] then
+      order[#order + 1] = at[n]
+      check("a document's line fits the window", vim.fn.strdisplaywidth(line) <= 80)
+    end
+  end
+  eq("newest first", order, { "Sub/b.md", "a.md" })
+  vim.cmd("Simplesaurus")
+  eq("the command alone opens the home page", vim.bo.filetype, "simplesaurus-home")
+  check("with the library's documents", vim.fn.search("Sub *", "w") > 0)
+  vim.fn.search("^  Notes", "w")
+  vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+  eq("Enter opens the document", here(), "Sub/notes.md")
+  vim.cmd("Simplesaurus home")
+  vim.api.nvim_feedkeys("q", "x", false)
+  check("q leaves the home page", vim.bo.filetype ~= "simplesaurus-home")
+  vim.cmd("Simplesaurus help")
+  check("help lists the commands", vim.fn.search(":Simplesaurus export", "w") > 0)
+  vim.cmd("close")
+
   -- Links: the same rule as cli/links.ts.
   local ids = { "plan.md", "Sub/notes.md", "Sub/plan.md", "Other/deep/thing.md" }
   eq("by name, only one", links.resolve("notes", "", ids, true), "Sub/notes.md")
