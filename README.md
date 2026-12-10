@@ -133,6 +133,7 @@ A copy built this way never checks for updates.
 | `perf/`, `tests/` | The speed checks and the tests. |
 | `scripts/` | Building, releasing and installing. |
 | `nix/` | The Nix package (the released AppImage, wrapped). |
+| `nvim/` | The Neovim plugin: documents, search, links and diagrams from Neovim ([nvim/README.md](nvim/README.md)). |
 
 More to read: [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is built
 and where each piece is, [STYLE.md](STYLE.md) for how the interface looks and reads,

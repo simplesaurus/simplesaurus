@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Neovim:** a plugin for writing Simplesaurus documents in Neovim, in the `nvim/` folder of the source: pick and search documents, follow and complete links, draw diagrams from selected lines, and show the document in the Simplesaurus window as you write. See `nvim/README.md` for how to install it.
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
 
 ## 0.3.0 (2026-12-09)

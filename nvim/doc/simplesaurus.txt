@@ -1,0 +1,83 @@
+*simplesaurus.txt*  Simplesaurus documents in Neovim
+
+Simplesaurus documents are Markdown files in the library folder. The app
+watches that folder, so a save in Neovim shows in its window at once. This
+plugin is a thin layer over the `simplesaurus` command.
+
+Needs Neovim 0.10 or newer and the `simplesaurus` command (in the app:
+Settings → Agents → Connect). Run `:checkhealth simplesaurus` to check.
+
+==============================================================================
+COMMANDS                                                 *simplesaurus-commands*
+
+                                                                 *:Simplesaurus*
+:Simplesaurus           List the subcommands.
+
+:Simplesaurus docs      Pick a document by title and open it. Uses
+                        |vim.ui.select()|, so a picker plugin that replaces
+                        it (Telescope, fzf-lua, snacks) is used if present.
+
+:Simplesaurus search {words}
+                        Every line in the library holding all the words, in
+                        the |quickfix| list. Asks for the words if none are
+                        given.
+
+:Simplesaurus new {title}
+                        A new document, in the current document's folder.
+
+:Simplesaurus template  A new document from a template you pick.
+
+:Simplesaurus open      Show the current document in the Simplesaurus window.
+
+:Simplesaurus move [{folder}]
+                        Move the current document to a folder ("/" for the
+                        library's own folder; asks if none is given). Links
+                        to it in other documents are rewritten.
+
+:Simplesaurus delete    Move the current document to the Simplesaurus trash.
+                        Restore it from the app's home page.
+
+:[range]Simplesaurus diagram {kind} [{caption}]
+                        Replace the lines in [range] (a diagram's source)
+                        with the drawing. With a caption it is a numbered
+                        figure. With no kind, shows the source syntax.
+
+:Simplesaurus[!] redraw
+                        Redraw the document's diagrams from their sources.
+                        With !, also those whose source or drawing you
+                        changed by hand: use it after editing the source
+                        lines under "── source ──".
+
+:Simplesaurus follow    Follow the link under the cursor (also on |gf|).
+
+:Simplesaurus check     Problems that keep the document from being finished.
+:Simplesaurus review    Its notes and suggested edits.
+:Simplesaurus outline   Its headings, with word counts.
+:Simplesaurus refs      What its text can refer to.
+:Simplesaurus figures   Its figures.
+:Simplesaurus decisions Its decisions.
+:Simplesaurus export    Clean Markdown, without Simplesaurus's own parts.
+                        Each opens in a window of its own; q closes it.
+
+==============================================================================
+IN A DOCUMENT                                            *simplesaurus-document*
+
+A Markdown file inside the library folder gets these when it is opened:
+
+- 'autoread', and a check for the app's saves when you return to Neovim.
+- Folds over the hidden blocks (`<!-- simplesaurus:… -->`) the app keeps.
+- |gf| follows `[[Name]]`, `[[Folder/Name#Heading]]` and `[text](other.md)`.
+- |i_CTRL-X_CTRL-O| after `[[` completes document names.
+
+The document's id is in `b:simplesaurus_doc`.
+
+==============================================================================
+SETTINGS                                                 *simplesaurus-settings*
+>lua
+    require("simplesaurus").setup({
+      cmd = { "simplesaurus" }, -- the command, as a list
+      fold_hidden = true,       -- fold the app's hidden blocks
+      mappings = true,          -- gf and link completion
+    })
+<
+ vim:tw=78:ts=8:ft=help:norl:
