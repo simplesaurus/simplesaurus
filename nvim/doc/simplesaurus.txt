@@ -50,13 +50,62 @@ COMMANDS                                                 *simplesaurus-commands*
 
 :Simplesaurus follow    Follow the link under the cursor (also on |gf|).
 
+:Simplesaurus[!] export [{target}] [{file}]
+                        Clean Markdown, without Simplesaurus's own parts, in
+                        a window. {target} is what it is for: standard,
+                        obsidian, confluence, slack, discord or pandoc.
+                        With {file} it is written there; a name ending
+                        .docx makes a Word file. With ! it is copied to the
+                        clipboard.
+
+:Simplesaurus sources [all]
+                        The sources this document cites (all: every source
+                        fetched on this computer). <CR> on one opens it
+                        beside the document.
+
+:Simplesaurus source    Open the source cited under the cursor ([^key])
+                        beside the document. ]] and [[ turn its pages.
+:Simplesaurus source read {id} [{page}]
+                        Open a source by its id.
+:Simplesaurus source add {address}
+                        Fetch a web page, DOI or file as a source for this
+                        document. The address is sent to the services that
+                        look up its details, so don't give a private one.
+
+:[range]Simplesaurus note {text}
+                        A note on the selected text, shown in the app's
+                        margin.
+:[range]Simplesaurus suggest [{text}]
+                        Suggest replacing the selected text with {text}
+                        (with none: suggest deleting it).
+:Simplesaurus accept {n}
+:Simplesaurus reject {n}
+:Simplesaurus resolve {n}
+                        Settle suggestion or note {n}, numbered as
+                        :Simplesaurus review lists them.
+:Simplesaurus decide {id} {option} [{why}]
+                        Choose a decision's option.
+
+:Simplesaurus sync [on|off]
+                        Whether this document goes to the library's remote
+                        when the app syncs. With no word, says which.
+:Simplesaurus layout [{layout}]
+:Simplesaurus headings [number|plain]
+:Simplesaurus contents [{depth}|remove]
+                        The document's page layout, numbered headings and
+                        contents list.
+
+:Simplesaurus folder new {path}
+:Simplesaurus folder rename {path} {name}
+:Simplesaurus folder move {path} {folder}
+                        Make, rename or move a folder of the library.
+
 :Simplesaurus check     Problems that keep the document from being finished.
 :Simplesaurus review    Its notes and suggested edits.
 :Simplesaurus outline   Its headings, with word counts.
 :Simplesaurus refs      What its text can refer to.
 :Simplesaurus figures   Its figures.
 :Simplesaurus decisions Its decisions.
-:Simplesaurus export    Clean Markdown, without Simplesaurus's own parts.
                         Each opens in a window of its own; q closes it.
 
 ==============================================================================
@@ -67,7 +116,13 @@ A Markdown file inside the library folder gets these when it is opened:
 - 'autoread', and a check for the app's saves when you return to Neovim.
 - Folds over the hidden blocks (`<!-- simplesaurus:… -->`) the app keeps.
 - |gf| follows `[[Name]]`, `[[Folder/Name#Heading]]` and `[text](other.md)`.
-- |i_CTRL-X_CTRL-O| after `[[` completes document names.
+  On a citation (`[^key]`) it opens the source beside the document, or
+  goes to its entry in the references.
+- |i_CTRL-X_CTRL-O| after `[[` completes document names, and after `[^`
+  the keys of the document's references.
+
+Sharing a document live, syncing the library with its remote and citing a
+source for the first time are done in the app (|:Simplesaurus| open).
 
 The document's id is in `b:simplesaurus_doc`.
 

@@ -164,8 +164,108 @@ local function run()
   local f = io.open(lib .. "/.simplesaurus-open")
   eq("open: the request", f and f:read("a"), "Archive/notes.md")
 
+  -- Export: for another tool, to the clipboard register, to a file, to Word.
+  vim.cmd.edit(lib .. "/kept.md")
+  vim.cmd("Simplesaurus export confluence")
+  wait("export window", function() return vim.api.nvim_buf_get_name(0):find("simplesaurus://export", 1, true) ~= nil end)
+  local exported = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  check("export: the text, without hidden blocks", exported:find("# Kept", 1, true) and not exported:find("simplesaurus:", 1, true), exported)
+  vim.cmd("close")
+  local out = vim.fs.dirname(lib) .. "/out"
+  vim.cmd("Simplesaurus export " .. out .. ".md")
+  vim.cmd("Simplesaurus export " .. out .. ".docx")
+  wait("export to files", function() return vim.uv.fs_stat(out .. ".md") and vim.uv.fs_stat(out .. ".docx") end)
+  local docx = io.open(out .. ".docx", "rb")
+  eq("export: a Word file", docx and docx:read(2), "PK")
+  -- The words completed are the app's own lists.
+  eq("export targets", vim.fn.getcompletion("Simplesaurus export ", "cmdline"), vim.json.decode(vim.env.SS_TARGETS))
+  eq("layouts", vim.fn.getcompletion("Simplesaurus layout ", "cmdline"), vim.json.decode(vim.env.SS_LAYOUTS))
+
+  -- Settings of a document: asked, then changed.
+  local function said(what)
+    for _, n in ipairs(notes) do
+      if n.msg:find(what, 1, true) then
+        return true
+      end
+    end
+    return false
+  end
+  vim.cmd.edit(lib .. "/plan.md")
+  notes = {}
+  vim.cmd("Simplesaurus sync")
+  wait("sync: says how it is", function() return said("sync: on") end)
+  vim.cmd("Simplesaurus sync off")
+  wait("sync off", function() return said("sync: done") end)
+  notes = {}
+  vim.cmd("Simplesaurus sync")
+  wait("sync: now off", function() return said("sync: off") end)
+  vim.cmd("Simplesaurus layout a4")
+  wait("layout", function() return vim.fn.search("simplesaurus:layout", "nw") > 0 end)
+
+  -- Review: a suggestion on selected words, listed, then accepted.
+  vim.fn.search("See \\[\\[")
+  vim.cmd("normal! 0ve\27")
+  local line = vim.fn.line(".")
+  vim.cmd(("%d,%dSimplesaurus suggest Read"):format(line, line))
+  vim.cmd("Simplesaurus review")
+  wait("review window", function() return vim.api.nvim_buf_get_name(0):find("simplesaurus://review", 1, true) ~= nil end)
+  check("review lists the suggestion", vim.api.nvim_get_current_line():find("suggestion", 1, true), vim.api.nvim_get_current_line())
+  vim.cmd("close")
+  vim.cmd("Simplesaurus accept 1")
+  wait("accept", function() return vim.fn.search("^Read ", "nw") > 0 end)
+  notes = {}
+  vim.cmd("Simplesaurus accept one")
+  check("accept needs a number", notes[1] and notes[1].level == vim.log.levels.ERROR)
+
+  -- Sources and references: a citation completes from the document's
+  -- references and gf goes to its entry; a source is fetched (here a file
+  -- on this computer), listed for the document and read.
+  vim.cmd.edit(lib .. "/cited.md")
+  eq("citation under the cursor", links.citation_at("so it is[^smith-2024].", 10), "smith-2024")
+  vim.api.nvim_buf_set_lines(0, 2, 3, false, { "A claim[^kn" })
+  vim.api.nvim_win_set_cursor(0, { 3, 11 })
+  eq("completion starts after [^", links.omnifunc(1, ""), 9)
+  eq("completes a reference", vim.tbl_map(function(c) return c.word end, links.omnifunc(0, "kn")), { "knuth-1984" })
+  vim.cmd("silent undo")
+  vim.fn.search("\\[^knuth")
+  vim.cmd("normal gf")
+  check("gf goes to the reference", vim.api.nvim_get_current_line():find("^%[%^knuth%-1984%]:"), vim.api.nvim_get_current_line())
+  notes = {}
+  vim.cmd("Simplesaurus source add " .. vim.fs.dirname(lib) .. "/paper.txt")
+  wait("source add", function() return said("Added: ") end)
+  local source_id = (notes[#notes].msg:match("Added: (%S+)"))
+  vim.cmd("Simplesaurus sources")
+  wait("sources window", function() return vim.api.nvim_buf_get_name(0):find("simplesaurus://sources", 1, true) ~= nil end)
+  check("sources lists it", vim.api.nvim_get_current_line():find(source_id or "?", 1, true), vim.api.nvim_get_current_line())
+  vim.cmd("close")
+  vim.cmd("Simplesaurus source read " .. (source_id or "?"))
+  wait("source at the side", function() return vim.api.nvim_buf_get_name(0):find("simplesaurus://source/", 1, true) ~= nil end)
+  check("source read shows its text", vim.fn.search("Sleep helps memory", "nw") > 0)
+  check("beside the document", vim.w.simplesaurus_side and vim.api.nvim_win_get_width(0) < vim.o.columns)
+  local side_win = vim.api.nvim_get_current_win()
+  -- A citation of it opens it in the same window at the side.
+  vim.cmd("wincmd p")
+  local url = nil
+  for _, src in ipairs(require("simplesaurus.sources").list()) do
+    if src.id == source_id then
+      url = src.url
+    end
+  end
+  check("the source has an address", url and url ~= "", vim.inspect(url))
+  vim.api.nvim_buf_set_lines(0, -1, -1, false, { "And sleep[^paper].", "", "[^paper]: Someone (2026). *Paper*. <" .. (url or "") .. ">" })
+  vim.fn.search("\\[^paper\\]\\.")
+  vim.cmd("normal gf")
+  wait("cited source at the side", function() return vim.api.nvim_get_current_win() == side_win and vim.fn.search("Sleep helps memory", "nw") > 0 end)
+  eq("one window at the side", #vim.api.nvim_tabpage_list_wins(0), 2)
+  vim.cmd("close")
+  vim.cmd("silent undo")
+
+  -- Folders.
+  vim.cmd("Simplesaurus folder new Clients/Acme")
+  wait("folder new", function() return vim.uv.fs_stat(lib .. "/Clients/Acme") ~= nil end)
+
   -- Subcommand names complete; an unknown one is an error.
-  eq("completes subcommands", vim.fn.getcompletion("Simplesaurus re", "cmdline"), { "redraw", "review", "refs" })
+  eq("completes subcommands", vim.fn.getcompletion("Simplesaurus re", "cmdline"), { "redraw", "review", "refs", "reject", "resolve" })
   notes = {}
   vim.cmd("Simplesaurus nonsense")
   check("unknown subcommand", notes[1] and notes[1].level == vim.log.levels.ERROR)

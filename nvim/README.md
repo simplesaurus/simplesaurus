@@ -26,9 +26,29 @@ the app about them.
 - **Links:** `gf` follows `[[Name]]` and `[text](other.md)` links, to the
   heading if the link names one. After `[[`, Ctrl-X Ctrl-O completes
   document names.
-- **Reports:** `:Simplesaurus check`, `review`, `outline`, `refs`, `figures`,
-  `decisions` and `export` show what the command prints, in a window of
-  their own (`q` closes it).
+- **Export:** `:Simplesaurus export` shows clean Markdown, without
+  Simplesaurus's own parts. Add what it is for (`confluence`, `slack`,
+  `discord`, `obsidian`, `pandoc`) and a file name to write it there;
+  a name ending `.docx` makes a Word file. `:Simplesaurus! export slack`
+  copies it to the clipboard, ready to paste.
+- **Sources and references:** `:Simplesaurus sources` lists the sources the
+  document cites (Enter opens one), and `:Simplesaurus source add <address>`
+  fetches a new one. `gf` on a citation (`[^key]`) opens its source in a
+  window beside the document (`]]` and `[[` turn its pages), or goes to its
+  entry in the references if the source isn't on this computer. After `[^`,
+  Ctrl-X Ctrl-O completes the keys of the document's references.
+- **Review:** select text and run `:'<,'>Simplesaurus note <the note>` or
+  `:'<,'>Simplesaurus suggest <new text>`; they show as margin cards in the
+  app. `:Simplesaurus review` lists them, and `accept <n>`, `reject <n>` and
+  `resolve <n>` settle them. `:Simplesaurus decide <id> <option>` chooses a
+  decision's option.
+- **Settings of a document:** `:Simplesaurus sync [on|off]` (whether it goes
+  to the library's remote), `layout`, `headings [number|plain]` and
+  `contents`.
+- **Folders:** `:Simplesaurus folder new|rename|move`.
+- **Reports:** `:Simplesaurus check`, `outline`, `refs`, `figures` and
+  `decisions` show what the command prints, in a window of their own
+  (`q` closes it).
 - **Hidden blocks are folded:** the `<!-- simplesaurus:… -->` blocks the app
   keeps at the end of a document are folded, so they aren't changed by
   accident.
@@ -81,8 +101,24 @@ require("simplesaurus").setup({
 - The app's save reaches Neovim when you return to it, as long as the
   buffer has no unsaved changes. If both have changed, Neovim asks which to
   keep, as it does for any file.
-- Typing in both at the same moment isn't merged key by key. Shared
-  documents (live editing with other people) only work in the app.
+- Typing in both at the same moment isn't merged key by key.
+
+## What stays in the app
+
+These are done by the app itself, not by the `simplesaurus` command, so the
+plugin can't do them. Use `:Simplesaurus open` and do them there.
+
+- **Sharing a document live** with other people (the Share window, links
+  and codes), and organisations' live documents.
+- **Syncing the library** with its remote (GitHub, a Simplesaurus Server).
+  The app syncs what Neovim saved the next time it syncs;
+  `:Simplesaurus sync off` keeps one document out of it.
+- **Citing a source for the first time.** The command's `cite` is made for
+  agents (it asks for proof the source was read), and the app's Cite window
+  is the way for a person. Once a source is in the references, `[^key]`
+  typed in Neovim cites it again.
+- **Version history**, the page view, and editing a diagram or figure in a
+  window.
 
 ## Tests
 

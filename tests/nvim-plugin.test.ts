@@ -9,6 +9,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { homeFor } from "./cli-home";
+import { LAYOUTS } from "../src/format/meta";
+import { TARGETS } from "../src/format/targets";
 
 const root = path.join(import.meta.dirname, "..");
 
@@ -43,8 +45,11 @@ describe.skipIf(!neovim())("the Neovim plugin", () => {
     // A hidden block of several lines, as older documents keep a diagram's source.
     fs.writeFileSync(path.join(lib, "kept.md"), "# Kept\n\nText.\n\n<!-- simplesaurus:diagram flow 40a35970 r15\nIdea -> Draft\n-->\n");
 
+    fs.writeFileSync(path.join(lib, "cited.md"), "# Cited\n\nPrograms are for people to read[^knuth-1984].\n\n## References\n\n[^knuth-1984]: Knuth, D. (1984). *Literate programming*.\n");
+    fs.writeFileSync(path.join(home, "paper.txt"), "Sleep helps memory. That is the whole finding.\n");
+
     const r = spawnSync("nvim", ["--headless", "--clean", "--cmd", `set rtp^=${path.join(root, "nvim")}`, "-c", `luafile ${path.join(root, "nvim", "tests", "spec.lua")}`], {
-      env: { ...env, SS_CMD: JSON.stringify([process.execPath, bundle]), SS_LIB: lib },
+      env: { ...env, SS_CMD: JSON.stringify([process.execPath, bundle]), SS_LIB: lib, SS_TARGETS: JSON.stringify(TARGETS.map((t) => t.id)), SS_LAYOUTS: JSON.stringify(LAYOUTS.map((l) => l.id)) },
       encoding: "utf8",
       timeout: 120000,
     });

@@ -136,6 +136,33 @@ function M.link_at(line, col)
   return nil
 end
 
+--- The key of the citation marker ("[^key]") around a column, or nil.
+function M.citation_at(line, col)
+  local from = 1
+  while true do
+    local s, e, key = line:find("%[%^([^%]%s]+)%]", from)
+    if not s then
+      return nil
+    end
+    if col + 1 >= s and col + 1 <= e then
+      return key
+    end
+    from = e + 1
+  end
+end
+
+--- The references a document has: { key, entry } for each "[^key]: …" line.
+function M.references(lines)
+  local out = {}
+  for _, line in ipairs(lines) do
+    local key, entry = line:match("^%[%^([^%]%s]+)%]:%s*(.*)$")
+    if key then
+      out[#out + 1] = { key = key, entry = entry }
+    end
+  end
+  return out
+end
+
 local function go_to_heading(heading)
   if not heading or heading == "" or heading:sub(1, 1) == "^" then
     return
@@ -154,6 +181,20 @@ end
 --- Follows the link under the cursor. Returns false when there is none
 --- (so gf can do what it usually does).
 function M.follow()
+  local key = M.citation_at(vim.api.nvim_get_current_line(), vim.api.nvim_win_get_cursor(0)[2])
+  if key and require("simplesaurus.sources").open_cited() then
+    return true
+  end
+  if key then
+    -- Its source isn't on this computer: to its entry in the references; from the entry, to where it is cited.
+    local entry = "^\\V[^" .. vim.fn.escape(key, "\\") .. "]:"
+    local on_entry = vim.api.nvim_get_current_line():sub(1, #key + 4) == "[^" .. key .. "]:"
+    local found = on_entry and vim.fn.search("\\V[^" .. vim.fn.escape(key, "\\") .. "]\\(:\\)\\@!", "ws") or vim.fn.search(entry, "ws")
+    if found == 0 then
+      cli.notify("No reference for [^" .. key .. "] in this document", vim.log.levels.WARN)
+    end
+    return true
+  end
   local link = M.link_at(vim.api.nvim_get_current_line(), vim.api.nvim_win_get_cursor(0)[2])
   if not link then
     return false
@@ -201,20 +242,37 @@ local function before(findstart, base)
   return ok and out or (findstart == 1 and -3 or {})
 end
 
-local in_link = false
---- Completes a document's name after "[[": its file name when only one
---- document has it, its path from the library otherwise.
+-- What is being completed: "link" after "[[", "cite" after "[^".
+local completing = nil
+--- Completes a document's name after "[[" (its file name when only one
+--- document has it, its path from the library otherwise), and after "[^"
+--- the key of a source already in the document's references.
 function M.omnifunc(findstart, base)
   if findstart == 1 then
     local before_cursor = vim.api.nvim_get_current_line():sub(1, vim.api.nvim_win_get_cursor(0)[2])
-    local open = before_cursor:match(".*()%[%[")
-    in_link = open ~= nil and not before_cursor:sub(open):find("]]", 1, true)
-    if not in_link then
-      return before(1, base)
+    local link = before_cursor:match(".*()%[%[")
+    local cite = before_cursor:match(".*()%[%^")
+    completing = nil
+    if link and not before_cursor:sub(link):find("]]", 1, true) then
+      completing = "link"
+      return link + 1
     end
-    return open + 1
+    if cite and not before_cursor:sub(cite):find("]", 1, true) then
+      completing = "cite"
+      return cite + 1
+    end
+    return before(1, base)
   end
-  if not in_link then
+  if completing == "cite" then
+    local out = {}
+    for _, r in ipairs(M.references(vim.api.nvim_buf_get_lines(0, 0, -1, false))) do
+      if r.key:lower():find(base:lower(), 1, true) or r.entry:lower():find(base:lower(), 1, true) then
+        out[#out + 1] = { word = r.key, menu = r.entry:sub(1, 80), icase = 1 }
+      end
+    end
+    return out
+  end
+  if completing ~= "link" then
     return before(0, base)
   end
   local docs = cli.docs()

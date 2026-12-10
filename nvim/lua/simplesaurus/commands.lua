@@ -1,6 +1,8 @@
--- The :Simplesaurus subcommands. To add one, add a row to `M.list` (or
--- to `REPORTS`, for a command that only prints something to read).
+-- The :Simplesaurus subcommands. To add one, add a row to `M.list`, or to
+-- `REPORTS` (a command that only prints something to read) or `ACTIONS`
+-- (one that changes the current document).
 local cli = require("simplesaurus.cli")
+local show = require("simplesaurus.view").show
 local M = {}
 
 -- ---------------------------------------------------------------- helpers
@@ -28,21 +30,6 @@ end
 --- Takes in what the command wrote to files that are open here.
 local function reload()
   vim.cmd("silent! checktime")
-end
-
---- Text to read, in a window of its own at the bottom.
-local function show(name, text, filetype)
-  local lines = vim.split(cli.trimmed(text), "\n")
-  vim.cmd("botright " .. math.min(#lines + 1, 15) .. "new")
-  local buf = vim.api.nvim_get_current_buf()
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].swapfile = false
-  pcall(vim.api.nvim_buf_set_name, buf, "simplesaurus://" .. name)
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].modifiable = false
-  vim.bo[buf].filetype = filetype or "text"
-  vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, desc = "Close" })
 end
 
 local function ask(prompt, given, then_)
@@ -273,6 +260,251 @@ local function follow()
   end
 end
 
+--- The text selected when the command was given a range from visual
+--- mode (the characters, not whole lines), else the range's lines.
+local function selection(o)
+  if o.range == 0 then
+    return nil
+  end
+  local from, to = vim.fn.getpos("'<"), vim.fn.getpos("'>")
+  if from[2] == o.line1 and to[2] == o.line2 and vim.fn.visualmode() ~= "" then
+    return table.concat(vim.fn.getregion(from, to, { type = vim.fn.visualmode() }), "\n")
+  end
+  return table.concat(vim.api.nvim_buf_get_lines(0, o.line1 - 1, o.line2, false), "\n")
+end
+
+-- What the Markdown is for: the command's `export --for` (TARGETS in
+-- src/format/targets.ts). Only used to complete and to tell a target from a file
+-- name; the command decides what each one means.
+local EXPORT_FOR = { "standard", "obsidian", "confluence", "slack", "discord", "pandoc" }
+
+--- :Simplesaurus export [target] [file]: clean Markdown in a window; with
+--- a file name, written there (.docx: a Word file); with !, copied to the
+--- clipboard, ready to paste.
+local function export(o)
+  local id = current_doc()
+  if not id then
+    return
+  end
+  saved()
+  local args, file = { "export", id }, nil
+  for _, a in ipairs(o.args) do
+    if vim.tbl_contains(EXPORT_FOR, a) then
+      vim.list_extend(args, { "--for", a })
+    elseif not file then
+      file = vim.fn.fnamemodify(vim.fn.expand(a), ":p")
+    else
+      return cli.error("export [" .. table.concat(EXPORT_FOR, "|") .. "] [file.md|file.docx]")
+    end
+  end
+  local word = file and file:lower():match("%.docx$")
+  if word then
+    vim.list_extend(args, { "--format", "docx", "--out", file })
+  end
+  cli.run(args, nil, function(r)
+    if cli.failed(r) then
+      return
+    end
+    if word then
+      return cli.notify("Exported " .. id .. " to " .. file)
+    end
+    if file then
+      local f, err = io.open(file, "w")
+      if not f then
+        return cli.error(err)
+      end
+      f:write(r.stdout)
+      f:close()
+      return cli.notify("Exported " .. id .. " to " .. file)
+    end
+    if o.bang then
+      vim.fn.setreg("+", r.stdout)
+      vim.fn.setreg('"', r.stdout)
+      return cli.notify("Copied " .. id .. " as clean Markdown: paste it where it is going")
+    end
+    show("export/" .. id, r.stdout, "markdown")
+  end)
+end
+
+--- Commands that change the current document through the command, which
+--- writes the file as the app would: name, what it does, a function from
+--- (the words given, the command's options) to the command's arguments
+--- after the document (or nil and what to say), and the words to complete.
+--- With no words, the first three say how the document is set now.
+local function setting(name)
+  return function(a)
+    return { name, "$doc", a[1] }
+  end
+end
+local function numbered(action)
+  return function(a)
+    if not (a[1] or ""):match("^%d+$") then
+      return nil, action .. " <number>, as :Simplesaurus review lists them"
+    end
+    return { "review", "$doc", action, a[1] }
+  end
+end
+local ACTIONS = {
+  { "sync", "Whether this document syncs with the library's remote: sync [on|off]", setting("sync"), { "on", "off" } },
+  { "layout", "Its page layout: layout [page|full|a4|a4-landscape|a4-book]", setting("layout"), { "page", "full", "a4", "a4-landscape", "a4-book" } },
+  { "headings", "Whether its headings are numbered: headings [number|plain]", setting("headings"), { "number", "plain" } },
+  {
+    "contents",
+    "Add a contents list: contents [depth 1-5], or contents remove",
+    function(a)
+      if a[1] == "remove" then
+        return { "contents", "$doc", "--remove" }
+      end
+      return a[1] and { "contents", "$doc", "--depth", a[1] } or { "contents", "$doc" }
+    end,
+    { "remove" },
+  },
+  {
+    "note",
+    "A note on the selected text, shown in the app's margin: note <the note>",
+    function(a, o)
+      local on = selection(o)
+      if not on or #a == 0 then
+        return nil, "Select the text first: :'<,'>Simplesaurus note <the note>"
+      end
+      return { "note", "$doc", "--on", on, "--text", table.concat(a, " ") }
+    end,
+  },
+  {
+    "suggest",
+    "Suggest replacing the selected text: suggest <new text> (none: suggest deleting it)",
+    function(a, o)
+      local old = selection(o)
+      if not old then
+        return nil, "Select the text first: :'<,'>Simplesaurus suggest <new text>"
+      end
+      if #a == 0 then
+        return { "suggest", "$doc", "--delete", old }
+      end
+      return { "suggest", "$doc", "--replace", old, "--with", table.concat(a, " ") }
+    end,
+  },
+  { "accept", "Accept a suggested edit: accept <number>", numbered("accept") },
+  { "reject", "Reject a suggested edit: reject <number>", numbered("reject") },
+  { "resolve", "Resolve a note: resolve <number>", numbered("resolve") },
+  {
+    "decide",
+    "Choose a decision's option: decide <id> <option> [why]",
+    function(a)
+      if #a < 2 then
+        return nil, "decide <id> <option> [why], as :Simplesaurus decisions lists them"
+      end
+      local args = { "decide", "$doc", a[1], a[2] }
+      if #a > 2 then
+        vim.list_extend(args, { "--why", table.concat(a, " ", 3) })
+      end
+      return args
+    end,
+  },
+}
+
+local function action(row)
+  return function(o)
+    local id = current_doc()
+    if not id then
+      return
+    end
+    local args, why = row[3](o.args, o)
+    if not args then
+      return cli.error(why)
+    end
+    saved()
+    args = vim.tbl_map(function(a)
+      return a == "$doc" and id or a
+    end, vim.tbl_filter(function(a)
+      return a ~= nil
+    end, args))
+    cli.run(args, nil, function(r)
+      if cli.failed(r) then
+        return
+      end
+      reload()
+      -- A change prints the document's id (nothing worth showing); asking
+      -- how it is set, or settling a review item, prints the answer.
+      local out, err = cli.trimmed(r.stdout), cli.trimmed(r.stderr)
+      cli.notify(out == id and (err ~= "" and err or row[1] .. ": done") or (err ~= "" and err .. "\n" .. out or row[1] .. ": " .. out))
+    end)
+  end
+end
+
+--- :Simplesaurus folder new <path> | rename <path> <name> | move <path> <folder>
+local function folder(o)
+  local a = vim.list_extend({ "folder" }, o.args)
+  if a[2] == "move" and a[4] then
+    a = { "folder", "move", a[3], "--to", a[4] == "/" and "" or a[4] }
+  end
+  cli.run(a, nil, function(r)
+    if cli.failed(r) then
+      return
+    end
+    cli.forget_docs()
+    reload()
+    cli.notify("Folder: " .. cli.trimmed(r.stdout))
+  end)
+end
+
+--- The sources the document cites or had added for it (all: every
+--- source fetched on this computer): id, title, where it is from. Enter
+--- on one opens it beside the document.
+local function sources(o)
+  local id = current_doc()
+  if not id then
+    return
+  end
+  local all = o.args[1] == "all"
+  cli.run(all and { "source", "list" } or { "source", "list", "--doc", id }, nil, function(r)
+    if cli.failed(r) then
+      return
+    end
+    if cli.trimmed(r.stdout) == "" then
+      return cli.notify(all and "No sources fetched yet (:Simplesaurus source add <address>)" or "No sources for " .. id .. " yet (:Simplesaurus source add <address>, or :Simplesaurus sources all)")
+    end
+    show("sources/" .. (all and "all" or id), r.stdout)
+    vim.keymap.set("n", "<CR>", function()
+      local source_id = vim.api.nvim_get_current_line():match("^([^\t]+)\t")
+      if source_id then
+        vim.cmd("close")
+        require("simplesaurus.sources").open(source_id)
+      end
+    end, { buffer = true, desc = "Open this source beside the document" })
+  end)
+end
+
+--- :Simplesaurus source                          the source cited under the cursor, beside the document
+--- :Simplesaurus source read <id> [page]         a source's text, beside the document
+--- :Simplesaurus source add <address|DOI|file>   fetch a source, for this document
+local function source(o)
+  local what, ref = o.args[1], o.args[2]
+  if not what then
+    if not require("simplesaurus.sources").open_cited() then
+      cli.error("Put the cursor on a citation ([^key]) first, or: source read <id> [page], source add <address|DOI|file>")
+    end
+    return
+  end
+  if what == "add" and ref then
+    local args = { "source", "add", ref }
+    local id = cli.doc_id(vim.api.nvim_buf_get_name(0))
+    if id then
+      vim.list_extend(args, { "--for", id })
+    end
+    cli.notify("Fetching " .. ref .. "…")
+    return cli.run(args, nil, function(r)
+      if not cli.failed(r) then
+        cli.notify("Added: " .. cli.trimmed(r.stdout) .. "\nRead it with :Simplesaurus source read <id>")
+      end
+    end)
+  end
+  if what == "read" and ref then
+    return require("simplesaurus.sources").open(ref, tonumber(o.args[3]))
+  end
+  cli.error("source add <address|DOI|file>, or source read <id> [page]")
+end
+
 --- Commands that print something about the current document, shown in a
 --- window: name, what it is, the command's arguments, the filetype.
 local REPORTS = {
@@ -282,7 +514,6 @@ local REPORTS = {
   { "refs", "What its text can refer to: figures, tables, sections", { "refs" } },
   { "figures", "Its figures, with their numbers and ids", { "figure", "list" } },
   { "decisions", "Its decisions: open or chosen", { "decisions" } },
-  { "export", "Clean Markdown for other tools, without Simplesaurus's own parts", { "export" }, "markdown" },
 }
 
 local function report(row)
@@ -323,9 +554,16 @@ M.list = {
   { "diagram", "Draw the selected source lines as a diagram: diagram <kind> [caption]", diagram },
   { "redraw", "Redraw this document's diagrams from their sources (! for hand-edited ones)", redraw },
   { "follow", "Follow the link under the cursor", follow },
+  { "export", "Clean Markdown for another tool: export [target] [file.md|file.docx] (! copies it)", export, EXPORT_FOR },
+  { "sources", "The sources this document cites (sources all: every source fetched)", sources, { "all" } },
+  { "source", "The cited source under the cursor, beside the document; or source read <id> [page], source add <address|DOI|file>", source, { "add", "read" } },
+  { "folder", "Folders: folder new <path>, rename <path> <name>, move <path> <folder>", folder, { "new", "rename", "move" } },
 }
 for _, row in ipairs(REPORTS) do
   M.list[#M.list + 1] = { row[1], row[2], report(row) }
+end
+for _, row in ipairs(ACTIONS) do
+  M.list[#M.list + 1] = { row[1], row[2], action(row), row[4] }
 end
 
 function M.run(o)
@@ -344,17 +582,19 @@ function M.run(o)
 end
 
 function M.complete(lead, line)
-  -- Only the subcommand's own name is completed.
-  if line:match("^%s*%S*Simplesaurus!?%s+%S+%s") then
-    return {}
-  end
-  local out = {}
+  -- The subcommand's name, then the words that subcommand takes.
+  local sub = line:match("^.-Simplesaurus!?%s+(%S+)%s")
+  local words = {}
   for _, c in ipairs(M.list) do
-    if c[1]:sub(1, #lead) == lead then
-      out[#out + 1] = c[1]
+    if not sub then
+      words[#words + 1] = c[1]
+    elseif c[1] == sub then
+      words = c[4] or {}
     end
   end
-  return out
+  return vim.tbl_filter(function(w)
+    return w:sub(1, #lead) == lead
+  end, words)
 end
 
 return M
