@@ -224,7 +224,7 @@ pub fn save_vault_note(session: String, text: String) -> Result<(), String> {
         .ok_or("Reopen the vault note before saving")?
         .save(text)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn close_vault_note(session: String) {
     let mut held = crate::lock(&VAULT_EDIT);
     if held.as_ref().is_some_and(|v| v.session == session) {
