@@ -88,6 +88,7 @@ const CHECKS = {
   // which looked for the selected text from the top of the document and
   // gave up after 4,000 pieces of it.)
   "select all in the middle of 60,000 words: no highlight on screen (0 or 1)": { budget: [0, 0], run: (u, s) => culled(u, s, "ink") },
+  "wide sourced flowchart: bottom row on cold open": { budget: [0, 0], run: wideFlowchart },
   "editor input: empty lines and selected whitespace": { budget: [0, 0], run: blankSelection },
   "editor input: Settings keeps the keyboard": { budget: [0, 0], run: settingsKeyboard },
   // A press waits for whatever the window is doing when it comes: after
@@ -284,6 +285,46 @@ async function culled(url, s, what) {
   }
   await context.close();
   return { value, errors };
+}
+
+async function wideFlowchart(url, s) {
+  const art = `                                                    ┌─────────┐
+                                                    │ Request │
+                                                    └────┬────┘
+             ┌───────────────────────────┬───────────────┴──────────────┬────────────────────────────┐
+             ▼                           ▼                              ▼                            ▼
+┌────────────────────────┐ ┌───────────────────────────┐ ┌─────────────────────────────┐ ┌───────────────────────┐
+│ Read current inventory │ │ Validate shipping address │ │ Calculate delivery estimate │ │ Check payment details │
+└────────────────────────┘ └───────────────────────────┘ └─────────────────────────────┘ └───────────────────────┘`;
+  const open = ["```flow", art, "── source ──", "Request -> Read current inventory", "Request -> Validate shipping address", "Request -> Calculate delivery estimate", "Request -> Check payment details", "```"].join("\n");
+  const { page, context, errors } = await appPage(s.browser, url, {
+    docs: someDocs(1), open, cpu: s.cpu, viewport: { width: 800, height: 720 },
+  });
+  try {
+    await page.locator(".home:not(.launch-frame) .doc-card:not(.guide-card)").click();
+    const pre = page.locator(".ProseMirror pre.diagram-sourced-art");
+    await pre.waitFor({ state: "visible" });
+    assert.equal(await page.locator(".ProseMirror .addon-diagram").count(), 0, "A built-in flowchart must not show a disabled add-on toolbar");
+    const row = await pre.evaluate((el) => {
+      const text = el.firstChild;
+      const cornerTop = (offset) => {
+        const range = document.createRange();
+        range.setStart(text, offset);
+        range.setEnd(text, offset + 1);
+        return range.getBoundingClientRect().top;
+      };
+      return {
+        drop: cornerTop(text.length - 1) - cornerTop(text.data.lastIndexOf("\n") + 1),
+        overflow: el.scrollWidth - el.clientWidth,
+        whiteSpace: getComputedStyle(el).whiteSpace,
+      };
+    });
+    assert.equal(row.drop, 0, `Bottom corners differ by ${row.drop}px (white-space: ${row.whiteSpace})`);
+    assert.ok(row.overflow > 0, "Wide art must scroll inside its pre");
+    return { value: 0, errors };
+  } finally {
+    await context.close();
+  }
 }
 
 async function keyboardFixture(url, s, answers = {}) {

@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Wide flowcharts keep their boxes and connectors aligned when a document opens. Built-in diagrams no longer show a second toolbar saying their add-on is off.
+
 - Change the citation style for all documents from the **Citations** panel or the **Export** window.
 - At the library root, **+ Cloud** can connect an organisation, sync a folder with a Git repository, or open Markdown in a local synced folder. Offline folders stay listed, and forgetting one leaves its files alone.
 - Open a local Obsidian vault from **+ Cloud** to preview its notes or edit their Markdown source. If a file changes on disk before you save, your draft stays open.

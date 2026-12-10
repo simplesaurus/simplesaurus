@@ -9,6 +9,7 @@ import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { widget } from "../a11y/widgets";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
+import { KINDS } from "../diagrams/render";
 import { hash } from "../diagrams/format";
 import { SOURCE_LINE, blockText, splitBlock } from "./file-form";
 
@@ -33,7 +34,7 @@ export function addonLinks(doc: PMNode, kindOf: AddonDiagramHooks["kindOf"]): Ad
   doc.forEach((node, pos) => {
     if (node.type.name !== "code_block") return;
     const language = String(node.attrs.language ?? "").trim().toLowerCase();
-    if (!language || language === "text") return;
+    if (!language || language === "text" || KINDS.some(k => k.kind === language)) return;
     if (!kindOf(language) && !node.textContent.split("\n").includes(SOURCE_LINE)) return;
     links.push({ block: pos, language, source: splitBlock(node.textContent).source });
   });

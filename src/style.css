@@ -2767,7 +2767,9 @@ body.has-overlay .trash-bin { display: none; }
    its drawing; the block, drawing and source, is what the file holds. */
 .milkdown .diagram-sourced { display: none; }
 .diagram-sourced-view { margin: 8px 0; }
-.diagram-sourced-art { font: 13px/1.15 var(--font-mono); margin: 0; padding: 12px 14px; background: var(--app-bg); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; white-space: pre; cursor: default; }
+.diagram-sourced-art { font: 13px/1.15 var(--font-mono); margin: 0; padding: 12px 14px; background: var(--app-bg); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; cursor: default; }
+/* ProseMirror wraps ordinary pre elements. A drawing must keep each row intact. */
+.ProseMirror .diagram-sourced-art { white-space: pre; }
 
 /* The Tools panel (addons/panel.ts): an add-on's own page, in a frame. */
 .corner-tools[hidden] { display: none; }
