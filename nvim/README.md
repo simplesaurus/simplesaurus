@@ -57,7 +57,8 @@ the app about them.
   accident.
 
 `:Simplesaurus` alone lists the subcommands, and `:help simplesaurus` has
-the details.
+the details. `:Sps` is short for `:Simplesaurus` and can be typed in small letters
+(`:sps docs`, `:'<,'>sps cite`).
 
 ## Install
 
@@ -94,6 +95,7 @@ require("simplesaurus").setup({
   cmd = { "simplesaurus" }, -- the command, as a list
   fold_hidden = true,       -- fold the app's hidden blocks
   mappings = true,          -- gf and link completion in library documents
+  alias = "Sps",            -- a short name for :Simplesaurus; false for none
 })
 ```
 

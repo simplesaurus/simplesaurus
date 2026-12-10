@@ -293,6 +293,28 @@ local function run()
   wait("sync now", function() return said("isn't running") end)
   check("no request left behind", not vim.uv.fs_stat(lib .. "/.simplesaurus-ask"))
 
+  -- The short name does the same, completes the same, and can be changed;
+  -- a command something else defined is left alone.
+  eq("the short name exists", vim.fn.exists(":Sps"), 2)
+  eq("short name: subcommands", vim.fn.getcompletion("Sps ex", "cmdline"), { "export" })
+  eq("short name: their words", vim.fn.getcompletion("Sps headings ", "cmdline"), { "number", "plain" })
+  answers = { "The plan" }
+  vim.cmd("Sps docs")
+  eq("short name runs", here(), "plan.md")
+  -- Typed in small letters, as the first word of a command line only.
+  vim.cmd.edit(lib .. "/kept.md")
+  answers = { "The plan" }
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(":sps docs<CR>", true, false, true), "tx", false)
+  eq("small letters run it", here(), "plan.md")
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(":let g:said = 'sps docs'<CR>", true, false, true), "tx", false)
+  eq("small letters elsewhere stay", vim.g.said, "sps docs")
+  vim.api.nvim_create_user_command("Taken", "echo 1", {})
+  require("simplesaurus").setup({ cmd = vim.json.decode(vim.env.SS_CMD), alias = "Taken" })
+  eq("the old short name is gone", vim.fn.exists(":Sps"), 0)
+  eq("another's command is left alone", vim.api.nvim_get_commands({}).Taken.definition, "echo 1")
+  require("simplesaurus").setup({ cmd = vim.json.decode(vim.env.SS_CMD), alias = "Sau" })
+  eq("a new short name", vim.fn.exists(":Sau"), 2)
+
   -- Subcommand names complete; an unknown one is an error.
   eq("completes subcommands", vim.fn.getcompletion("Simplesaurus re", "cmdline"), { "redraw", "review", "refs", "reject", "resolve" })
   notes = {}

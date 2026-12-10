@@ -10,17 +10,7 @@ if vim.fn.has("nvim-0.10") == 0 then
   return
 end
 
-vim.api.nvim_create_user_command("Simplesaurus", function(o)
-  require("simplesaurus.commands").run(o)
-end, {
-  nargs = "*",
-  bang = true,
-  range = true,
-  desc = "Simplesaurus: documents, search, diagrams (:help simplesaurus)",
-  complete = function(lead, line)
-    return require("simplesaurus.commands").complete(lead, line)
-  end,
-})
+require("simplesaurus").define_commands()
 
 -- A Markdown file inside the library gets the document settings.
 vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {

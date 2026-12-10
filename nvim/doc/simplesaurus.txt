@@ -13,6 +13,14 @@ COMMANDS                                                 *simplesaurus-commands*
                                                                  *:Simplesaurus*
 :Simplesaurus           List the subcommands.
 
+                                                                         *:Sps*
+:Sps                    Short for :Simplesaurus, with the same subcommands
+                        (`:Sps docs`). Typed in small letters at the start
+                        of a command line (`:sps docs`) it becomes :Sps.
+                        Change it with the `alias` setting. If
+                        another plugin already has a command of that name,
+                        it is left alone and only :Simplesaurus is defined.
+
 :Simplesaurus docs      Pick a document by title and open it. Uses
                         |vim.ui.select()|, so a picker plugin that replaces
                         it (Telescope, fzf-lua, snacks) is used if present.
@@ -147,6 +155,7 @@ SETTINGS                                                 *simplesaurus-settings*
       cmd = { "simplesaurus" }, -- the command, as a list
       fold_hidden = true,       -- fold the app's hidden blocks
       mappings = true,          -- gf and link completion
+      alias = "Sps",            -- a short name; false for none
     })
 <
  vim:tw=78:ts=8:ft=help:norl:

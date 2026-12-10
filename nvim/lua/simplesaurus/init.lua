@@ -11,10 +11,60 @@ M.config = {
   -- In a library document: gf follows a link, and Ctrl-X Ctrl-O after
   -- "[[" completes document names (only if no omnifunc is set already).
   mappings = true,
+  -- A short name for :Simplesaurus (":Sps docs"), which can be typed in
+  -- small letters too (":sps docs"). false for none. A command of that
+  -- name defined by something else is left alone.
+  alias = "Sps",
 }
+
+local aliased = nil
+
+--- Defines :Simplesaurus and its short name. Run when the plugin loads,
+--- and again by setup() in case the short name changed.
+function M.define_commands()
+  local function define(name, desc)
+    vim.api.nvim_create_user_command(name, function(o)
+      require("simplesaurus.commands").run(o)
+    end, {
+      nargs = "*",
+      bang = true,
+      range = true,
+      desc = desc,
+      complete = function(lead, line)
+        return require("simplesaurus.commands").complete(lead, line, name)
+      end,
+    })
+  end
+  define("Simplesaurus", "Simplesaurus: documents, search, diagrams (:help simplesaurus)")
+  if aliased and aliased ~= M.config.alias then
+    pcall(vim.api.nvim_del_user_command, aliased)
+    pcall(vim.cmd, "cunabbrev " .. aliased:lower())
+    aliased = nil
+  end
+  local alias = M.config.alias
+  if alias and alias ~= aliased then
+    if not alias:match("^%u%w*$") then
+      vim.notify("simplesaurus: alias must start with a capital letter and hold only letters and digits: " .. alias, vim.log.levels.WARN)
+    elseif not vim.api.nvim_get_commands({})[alias] then
+      define(alias, "Short for :Simplesaurus")
+      aliased = alias
+      -- Neovim's own commands are the ones in small letters, and a
+      -- command of ours can't be: so the name typed small, as the first
+      -- word of a command line (after a range), is turned into it. Not
+      -- when Neovim has a command of that spelling.
+      local small = alias:lower()
+      if vim.fn.exists(":" .. small) == 0 then
+        vim.cmd(([[cnoreabbrev <expr> %s (getcmdtype() ==# ':' && getcmdline() =~# '^\A*%s$') ? '%s' : '%s']]):format(small, small, alias, small))
+      end
+    end
+  end
+end
 
 function M.setup(opts)
   M.config = vim.tbl_extend("force", M.config, opts or {})
+  if vim.g.loaded_simplesaurus then
+    M.define_commands()
+  end
 end
 
 return M

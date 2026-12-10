@@ -644,9 +644,10 @@ function M.run(o)
   cli.error("No :Simplesaurus " .. name .. " (run :Simplesaurus alone for the list)")
 end
 
-function M.complete(lead, line)
+--- `name`: the command as typed (:Simplesaurus, or its short name).
+function M.complete(lead, line, name)
   -- The subcommand's name, then the words that subcommand takes.
-  local sub = line:match("^.-Simplesaurus!?%s+(%S+)%s")
+  local sub = line:match("^.-" .. vim.pesc(name or "Simplesaurus") .. "!?%s+(%S+)%s")
   local words = {}
   for _, c in ipairs(M.list) do
     if not sub then
