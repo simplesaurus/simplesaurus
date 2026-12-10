@@ -11,9 +11,9 @@
 // screen changes neither the rules nor anything else here.
 //
 // What is always drawn: the blocks within a few screens of the screen, the
-// first block, and the blocks holding the ends of the selection. A block
-// that has never been drawn has its size guessed from those that have
-// (Guesses), so a long document opening lays out only its start. Code that needs a far block on screen (a jump
+// first block, and the blocks holding the ends of the selection. By default
+// the last block and unmeasured blocks are drawn too. Only the experimental
+// mode guesses the space for blocks never drawn. Code that needs a far block on screen (a jump
 // to a heading, a find) calls `reveal` first; code that needs to know where
 // one is without drawing it calls `placeOf`.
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
@@ -215,7 +215,7 @@ export function moved(ranges: Range[], from: number, was: number, now: number): 
 
 class Culler {
   private sizes = new WeakMap<PMNode, Size>();
-  private guesses = new Guesses();
+  private guesses = cullingMode() === "estimate" ? new Guesses() : null;
   /** The ranges drawn; null while everything is. */
   private shown: Range[] | null = null;
   private readonly style = document.createElement("style");
@@ -266,7 +266,7 @@ class Culler {
 
   /** Whether blocks may be left undrawn here at all. */
   private allowed(): boolean {
-    return !!this.root && this.root.clientHeight > 0 && this.view.state.doc.childCount >= MIN_BLOCKS && !paged() && !wholeForReader() && !off();
+    return !!this.root && this.root.clientHeight > 0 && this.view.state.doc.childCount >= MIN_BLOCKS && !paged() && !wholeForReader() && cullingMode() !== "off";
   }
 
   /** What was measured dropped (the width, the layout, the fonts or the
@@ -275,6 +275,7 @@ class Culler {
   forget() {
     this.style.dataset.forgets = String(++this.forgets);
     this.sizes = new WeakMap();
+    if (!this.guesses) return this.drawAll();
     this.guesses = new Guesses();
     if (this.shown) this.plan();
     else this.later();
@@ -349,19 +350,19 @@ class Culler {
         // has the space of the hidden blocks before it as its margin.)
         if (before) before.size.gap = top - before.bottom;
         // (After the last block there is nothing to measure to: its margin.)
-        if (i === kids.length - 1) size.gap = parseFloat(getComputedStyle(el).marginBottom) || 0;
-        const first = !this.sizes.has(node);
+        if (this.guesses && i === kids.length - 1) size.gap = parseFloat(getComputedStyle(el).marginBottom) || 0;
+        const first = this.guesses && !this.sizes.has(node);
         this.sizes.set(node, size);
         if (first) fresh.push([node, size]);
         before = { size, bottom: top + size.h };
       }
     }
     // (Once the gap after each is known.)
-    for (const [node, size] of fresh) this.guesses.add(node.type.name, node.content.size, size);
+    for (const [node, size] of fresh) this.guesses?.add(node.type.name, node.content.size, size);
   }
 
   /** A block's size: as last measured, or guessed if it never has been. */
-  private sizeOf = (node: PMNode): Size => this.sizes.get(node) ?? this.guesses.size(node.type.name, node.content.size);
+  private sizeOf = (node: PMNode) => this.sizes.get(node) ?? this.guesses?.size(node.type.name, node.content.size);
 
   /** Whether block `i` takes up room: not hidden by something else (as
    *  far as is known: a block not yet measured is taken to). */
@@ -379,7 +380,7 @@ class Culler {
     doc.forEach((node, _pos, i) => {
       tops[i] = at;
       const s = this.sizeOf(node);
-      at += s.h + s.gap;
+      if (s) at += s.h + s.gap;
     });
     tops[doc.childCount] = at;
     return tops;
@@ -389,7 +390,7 @@ class Culler {
    *  `stale`: the document has changed under the rules, so which blocks
    *  are drawn at this moment isn't known for sure: nothing is measured
    *  (a block the old rules hide would be taken to have no height). */
-  plan(stale = false) {
+  plan(stale = false, fresh?: Range) {
     const view = this.view;
     const root = this.root;
     const found = root && this.allowed() ? this.elements() : null;
@@ -415,6 +416,12 @@ class Culler {
     // (A block never drawn needn't be: its size is guessed. So a document
     // still opening lays out only its start.)
     const keep: (number | Range)[] = [0];
+    if (!this.guesses) {
+      let last = count - 1;
+      while (last > 0 && !this.solid(last)) last--;
+      keep.push([last, count]);
+      if (fresh) keep.push(fresh);
+    }
     for (const i of [sel.$anchor.index(0), sel.$head.index(0)]) keep.push([i - 1, i + 2]);
     if (this.pinned !== null) keep.push([this.pinned - 1, this.pinned + 2]);
     // A range starts at a block that takes up room and comes straight
@@ -426,7 +433,7 @@ class Culler {
     // selection's blocks join it): only the rules are written again.
     // Choosing afresh could swap a block whose size was guessed for the
     // block itself, and the page would move by how far out the guess was.
-    const shown = settled(stale && this.shown ? shownRanges(count, [0, 0], [...this.shown, ...keep]) : shownRanges(count, window, keep));
+    const shown = settled(this.guesses && stale && this.shown ? shownRanges(count, [0, 0], [...this.shown, ...keep]) : shownRanges(count, window, keep));
     // A block on screen now, to hold still while the rest changes.
     const [onScreen] = blocksBetween(tops, -start, -start + 1);
     // (Not when the rules are out of step with the document: the page is
@@ -457,7 +464,7 @@ class Culler {
     const count = doc.childCount;
     this.shown = shown;
     const rules = hiddenRanges(count, shown).map(([a, b]) => {
-      const gap = this.sizeOf(doc.child(a - 1)).gap;
+      const gap = this.sizeOf(doc.child(a - 1))?.gap ?? GAP;
       // From the bottom of the block before the range to the top of the
       // one after; or, with none after, the box that stands for the rest.
       return b === count ? { from: at[a]!, to: null, space: tops[b]! - tops[a]!, gap } : { from: at[a]!, to: at[b]!, space: tops[b]! - tops[a]! + gap };
@@ -471,7 +478,7 @@ class Culler {
     if (!this.shown) {
       // Straight away where it may be (a long document opening in pieces:
       // the pieces to come are then never laid out); else when idle.
-      if (prev.doc !== state.doc) this.allowed() ? this.plan() : this.later();
+      if (prev.doc !== state.doc) this.guesses && this.allowed() ? this.plan() : this.later();
       return;
     }
     if (prev.doc !== state.doc) {
@@ -489,7 +496,7 @@ class Culler {
       // from the page or written to the rules for them. Only the space
       // kept for them is out, until an idle moment.
       const drawnTo = this.shown[this.shown.length - 1]?.[1] ?? 0;
-      if (from >= drawnTo && drawnTo < prev.doc.childCount) {
+      if (this.guesses && from >= drawnTo && drawnTo < prev.doc.childCount) {
         this.children = view.dom.childElementCount;
         this.later();
         return;
@@ -498,7 +505,7 @@ class Culler {
       // children, so they are out by the blocks that came or went until
       // they are written again).
       this.shown = moved(this.shown, from, was, now);
-      if (!inside) return this.plan(true);
+      if (!inside) return this.plan(true, [from, Math.max(now, from + 1)]);
       if (now > from) this.shown = shownRanges(state.doc.childCount, [from, now], this.shown);
       if (now !== was) return this.plan(true);
     }
@@ -566,13 +573,13 @@ const paged = () => document.documentElement.dataset.paged === "true" || documen
  *  to bottom would miss it. */
 const wholeForReader = () => document.documentElement.dataset.wholeDocument === "true";
 
-/** Turned off (for comparing speeds, and as a way out). */
-const off = () => {
+/** The estimate prototype is opt-in per editor open. The off switch stays live. */
+export const cullingMode = () => {
   try {
-    return localStorage.getItem("simplesaurus-culling") === "off";
-  } catch {
-    return false;
-  }
+    const mode = localStorage.getItem("simplesaurus-culling");
+    if (mode === "off" || mode === "estimate") return mode;
+  } catch { /* Storage can be unavailable. */ }
+  return "measured";
 };
 
 const cullers = new WeakMap<EditorView, Culler>();

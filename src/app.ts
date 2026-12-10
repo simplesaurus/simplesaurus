@@ -501,7 +501,7 @@ function retitleOpen(title: string) {
   const found = at as { pos: number; size: number } | null;
   const tr = found
     ? state.tr.replaceWith(found.pos + 1, found.pos + found.size - 1, state.schema.text(title))
-    : state.tr.insert(0, state.schema.nodes.heading.create({ level: 1 }, state.schema.text(title)));
+    : state.tr.insert(0, state.schema.node("heading", { level: 1 }, state.schema.text(title)));
   view.dispatch(tr);
 }
 
@@ -1642,12 +1642,14 @@ function clearSlashText(view: EditorView) {
 
 // ---------------------------------------------------------------- shortcuts
 
+const settingsOpen = () => layoutNow().windows.some((w) => w.kind === "settings");
+
 // Find and replace, before the editor's own keys see them.
 document.addEventListener(
   "keydown",
   (e) => {
     const mod = e.ctrlKey || e.metaKey;
-    if (!mod || !crepe || e.shiftKey) return;
+    if (!mod || !crepe || e.shiftKey || settingsOpen()) return;
     const k = e.key.toLowerCase();
     if (k === "f" && !e.altKey) {
       e.preventDefault();
@@ -1668,7 +1670,7 @@ document.addEventListener(
 document.addEventListener(
   "keydown",
   (e) => {
-    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || !crepe) return;
+    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || !crepe || settingsOpen()) return;
     const k = e.key.toLowerCase();
     const run = k === "e" ? openExportNow : k === "c" ? openWordCount : null;
     if (!run) return;
@@ -1680,6 +1682,7 @@ document.addEventListener(
 );
 
 document.addEventListener("keydown", (e) => {
+  if (settingsOpen()) return;
   const mod = e.ctrlKey || e.metaKey;
   // A guest has no library: no new documents, nothing to go back to.
   // (In lower case: with Caps Lock on the key arrives as "N".)

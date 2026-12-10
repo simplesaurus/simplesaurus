@@ -169,9 +169,10 @@ export function openFiles(focus = false) {
       return;
     }
     workspace = workspaceIn(workspace, lists.folders);
-    shown = rows({ folders: lists.folders, docs: lists.docs, workspace, open: openFolders, shared: settings.org?.folder ?? null });
+    const visible = rows({ folders: lists.folders, docs: lists.docs, workspace, open: openFolders, shared: settings.org?.folder ?? null });
+    shown = visible;
     const openId = host?.openId() ?? null;
-    if (!focusKey || !shown.some((r) => rowKey(r) === focusKey)) focusKey = rowKey(shown.find((r) => r.kind === "doc" && r.id === openId) ?? shown[0]);
+    if (!focusKey || !shown.some((r) => rowKey(r) === focusKey)) focusKey = rowKey(shown.find((r) => r.kind === "doc" && r.id === openId) ?? visible[0]);
     const had = tree.contains(document.activeElement);
     tree.replaceChildren(...shown.map((r) => rowEl(r, openId)));
     if (had) focusRow(focusKey, false);
@@ -490,7 +491,7 @@ export function openFiles(focus = false) {
         break;
       case "ArrowRight":
         if (r.kind !== "doc" && !r.open) toggle(r, true);
-        else if (r.kind !== "doc" && shown[at + 1]?.level > r.level) go(at + 1);
+        else if (r.kind !== "doc" && (shown[at + 1]?.level ?? 0) > r.level) go(at + 1);
         break;
       case "ArrowLeft":
         if (r.kind !== "doc" && r.open) toggle(r, false);

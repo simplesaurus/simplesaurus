@@ -108,7 +108,7 @@ export async function deleteFolder(path: string, count: number): Promise<boolean
   // In the organisation's folder it leaves everyone's: asked as such.
   const ok = inShared(path)
     ? await everyoneAgrees("trash", name)
-    : await confirm({ title: `Delete ${name}?`, body: [`${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder", about: "deleteFolder" });
+    : await confirm({ title: `Delete ${name}?`, body: [`${what.charAt(0).toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder", about: "deleteFolder" });
   if (!ok) return false;
   try {
     await invoke("delete_folder", { path });

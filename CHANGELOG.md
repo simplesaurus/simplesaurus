@@ -13,6 +13,17 @@ now, in the app's words (STYLE.md: Words).
 - Moving a document with the command keeps an existing document at the destination, even when the two names differ only in case on a case-insensitive disk.
 - Typing while an outside edit or live-room change is being merged no longer lets an older merge replace the latest keystrokes.
 - When two people edit the same `~~~` code block, sync keeps the local block intact and offers the other version in the conflict editor.
+- **Six templates for engineering blog posts**, in a new Blog group: bug hunt, how we built it, rewrite or migration, lessons learned, tutorial, and benchmark results, each laid out the way the best posts of its kind are written.
+- Opening a source while another is open, or switching between the citations list, a source and version history, no longer makes the window flicker: the new panel takes the old one's place at once, and a live page is shown in the same view instead of a new one.
+- **The files tree**: your documents and folders beside the open document, as a code editor shows a project's files. Open it with the folder button in a bottom corner, or Ctrl+Alt+B, and it stays open from one document to the next. Right-click a folder and **Set as workspace** to see only what is in it; right-click the top of the tree to **Widen workspace** to the folder that holds it. Drag documents and folders onto a folder to move them, rename with F2, and make, trash and find them from each one's menu. The arrow keys move through it. Only documents show.
+- **Settings → Editor → Side panels** puts the files tree, attachments, and the citations list, sources and version history each on the left or the right of the document. Each corner button moves with its panel.
+- A document's and a folder's menu, in the files tree and on the home page alike, has more in it: **Duplicate**, **Move to…** for a folder too, **Copy path**, **Show in file manager**, Cloud Sync and the sync location, and **Start agent here**, which opens a terminal there with Claude Code or Kiro running in it.
+- The files tree starts from the folder you opened the document from on the home page.
+- With only panels on the left open (the files tree, attachments), the page moves a little to the left, keeping clear of them and still looking centred. Dragging a panel's edge to resize it follows the pointer smoothly, with the document reflowing as it goes: the editor's own measuring (page breaks, the minimap) waits until you let go, and a site shown in the panel steps aside while you drag.
+- The Tools icon stays hidden when no enabled add-on has a panel.
+- **Settings → General → UI scale** adjusts the desktop interface from 75% to 200% without changing exports. While Settings is open, typing outside an input searches Settings instead of editing the document.
+- Selected blank lines and spaces now show a highlight, so you can see which lines Delete will remove.
+- **Ctrl+R** follows word boundaries when the voice reports them. System voices highlight the sentence being read instead of guessing when each word starts.
 
 ## 0.3.0 (2026-12-09)
 
@@ -52,7 +63,6 @@ now, in the app's words (STYLE.md: Words).
 - Pressing Enter at the end of a "Contents" heading no longer cuts its list off from it.
 - Text typed into a new document in the organisation's folder before it has finished joining is kept, where it could be replaced by the empty document.
 - Simplesaurus answers a press sooner while it starts: the editor's code is loaded a part at a time, with room for a press between the parts.
-- **Six templates for engineering blog posts**, in a new Blog group: bug hunt, how we built it, rewrite or migration, lessons learned, tutorial, and benchmark results, each laid out the way the best posts of its kind are written.
 - **Notes and suggestions are kept exactly through a save.** A note on words that are in the paragraph more than once is written `> **Note on “cache” (in “cache we keep”):**` and comes back on those words alone (it came back on the wider words); a note on spaces alone stays where it was; text holding `&amp;` or `&#45;` comes back as typed, in notes, suggestions and diagram sources; and a file ending with a note no longer gains a blank line when its notes are taken out.
 - A note that starts on a heading's `#` or a list item's marker goes on the line's words, so the heading or list item stays one, and a suggestion that would change the marker itself is refused with what to do instead.
 - The `simplesaurus` command an agent runs is brought up to date when the app starts, as the agent skills already were: before, it stayed at the version installed by **Connect**, so after an update agents wrote documents the old way (references written as `[[sec:…]]` stayed as text, and new diagram kinds were missing).
@@ -60,12 +70,6 @@ now, in the app's words (STYLE.md: Words).
 - Pressing a citation in the text opens its source in the panel beside the document, where before it took you to the references at the end. A source with no link (a book, say) is still shown in the references.
 - Simplesaurus says when an add-on carries an older copy of the add-on library (sdk.mjs) than it ships, which drops options it doesn't know without an error: once a session in the app, and on the command line each time it runs.
 - An add-on's result put into a section goes inside it, under its heading, so the section keeps its subsections and a second result follows the first instead of coming before it.
-- Opening a source while another is open, or switching between the citations list, a source and version history, no longer makes the window flicker: the new panel takes the old one's place at once, and a live page is shown in the same view instead of a new one.
-- **The files tree**: your documents and folders beside the open document, as a code editor shows a project's files. Open it with the folder button in a bottom corner, or Ctrl+Alt+B, and it stays open from one document to the next. Right-click a folder and **Set as workspace** to see only what is in it; right-click the top of the tree to **Widen workspace** to the folder that holds it. Drag documents and folders onto a folder to move them, rename with F2, and make, trash and find them from each one's menu. The arrow keys move through it. Only documents show.
-- **Settings → Editor → Side panels** puts the files tree, attachments, and the citations list, sources and version history each on the left or the right of the document. Each corner button moves with its panel.
-- A document's and a folder's menu, in the files tree and on the home page alike, has more in it: **Duplicate**, **Move to…** for a folder too, **Copy path**, **Show in file manager**, Cloud Sync and the sync location, and **Start agent here**, which opens a terminal there with Claude Code or Kiro running in it.
-- The files tree starts from the folder you opened the document from on the home page.
-- With only panels on the left open (the files tree, attachments), the page moves a little to the left, keeping clear of them and still looking centred. Dragging a panel's edge to resize it follows the pointer smoothly, with the document reflowing as it goes: the editor's own measuring (page breaks, the minimap) waits until you let go, and a site shown in the panel steps aside while you drag.
 - A change made to a document's file outside Simplesaurus (by sync, an agent or another editor) is no longer lost when you leave the document at the moment a slow save is finishing.
 - The **Medicine** word pack knows about 77,000 more medical terms, drug names among them (leflunomide, formoterol, spirometry), from the open-source List of English Medical Terms. Turn it on in Settings → Writing.
 

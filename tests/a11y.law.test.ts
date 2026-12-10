@@ -25,7 +25,7 @@ import { clock, enlarge, close, HOLD, pressed, targetAt, watchReading } from "..
 import { describeElement, unnamed } from "../src/a11y/element";
 import { nameTableButtons, nameTopBar, topBarName } from "../src/a11y/names";
 import { hoverHints } from "../src/a11y/hints";
-import { paced, wordsOf } from "../src/a11y/speech";
+import { wordsOf } from "../src/a11y/speech";
 import { KINDS } from "../src/diagrams/render";
 import { diagramInWords, IN_WORDS } from "../src/diagrams/in-words";
 
@@ -262,11 +262,9 @@ group("sections, enlarged and read aloud", () => {
     await e.destroy();
   });
 
-  it("gives every word its turn, longer words and sentence ends longer", () => {
+  it("maps spoken word offsets to the displayed words", () => {
     const words = wordsOf("Hi, there.  Extraordinary");
     expect(words).toEqual([{ text: "Hi,", at: 0 }, { text: "there.", at: 4 }, { text: "Extraordinary", at: 12 }]);
-    const ms = paced(words);
-    expect(ms[0]! < ms[1]! && ms[2]! > 170 + 42 * 12).toBe(true);
   });
 
   it("enlarges and reads a button, a field or a line of text by what a screen reader is given for it", () => {

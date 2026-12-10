@@ -15,6 +15,7 @@ import { htmlToText } from "./extract";
 import { openExternal } from "./cite-preview";
 import { setOpenSource } from "./references";
 import { evaluatorBox } from "./source-evaluator";
+import { nativeBounds } from "./ui-scale";
 import { settings } from "./settings";
 import { el } from "./ui";
 import { sourceId } from "./layout/kinds";
@@ -200,10 +201,7 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
   // ------------------------------------------------------------ live
   // A browser view laid over the panel's view area; it sits above the
   // page, so it steps aside while a menu or dialog is open.
-  const area = () => {
-    const r = view.getBoundingClientRect();
-    return { x: r.left, y: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
-  };
+  const area = () => nativeBounds(view.getBoundingClientRect());
   const covered = () => !!document.querySelector(".dialog-overlay, .menu, .gallery-overlay");
   const follow = () => {
     if (mode !== "live" || panel !== p) return;
@@ -221,10 +219,12 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
   const mo = new MutationObserver(follow);
   mo.observe(document.body, { childList: true });
   window.addEventListener("resize", follow);
+  window.addEventListener("simplesaurus:ui-scale", follow);
   liveCleanup = () => {
     ro.disconnect();
     mo.disconnect();
     window.removeEventListener("resize", follow);
+    window.removeEventListener("simplesaurus:ui-scale", follow);
   };
   const showLive = async () => {
     const target = useArchive && opts.archived ? opts.archived : currentUrl;

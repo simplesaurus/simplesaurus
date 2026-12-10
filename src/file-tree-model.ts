@@ -52,7 +52,7 @@ export function workspaceIn(wanted: string, folders: readonly string[]): string 
 
 /** The rows for `workspace`, with the folders in `open` open. `shared` is
  *  the organisation's folder, marked as such. */
-export function rows(o: { folders: readonly string[]; docs: readonly TreeDoc[]; workspace: string; open: ReadonlySet<string>; shared?: string | null }): Row[] {
+export function rows(o: { folders: readonly string[]; docs: readonly TreeDoc[]; workspace: string; open: ReadonlySet<string>; shared?: string | null }): [Row, ...Row[]] {
   const kids = new Map<string, string[]>();
   for (const f of o.folders) {
     const parent = parentFolder(f);
@@ -65,7 +65,8 @@ export function rows(o: { folders: readonly string[]; docs: readonly TreeDoc[]; 
     if (!docsIn.has(f)) docsIn.set(f, []);
     docsIn.get(f)!.push(d);
   }
-  const out: Row[] = [];
+  const open = o.open.has(o.workspace);
+  const out: [Row, ...Row[]] = [{ kind: "root", path: o.workspace, name: folderName(o.workspace), level: 1, open }];
   const add = (folder: string, level: number) => {
     for (const f of [...(kids.get(folder) ?? [])].sort((a, b) => byName.compare(folderName(a), folderName(b)))) {
       const open = o.open.has(f);
@@ -76,8 +77,6 @@ export function rows(o: { folders: readonly string[]; docs: readonly TreeDoc[]; 
       out.push({ kind: "doc", id: d.id, title: d.title || "Untitled", level, folder });
     }
   };
-  const open = o.open.has(o.workspace);
-  out.push({ kind: "root", path: o.workspace, name: folderName(o.workspace), level: 1, open });
   if (open) add(o.workspace, 2);
   return out;
 }

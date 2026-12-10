@@ -53,7 +53,7 @@ function agentItem(at: { folder: string } | { doc: string }): MenuItem {
   const agent = agentToStart();
   return {
     label: "Start agent here",
-    hint: agent ? `${agentName(agent)}, in a terminal` : undefined,
+    ...(agent ? { hint: `${agentName(agent)}, in a terminal` } : {}),
     disabled: settings.aiOff ? "AI is turned off in Settings" : agent === null ? "No agent with the Simplesaurus skill is set up (Settings → Agents)" : false,
     run: () => void startAgentHere(at),
   };
@@ -81,7 +81,7 @@ export function documentMenu(d: { id: string; title: string; kept: boolean }, at
   const inKept = keptIn(lib.kept, d.id);
   return [
     { label: "Open", disabled: isOpen ? "It's open" : false, run: () => place.open(d.id) },
-    { label: "Rename", hint: place.keys ? "F2" : undefined, run: own.rename },
+    { label: "Rename", ...(place.keys ? { hint: "F2" } : {}), run: own.rename },
     { label: "Duplicate", run: () => void duplicateDocument(d.id).then((made) => made && place.changed()) },
     {
       label: "Move to…",
@@ -100,7 +100,7 @@ export function documentMenu(d: { id: string; title: string; kept: boolean }, at
       : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(d.id, false, true).then((ok) => ok && place.changed()) },
     { label: "Save as template", run: () => void saveAsTemplate(d.id).then((ok) => ok && place.changed()) },
     "sep",
-    { label: "Move to trash", hint: place.keys ? "Delete" : undefined, danger: true, run: own.trash },
+    { label: "Move to trash", ...(place.keys ? { hint: "Delete" } : {}), danger: true, run: own.trash },
   ];
 }
 
@@ -125,7 +125,7 @@ export function folderMenu(
     ...(changeable
       ? ([
           "sep",
-          { label: "Rename", hint: place.keys ? "F2" : undefined, disabled: fixed, run: own.rename },
+          { label: "Rename", ...(place.keys ? { hint: "F2" } : {}), disabled: fixed, run: own.rename },
           {
             label: "Move to…",
             disabled: fixed,
@@ -153,7 +153,7 @@ export function folderMenu(
         ] as MenuItem[])
       : []),
     ...(changeable
-      ? (["sep", { label: "Delete folder…", hint: place.keys ? "Delete" : undefined, danger: true, disabled: fixed || own.removeBlocked || false, run: own.remove }] as MenuItem[])
+      ? (["sep", { label: "Delete folder…", ...(place.keys ? { hint: "Delete" } : {}), danger: true, disabled: fixed || own.removeBlocked || false, run: own.remove }] as MenuItem[])
       : []),
   ];
 }

@@ -2,6 +2,7 @@
 // runs on, against budgets. See perf/README.md. Run: npm run perf
 // (--no-build: use the last build; --only=<check>: one check).
 
+import assert from "node:assert/strict";
 import { build, preview } from "vite";
 import { fileURLToPath } from "node:url";
 import { ENGINES, GUIDE, appPage, dragTimes, freezes, longDoc, mathsDoc, press, pressToDrawn, quantile, someDocs, typingTimes, until } from "./lib.mjs";
@@ -87,6 +88,8 @@ const CHECKS = {
   // which looked for the selected text from the top of the document and
   // gave up after 4,000 pieces of it.)
   "select all in the middle of 60,000 words: no highlight on screen (0 or 1)": { budget: [0, 0], run: (u, s) => culled(u, s, "ink") },
+  "editor input: empty lines and selected whitespace": { budget: [0, 0], run: blankSelection },
+  "editor input: Settings keeps the keyboard": { budget: [0, 0], run: settingsKeyboard },
   // A press waits for whatever the window is doing when it comes: after
   // launch, the editor's code loading (main.ts EDITOR_STEPS) and the card
   // pictures. The longest the window can't answer, in the 4 s after the
@@ -281,6 +284,69 @@ async function culled(url, s, what) {
   }
   await context.close();
   return { value, errors };
+}
+
+async function keyboardFixture(url, s, answers = {}) {
+  const fixture = await appPage(s.browser, url, { docs: someDocs(1), open: "Keep this\n\nKeep that", cpu: s.cpu, answers });
+  const { page } = fixture;
+  await page.locator(".home:not(.launch-frame) .doc-card:not(.guide-card)").click();
+  const paragraphs = page.locator('.ProseMirror[contenteditable="true"] > p');
+  // Opening finishes by placing the caret in the editor. Wait for it
+  // before setting the starting caret for the keyboard checks.
+  await page.waitForFunction(() => document.activeElement?.matches(".ProseMirror"));
+  await paragraphs.last().click({ position: { x: 1, y: 4 } });
+  return { ...fixture, paragraphs };
+}
+
+async function blankSelection(url, s) {
+  const { page, context, errors, paragraphs } = await keyboardFixture(url, s);
+  try {
+    const key = (k) => page.keyboard.press(k);
+    await key("Home");
+    await key("Enter");
+    await key("Enter");
+    await key("Shift+ArrowUp");
+    await key("Shift+ArrowUp");
+    assert.deepEqual(await paragraphs.allTextContents(), ["Keep this", "", "", "Keep that"]);
+    // Exactly one short stroke on each blank, none on the surrounding text.
+    await page.waitForFunction(() => {
+      const blanks = [...document.querySelectorAll(".ProseMirror > p")].filter((p) => !p.textContent);
+      const ink = [...document.querySelectorAll(".selection-stroke")].map((e) => e.getBoundingClientRect());
+      return ink.length === blanks.length && blanks.every((p) => {
+        const r = p.getBoundingClientRect();
+        return ink.some((i) => i.width > 0 && i.width < r.width / 2 && i.top + i.height / 2 >= r.top && i.top + i.height / 2 <= r.bottom);
+      });
+    }, null, { timeout: 5000 });
+    await key("Delete");
+    assert.deepEqual(await paragraphs.allTextContents(), ["Keep this", "Keep that"]);
+    await paragraphs.first().click();
+    await key("Home");
+    for (let i = 0; i < 4; i++) await key("ArrowRight");
+    await key("Shift+ArrowRight");
+    assert.equal(await page.evaluate(() => getSelection().toString()), " ");
+    await page.waitForFunction(() => document.querySelectorAll(".selection-stroke").length === 1);
+    return { value: 0, errors };
+  } finally { await context.close(); }
+}
+
+async function settingsKeyboard(url, s) {
+  const { page, context, errors, paragraphs } = await keyboardFixture(url, s, {
+    list_agents: [], addons_examples: [], addons_catalogue: "[]", update_status: { version: "1.0.0", enabled: false },
+  });
+  try {
+    await page.keyboard.press("Control+,");
+    const search = page.locator(".settings-search");
+    await page.locator(".settings-nav button").first().click();
+    await page.keyboard.type("font");
+    assert.equal(await search.inputValue(), "font");
+    await page.keyboard.press("Control+f");
+    assert.ok(await search.evaluate((e) => document.activeElement === e));
+    await page.locator(".settings-dialog button[title=Close]").click();
+    await search.waitFor({ state: "hidden" });
+    assert.deepEqual(await paragraphs.allTextContents(), ["Keep this", "Keep that"]);
+    assert.ok(await paragraphs.last().evaluate((e) => e.parentElement === document.activeElement));
+    return { value: 0, errors };
+  } finally { await context.close(); }
 }
 
 async function dragging(url, s) {

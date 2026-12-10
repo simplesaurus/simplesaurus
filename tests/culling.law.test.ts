@@ -4,12 +4,25 @@
 // speed checks (perf/), which run the real editor.
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { blocksBetween, cullRules, Guesses, hiddenRanges, moved, settle, shownRanges, type Range } from "../src/culling";
+import { blocksBetween, cullingMode, cullRules, Guesses, hiddenRanges, moved, settle, shownRanges, type Range } from "../src/culling";
 
 const count = fc.integer({ min: 1, max: 60 });
 const rangeIn = (n: number) => fc.tuple(fc.integer({ min: 0, max: n }), fc.integer({ min: 0, max: n })).map(([a, b]): Range => [Math.min(a, b), Math.max(a, b)]);
 const blocksOf = (ranges: Range[]) => new Set(ranges.flatMap(([a, b]) => Array.from({ length: b - a }, (_, i) => a + i)));
 const inOrderApart = (ranges: Range[]) => ranges.every(([a, b], i) => a < b && (i === 0 || ranges[i - 1]![1] < a));
+
+it("uses measured culling unless estimates are explicitly enabled", () => {
+  const key = "simplesaurus-culling";
+  try {
+    expect(cullingMode()).toBe("measured");
+    for (const [value, mode] of [["on", "measured"], ["estimate", "estimate"], ["off", "off"]] as const) {
+      localStorage.setItem(key, value);
+      expect(cullingMode()).toBe(mode);
+    }
+  } finally {
+    localStorage.removeItem(key);
+  }
+});
 
 describe("the blocks drawn", () => {
   it("are the window and what must be kept, as ranges in order that don't touch", () => {

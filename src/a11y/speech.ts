@@ -1,7 +1,6 @@
 // Saying text aloud, with each word's turn reported so it can be marked.
-// The browser's own voice where it has one (it says exactly which word it
-// is on); else the computer's speech program, started by the app, with
-// each word's turn worked out from how long words take to say.
+// Browser voices report word boundaries. System voices only report when
+// an utterance finishes, so they mark one spoken sentence at a time.
 import { invoke } from "@tauri-apps/api/core";
 
 export interface Word {
@@ -13,17 +12,6 @@ export interface Word {
 /** The words of `text`, with where each starts. */
 export function wordsOf(text: string): Word[] {
   return [...text.matchAll(/\S+/g)].map((m) => ({ text: m[0], at: m.index }));
-}
-
-/** How long each word takes at an ordinary reading-aloud pace (about 170
- *  words a minute), in milliseconds: longer words longer, a breath after a
- *  comma, more after a full stop. */
-export function paced(words: Word[]): number[] {
-  return words.map((w) => {
-    const letters = w.text.replace(/[^\p{L}\p{N}]/gu, "").length;
-    const pause = /[.!?]["')\]]?$/.test(w.text) ? 380 : /[,;:]$/.test(w.text) ? 180 : 0;
-    return 170 + 42 * letters + pause;
-  });
 }
 
 export interface Speaking {
@@ -42,17 +30,15 @@ async function voices(): Promise<number> {
   return synth.getVoices().length;
 }
 
-/** Say `text`. `onWord(i)` as word `i` begins; `onEnd(why)` once, when it
+/** Say `text`. Mark the word or sentence [first, last] being spoken. `onEnd(why)` once, when it
  *  is over: said to the end, stopped, or why it couldn't be said. */
-export function speak(text: string, onWord: (index: number) => void, onEnd: (why: "done" | "stopped" | { failed: string }) => void): Speaking {
+export function speak(text: string, mark: (first: number, last: number) => void, onEnd: (why: "done" | "stopped" | { failed: string }) => void): Speaking {
   const words = wordsOf(text);
   let over = false;
-  let timers: ReturnType<typeof setTimeout>[] = [];
   let how: "browser" | "system" | null = null;
   const end = (why: "done" | "stopped" | { failed: string }) => {
     if (over) return;
     over = true;
-    timers.forEach(clearTimeout);
     onEnd(why);
   };
   void (async () => {
@@ -61,9 +47,9 @@ export function speak(text: string, onWord: (index: number) => void, onEnd: (why
       const u = new SpeechSynthesisUtterance(text);
       u.lang = document.documentElement.lang || navigator.language;
       u.onboundary = (e) => {
-        if (e.name && e.name !== "word") return;
+        if (over || (e.name && e.name !== "word")) return;
         const i = words.findIndex((w, n) => e.charIndex >= w.at && e.charIndex < (words[n + 1]?.at ?? Infinity));
-        if (i >= 0) onWord(i);
+        if (i >= 0) mark(i, i);
       };
       u.onend = () => end("done");
       u.onerror = (e) => end(e.error === "canceled" || e.error === "interrupted" ? "stopped" : { failed: `The voice stopped: ${e.error}` });
@@ -73,15 +59,19 @@ export function speak(text: string, onWord: (index: number) => void, onEnd: (why
     }
     if (over) return;
     how = "system";
-    // The computer's speech program: it doesn't say which word it is on, so each is marked at its turn.
-    let t = 250;
-    paced(words).forEach((ms, i) => {
-      timers.push(setTimeout(() => !over && onWord(i), t));
-      t += ms;
-    });
+    // Each native call waits for playback. Never advance a highlight from
+    // a guessing timer, or break a sentence into choppy one-word calls.
     try {
-      const finished = await invoke<boolean>("speak", { text });
-      end(finished ? "done" : "stopped");
+      let next = 0;
+      for (const { segment, index } of new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)) {
+        const first = next;
+        while (next < words.length && words[next]!.at < index + segment.length) next++;
+        if (next === first) continue;
+        mark(first, next - 1);
+        const finished = await invoke<boolean>("speak", { text: segment.trim() });
+        if (over || !finished) return end("stopped");
+      }
+      end("done");
     } catch (e) {
       end({ failed: String(e instanceof Error ? e.message : e).replace(/^Error: /, "") });
     }
