@@ -18,6 +18,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "~2.12", features = ["unstable"] }
 serde = { version = "1", features = ["derive"] }
 dirs = "6"
+tempfile = "3"
 sha2 = "0.10"
 base64 = "0.22"
 # Local AI tools: the models' list (local_ai/); the program that runs them is

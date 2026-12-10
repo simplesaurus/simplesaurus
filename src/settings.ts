@@ -747,6 +747,20 @@ function packToggle(id: string): HTMLElement {
   return label;
 }
 
+export function citationStyleSelect(): HTMLSelectElement {
+  const style = document.createElement("select");
+  style.className = "settings-select";
+  for (const s of STYLES) {
+    const o = document.createElement("option");
+    o.value = s.id;
+    o.textContent = `${s.name} — ${s.example}`;
+    style.append(o);
+  }
+  style.value = settings.citationStyle;
+  style.addEventListener("change", () => update({ citationStyle: style.value as CitationStyle }));
+  return style;
+}
+
 /** A segmented control for one setting. */
 function choice<K extends keyof Settings>(key: K, options: [Settings[K], string][]): HTMLElement {
   const group = document.createElement("div");
@@ -1159,16 +1173,7 @@ function buildSettings(section?: string) {
   };
   drawDict();
 
-  const style = document.createElement("select");
-  style.className = "settings-select";
-  for (const s of STYLES) {
-    const o = document.createElement("option");
-    o.value = s.id;
-    o.textContent = `${s.name} — ${s.example}`;
-    style.append(o);
-  }
-  style.value = settings.citationStyle;
-  style.addEventListener("change", () => update({ citationStyle: style.value as CitationStyle }));
+  const style = citationStyleSelect();
 
   // Your name, as people you share with see it (and on history versions).
   const nameBox = document.createElement("input");

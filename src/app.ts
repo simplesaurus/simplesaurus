@@ -55,7 +55,8 @@ import { docFromFile, reviewPlugin, fileMarkdown, fileMarkdownAhead, isSuggestin
 import { reviewMargin } from "./review/margin";
 import { linkPopup } from "./link-popup";
 import { bareLinks } from "./bare-links";
-import { docLinks, setLinkFollower, shownAs } from "./doc-links";
+import { excerptFor } from "./doc-link-preview";
+import { docLinks, setLinkPreview, setLinkFollower, shownAs } from "./doc-links";
 import { refPlaceholders } from "./ref-placeholders";
 import { underlineHeading } from "./underline-heading";
 import { embeds } from "./embeds";
@@ -181,6 +182,13 @@ async function followLink(link: string, wiki: boolean) {
   if (!goToHeading(view, `#${encodeURIComponent(heading)}`) && !goToHeading(view, `#${slugs([heading])[0] ?? ""}`)) toast(`“${heading}” is no longer a heading there`);
 }
 setLinkFollower((link, wiki) => void followLink(link, wiki));
+setLinkPreview(async (link, wiki) => {
+  const from = saves.id;
+  if (!from || guest || isOutside(from)) return null;
+  const found = await invoke<{ id: string; heading: string | null } | null>("find_link", { from, link, wiki });
+  if (!found || saves.id !== from || found.id === from) return null;
+  return excerptFor(found.id, await invoke<string>("read_doc", { id: found.id }), found.heading);
+});
 onLibraryMoved(() => void showHome());
 /** The open document's Export window (Ctrl+Shift+E). */
 let openExportNow: (() => void) | null = null;
@@ -781,7 +789,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         file: currentText,
         doc: saves.id ?? undefined,
       },
-      { style: settings.citationStyle },
+      { style: settings.citationStyle, setStyle: (citationStyle) => void updateSettings({ citationStyle }) },
     );
   const exportBtn = toolButton(ICON.export, "Export", "Export as Markdown, HTML, PDF or Word (Ctrl+Shift+E)", openExport);
 

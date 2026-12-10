@@ -8,6 +8,11 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- Change the citation style for all documents from the **Citations** panel or the **Export** window.
+- At the library root, **+ Cloud** can connect an organisation, sync a folder with a Git repository, or open Markdown in a local synced folder. Offline folders stay listed, and forgetting one leaves its files alone.
+- Open a local Obsidian vault from **+ Cloud** to preview its notes or edit their Markdown source. If a file changes on disk before you save, your draft stays open.
+- Hover over a link to another library note to preview the section or block it points to.
+
 - The document top bar now labels **Page layout** and **Note** alongside **Editing/Suggesting**. When the labels do not all fit, the buttons show just their icons. To always use icons, turn off **Settings → Editor → Accessibility → Show top-bar labels**.
 
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".

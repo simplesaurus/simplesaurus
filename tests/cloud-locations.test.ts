@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+import { folderTabs } from "../src/folder-tabs";
+import { cloudLocationsMenu } from "../src/cloud-locations-menu";
+import { openSettings } from "../src/settings";
+import { openLocationDialog } from "../src/sync-locations";
+import { onHome } from "./on-screen";
+vi.mock("../src/settings", () => ({ settings: { org: null }, openSettings: vi.fn() }));
+vi.mock("../src/sync-locations", () => ({ openLocationDialog: vi.fn() }));
+
+it("puts cloud setup beside the root plus and opens the chosen connection flow", async () => {
+  vi.mocked(invoke).mockResolvedValue({ vaults: [], providers: [{ name: "Dropbox", path: "/Dropbox" }], folders: [{ path: "/missing", available: false }] });
+  onHome();
+  const change = { pressed: vi.fn(), settled: vi.fn() };
+  const tabs = (current: string) => folderTabs({ folders: ["Work"], current, counts: () => 0, choose: vi.fn(), create: vi.fn(), drop: vi.fn(), peek: vi.fn(), menu: vi.fn(), addCloud: (b) => cloudLocationsMenu(b, change, vi.fn()) });
+  document.body.append(tabs(""));
+  const cloud = document.querySelector<HTMLButtonElement>('[aria-label="New folder"] + [aria-label="Add cloud location"]')!;
+  const choose = async (text: string) => {
+    cloud.click();
+    await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull());
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain("Dropbox folder…");
+    expect(document.querySelector('[role="menu"]')?.textContent).not.toContain("OneDrive folder…");
+    expect(document.querySelector('[role="menuitem"]:disabled')?.textContent).toContain("Location unavailable");
+    [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.firstElementChild?.textContent === text)!.click();
+  };
+  await choose("Connect an organisation…");
+  expect(openSettings).toHaveBeenCalledWith("organisation");
+  await choose("Git repository…");
+  expect(openLocationDialog).toHaveBeenCalledWith("", "", change);
+  await choose("Forget a saved location…");
+  const missing = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.firstElementChild?.textContent === "/missing")!;
+  expect(missing.disabled).toBe(false);
+  missing.click();
+  expect(invoke).toHaveBeenCalledWith("forget_synced_folder", { folder: "/missing" });
+  expect(tabs("Work").querySelector('[aria-label="New folder in Work"] + [aria-haspopup="menu"]')).toBeNull();
+});
+
+it("opens a detected vault as inert source, without sending its notes to the editor", async () => {
+  onHome();
+  const vault = "/Notes";
+  const text = "---\ntags: [work]\n---\n[[Page]] ![[image.png]]\n<script>fail()</script><img src=x>";
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "synced_folder_choices") return { providers: [], folders: [], vaults: [vault] };
+    if (command === "choose_synced_folder") return vault;
+    if (command === "open_synced_markdown") return { name: "Note.md", text, session: "test" };
+    throw new Error(String(command));
+  });
+  const anchor = document.body.appendChild(document.createElement("button"));
+  const edit = vi.fn();
+  await cloudLocationsMenu(anchor, { pressed: vi.fn(), settled: vi.fn() }, edit);
+  [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("Obsidian vault: Notes"))!.click();
+  await vi.waitFor(() => expect(document.querySelector<HTMLTextAreaElement>('textarea.licences-text')?.value).toBe(text));
+  expect(document.querySelector('textarea.licences-text')!.children).toHaveLength(0);
+  expect(edit).not.toHaveBeenCalled();
+});

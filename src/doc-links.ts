@@ -6,6 +6,7 @@
 // library's documents by title, and writes the link by file name with the
 // title as what it shows, so it still finds the document after a new title.
 
+import { hoverDocLinks, type LinkPreview } from "./doc-link-preview";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
@@ -85,6 +86,8 @@ export const isDocHref = (href: string): boolean => !/^[a-z][a-z0-9+.-]*:/i.test
 export const shownAs = (link: string): string => (link.includes("|") ? link.slice(link.indexOf("|") + 1) : link).trim();
 
 type Follow = (link: string, wiki: boolean) => void;
+let preview: (link: string, wiki: boolean) => Promise<LinkPreview | null> = async () => null;
+export const setLinkPreview = (f: typeof preview) => { preview = f; };
 let follow: Follow = () => {};
 /** Who opens what a link finds (app.ts: it knows the open document). */
 export const setLinkFollower = (f: Follow) => void (follow = f);
@@ -159,15 +162,16 @@ const linkPicker = suggest({
 /** A link's decorations: the whole of it while the cursor is in it (to be
  *  changed), else its shown text alone, the brackets and the name hidden. */
 function draw(l: DocLink, open: boolean): Decoration[] {
+  const attrs = { class: "doc-link", "data-doc-link": l.link };
   const title = `Open “${shownAs(l.link)}” (Alt+click to change the link)`;
-  if (open) return [Decoration.inline(l.from, l.to, { class: "doc-link" })];
+  if (open) return [Decoration.inline(l.from, l.to, attrs)];
   const pipe = l.link.indexOf("|");
-  const shownFrom = l.from + 2 + (pipe < 0 ? 0 : pipe + 1);
+  const shownFrom = l.to - l.link.length - 2 + (pipe < 0 ? 0 : pipe + 1);
   // An alias of nothing ("[[Name|]]") shows nothing: left as written.
-  if (shownFrom >= l.to - 2) return [Decoration.inline(l.from, l.to, { class: "doc-link", title })];
+  if (shownFrom >= l.to - 2) return [Decoration.inline(l.from, l.to, { ...attrs, title })];
   return [
     Decoration.inline(l.from, shownFrom, { class: "doc-link-syntax" }),
-    Decoration.inline(shownFrom, l.to - 2, { class: "doc-link", title }),
+    Decoration.inline(shownFrom, l.to - 2, { ...attrs, title }),
     Decoration.inline(l.to - 2, l.to, { class: "doc-link-syntax" }),
   ];
 }
@@ -178,9 +182,9 @@ const linkPlugin = $prose(
   () =>
     new Plugin({
       key: new PluginKey("doc-links"),
-      view() {
+      view(view) {
         refreshTargets();
-        return {};
+        return { destroy: hoverDocLinks(view.dom, (l, w) => preview(l, w), isDocHref) };
       },
       props: {
         decorations(state) {

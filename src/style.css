@@ -1014,6 +1014,8 @@ html, body { background: transparent; }
   font: 13.5px/1.5 var(--font-ui);
   color: var(--text);
 }
+.doc-link-preview { pointer-events: none; max-height: 40vh; overflow: hidden; overflow-wrap: anywhere; }
+.doc-link-preview div { white-space: pre-wrap; margin-top: 4px; }
 .cite-card[hidden] { display: none; }
 .cite-card-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .cite-card-n { font-weight: 600; color: var(--accent); }
@@ -2405,6 +2407,8 @@ body.has-overlay .trash-bin { display: none; }
 
 /* The citations list (citations-panel.ts) */
 .citations-panel .citations-new { padding: 5px 14px; font-size: 13px; }
+.citations-style { display: grid; gap: 4px; padding: 8px 12px 0; font-size: 13px; }
+.citations-style select { min-width: 0; max-width: 100%; }
 .citations-search { margin: 8px 12px; font: inherit; font-size: 13.5px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--app-bg); color: var(--text); }
 .citations-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 70px; }
 .citations-empty { color: var(--muted); font-size: 13.5px; padding: 12px; line-height: 1.5; }
@@ -2766,6 +2770,7 @@ body.has-overlay .trash-bin { display: none; }
 .diagram-sourced-art { font: 13px/1.15 var(--font-mono); margin: 0; padding: 12px 14px; background: var(--app-bg); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; white-space: pre; cursor: default; }
 
 /* The Tools panel (addons/panel.ts): an add-on's own page, in a frame. */
+.corner-tools[hidden] { display: none; }
 .tools-tabs { display: flex; gap: 2px; padding: 0 10px 6px; overflow-x: auto; border-bottom: 1px solid var(--border); }
 .tools-tab { font-size: 12.5px; padding: 4px 10px; border-radius: 6px; background: none; border: none; color: var(--muted); white-space: nowrap; }
 .tools-tab:hover { background: var(--hover); color: var(--text); }

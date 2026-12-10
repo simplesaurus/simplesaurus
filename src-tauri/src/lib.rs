@@ -32,6 +32,7 @@ mod bindings;
 mod images;
 mod import;
 mod outside;
+mod synced_folders;
 mod problems;
 mod pdf;
 mod sync;
@@ -911,6 +912,12 @@ pub fn run() {
             import::import_list,
             import::import_doc,
             import::take_launch_file,
+            synced_folders::synced_folder_choices,
+            synced_folders::choose_synced_folder,
+            synced_folders::forget_synced_folder,
+            synced_folders::open_synced_markdown,
+            synced_folders::save_vault_note,
+            synced_folders::close_vault_note,
             outside::list_other_docs,
             outside::forget_other_doc,
             config::first_run,

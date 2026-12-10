@@ -329,7 +329,7 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
 - **Citations typed by hand.** Text like "(Smith, 2024)", "(Smith & Lee 2024, p. 3)", "Smith et al. (2024)" or, in numbered styles, "[3]", gets a wavy underline when its author and year match a source in the references. Click it and choose **Link it** to make the text a citation of that source, with its style, numbering and reference entry. If two sources share an author and year, pick one. **Leave as text** hides the underline for this session.
 - **Editing a citation:** **Edit** on a citation's hover card, or the pencil at the end of its reference, opens the citation window on its details. Changing the **key** renames it everywhere it's cited. An entry not written by Simplesaurus opens as text. **Edit as fields** switches to fields.
 - **Lookup:** Simplesaurus first sends a web address or DOI to Wikipedia's Citoid service, which returns author, date, title and publisher. If Citoid fails or is turned off, or the link isn't public (section 12), Simplesaurus fetches the page itself. It reads the page's `citation_*` tags (used by journals and scholarly sites), Dublin Core tags, Open Graph tags and title.
-- **In-text form:** the editor shows citations in the style chosen in **Settings → Citations**. The file stores only `[^key]`. A narrative citation adds `<!--cite: narrative-->` after it.
+- **In-text form:** the editor shows citations in the style chosen in the **Citations** panel, the **Export** window or **Settings → Citations**. All three change the same setting for all documents. The file stores only `[^key]`. A narrative citation adds `<!--cite: narrative-->` after it.
 
 | Style | Parenthetical | Narrative |
 | --- | --- | --- |
@@ -628,7 +628,7 @@ Markdown settings (at the top of Settings when Markdown is chosen). **For** says
 
 Other settings (not for Simplesaurus Markdown, which has none):
 
-- **Citations:** the in-text citation style, written before each footnote marker. It defaults to the style in Settings.
+- **Citations:** the in-text citation style, written before each footnote marker. Changing it updates the preview and the style for all documents.
 - **Suggestions:** *as before the suggestions* keeps deletions and drops insertions; *with all suggestions applied* applies them. The document is not changed.
 - **Style** (HTML, PDF and Word): the look, chosen when you export, so every document exported in a style looks the same. A Word file takes the style's font (the nearest one Word has: Times New Roman for Academic, Georgia for Book, Arial for the others), size, line spacing and margins; its covers, colours and running heads are for HTML and PDF.
   - *Simplesaurus*: a modern technical document, like AWS whitepapers. Sans-serif type, tinted table heads, the title at the top of each page, and the section and page number at the foot.
@@ -714,6 +714,9 @@ A document or a folder can be left out of sync, so it is never sent to the remot
 
 A folder can sync with a git location of its own: a work folder with the company's repository, the rest of the library with your own.
 
+- **+ Cloud** beside the root folder **+** opens organisation settings or lets you name a folder and enter a Git repository address (GitHub, GitLab, Codeberg or your own Git server). Nothing syncs until you confirm the connection.
+- **+ Cloud → Add synced folder…** remembers a local folder kept up to date by another app. Shortcuts appear for provider folders found in common locations. For a custom location, use the folder picker. Choose the saved path under **+ Cloud** to open a Markdown file there; files are edited in place, not copied into the library. Simplesaurus puts a small hidden `.simplesaurus-location-…` file in the folder to recognise it. If the folder or its marker is missing, the menu says **Location unavailable** and keeps the entry. **Forget a saved location…** removes the bookmark even when offline; files stay where they are.
+- **Obsidian vaults.** Under **+ Cloud**, choose a detected local vault or use **Add synced folder…** to choose its folder (identified by `.obsidian`). Edit the note as Markdown source. **Save** (Ctrl+S or Cmd+S) writes to the same file, without interpreting its HTML, links, embeds or plugin blocks. If the note changed on disk or the folder disconnected, Save stops and your draft stays open for copying. Files with mixed line endings or NUL characters are read-only. It does not run Obsidian plugins or connect to Obsidian Sync.
 - **Sync location…**, in a folder tab's ⋯ menu, gives the folder an address. **Settings → History & sync** lists every location, with **Sync now** and how its last sync went, and **Add a folder…**.
 - **It syncs there and nowhere else.** The folder and everything in it leave the library's own location at the next sync, and go to the folder's. Earlier versions on the library's location still hold them.
 - **What shows it.** The folder's tab has a cloud, and so have the tabs of folders inside it. Its tooltip gives the address.

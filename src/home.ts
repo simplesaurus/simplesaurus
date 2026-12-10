@@ -12,6 +12,7 @@ import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
 import { makeDraggable } from "./card-drag";
 import { showTrash, BIN_ICON } from "./trash-view";
+import { cloudLocationsMenu } from "./cloud-locations-menu";
 import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { makeQuickNote, onNow, quickNoteText } from "./calendar";
@@ -519,6 +520,10 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
       folderTabs({
         folders,
         current: folder,
+        addCloud: (anchor) => cloudLocationsMenu(anchor, {
+          pressed: (f, url) => { places = withChange(places, f, url); drawTabs(); },
+          settled: () => void nav.home(),
+        }, (id) => void nav.open(id)),
         shared: settings.org
           ? {
               folder: settings.org.folder,

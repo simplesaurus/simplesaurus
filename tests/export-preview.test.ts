@@ -19,7 +19,7 @@ describe("the Export window's PDF preview", () => {
   const open = () => {
     localStorage.setItem("simplesaurus:export", JSON.stringify({ format: "pdf" }));
     onDocument();
-    openExportDialog({ title: "T", paged: true, layout: "a4", markdown: () => "# T\n\nHi\n", file: () => "# T\n\nHi\n" }, { style: "apa" });
+    openExportDialog({ title: "T", paged: true, layout: "a4", markdown: () => "# T\n\nHi\n", file: () => "# T\n\nHi\n" }, { style: "apa", setStyle: () => {} });
     return document.querySelector<HTMLIFrameElement>(".export-frame")!;
   };
 

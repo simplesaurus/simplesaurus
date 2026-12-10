@@ -17,11 +17,12 @@ const DIAGRAM = "# T\n\nIntro\n\n```text\n┌──┐\n│A │\n└──┘\n
 /** Open the window; the Markdown says whether Pandoc figures were asked for. */
 const open = (remembered?: Partial<ExportOptions> | Record<string, unknown>) => {
   if (remembered) localStorage.setItem("simplesaurus:export", JSON.stringify(remembered));
+  const setStyle = vi.fn();
   const seen: ExportOptions[] = [];
   onDocument();
   openExportDialog(
     { title: "T", paged: false, layout: "page", markdown: (o) => (seen.push({ ...o }), o.pandoc ? `${DIAGRAM}\nPANDOC\n` : DIAGRAM), file: () => DIAGRAM },
-    { style: "apa" },
+    { style: "apa", setStyle: setStyle },
   );
   const q = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
   const choose = (format: string) => {
@@ -34,10 +35,21 @@ const open = (remembered?: Partial<ExportOptions> | Record<string, unknown>) => 
     [...q(".export-settings").children]
       .filter((el) => !(el as HTMLElement).hidden && !el.classList.contains("export-heading"))
       .map((el) => [...el.classList].find((c) => c.startsWith("export-"))!);
-  return { q, choose, shown, seen };
+  return { q, choose, shown, seen, setStyle };
 };
 
 describe("the Export window's panels", () => {
+  it("uses the global citation style over a remembered export style and updates it with the preview", () => {
+    const { q, seen, setStyle } = open({ style: "harvard" });
+    const select = q<HTMLSelectElement>(".export-style-select");
+    expect(select.value).toBe("apa");
+    select.value = "ieee";
+    select.dispatchEvent(new Event("change"));
+    expect(setStyle).toHaveBeenCalledWith("ieee");
+    expect(seen.at(-1)?.style).toBe("ieee");
+    expect(JSON.parse(localStorage.getItem("simplesaurus:export")!)).not.toHaveProperty("style");
+  });
+
   it("are Format, Settings and Preview, in that order", () => {
     const { q } = open();
     const panels = [...q(".export-body").children].map((el) => el.className);

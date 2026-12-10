@@ -31,7 +31,7 @@ const arch = { active: false, stop: false, done: 0, total: 0, current: "", note:
 const copyOf = (view: EditorView, url: string) => (url.includes("web.archive.org/web/") ? url : archivedCopy(view.state.doc, url));
 /** Remembered width, as the source panel's is. */
 const WIDTH_KEY = "simplesaurus.citations.width";
-import { settings } from "./settings";
+import { citationStyleSelect, settings } from "./settings";
 
 
 /** Told when the document changes (so the list keeps up). */
@@ -76,6 +76,9 @@ export function openCitations(view: EditorView, newCitation: () => void) {
   close.setAttribute("aria-label", close.title);
   close.addEventListener("click", closeCitations);
   head.append(titles, add, close);
+  const styleRow = el("label", "citations-style", "Citation style (all documents)");
+  const style = citationStyleSelect();
+  styleRow.append(style);
   // Every web source checked for AI writing (Settings → Local AI → Source evaluator).
   const checkBar = el("div", "citations-check");
   const checkAll = el("button", "secondary", "Check all sources for AI");
@@ -99,7 +102,11 @@ export function openCitations(view: EditorView, newCitation: () => void) {
     if (checkAll.hidden && run.active) run.stop = true;
   };
   aiShown();
-  const onSettings = () => (p.isConnected ? aiShown() : window.removeEventListener("simplesaurus:settings", onSettings));
+  const onSettings = () => {
+    if (!p.isConnected) return window.removeEventListener("simplesaurus:settings", onSettings);
+    style.value = settings.citationStyle;
+    aiShown();
+  };
   window.addEventListener("simplesaurus:settings", onSettings);
   // A public copy of every source on the Internet Archive (archive-all.ts).
   const archiveAll = el("button", "secondary", "Archive all sources");
@@ -179,7 +186,7 @@ export function openCitations(view: EditorView, newCitation: () => void) {
   search.setAttribute("aria-label", "Filter sources");
   search.type = "search";
   const list = el("div", "citations-list");
-  p.append(head, checkBar, search, list);
+  p.append(head, styleRow, checkBar, search, list);
 
   // Where the cursor was when the list was used: clicking in the panel
   // doesn't move it, but make sure a click lands there.

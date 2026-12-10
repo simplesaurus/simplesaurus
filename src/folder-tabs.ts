@@ -111,6 +111,7 @@ export function dropPlace(item: Dragged, tab: { folder: string; all: boolean }):
 export function folderTabs(opts: {
   folders: string[];
   current: string;
+  addCloud: (anchor: HTMLElement) => void;
   counts: (folder: string) => number;
   choose: (folder: string) => void;
   create: (parent: string, name: string) => Promise<void>;
@@ -263,6 +264,14 @@ export function folderTabs(opts: {
         input.addEventListener("blur", () => void finish(true));
       });
       row.append(add);
+      if (!parent) {
+        const cloud = el("button", "folder-tab folder-add", "+ Cloud");
+        cloud.title = "Add cloud location";
+        cloud.setAttribute("aria-label", cloud.title);
+        cloud.setAttribute("aria-haspopup", "menu");
+        cloud.addEventListener("click", () => opts.addCloud(cloud));
+        row.append(cloud);
+      }
     }
     box.append(row);
   });
