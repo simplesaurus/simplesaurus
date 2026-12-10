@@ -37,6 +37,9 @@ the app about them.
   window beside the document (`]]` and `[[` turn its pages), or goes to its
   entry in the references if the source isn't on this computer. After `[^`,
   Ctrl-X Ctrl-O completes the keys of the document's references.
+  `:'<,'>Simplesaurus cite` cites a source for the selected claim (below).
+- **Share and sync:** `:Simplesaurus share` opens the document's Share
+  window in the app, and `:Simplesaurus sync now` syncs the library.
 - **Review:** select text and run `:'<,'>Simplesaurus note <the note>` or
   `:'<,'>Simplesaurus suggest <new text>`; they show as margin cards in the
   app. `:Simplesaurus review` lists them, and `accept <n>`, `reject <n>` and
@@ -103,22 +106,39 @@ require("simplesaurus").setup({
   keep, as it does for any file.
 - Typing in both at the same moment isn't merged key by key.
 
+## Sharing and syncing
+
+These are the app's to do, so the plugin asks the running app:
+
+- `:Simplesaurus share` shows the document in the app with its Share
+  window open. You choose there who may view, suggest or edit, and
+  sharing starts when you press Share. Other people then edit it in the
+  app or their browser; what they change reaches Neovim as the app saves.
+- `:Simplesaurus sync now` syncs the library with its remote (and each
+  folder with a sync location of its own), and says what it did.
+
+Both say so when the app isn't running, or is a version from before it
+could be asked.
+
+## Citing a source
+
+1. Fetch it once: `:Simplesaurus source add <address, DOI or file>`.
+2. Select the claim in your document and run `:'<,'>Simplesaurus cite`
+   (pick the source), or `:'<,'>Simplesaurus cite <source id>`.
+3. The source opens beside the document. Read it (`]]` turns the page),
+   select the passage that supports the claim, and press Enter.
+
+The citation goes after the claim and the entry into the references, as
+the app writes them. A source can't be cited until every page of it has
+been opened: the command asks for that the first time a source is cited.
+With `!` (`:'<,'>Simplesaurus! cite`) the citation reads as part of the
+sentence.
+
 ## What stays in the app
 
-These are done by the app itself, not by the `simplesaurus` command, so the
-plugin can't do them. Use `:Simplesaurus open` and do them there.
-
-- **Sharing a document live** with other people (the Share window, links
-  and codes), and organisations' live documents.
-- **Syncing the library** with its remote (GitHub, a Simplesaurus Server).
-  The app syncs what Neovim saved the next time it syncs;
-  `:Simplesaurus sync off` keeps one document out of it.
-- **Citing a source for the first time.** The command's `cite` is made for
-  agents (it asks for proof the source was read), and the app's Cite window
-  is the way for a person. Once a source is in the references, `[^key]`
-  typed in Neovim cites it again.
-- **Version history**, the page view, and editing a diagram or figure in a
-  window.
+Version history, the page view, organisations' live documents, and the
+windows for editing a diagram, a figure or a citation's details.
+`:Simplesaurus open` shows the document there.
 
 ## Tests
 

@@ -1874,6 +1874,15 @@ void listen<string>("history-failed", (e) => {
   lastHistoryError = e.payload;
 });
 void listen<string>("open-doc", (e) => void openEditor(e.payload));
+// `simplesaurus share <doc>` (from a terminal or another editor): the
+// document, with its Share window open. Sharing starts when Share is
+// pressed there, as when the window is opened by hand.
+void listen<string>("ask-share", async (e) => {
+  await openEditor(e.payload);
+  const share = document.querySelector<HTMLButtonElement>("button.share-button");
+  if (share) share.click();
+  else toast("This document can't be shared: templates, the built-in guides and files outside the library aren't.");
+});
 
 if (guestToken) {
   // A browser that opened a share link: join, then the shared document.

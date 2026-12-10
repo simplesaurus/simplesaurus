@@ -49,6 +49,8 @@ import {
   freeKey, freeName, namedForTitle, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
+import { askApp, type Synced } from "./ask";
+import { syncSummary } from "../src/sync-summary";
 import { findAddons, run as runAddon, render as renderAddon, skillText as addonSkill, withAddon } from "./addons";
 
 const HELP = `simplesaurus — create and edit Simplesaurus documents from the command line.
@@ -96,6 +98,10 @@ DOCUMENTS
   simplesaurus open <doc>                   Show the document in the Simplesaurus window;
                                          says whether it is on screen (exit 2 if
                                          the app isn't running)
+  simplesaurus share <doc>                  Show the document in Simplesaurus with its Share
+                                         window open, where the user chooses who may
+                                         view, suggest or edit and starts sharing
+                                         (exit 2 if the app isn't running)
   simplesaurus delete <doc>                 Move a document to the library's .trash
   simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--underlined] [--format docx --out F]
                                          Clean Markdown for other tools: no
@@ -305,6 +311,10 @@ LONG DOCUMENTS
                                          sent to the library's git remote (with the
                                          images and attachments it shows), and
                                          keeps its versions here
+  simplesaurus sync --now                   Sync the library (and each folder with a sync
+                                         location of its own) now, through the running
+                                         app, and say what it did. Exit 2 if the app
+                                         isn't running: it syncs when it next starts
   simplesaurus pages <doc> [--json]         Where each page starts, as the app lays
                                          the document out on screen (the file line,
                                          the block, and pages that end early). The
@@ -381,7 +391,7 @@ for (let i = 0; i < argv.length; i++) {
     const v = eq < 0 ? undefined : a.slice(eq + 1);
     const next = argv[i + 1];
     if (v !== undefined) flags.set(k, v);
-    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all", "delete"].includes(k)) {
+    else if (next !== undefined && !next.startsWith("--") && !["now", "templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all", "delete"].includes(k)) {
       flags.set(k, next);
       i++;
     } else flags.set(k, true);
@@ -1736,7 +1746,41 @@ async function main() {
       return console.log(id);
     }
 
+    case "share": {
+      const doc = resolveDoc(rest[0]);
+      const said = await askApp(library(), { ask: "share", doc: doc.id }, 10000);
+      if (!said) {
+        console.log(`Simplesaurus isn't running (or is a version from before this command could ask it), so ${doc.id} can't be shared yet: start Simplesaurus and run this again.`);
+        process.exitCode = 2;
+        return;
+      }
+      if ("error" in said) fail(said.error);
+      return console.log(`The Share window for ${doc.id} is open in Simplesaurus: choose there who may view, suggest or edit, and send them a link.`);
+    }
+
     case "sync": {
+      if (has("now")) {
+        if (rest.length) fail("sync --now syncs the whole library: leave the document out");
+        // A sync waits on the network: give it the time git itself would.
+        const said = await askApp(library(), { ask: "sync" }, 180000);
+        if (!said) {
+          console.log("Simplesaurus isn't running (or is a version from before this command could ask it): the library syncs when it next starts.");
+          process.exitCode = 2;
+          return;
+        }
+        if ("error" in said) fail(said.error);
+        let failed = false;
+        for (const { folder, outcome } of said.done as Synced[]) {
+          const where = folder ? `“${folder}”: ` : "";
+          if (outcome.Ok) console.log(where + syncSummary(outcome.Ok));
+          else {
+            failed = true;
+            console.log(`${where}Couldn't sync: ${outcome.Err}`);
+          }
+        }
+        if (failed) process.exitCode = 1;
+        return;
+      }
       const doc = resolveDoc(rest[0], true);
       const md = readDoc(doc.file);
       const want = rest[1];

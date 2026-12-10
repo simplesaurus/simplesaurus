@@ -72,6 +72,20 @@ COMMANDS                                                 *simplesaurus-commands*
                         document. The address is sent to the services that
                         look up its details, so don't give a private one.
 
+:[range]Simplesaurus[!] cite [{id}]
+                        Cite a source for the selected claim. The source
+                        ({id}, or one you pick) opens beside the document:
+                        select the passage that supports the claim there
+                        and press <CR>. Every page of a source must have
+                        been opened before its first citation. With ! the
+                        citation reads as part of the sentence.
+
+:Simplesaurus share     Show this document in the app with its Share window
+                        open; sharing starts when you press Share there.
+
+:Simplesaurus sync now  Sync the library with its remote, through the
+                        running app, and say what it did.
+
 :[range]Simplesaurus note {text}
                         A note on the selected text, shown in the app's
                         margin.
@@ -121,8 +135,8 @@ A Markdown file inside the library folder gets these when it is opened:
 - |i_CTRL-X_CTRL-O| after `[[` completes document names, and after `[^`
   the keys of the document's references.
 
-Sharing a document live, syncing the library with its remote and citing a
-source for the first time are done in the app (|:Simplesaurus| open).
+Sharing and syncing are done by the running app, which `:Simplesaurus share`
+and `:Simplesaurus sync now` ask.
 
 The document's id is in `b:simplesaurus_doc`.
 

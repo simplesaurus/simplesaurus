@@ -176,6 +176,57 @@ fn noted(folder: &str, outcome: Result<sync::Outcome, String>) -> Result<sync::O
     outcome
 }
 
+/// Sync every location now: the library's own (when it has a remote),
+/// then each folder with one of its own. The window is told of each, as
+/// it is of a background sync. Returns how each went, by folder ("" for
+/// the library's).
+fn sync_all(handle: &tauri::AppHandle, remote: bool) -> Vec<(String, Result<sync::Outcome, String>)> {
+    let mut all = Vec::new();
+    if remote {
+        let outcome = noted("", run_sync());
+        let _ = handle.emit("history-synced", outcome.clone());
+        all.push((String::new(), outcome));
+    }
+    for place in library_dir().map(|root| places::all(&root).into_iter().filter(|p| !places::url(&root, p).is_empty()).collect::<Vec<_>>()).unwrap_or_default() {
+        let outcome = noted(&place.folder, run_place_sync(&place));
+        let _ = handle.emit("place-synced", serde_json::json!({ "folder": place.folder, "outcome": outcome }));
+        all.push((place.folder, outcome));
+    }
+    all
+}
+
+/// The command asked for something (watch.rs `Ask`): do it, and write the
+/// answer it is waiting for.
+pub(crate) fn asked(app: &tauri::AppHandle, root: &std::path::Path, asked: watch::Asked) {
+    match asked.ask {
+        // The window opens the document and its Share window; sharing
+        // starts when the person presses Share there.
+        watch::Ask::Share { doc } => {
+            let outcome = if valid_id(&doc) && root.join(&doc).is_file() {
+                app.emit("ask-share", &doc).map(|()| serde_json::json!(doc)).map_err(|e| e.to_string())
+            } else {
+                Err(format!("no document “{doc}” in the library"))
+            };
+            watch::answer(root, &asked.id, outcome);
+        }
+        // On a thread of its own: a sync waits on the network, and the
+        // folder watcher must keep noticing changes meanwhile.
+        watch::Ask::Sync => {
+            let (app, root) = (app.clone(), root.to_path_buf());
+            std::thread::spawn(move || {
+                let remote = !read_config()["historyRemote"].as_str().unwrap_or("").trim().is_empty();
+                let all = sync_all(&app, remote);
+                let outcome = if all.is_empty() {
+                    Err("This library doesn't sync anywhere yet: choose where in Settings → History & sync.".into())
+                } else {
+                    Ok(serde_json::json!(all.into_iter().map(|(folder, outcome)| serde_json::json!({ "folder": folder, "outcome": outcome })).collect::<Vec<_>>()))
+                };
+                watch::answer(&root, &asked.id, outcome);
+            });
+        }
+    }
+}
+
 /// Sync one folder that has a location of its own (places.rs). Its paths
 /// in the outcome are the library's.
 fn run_place_sync(place: &places::Place) -> Result<sync::Outcome, String> {
@@ -826,17 +877,9 @@ pub fn run() {
                         };
                     let remote = !read_config()["historyRemote"].as_str().unwrap_or("").trim().is_empty();
                     let now = committed || since_sync.elapsed() >= std::time::Duration::from_secs(300);
-                    if remote && now {
-                        let outcome = noted("", run_sync());
-                        let _ = handle.emit("history-synced", outcome.map_err(|e| e.to_string()));
-                    }
-                    // Each folder with a location of its own, at the same times.
                     if now {
                         since_sync = std::time::Instant::now();
-                        for place in library_dir().map(|root| places::all(&root).into_iter().filter(|p| !places::url(&root, p).is_empty()).collect::<Vec<_>>()).unwrap_or_default() {
-                            let outcome = noted(&place.folder, run_place_sync(&place));
-                            let _ = handle.emit("place-synced", serde_json::json!({ "folder": place.folder, "outcome": outcome }));
-                        }
+                        sync_all(&handle, remote);
                     }
                     if committed || since_org.elapsed() >= std::time::Duration::from_secs(60) {
                         since_org = std::time::Instant::now();

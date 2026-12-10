@@ -260,9 +260,38 @@ local function run()
   vim.cmd("close")
   vim.cmd("silent undo")
 
+  -- Citing a source for the first time: the claim selected in the
+  -- document, the supporting passage chosen in the source beside it.
+  vim.api.nvim_buf_set_lines(0, 3, 3, false, { "", "Sleep is good for memory." })
+  vim.cmd("silent write")
+  local claim = vim.fn.search("^Sleep is good")
+  vim.cmd("normal! V\27")
+  vim.cmd(("%d,%dSimplesaurus cite %s"):format(claim, claim, source_id))
+  wait("the source opens for the citation", function() return vim.w.simplesaurus_side and vim.fn.search("Sleep helps memory", "nw") > 0 end)
+  check("receipt parts aren't shown", vim.fn.search("receipt part", "nw") == 0)
+  vim.fn.search("Sleep helps memory")
+  vim.cmd("normal V\r")
+  wait("cited", function() return here() == "cited.md" and vim.fn.search("^Sleep is good for memory.*\\[^", "nw") > 0 end)
+  check("the reference is added", #links.references(vim.api.nvim_buf_get_lines(0, 0, -1, false)) == 2, table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"))
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.w[win].simplesaurus_side then
+      vim.api.nvim_win_close(win, true)
+    end
+  end
+
   -- Folders.
   vim.cmd("Simplesaurus folder new Clients/Acme")
   wait("folder new", function() return vim.uv.fs_stat(lib .. "/Clients/Acme") ~= nil end)
+
+  -- Sharing and syncing now are the app's to do: asked for, and said
+  -- plainly when it isn't running.
+  notes = {}
+  vim.cmd("Simplesaurus share")
+  wait("share", function() return said("isn't running") end)
+  notes = {}
+  vim.cmd("Simplesaurus sync now")
+  wait("sync now", function() return said("isn't running") end)
+  check("no request left behind", not vim.uv.fs_stat(lib .. "/.simplesaurus-ask"))
 
   -- Subcommand names complete; an unknown one is an error.
   eq("completes subcommands", vim.fn.getcompletion("Simplesaurus re", "cmdline"), { "redraw", "review", "refs", "reject", "resolve" })

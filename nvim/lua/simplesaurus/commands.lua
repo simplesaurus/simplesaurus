@@ -345,7 +345,14 @@ local function numbered(action)
   end
 end
 local ACTIONS = {
-  { "sync", "Whether this document syncs with the library's remote: sync [on|off]", setting("sync"), { "on", "off" } },
+  {
+    "sync",
+    "sync now: sync the library, through the app. sync [on|off]: whether this document syncs",
+    function(a)
+      return a[1] == "now" and { "sync", "--now" } or { "sync", "$doc", a[1] }
+    end,
+    { "now", "on", "off" },
+  },
   { "layout", "Its page layout: layout [page|full|a4|a4-landscape|a4-book]", setting("layout"), { "page", "full", "a4", "a4-landscape", "a4-book" } },
   { "headings", "Whether its headings are numbered: headings [number|plain]", setting("headings"), { "number", "plain" } },
   {
@@ -367,7 +374,7 @@ local ACTIONS = {
       if not on or #a == 0 then
         return nil, "Select the text first: :'<,'>Simplesaurus note <the note>"
       end
-      return { "note", "$doc", "--on", on, "--text", table.concat(a, " ") }
+      return { "note", "$doc", "--on=" .. on, "--text=" .. table.concat(a, " ") }
     end,
   },
   {
@@ -379,9 +386,9 @@ local ACTIONS = {
         return nil, "Select the text first: :'<,'>Simplesaurus suggest <new text>"
       end
       if #a == 0 then
-        return { "suggest", "$doc", "--delete", old }
+        return { "suggest", "$doc", "--delete=" .. old }
       end
-      return { "suggest", "$doc", "--replace", old, "--with", table.concat(a, " ") }
+      return { "suggest", "$doc", "--replace=" .. old, "--with=" .. table.concat(a, " ") }
     end,
   },
   { "accept", "Accept a suggested edit: accept <number>", numbered("accept") },
@@ -445,6 +452,60 @@ local function folder(o)
     cli.forget_docs()
     reload()
     cli.notify("Folder: " .. cli.trimmed(r.stdout))
+  end)
+end
+
+--- Shows the document in the app with its Share window open: who may
+--- view, suggest or edit is chosen there, and sharing starts there.
+local function share()
+  local id = current_doc()
+  if not id then
+    return
+  end
+  saved()
+  cli.run({ "share", id }, nil, function(r)
+    -- 2: the app isn't running.
+    if r.code == 2 then
+      return cli.notify(cli.trimmed(r.stdout), vim.log.levels.WARN)
+    end
+    if not cli.failed(r) then
+      cli.notify(cli.trimmed(r.stdout))
+    end
+  end)
+end
+
+--- :'<,'>Simplesaurus cite [source id]: cites a source for the selected
+--- claim. The source opens beside the document; select the passage that
+--- supports the claim there and press Enter. With !, the citation reads
+--- as part of the sentence ("Smith (2024) found").
+local function cite(o)
+  local id = current_doc()
+  local claim = selection(o)
+  if not id then
+    return
+  end
+  if not claim or vim.trim(claim) == "" then
+    return cli.error("Select the claim to cite first: :'<,'>Simplesaurus cite [source id]")
+  end
+  saved()
+  local buf = vim.api.nvim_get_current_buf()
+  local sources = require("simplesaurus.sources")
+  if o.args[1] then
+    return sources.cite(buf, id, claim, o.args[1], o.bang)
+  end
+  local all = sources.list()
+  if #all == 0 then
+    return cli.error("No sources fetched yet: :Simplesaurus source add <address|DOI|file> first")
+  end
+  vim.ui.select(all, {
+    prompt = "Cite which source?",
+    format_item = function(src)
+      return src.title .. "  (" .. src.id .. ")"
+    end,
+  }, function(src)
+    if src then
+      sources.cite(buf, id, claim, src.id, o.bang)
+    end
   end)
 end
 
@@ -555,6 +616,8 @@ M.list = {
   { "redraw", "Redraw this document's diagrams from their sources (! for hand-edited ones)", redraw },
   { "follow", "Follow the link under the cursor", follow },
   { "export", "Clean Markdown for another tool: export [target] [file.md|file.docx] (! copies it)", export, EXPORT_FOR },
+  { "share", "Show this document in the app with its Share window open", share },
+  { "cite", "Cite a source for the selected claim: cite [source id], then choose the passage beside it", cite },
   { "sources", "The sources this document cites (sources all: every source fetched)", sources, { "all" } },
   { "source", "The cited source under the cursor, beside the document; or source read <id> [page], source add <address|DOI|file>", source, { "add", "read" } },
   { "folder", "Folders: folder new <path>, rename <path> <name>, move <path> <folder>", folder, { "new", "rename", "move" } },
