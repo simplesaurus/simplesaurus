@@ -41,6 +41,8 @@ it caught the old version's AppImage runtime staying alive after a restart
 
 ## Speed: launch time and the speed checks
 
+- **Where the time goes:** `node perf/profile.mjs` profiles the same scenes in
+  Chromium and names the source files (`perf/TODO.md` has what it found).
 - **Speed checks:** `npm run perf` (see `perf/README.md`) times launching,
   opening a long document and one full of maths, typing, pressing Settings, going back while a
   document opens, and memory, in Chromium (also slowed four times, for a

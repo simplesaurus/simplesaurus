@@ -77,8 +77,91 @@ computer's.
       `addons_catalogue` (median 10 s) or `fetch_calendar` (median
       1.1 s). They are async; they matter only if a press waits for them.
 
+## 5. What the profiler found (11 December 2026)
+
+`node perf/profile.mjs` runs the speed checks' scenes in Chromium with its
+profiler on and puts each sample down to the source file it came from.
+One run, on a busy laptop: read the shares, not the milliseconds.
+
+| Scene | Busy | Browser itself | Libraries tied to the page | The app's own files | Pure text work |
+|---|---|---|---|---|---|
+| Launch, 40 documents | 268 ms | 67% | 3% | 7% | 23% |
+| Open, 15,000 words | 2057 ms | 29% | 51% | 12% | 8% |
+| Open, 60,000 words | 8024 ms | 40% | 37% | 15% | 8% |
+| Typing, 15,000 words | 1803 ms | 57% | 23% | 16% | 4% |
+| Typing, 60,000 words | 2485 ms | 44% | 26% | 30% | 0% |
+| Scrolling, 15,000 words | 2372 ms | 74% | 10% | 13% | 4% |
+| Scrolling, 60,000 words | 2743 ms | 79% | 2% | 19% | 0% |
+
+"Browser itself": layout, styles, drawing, garbage. "Tied to the page":
+ProseMirror, Milkdown, CodeMirror, Vue, DOMPurify. "Pure text work":
+micromark and mdast (Markdown read and written) and Harper (grammar,
+which is Rust already, as WebAssembly).
+
+**Moving code to Rust is not worth it.** What Rust could take is the pure
+text work: at most 8% of a scene with a document open. The rest needs the
+page. And a call to the backend carries the document there and back as
+text, which for a long document costs about what it would save. The one
+place it is a quarter of the time is launch, where it is 61 ms (below).
+
+What is worth doing is in the app's own files, in TypeScript:
+
+- [ ] **Scrolling: `plan` in `src/culling.ts` (line 375).** 433 ms of the
+      533 ms the app's own code took scrolling 60,000 words, and 198 ms of
+      310 in 15,000. It reads the page's layout (`offsetParent`,
+      `getBoundingClientRect`) and writes rules in turn, so some of the
+      browser's 79% is its doing too. The likeliest cause of the freezes
+      in item 3: write the scrolling check first, then this.
+- [ ] **Typing: diagrams are drawn again at keys that didn't touch them.**
+      `Canvas.render` and `render` (`src/diagrams/canvas.ts`,
+      `render.ts`) took 284 ms of 749 typing a sentence in a paragraph of
+      the 60,000-word document: about 4 ms a key. `src/diagrams/plugin.ts`
+      calls `render` to see whether a diagram was edited by hand, in
+      places with nothing kept from the last time. Keep the drawing by
+      kind and source. (Find which call first.)
+- [ ] **Typing: headings scanned at every key.** `scan` in
+      `src/headings-plugin.ts` and `src/headings.ts` (line 106): 161 ms in
+      the same run, about 2 ms a key, and it grows with the document. Skip
+      it when the change is inside a block that isn't a heading.
+- [ ] **Opening: `src/word-count.ts` (line 75)** takes 44 ms in one go
+      opening 15,000 words; `src/a11y/names.ts` (line 81) 62 ms opening
+      60,000. Do them in pieces, or after the document can be typed in.
+- [ ] **Launch: the home page reads each card's Markdown** for its
+      thumbnail (micromark, 61 ms of 268 for 40 cards). Keep the drawn
+      thumbnail with the index of item 1, by the file's modified time, or
+      draw only the cards on screen.
+
+The largest single cost is not ours to move: ProseMirror making the page
+for a document as it opens (`prosemirror-view`, 503 ms of 2057 at 15,000
+words), with DOMPurify (82 ms) and Floating UI (90 ms) beside it. Worth
+asking what calls DOMPurify and Floating UI so often while a document
+opens.
+
+## 6. From McMaster-Carr's website
+
+Looked at on 11 December 2026 (its own HTML and headers; the articles
+about it mostly repeat one video). What makes it fast, and what of it
+applies to an app with no network:
+
+| What they do | Here |
+|---|---|
+| The first response draws the page alone: 84 KB of HTML with 36 KB of styles in it, no stylesheet or script to wait for | Done: the first frame is the outline in `index.html` |
+| What differs by person comes in a second request, started at once (a preload), not after the scripts | The backend could start listing the library when the process starts, not when the page asks. Saves about 0.1 s of 2.6 s here: small, and free once item 1 is done |
+| The next page is fetched when the pointer is over its link (reported; not checked) | Done: a document's screen is made when the pointer rests on its card (`src/app.ts`, `ahead.ts`) |
+| Scripts after the first draw | Done: `EDITOR_STEPS` |
+| Images with their sizes set, in sprites, so nothing moves as they arrive | Check the home page's thumbnails and a document's images hold their place before they are drawn |
+| Every file cached for a year under a versioned name; a service worker keeps the shell | No network here. The like of it is not starting cold: see below |
+| Their own timing sent with every response (`mc-turn`, `mc-req`) | Done: the launch and freeze logs |
+
+- [ ] Decide: keep the app running when its window is closed (or start
+      it at sign-in), so opening it shows a window instead of starting a
+      process and a web view. 1.9 s of a 2.6 s launch is before the page
+      loads. A choice about the product, not only speed: it holds memory
+      while closed.
+
 ## Measuring
 
+- `node perf/profile.mjs` for where the window's time goes, by file.
 - `npm run perf` on a rested computer, before and after each item
   (`perf/README.md`, "Things learnt about measuring").
 - The freeze log and launch log (`MAINTENANCE.md`, "Speed") for what the
