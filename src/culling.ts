@@ -443,6 +443,12 @@ class Culler {
 
   /** Where the blocks are, drawn or not; null while everything is drawn
    *  (ask the blocks themselves). */
+  /** Whether block `i` is drawn, without measuring anything (null: all are). */
+  drawn(): ((i: number) => boolean) | null {
+    const shown = this.shown;
+    return shown && ((i) => within(shown, i));
+  }
+
   places(): Places | null {
     const shown = this.shown;
     const found = shown && this.elements();
@@ -518,6 +524,11 @@ export function cullingForget(view: EditorView) {
 /** Where blocks are while some aren't drawn; null while they all are. For
  *  code that places things beside many blocks at once (the minimap, the
  *  cards in the margin): a block that isn't drawn can't be measured. */
+/** Which blocks are drawn, for what marks the text and needn't mark what
+ *  isn't on the page (find): null while every block is. Reads nothing
+ *  from the page. */
+export const drawnOf = (view: EditorView): ((i: number) => boolean) | null => cullers.get(view)?.drawn() ?? null;
+
 export const placesOf = (view: EditorView): Places | null => cullers.get(view)?.places() ?? null;
 
 /** Where `pos` is, in px down the window, if its block isn't drawn (the

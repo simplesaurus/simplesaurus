@@ -160,9 +160,7 @@ function chartLinks(doc: PMNode): Link[] {
     const language = node.type.name === "code_block" ? String(node.attrs.language ?? "") : "";
     const sourced = KINDS.some((k) => k.kind === language) && hasSourceLine(node.textContent);
     if (sourced) {
-      const kind = language as DiagramKind;
-      const split = splitBlock(node.textContent);
-      out.push({ block: pos, comment: -1, kind, source: split.source, sourced: true, handEdited: render(kind, split.source) !== split.art });
+      out.push({ block: pos, comment: -1, kind: language as DiagramKind, sourced: true, ...sourcedBlock(node) });
       return;
     }
     const kind = language;
@@ -180,6 +178,13 @@ function chartLinks(doc: PMNode): Link[] {
   });
   return out;
 }
+
+/** A block that holds its source under its drawing (source-line.ts), and
+ *  whether the drawing was changed by hand: the source no longer draws it. */
+const sourcedBlock = remembered((block) => {
+  const split = splitBlock(block.textContent);
+  return { source: split.source, handEdited: render(String(block.attrs.language ?? "") as DiagramKind, split.source) !== split.art };
+});
 
 /** A chart that is its own source (a bar or progress chart's drawing, or
  *  any other read back from its art), and whether it was changed by hand:

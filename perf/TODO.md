@@ -9,6 +9,74 @@ documents, 5.2 MB), and the code. That laptop was short of memory and
 swapping, so its times are high: only causes that would hold on any
 computer are listed, and each item says how to measure it properly.
 
+## 0. First: an answer at once, in a long document
+
+What makes the app feel slow is waiting after a key, a click or a press
+while a long document is open. So the measure is one thing done, to the
+frame that answers it: `node perf/profile.mjs --only=responses` (add
+`--engine=webkit` for the times alone in WebKit). In the 60,000-word
+document, 11 December 2026, one run each on a busy laptop:
+
+| What was done | Chromium before | Chromium now | WebKit now |
+|---|---|---|---|
+| A letter typed (the first; the next) | 125, 17 ms | 84, 16 ms | 62, 39 ms |
+| Backspace | 38 | 29 | 81 |
+| Enter | 40 | 88 | 78 |
+| Undo | 33 | 45 | 71 |
+| A click in another paragraph | 15 | 13 | 33 |
+| A double click | 113 | 46 | 193 |
+| Ctrl+B | 168 | 21 | 31 |
+| One turn of the wheel | 1 | 1 | 19 |
+| Page Down | 144 | 51 | 63 |
+| Ctrl+A | 1586 | 1838 | 273 |
+| Ctrl+End | 51 | 51 | 104 |
+| Ctrl+F | 29 | 49 | 45 |
+| A letter in find | 957 | 84 | 210 |
+| Escape (find closed) | 494 | 39 | 61 |
+| Settings pressed | 15 | 20 | 58 |
+
+About 100 ms is where a wait is noticed. (Times under that move by tens
+of ms from run to run here: Ctrl+B and Page Down weren't changed.)
+
+- [x] **A letter in find marked every match in the document**, tens of
+      thousands for one letter, and the editor rebuilt the page of every
+      block with one, drawn or not. Now only the matches in drawn blocks
+      are marked (`matchesToMark` in `src/find-replace.ts`), and the
+      rest as they are scrolled to.
+- [x] **Diagrams drawn again at every key**: a block holding its source
+      under its drawing was drawn afresh, to see whether it had been
+      edited by hand, at each change to the document (`chartLinks` in
+      `src/diagrams/plugin.ts`; about 4 ms a key). Now remembered by
+      block, as the other kinds were.
+- [ ] **Ctrl+A: 1.8 s in Chromium (Windows), 0.3 s in WebKit.** All of it
+      is one call by ProseMirror, the browser's own `Selection.extend`
+      from the start of the document to its end (`selectionToDOM`). The
+      highlight is drawn by us already (`src/selection-ink.ts`). To try:
+      give the browser a selection that ends at the edge of what is
+      drawn while the editor's own selection is the whole document.
+- [ ] **A letter in find, WebKit: 210 ms.** Find what is left
+      (`findAll` over the whole document at each letter is one part).
+- [ ] **A double click, WebKit: 193 ms.**
+- [ ] **Headings scanned at every key** (item 5).
+- [ ] **`plan` in `src/culling.ts` at a scroll** (item 5).
+- [ ] These as speed checks with budgets in `npm run perf`, so they hold.
+- [ ] The same in a document of your own with tables, footnotes and
+      diagrams (`--doc=FILE`). The first try typed nothing: the click
+      didn't land in the text. Find why, then measure.
+
+## 0.5 Memory
+
+- [ ] Measure first: what the window's process, the backend and the
+      local models hold with nothing open, with a long document open, and
+      after closing it. Seen on 11 December with the app idle: window
+      128 MB, backend 49 MB resident, on a computer that was swapping, so
+      the true figures are higher. `npm run perf` has one memory check
+      (what is kept after five documents); nothing measures the total.
+- [ ] Then: what holds it. To look at first: the grammar checker (20 MB
+      of WebAssembly, before its own memory), the whole library's text
+      held for word completion, every document's text read for the home
+      page (item 1), screens made ahead.
+
 ## 1. Keep an index of the library in memory
 
 - [ ] One index in the backend of every document (title, preview, head,
@@ -112,13 +180,7 @@ What is worth doing is in the app's own files, in TypeScript:
       `getBoundingClientRect`) and writes rules in turn, so some of the
       browser's 79% is its doing too. The likeliest cause of the freezes
       in item 3: write the scrolling check first, then this.
-- [ ] **Typing: diagrams are drawn again at keys that didn't touch them.**
-      `Canvas.render` and `render` (`src/diagrams/canvas.ts`,
-      `render.ts`) took 284 ms of 749 typing a sentence in a paragraph of
-      the 60,000-word document: about 4 ms a key. `src/diagrams/plugin.ts`
-      calls `render` to see whether a diagram was edited by hand, in
-      places with nothing kept from the last time. Keep the drawing by
-      kind and source. (Find which call first.)
+- [x] **Typing: diagrams were drawn again at every key.** Done: item 0.
 - [ ] **Typing: headings scanned at every key.** `scan` in
       `src/headings-plugin.ts` and `src/headings.ts` (line 106): 161 ms in
       the same run, about 2 ms a key, and it grows with the document. Skip
@@ -136,28 +198,6 @@ for a document as it opens (`prosemirror-view`, 503 ms of 2057 at 15,000
 words), with DOMPurify (82 ms) and Floating UI (90 ms) beside it. Worth
 asking what calls DOMPurify and Floating UI so often while a document
 opens.
-
-## 6. From McMaster-Carr's website
-
-Looked at on 11 December 2026 (its own HTML and headers; the articles
-about it mostly repeat one video). What makes it fast, and what of it
-applies to an app with no network:
-
-| What they do | Here |
-|---|---|
-| The first response draws the page alone: 84 KB of HTML with 36 KB of styles in it, no stylesheet or script to wait for | Done: the first frame is the outline in `index.html` |
-| What differs by person comes in a second request, started at once (a preload), not after the scripts | The backend could start listing the library when the process starts, not when the page asks. Saves about 0.1 s of 2.6 s here: small, and free once item 1 is done |
-| The next page is fetched when the pointer is over its link (reported; not checked) | Done: a document's screen is made when the pointer rests on its card (`src/app.ts`, `ahead.ts`) |
-| Scripts after the first draw | Done: `EDITOR_STEPS` |
-| Images with their sizes set, in sprites, so nothing moves as they arrive | Check the home page's thumbnails and a document's images hold their place before they are drawn |
-| Every file cached for a year under a versioned name; a service worker keeps the shell | No network here. The like of it is not starting cold: see below |
-| Their own timing sent with every response (`mc-turn`, `mc-req`) | Done: the launch and freeze logs |
-
-- [ ] Decide: keep the app running when its window is closed (or start
-      it at sign-in), so opening it shows a window instead of starting a
-      process and a web view. 1.9 s of a 2.6 s launch is before the page
-      loads. A choice about the product, not only speed: it holds memory
-      while closed.
 
 ## Measuring
 

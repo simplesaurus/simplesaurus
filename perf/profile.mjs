@@ -6,6 +6,18 @@
 //   node perf/profile.mjs                 every scene
 //   node perf/profile.mjs --only=typing   scenes whose name has this in it
 //   node perf/profile.mjs --json=out.json the figures as JSON too
+//   node perf/profile.mjs --callers=canvas.ts   who called into the files
+//                                         whose name has this in it
+//   node perf/profile.mjs --only=responses      what a person does in a long
+//                                         document, one thing at a time: how
+//                                         long to the frame that answers it,
+//                                         and what ran in the longest stretch
+//   node perf/profile.mjs --only=responses --engine=webkit   the times alone
+//                                         in WebKit (macOS, Linux), which
+//                                         has no profiler to ask
+//   node perf/profile.mjs --doc=FILE      a document of your own for the
+//                                         60,000-word scenes (it stays on
+//                                         this computer)
 //
 // It builds into a folder of its own (with source maps), not dist/.
 // The profiler sees the window's main thread only, not its workers; and
@@ -25,6 +37,11 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
 const only = args.find((a) => a.startsWith("--only="))?.slice(7);
 const jsonOut = args.find((a) => a.startsWith("--json="))?.slice(7);
+const callersOf = args.find((a) => a.startsWith("--callers="))?.slice(10);
+const engine = args.find((a) => a.startsWith("--engine="))?.slice(9) ?? "chromium";
+const docFile = args.find((a) => a.startsWith("--doc="))?.slice(6);
+/** The long document: the guide four times over, or the file given. */
+const LONG = docFile ? fs.readFileSync(docFile, "utf8") : longDoc(4);
 const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "simplesaurus-profile-"));
 
 const say = (line) => {
@@ -62,7 +79,7 @@ const canType = (page, copies) =>
 
 /** A document open and settled, the cursor in a paragraph mid-screen. */
 async function opened(browser, url, copies) {
-  const { page, context } = await appPage(browser, url, { docs: someDocs(3), open: copies > 1 ? longDoc(copies) : GUIDE });
+  const { page, context } = await appPage(browser, url, { docs: someDocs(3), open: copies > 1 ? LONG : GUIDE });
   await home(page);
   await page.evaluate(() => document.querySelector(".doc-card:not(.guide-card)").click());
   await canType(page, copies);
@@ -89,7 +106,7 @@ async function sceneLaunch(browser, url) {
 }
 
 const sceneOpen = (copies) => async (browser, url) => {
-  const { page, context } = await appPage(browser, url, { docs: someDocs(3), open: copies > 1 ? longDoc(copies) : GUIDE });
+  const { page, context } = await appPage(browser, url, { docs: someDocs(3), open: copies > 1 ? LONG : GUIDE });
   await home(page);
   await page.waitForTimeout(3000);
   const p = await start(page);
@@ -137,6 +154,78 @@ const sceneScroll = (copies) => async (browser, url) => {
   return out;
 };
 
+/** A paragraph near the middle of the screen: where to click in it. */
+const midParagraph = (page, nth = 0) =>
+  page.evaluate((nth) => {
+    const mid = innerHeight / 2;
+    const ps = [...document.querySelectorAll(".ProseMirror > p")].filter((p) => p.offsetParent && p.textContent.length > 80);
+    ps.sort((a, b) => Math.abs(a.getBoundingClientRect().top - mid) - Math.abs(b.getBoundingClientRect().top - mid));
+    const r = ps[Math.min(nth, ps.length - 1)].getBoundingClientRect();
+    return { x: r.left + 60, y: r.top + 8 };
+  }, nth);
+
+/** Do one thing, profiled: ms from the page getting it to the end of the
+ *  frame that answers it, and the profile of it and the second after. */
+async function response(page, act) {
+  await page.evaluate(() => {
+    window.__answered = null;
+    const types = ["keydown", "pointerdown", "wheel"];
+    const got = () => {
+      types.forEach((t) => document.removeEventListener(t, got, true));
+      const t0 = performance.now();
+      requestAnimationFrame(() => setTimeout(() => (window.__answered = performance.now() - t0)));
+    };
+    types.forEach((t) => document.addEventListener(t, got, true));
+  });
+  const p = engine === "chromium" ? await start(page) : null;
+  await act();
+  await page.waitForFunction(() => window.__answered !== null, null, { timeout: 60000, polling: 16 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  const profile = p ? (await stop(p)).profile : { nodes: [], samples: [], timeDeltas: [] };
+  await p?.cdp.detach().catch(() => {});
+  return { frame: await page.evaluate(() => window.__answered ?? NaN), profile };
+}
+
+/** What a person does in a long document, each timed and profiled alone. */
+async function sceneResponses(browser, url) {
+  const { page, context } = await opened(browser, url, 4);
+  const at = await midParagraph(page);
+  const other = await midParagraph(page, 3);
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(800);
+  const key = (k) => () => page.keyboard.press(k);
+  const ACTS = [
+    ["a letter typed", key("x")],
+    ["another letter", key("y")],
+    ["Backspace", key("Backspace")],
+    ["Enter (a new paragraph)", key("Enter")],
+    ["Ctrl+Z (undo)", key("Control+z")],
+    ["a click in another paragraph", () => page.mouse.click(other.x, other.y)],
+    ["a double click (a word selected)", () => page.mouse.dblclick(at.x, at.y)],
+    ["Ctrl+B (bold)", key("Control+b")],
+    ["one turn of the wheel", () => page.mouse.wheel(0, 300)],
+    ["Page Down", key("PageDown")],
+    ["Ctrl+A (select all)", key("Control+a")],
+    ["Ctrl+End (to the end)", key("Control+End")],
+    ["Ctrl+Home (to the start)", key("Control+Home")],
+    ["Ctrl+F (find)", key("Control+f")],
+    ["a letter in find", key("e")],
+    ["Escape", key("Escape")],
+    ["Settings pressed", () => page.click("button[title='Settings']")],
+  ];
+  const acts = [];
+  for (const [name, act] of ACTS) {
+    try {
+      const { frame, profile } = await response(page, act);
+      acts.push({ name, frame, ...longest(profile), callers: callersOf && frame > 150 ? callers(profile, callersOf) : null });
+    } catch (e) {
+      acts.push({ name, frame: NaN, ms: 0, owners: {}, error: String(e).split("\n")[0] });
+    }
+  }
+  await context.close();
+  return { acts };
+}
+
 const SCENES = {
   "launch (40 documents on the home page)": sceneLaunch,
   "open, 15,000 words": sceneOpen(1),
@@ -145,6 +234,7 @@ const SCENES = {
   "typing, 60,000 words": sceneType(4),
   "scrolling, 15,000 words": sceneScroll(1),
   "scrolling, 60,000 words": sceneScroll(4),
+  "responses, 60,000 words": sceneResponses,
 };
 
 const maps = new Map();
@@ -195,20 +285,75 @@ function tally(profile) {
   return { owners, fns };
 }
 
+/** Time (ms) in files named `wanted`, by the app's own functions that led
+ *  there (outermost first). */
+function callers(profile, wanted) {
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+  const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const chains = {};
+  profile.samples.forEach((id, i) => {
+    if (!owner(byId.get(id).callFrame).includes(wanted)) return;
+    const chain = [];
+    for (let at = id; at !== undefined; at = parent.get(at)) {
+      const f = byId.get(at).callFrame;
+      const o = owner(f);
+      if (o.startsWith("src/")) chain.unshift(`${o.slice(4)}:${origin(f)?.line ?? "?"}`);
+      else if (!o.startsWith("(")) chain.unshift(`${o} ${f.functionName || "?"}`);
+      else if (at === id) chain.unshift(f.functionName);
+    }
+    const k = chain.filter((c, j) => c !== chain[j - 1]).slice(-7).join(" > ");
+    chains[k] = (chains[k] ?? 0) + (profile.timeDeltas[i] ?? 0) / 1000;
+  });
+  return chains;
+}
+
+/** The longest stretch with no idle sample in it: how long (ms), and its
+ *  time by owner. (What a press had to wait behind.) */
+function longest(profile) {
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+  let best = { ms: 0, owners: {} };
+  let run = { ms: 0, owners: {} };
+  profile.samples.forEach((id, i) => {
+    const f = byId.get(id).callFrame;
+    if (f.functionName === "(idle)") return void (run = { ms: 0, owners: {} });
+    const ms = (profile.timeDeltas[i] ?? 0) / 1000;
+    const o = owner(f);
+    run.ms += ms;
+    run.owners[o] = (run.owners[o] ?? 0) + ms;
+    if (run.ms > best.ms) best = run;
+  });
+  return best;
+}
+
 const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);
 
 say("Building with source maps…");
 await build({ root, logLevel: "warn", build: { sourcemap: true, outDir, emptyOutDir: true } });
 const server = await preview({ root, build: { outDir }, preview: { port: 0, strictPort: false }, logLevel: "warn" });
 const url = server.resolvedUrls.local[0];
-const browser = await ENGINES.chromium.launch({ channel: "chromium" });
+const browser = await ENGINES[engine].launch(engine === "chromium" ? { channel: "chromium" } : {});
 const names = Object.keys(SCENES).filter((n) => !only || n.includes(only));
 const results = {};
 let done = 0;
 for (const name of names) {
   say(`progress ${done}/${names.length} ${name}`);
   try {
-    const { profile, browser: b } = await SCENES[name](browser, url);
+    const made = await SCENES[name](browser, url);
+    if (made.acts) {
+      results[name] = made.acts;
+      console.log(`\n== ${name}${docFile ? ` (${path.basename(docFile)})` : ""}`);
+      console.log("   to the frame | longest busy stretch, and what was in it");
+      for (const a of made.acts)
+        console.log(`   ${a.frame.toFixed(0).padStart(6)} ms | ${a.ms.toFixed(0).padStart(5)} ms  ${a.name.padEnd(34)} ${a.error ?? top(a.owners, 5).map(([o, ms]) => `${o.replace(/^src\//, "")} ${ms.toFixed(0)}`).join(", ")}`);
+      for (const a of made.acts.filter((a) => a.callers)) {
+        console.log(`   who called into ${callersOf}, at ${a.name}:`);
+        for (const [k, ms] of top(a.callers, 6)) console.log(`   ${ms.toFixed(0).padStart(6)} ms  ${k}`);
+      }
+      done++;
+      continue;
+    }
+    const { profile, browser: b } = made;
     const { owners, fns } = tally(profile);
     const idle = owners["(idle)"] ?? 0;
     delete owners["(idle)"];
@@ -221,6 +366,10 @@ for (const name of names) {
     for (const [o, ms] of top(owners, 14)) console.log(`   ${ms.toFixed(0).padStart(6)} ms ${((100 * ms) / busy).toFixed(0).padStart(3)}%  ${o}`);
     console.log("   the app's own functions:");
     for (const [k, ms] of top(fns, 8)) console.log(`   ${ms.toFixed(0).padStart(6)} ms  ${k}`);
+    if (callersOf) {
+      console.log(`   who called into ${callersOf}:`);
+      for (const [k, ms] of top(callers(profile, callersOf), 6)) console.log(`   ${ms.toFixed(0).padStart(6)} ms  ${k}`);
+    }
   } catch (e) {
     console.log(`\n== ${name}\n   failed: ${String(e).split("\n")[0]}`);
   }
