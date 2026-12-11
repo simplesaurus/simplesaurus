@@ -300,6 +300,9 @@ local function run()
   vim.api.nvim_buf_set_lines(scratch, 0, -1, false, { "Redis is fast and cheap.", "", "> **Note on “cheap”:** Is it?", "", "> **Suggested edit:** “fast” → “quick”", "", "> **Suggested edit:** after “Redis” add “ 7”" })
   review.render(scratch)
   eq("the words are marked in the paragraph, and each quote is coloured", vim.tbl_map(function(m) return { m[1], m[2], m[3] } end, review.marks(scratch)), {
+    { 1, 0, "  ◂ note 1: Is it?" },
+    { 1, 0, "  ◂ suggestion 2: “fast” → “quick”" },
+    { 1, 0, "  ◂ suggestion 3: add “ 7”" },
     { 1, 5, " 7" },
     { 1, 9, "SimplesaurusDelete" },
     { 1, 13, "quick" },

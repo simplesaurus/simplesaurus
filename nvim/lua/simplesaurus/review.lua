@@ -8,7 +8,8 @@
 -- coloured as a note or a suggestion and ends with its number and the
 -- command that settles it, and the words it is about are marked in the
 -- paragraph: underlined for a note, struck through for words to go, with
--- the words to come shown beside them. Only marks: the buffer's text is
+-- the words to come shown beside them. The line those words are on ends
+-- with the note or suggestion itself. Only marks: the buffer's text is
 -- never changed. Colours are linked to the colour scheme's own groups.
 local M = {}
 
@@ -103,6 +104,16 @@ function M.render(buf)
     })
     if item.at then
       local l, from, to = item.at[1] - 1, item.at[2], item.at[3]
+      -- Beside the line its words are on: what it says, so the paragraph
+      -- reads with its notes and suggestions without looking under it.
+      local says = note and item.text
+        or item.kind == "delete" and ("delete “" .. item.on .. "”")
+        or item.kind == "insert" and ("add “" .. item.with .. "”")
+        or ("“" .. item.on .. "” → “" .. item.with .. "”")
+      vim.api.nvim_buf_set_extmark(buf, ns, l, 0, {
+        virt_text = { { ("  ◂ %s %d: %s"):format(note and "note" or "suggestion", n, says), note and "SimplesaurusNote" or "SimplesaurusSuggestion" } },
+        virt_text_pos = "eol",
+      })
       if item.kind == "insert" then
         vim.api.nvim_buf_set_extmark(buf, ns, l, to, { virt_text = { { item.with, "SimplesaurusAdd" } }, virt_text_pos = "inline" })
       else
@@ -117,10 +128,20 @@ end
 
 --- What is marked, for tests: { line, col, group or shown text }.
 function M.marks(buf)
-  return vim.tbl_map(function(m)
+  local out = vim.tbl_map(function(m)
     local d = m[4]
     return { m[2] + 1, m[3], d.hl_group or (d.virt_text and d.virt_text[1][1]) }
   end, vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true }))
+  -- (Marks at one place come back in no promised order.)
+  table.sort(out, function(a, b)
+    if a[1] ~= b[1] then
+      return a[1] < b[1]
+    elseif a[2] ~= b[2] then
+      return a[2] < b[2]
+    end
+    return a[3] < b[3]
+  end)
+  return out
 end
 
 return M

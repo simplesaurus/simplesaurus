@@ -71,7 +71,9 @@ the app about them.
   under its paragraph; the plugin colours that line as a note or a
   suggestion, ends it with its number and the command that settles it, and
   marks the words it is about in the paragraph (underlined for a note,
-  struck through for words to go, the new words shown beside them). `:Simplesaurus decide <id> <option>` chooses a
+  struck through for words to go, the new words shown beside them). The
+  line those words are on ends with the note or suggestion itself, so you
+  read it next to what it is about. `:Simplesaurus decide <id> <option>` chooses a
   decision's option.
 - **Settings of a document:** `:Simplesaurus sync [on|off]` (whether it goes
   to the library's remote), `layout`, `headings [number|plain]` and
