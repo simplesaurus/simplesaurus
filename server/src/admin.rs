@@ -337,7 +337,8 @@ async fn add_member(State(app): State<App>, headers: HeaderMap, Json(req): Json<
     match app.store.add_member(&req.name, &org, req.role, req.org_admin, false, req.label.as_deref()) {
         Ok(key) => {
             // (Filed under the organisation's id, whichever of id or name was sent.)
-            let m = app.store.member_by_key(&key);
+            // (Found by name, not by key: a key looked up is noted as used.)
+            let m = crate::state::member_name(&req.name).ok().and_then(|n| app.store.member(&n));
             app.store.note(&me.name, m.as_ref().map_or(org.as_str(), |m| m.org.as_str()), format!("added {}", m.as_ref().map_or(req.name.trim(), |m| m.name.as_str())));
             Json(serde_json::json!({ "key": key })).into_response()
         }
