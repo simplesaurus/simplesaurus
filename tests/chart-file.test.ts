@@ -349,3 +349,15 @@ describe("a document mixing every form", () => {
     expect(upgradeCharts(now)).toBe(now);
   });
 });
+
+describe("an older line chart whose table of data is before it in the file", () => {
+  it("is written with its source under its drawing where it is, the table and its appendix gone and the text between left as it was", () => {
+    const source = "x: 1, 2, 3\nLoad: 4, 9, 2";
+    const table = "| x  | Load |\n| :- | :--- |\n| 1  | 4    |\n| 2  | 9    |\n| 3  | 2    |";
+    const fig = "*Figure 1.* Load.\n\n<!-- simplesaurus:figure fig-load diagram -->";
+    const older = `# T\n\n## Appendix: Data for figures\n\n*Data for [Figure 1](#fig-load).*\n\n${table}\n\n## Later\n\nWords between.\n\n\`\`\`line\n${render("line", source)}\n\`\`\`\n\n${fig}\n\nAfter.\n`;
+    const today = `# T\n\n## Later\n\nWords between.\n\n${diagramFence("line", source)}\n\n${fig}\n\nAfter.\n`;
+    expect(redrawCharts(older)).toBe(today);
+    expect(redrawCharts(today)).toBe(today);
+  });
+});

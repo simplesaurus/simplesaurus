@@ -240,7 +240,8 @@ export function redrawCharts(md: string): string {
   // One at a time, found again after each: taking a table out of the
   // appendix moves everything after it.
   for (let guard = 0; guard < 10_000; guard++) {
-    const todo = chartsIn(out).find((c) => {
+    const charts = chartsIn(out);
+    const at = charts.findIndex((c) => {
       if (!c.source) return false;
       // An older block with no source line whose text reads back as itself
       // has nothing drawn in it (a ```tree block of plain lines, or of the
@@ -250,10 +251,18 @@ export function redrawCharts(md: string): string {
       const art = render(c.kind, c.source);
       return !!art && !(c.sourced && art === c.art);
     });
+    const todo = charts[at];
     if (!todo) break;
-    const start = todo.start;
-    if (!todo.sourced && todo.table) out = removeChartData(out, todo);
-    out = out.slice(0, start) + diagramFence(todo.kind, todo.source) + out.slice(todo.end);
+    let { start, end } = todo;
+    if (!todo.sourced && todo.table) {
+      out = removeChartData(out, todo);
+      // (Its table may be before it, in an appendix that isn't at the end:
+      // found again, where it now is.)
+      const moved = chartsIn(out)[at];
+      if (!moved) break;
+      ({ start, end } = moved);
+    }
+    out = out.slice(0, start) + diagramFence(todo.kind, todo.source) + out.slice(end);
   }
   return out;
 }
