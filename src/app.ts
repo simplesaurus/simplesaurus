@@ -19,6 +19,7 @@ import { firstBlock } from "./first-block";
 import { mayHaveMaths } from "./format/maths";
 import { loadKatex } from "./maths-render";
 import { editorViewCtx, remarkStringifyOptionsCtx } from "@milkdown/kit/core";
+import { tableStringify } from "./table-form";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { emoji } from "./emoji";
 import { references, citeUrlAtCursor, isUrl, withInTextCitations } from "./references";
@@ -1123,6 +1124,8 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
+  // Tables too wide to line up are written with no padding (table-form.ts).
+  crepe.editor.config(tableStringify);
   crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(refPlaceholders).use(citePreview).use(diagrams(openDiagramEditor)).use(addonDiagramsPlugin).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(docLinks)
     .use(underlineHeading).use(embeds).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragAcrossCode).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary, packs: settings.wordPacks ?? [] }), (w) => void addToDictionary(w)))
