@@ -2379,6 +2379,7 @@ body.has-overlay .trash-bin { display: none; }
 .corner-group { position: absolute; bottom: 14px; z-index: 20; display: flex; gap: 2px; }
 .corner-group:empty { display: none; }
 .corner-button { position: relative; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; background: none; border: none; box-shadow: none; color: var(--muted); }
+.corner-button[hidden] { display: none; }
 .corner-button:hover { color: var(--text); background: none; }
 .corner-left { left: 14px; }
 .corner-right { right: 20px; }

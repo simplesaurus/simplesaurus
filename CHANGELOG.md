@@ -43,6 +43,7 @@ now, in the app's words (STYLE.md: Words).
 - **Settings → General → UI scale** adjusts the desktop interface from 75% to 200% without changing exports. While Settings is open, typing outside an input searches Settings instead of editing the document.
 - Selected blank lines and spaces now show a highlight, so you can see which lines Delete will remove.
 - **Ctrl+R** follows word boundaries when the voice reports them. System voices highlight the sentence being read instead of guessing when each word starts.
+- The Tools icon beside a document no longer shows when no add-on that is on has a page for it.
 
 ## 0.3.0 (2026-12-09)
 
