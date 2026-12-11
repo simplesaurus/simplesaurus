@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- The home page draws its document thumbnails in the background, so a long library no longer makes the window stutter while it fills in.
+
 ## 0.3.1 (2026-12-11)
 
 - **Tables that read better as plain text:** in the file, a table's columns are lined up when it fits in 100 characters, and written without padding when it doesn't, where one long cell used to pad every row to its length. Agents using the Simplesaurus skill are now told to keep tables for short cells.

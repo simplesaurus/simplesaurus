@@ -57,8 +57,24 @@ const noCircularParts: Plugin = {
   },
 };
 
+/** In a worker, packages built for both the page and workers take their
+ *  worker build: Vite gives workers the browser one, and some of those use
+ *  the page (decode-named-character-reference decodes &eacute; and the
+ *  like with document.createElement, which a worker hasn't got). */
+const workerBuilds: Plugin = {
+  name: "worker-builds",
+  enforce: "pre",
+  async resolveId(id, importer) {
+    if (id !== "decode-named-character-reference") return null;
+    const found = await this.resolve(id, importer, { skipSelf: true });
+    return found ? found.id.replace(/index\.dom\.js$/, "index.js") : null;
+  },
+};
+
 export default defineConfig({
   plugins: [invokeTiming, noCircularParts],
+  // Workers (the home page's thumbnails: src/thumb-worker.ts) are modules.
+  worker: { format: "es", plugins: () => [workerBuilds] },
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ["src-tauri", "server", "relay", "ai", "target", "dist", "cli/dist", ".claude"].map((d) => `${top}${d}/**`) } },
   // SIMPLESAURUS_UNMINIFIED: functions keep their names, so a recorded

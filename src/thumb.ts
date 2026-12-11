@@ -1,16 +1,14 @@
 // Page thumbnails for the home screen: the start of a document rendered as
 // a miniature sheet of paper.
 //
-// The sheet appears at once and its text is drawn a moment later, a few at
-// a time in idle moments (top of the page first), so a long list of
-// documents never holds the window up. What's drawn is remembered, so
-// coming back to the home page draws nothing again.
+// The sheet appears at once and its text a moment later: the Markdown work
+// is done in a worker (thumb-worker.ts), so a long list of documents never
+// holds the window up. Where there's no worker (it couldn't start), it's
+// done on the page, a few at a time in idle moments (top of the page
+// first). What's drawn is remembered, so coming back to the home page
+// draws nothing again.
 
-import { micromark } from "micromark";
-import { gfm, gfmHtml } from "micromark-extension-gfm";
-import { mathHtml, mathSyntax } from "./format/maths";
-import { stripMeta, withoutFrontMatter } from "./format/meta";
-import { stripReview } from "./review/format";
+import { thumbHtml } from "./thumb-html";
 import { work } from "./content-driver";
 import { load, type Steps } from "./content/scheduler";
 
@@ -21,26 +19,50 @@ const SHOWN = 1500;
 const drawn = new Map<string, string>();
 const KEEP = 300;
 
-function html(text: string): string {
-  let out = drawn.get(text);
-  if (out === undefined) {
-    // micromark escapes raw HTML by default, so this is safe to inject.
-    // Hidden comments (writing guidance, template details) are not shown.
-    out = micromark(stripReview(withoutFrontMatter(stripMeta(text))).replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/\{\{date\}\}/g, "—"), {
-      // Maths as its TeX: KaTeX isn't loaded for the home page.
-      extensions: [gfm(), mathSyntax()],
-      htmlExtensions: [gfmHtml(), mathHtml(null)],
-    })
-      // No pictures: a miniature doesn't show them (style.css hides them),
-      // and an element that is only hidden still fetches its image, which
-      // would tell a web image's server each time the home page is drawn,
-      // for a document nobody opened.
-      .replace(/<img\b[^>]*>/g, "");
-    if (drawn.size >= KEEP) drawn.delete(drawn.keys().next().value!);
-  } else drawn.delete(text);
+function remember(text: string, out: string) {
+  drawn.delete(text);
+  if (drawn.size >= KEEP) drawn.delete(drawn.keys().next().value!);
   drawn.set(text, out);
+}
+
+function html(text: string): string {
+  const out = drawn.get(text) ?? thumbHtml(text);
+  remember(text, out);
   return out;
 }
+
+// --------------------------------------------------------------- the worker
+
+/** Thumbnails waiting for their HTML from the worker, by text. */
+const waiting = new Map<string, HTMLElement[]>();
+let worker: Worker | null | undefined;
+function getWorker(): Worker | null {
+  if (worker !== undefined) return worker;
+  try {
+    worker = typeof Worker === "undefined" ? null : new Worker(new URL("./thumb-worker.ts", import.meta.url), { type: "module" });
+    if (worker) {
+      worker.onmessage = (e: MessageEvent<{ text: string; html: string }>) => {
+        const { text, html: out } = e.data;
+        remember(text, out);
+        for (const inner of waiting.get(text) ?? []) inner.innerHTML = out;
+        waiting.delete(text);
+      };
+      // Broken (or refused): the rest on the page.
+      worker.onerror = () => {
+        worker?.terminate();
+        worker = null;
+        for (const [text, inners] of waiting) for (const inner of inners) queue.push({ inner, text, tries: 0 });
+        waiting.clear();
+        schedule();
+      };
+    }
+  } catch {
+    worker = null;
+  }
+  return worker;
+}
+
+// ------------------------------------------------- on the page, if need be
 
 // Thumbnails waiting to be drawn, in the order they were made.
 const queue: { inner: HTMLElement; text: string; tries: number }[] = [];
@@ -75,8 +97,16 @@ export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
   const end = markdown.indexOf("\n", SHOWN);
   const text = end < 0 ? markdown : markdown.slice(0, end);
   const known = drawn.get(text);
+  const w = known === undefined ? getWorker() : null;
   if (known !== undefined) inner.innerHTML = known;
-  else {
+  else if (w) {
+    const others = waiting.get(text);
+    if (others) others.push(inner);
+    else {
+      waiting.set(text, [inner]);
+      w.postMessage(text);
+    }
+  } else {
     queue.push({ inner, text, tries: 0 });
     schedule();
   }
