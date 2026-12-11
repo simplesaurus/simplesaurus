@@ -6,7 +6,8 @@
 
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
-import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
+import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
+import { drawnOf } from "./culling";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 
 export interface FindOptions {
@@ -197,6 +198,22 @@ function savedOptions(): FindOptions {
   }
 }
 
+/** Which matches to mark (their places in `all`): those in blocks that
+ *  are drawn, and the current one. In a long document the blocks far from
+ *  the screen aren't drawn (culling.ts), and marking every match in them
+ *  rebuilt the whole document's page at each letter searched for: a second
+ *  for one letter in 60,000 words. `drawn`: null when every block is. */
+export function matchesToMark(doc: PMNode, all: Match[], current: number, drawn: ((block: number) => boolean) | null): number[] {
+  const out: number[] = [];
+  let i = 0;
+  doc.forEach((node, pos, block) => {
+    const end = pos + node.nodeSize;
+    const on = !drawn || drawn(block);
+    for (; i < all.length && all[i]!.from < end; i++) if (on || i === current) out.push(i);
+  });
+  return out;
+}
+
 const getState = (state: EditorState) => key.getState(state);
 
 /** The find bar's matches, for the minimap: none while nothing is searched. */
@@ -215,9 +232,14 @@ export function openFind(replace: boolean) {
   openBar?.(replace);
 }
 
-export const findReplace = $prose(
-  () =>
-    new Plugin<FindState>({
+export const findReplace = $prose(() => {
+  /** The editor, for which of its blocks are drawn. */
+  let shownIn: EditorView | null = null;
+  /** What was last marked, in brief: to tell when other blocks are drawn. */
+  let marked = "";
+  const brief = (m: number[]) => `${m.length}:${m[0]}:${m[m.length - 1]}`;
+  const toMark = (state: EditorState, s: FindState, all: Match[]) => matchesToMark(state.doc, all, s.current, shownIn && !shownIn.isDestroyed ? drawnOf(shownIn) : null);
+  return new Plugin<FindState>({
       key,
       state: {
         init: () => ({ query: "", options: savedOptions(), current: 0 }),
@@ -226,16 +248,43 @@ export const findReplace = $prose(
       props: {
         decorations(state) {
           const s = getState(state);
+          marked = "";
           if (!s?.query) return null;
           const all = findAll(state.doc, s.query, s.options);
           if (!all.length) return null;
+          const mark = toMark(state, s, all);
+          marked = brief(mark);
           return DecorationSet.create(
             state.doc,
-            all.map((m, i) => Decoration.inline(m.from, m.to, { class: i === s.current ? "find-match find-current" : "find-match" })),
+            mark.map((i) => Decoration.inline(all[i]!.from, all[i]!.to, { class: i === s.current ? "find-match find-current" : "find-match" })),
           );
         },
       },
       view(view) {
+        shownIn = view;
+        // Other blocks are drawn as the page scrolls, or the cursor goes to
+        // a far match: their matches are marked then. (Asked once a frame,
+        // and only while something is searched for.)
+        let asked = 0;
+        const signature = () => {
+          const s = getState(view.state);
+          if (!s?.query) return "";
+          const all = findAll(view.state.doc, s.query, s.options);
+          return all.length ? brief(toMark(view.state, s, all)) : "";
+        };
+        const remark = () => {
+          if (asked || !getState(view.state)?.query) return;
+          asked = requestAnimationFrame(() => {
+            asked = 0;
+            if (view.isDestroyed) return;
+            const now = signature();
+            if (now === marked) return;
+            // (The same state: only the marks are made again.)
+            view.dispatch(view.state.tr.setMeta(key, getState(view.state)));
+          });
+        };
+        const scroller = view.dom.closest(".editor-root");
+        scroller?.addEventListener("scroll", remark, { passive: true });
         const bar = document.createElement("div");
         bar.className = "find-bar";
         bar.hidden = true;
@@ -438,13 +487,17 @@ export const findReplace = $prose(
         return {
           update(v, prev) {
             if (!bar.hidden && (v.state.doc !== prev.doc || getState(v.state) !== getState(prev))) draw();
+            remark();
           },
           destroy() {
+            if (shownIn === view) shownIn = null;
+            cancelAnimationFrame(asked);
+            scroller?.removeEventListener("scroll", remark);
             if (openBar) openBar = null;
             document.removeEventListener("keydown", onDocKey);
             bar.remove();
           },
         };
       },
-    }),
-);
+    });
+});

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fuzzyMatches, matchText, replacementFor } from "../src/find-replace";
+import type { Node as PMNode } from "@milkdown/kit/prose/model";
+import { fuzzyMatches, matchText, matchesToMark, replacementFor } from "../src/find-replace";
 
 const plain = { caseSensitive: false, wholeWord: false, regex: false, fuzzy: false };
 const hits = (text: string, q: string, o = {}) => matchText(text, q, { ...plain, ...o }).map((m) => text.slice(m.from, m.to));
@@ -36,5 +37,22 @@ describe("find", () => {
 
   it("fuzzy matching itself picks the closest of overlapping matches", () => {
     expect(fuzzyMatches("xx receive yy", "recieve", 2)).toEqual([[3, 10]]);
+  });
+});
+
+describe("which matches are marked", () => {
+  // Three blocks of ten places each, and a match in each (two in the last).
+  const doc = { forEach: (f: (node: { nodeSize: number }, pos: number, i: number) => void) => [0, 10, 20].forEach((pos, i) => f({ nodeSize: 10 }, pos, i)) } as unknown as PMNode;
+  const all = [{ from: 2, to: 4 }, { from: 12, to: 14 }, { from: 21, to: 22 }, { from: 25, to: 27 }];
+
+  it("marks every match while every block is drawn", () => {
+    expect(matchesToMark(doc, all, 0, null)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("marks only the matches in blocks that are drawn, and the current one wherever it is", () => {
+    expect(matchesToMark(doc, all, 0, (i) => i === 1)).toEqual([0, 1]);
+    expect(matchesToMark(doc, all, 3, (i) => i === 1)).toEqual([1, 3]);
+    expect(matchesToMark(doc, all, 1, (i) => i === 2)).toEqual([1, 2, 3]);
+    expect(matchesToMark(doc, [], 0, () => true)).toEqual([]);
   });
 });
