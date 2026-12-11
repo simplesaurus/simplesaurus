@@ -8,7 +8,7 @@ M.config = {
   -- Fold the hidden blocks (<!-- simplesaurus:… -->) the app keeps at the
   -- end of a document, so they aren't changed by accident.
   fold_hidden = true,
-  -- In a library document: gf follows a link, and Ctrl-X Ctrl-O after
+  -- In a Markdown file: gf follows a link, and Ctrl-X Ctrl-O after
   -- "[[" completes document names (only if no omnifunc is set already).
   mappings = true,
   -- A short name for :Simplesaurus (":Sps docs"), which can be typed in

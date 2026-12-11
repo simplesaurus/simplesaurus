@@ -59,7 +59,9 @@ Documents are Markdown files in the Simplesaurus library folder. The app watches
 that folder: whatever you write shows up in its window straight away.
 
 A <doc> is a document's id ("my-report.md"), its name without ".md", its
-title, or a path to a file inside the library.
+title, or a path to its file. The path of a Markdown file that isn't in the
+library works too: it is read and changed where it is and keeps its name.
+(Not for move, delete, open, share or sync, which are the library's.)
 
 DOCUMENTS
   simplesaurus path                         Print the library folder
@@ -466,7 +468,9 @@ const citationStyle = (): CitationStyle => {
 
 // ------------------------------------------------------------ documents
 
-interface Doc { id: string; file: string; title: string; modified: number }
+/** `outside`: a Markdown file that isn't in the library, worked on where it
+ *  is. Its id is its absolute path, as in the app (outside.rs). */
+interface Doc { id: string; file: string; title: string; modified: number; outside?: true }
 
 /** A folder inside the library ("2026/jan"; "" is the library itself), as
  *  the app allows: plain names, nothing hidden, not Templates. */
@@ -516,11 +520,31 @@ function resolveDoc(ref: string | undefined, templates = false): Doc {
     all.find((d) => d.title.toLowerCase() === want) ??
     (templates ? all.find((d) => d.id === `Templates/${ref}` || d.id === `Templates/${ref}.md`) : undefined);
   if (!found) {
+    const outside = outsideDoc(abs);
+    if (outside) return outside;
     // What it was probably meant to be, so the next try is right.
     const near = nearestDocs(ref, all);
     fail(near.length ? `no document “${ref}”. Did you mean:\n${near.map((d) => `  ${d.id}\t${d.title}`).join("\n")}` : `no document “${ref}” (try: simplesaurus list, or simplesaurus search <words>)`);
   }
   return found;
+}
+
+/** The Markdown file at `abs`, when it is one that isn't in the library
+ *  folder: the app opens such a file where it is, and so does this command.
+ *  (A file in the library that isn't a document, in .trash say, is neither.) */
+function outsideDoc(abs: string): Doc | null {
+  if (!/\.(md|markdown)$/i.test(abs) || !fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) return null;
+  const real = fs.realpathSync(abs);
+  const lib = fs.realpathSync(library());
+  if (real === lib || real.startsWith(lib + path.sep)) return null;
+  return { id: abs, file: abs, title: titleOf(fs.readFileSync(abs, "utf8")) ?? path.basename(abs).replace(/\.(md|markdown)$/i, ""), modified: fs.statSync(abs).mtimeMs, outside: true };
+}
+
+/** For what only a document in the library has (a place in its folders,
+ *  the trash, sharing, sync, the app's window by request). */
+function inLibrary(doc: Doc, what: string): Doc {
+  if (doc.outside) fail(`${doc.file} isn't in the library (${library()}), and ${what}. To bring it in: simplesaurus new --stdin < ${JSON.stringify(doc.file)}`);
+  return doc;
 }
 
 function readStdin(): string {
@@ -539,6 +563,8 @@ const isoToday = (d = new Date()) =>
 /** Note that this command (an agent, usually) wrote a file, so the app's
  *  version history marks the change as made with an agent. */
 function noteAgentWrite(id: string) {
+  // (The history is of the library's folder: a file outside it has none.)
+  if (path.isAbsolute(id)) return;
   try {
     const dir = path.join(library(), ".simplesaurus");
     fs.mkdirSync(dir, { recursive: true });
@@ -584,7 +610,8 @@ function save(doc: Doc, text: string, seen?: string): string {
   const taken = new Set(fs.readdirSync(dir));
   // (The title it had: in the file, or in what the command read of it.)
   const wasNamed = namedForTitle(current, titleOf(before) ?? null) || (seen !== undefined && namedForTitle(current, titleOf(seen) ?? null));
-  const name = wasNamed ? freeName(taken, slugify(titleOf(body) ?? "untitled"), current) : current;
+  // (A file outside the library keeps its name, as in the app: outside.rs.)
+  const name = wasNamed && !doc.outside ? freeName(taken, slugify(titleOf(body) ?? "untitled"), current) : current;
   const id = doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
   // Noted before writing: the app, seeing the file change, asks whether an
   // agent wrote it (to show the agent editing).
@@ -602,6 +629,8 @@ function save(doc: Doc, text: string, seen?: string): string {
     throw e;
   }
   if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
+  // Nothing in the library links to a file outside it by id.
+  if (doc.outside) return id;
   // Links written with its title as it was follow a new one too.
   const titles = titleOf(onDisk) !== titleOf(body) ? titled(titleOf(onDisk), doc.id) : undefined;
   if (id !== doc.id) sideFilesMoved(library(), doc.id, id);
@@ -1218,7 +1247,7 @@ async function main() {
       const written = has("stdin") ? readStdin() : "";
       let template = "";
       if (flag("template")) {
-        const t = resolveDoc(flag("template")!.replace(/^Templates\//, "Templates/"), true);
+        const t = inLibrary(resolveDoc(flag("template")!.replace(/^Templates\//, "Templates/"), true), "templates are its Templates folder's");
         // The template's own name-and-category line stays with the template.
         template = fs.readFileSync(t.file, "utf8").replace(/^[ \t]*<!-- simplesaurus:template[^\n]*-->[ \t]*\n(?:[ \t]*\n)?/m, "").replaceAll("{{date}}", isoToday());
       }
@@ -1251,7 +1280,7 @@ async function main() {
     }
 
     case "move": {
-      const doc = resolveDoc(rest[0]);
+      const doc = inLibrary(resolveDoc(rest[0]), "only its documents have a folder there to move to");
       if (doc.id.startsWith("Templates/")) fail("templates stay in Templates");
       const to = (flag("to") ?? fail("move needs --to <folder> (\"\" for the library itself)")).replace(/^\/+|\/+$/g, "");
       if (!validFolder(to)) fail(`not a folder name Simplesaurus allows: ${to}`);
@@ -1303,7 +1332,7 @@ async function main() {
     }
 
     case "open": {
-      const doc = resolveDoc(rest[0], true);
+      const doc = inLibrary(resolveDoc(rest[0], true), "Simplesaurus opens a file outside it from the file itself (Open with, or its Open button)");
       const request = path.join(library(), ".simplesaurus-open");
       fs.writeFileSync(request, doc.id);
       // The running app takes the request at once (it watches the folder).
@@ -1315,7 +1344,7 @@ async function main() {
     }
 
     case "delete": {
-      const doc = resolveDoc(rest[0], true);
+      const doc = inLibrary(resolveDoc(rest[0], true), "the trash is the library's");
       // As the app does (files.ts).
       moveToTrash(library(), doc.id, doc.file);
       noteAgentWrite(doc.id);
@@ -1747,7 +1776,7 @@ async function main() {
     }
 
     case "share": {
-      const doc = resolveDoc(rest[0]);
+      const doc = inLibrary(resolveDoc(rest[0]), "only its documents are shared");
       const said = await askApp(library(), { ask: "share", doc: doc.id }, 10000);
       if (!said) {
         console.log(`Simplesaurus isn't running (or is a version from before this command could ask it), so ${doc.id} can't be shared yet: start Simplesaurus and run this again.`);
@@ -1781,7 +1810,7 @@ async function main() {
         if (failed) process.exitCode = 1;
         return;
       }
-      const doc = resolveDoc(rest[0], true);
+      const doc = inLibrary(resolveDoc(rest[0], true), "only its documents sync");
       const md = readDoc(doc.file);
       const want = rest[1];
       if (!want) return console.log(keptHere(md) ? "off" : "on");

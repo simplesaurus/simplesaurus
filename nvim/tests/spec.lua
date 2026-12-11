@@ -46,13 +46,19 @@ local function run()
     done(table.remove(answers, 1))
   end
 
-  -- A document in the library is set up; a Markdown file elsewhere isn't.
+  -- A document in the library is set up, and so is a Markdown file
+  -- elsewhere, under its whole path; a file that isn't Markdown is not.
   vim.cmd.edit(lib .. "/plan.md")
   eq("document id", here(), "plan.md")
   eq("follows the app's saves", vim.bo.autoread, true)
   check("completion is set", vim.bo.omnifunc:find("simplesaurus", 1, true))
-  vim.cmd.edit(vim.fs.dirname(lib) .. "/elsewhere.md")
-  eq("a file outside the library", here(), nil)
+  local outside = vim.fs.dirname(lib) .. "/elsewhere.md"
+  vim.cmd.edit(outside)
+  eq("a Markdown file outside the library", here(), outside)
+  eq("it follows other programs' saves too", vim.bo.autoread, true)
+  check("it keeps its own folds, having nothing hidden", vim.wo.foldmethod ~= "expr")
+  vim.cmd.edit(vim.fs.dirname(lib) .. "/plain.txt")
+  eq("a file that isn't Markdown", here(), nil)
 
   -- The home page: the command alone. Newest first, Enter opens.
   local home = require("simplesaurus.home")
@@ -163,6 +169,24 @@ local function run()
   wait("outline window", function() return vim.api.nvim_buf_get_name(0):find("simplesaurus://outline", 1, true) ~= nil end)
   check("outline lists the title", vim.api.nvim_get_current_line():find("# Drawn", 1, true), vim.api.nvim_get_current_line())
   vim.cmd("close")
+
+  -- Outside the library: the same commands, on the file where it is.
+  vim.cmd.edit(outside)
+  vim.cmd("Simplesaurus outline")
+  wait("outline of a file outside", function() return vim.api.nvim_buf_get_name(0):find("simplesaurus://outline", 1, true) ~= nil end)
+  check("it lists the file's headings", vim.fn.search("More", "w") > 0)
+  vim.cmd("close")
+  vim.cmd("Simplesaurus contents")
+  wait("a contents list in a file outside", function() return vim.fn.search("^- \\[More\\]", "wn") > 0 end)
+  eq("it is still that file", here(), outside)
+  vim.fn.search("beside\\](", "w")
+  vim.cmd("normal gf")
+  eq("gf follows a link to the file beside it", here(), vim.fs.dirname(lib) .. "/beside.md")
+  eq("to the heading", vim.api.nvim_get_current_line(), "## Second part")
+  vim.cmd.edit(outside)
+  vim.fn.search("\\[\\[notes", "w")
+  vim.cmd("normal gf")
+  eq("and a [[name]] to the library's document", here(), "Sub/notes.md")
 
   -- A new document goes beside the current one.
   vim.cmd.edit(lib .. "/Sub/notes.md")
@@ -320,6 +344,12 @@ local function run()
   vim.cmd("Simplesaurus sync now")
   wait("sync now", function() return said("isn't running") end)
   check("no request left behind", not vim.uv.fs_stat(lib .. "/.simplesaurus-ask"))
+
+  -- What is only the library's is refused for a file outside it, in words.
+  vim.cmd.edit(outside)
+  notes = {}
+  vim.cmd("Simplesaurus share")
+  wait("share, outside the library", function() return said("isn't in the library") end)
 
   -- A command the plugin has and an older simplesaurus doesn't: say to update.
   notes = {}

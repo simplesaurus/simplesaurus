@@ -222,7 +222,22 @@ function M.follow()
   local ids = vim.tbl_map(function(d)
     return d.id
   end, cli.docs())
-  local id = M.resolve(link.target, folder_of(here), ids, link.wiki)
+  -- From a file that isn't in the library: the file the link names from
+  -- its folder, then (for a [[name]]) the library's document of that name.
+  local outside = cli.outside(here)
+  if outside then
+    local target = vim.uri_decode(link.target)
+    local beside = vim.fs.normalize(vim.fs.dirname(here) .. "/" .. target .. ((link.wiki and not target:lower():match("%.md$")) and ".md" or ""))
+    if vim.uv.fs_stat(beside) then
+      vim.cmd.edit(vim.fn.fnameescape(beside))
+      go_to_heading(link.heading)
+      return true
+    end
+    if not link.wiki then
+      return false
+    end
+  end
+  local id = M.resolve(link.target, outside and "" or folder_of(here), ids, link.wiki)
   if not id then
     cli.notify("No document for “" .. link.target .. "” (or more than one has that name)", vim.log.levels.WARN)
     return true

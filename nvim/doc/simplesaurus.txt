@@ -4,6 +4,10 @@ Simplesaurus documents are Markdown files in the library folder. The app
 watches that folder, so a save in Neovim shows in its window at once. This
 plugin is a thin layer over the `simplesaurus` command.
 
+A Markdown file that isn't in the library gets the same commands, on the
+file where it is. Only move, delete, open, share and sync need the file to
+be in the library, and say so.
+
 Needs Neovim 0.10 or newer and the `simplesaurus` command (in the app:
 Settings → Agents → Connect). Run `:checkhealth simplesaurus` to check.
 
@@ -140,7 +144,10 @@ COMMANDS                                                 *simplesaurus-commands*
 ==============================================================================
 IN A DOCUMENT                                            *simplesaurus-document*
 
-A Markdown file inside the library folder gets these when it is opened:
+A Markdown file (.md, .markdown), in the library or not, gets these when it
+is opened. Outside the library, folds are set only for a file that has a
+hidden block, and a link is followed to the file it names beside this one,
+then (for a [[name]]) to the library's document of that name:
 
 - 'autoread', and a check for the app's saves when you return to Neovim.
 - Folds over the hidden blocks (`<!-- simplesaurus:… -->`) the app keeps.

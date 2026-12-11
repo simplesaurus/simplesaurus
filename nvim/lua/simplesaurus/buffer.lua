@@ -1,5 +1,6 @@
--- What a library document gets when it is opened: it follows the app's
--- saves, its hidden blocks are folded, and links can be followed.
+-- What a Markdown file gets when it is opened: it follows the app's saves,
+-- its hidden blocks are folded, and links can be followed. A document in
+-- the library and a file anywhere else get the same.
 local cli = require("simplesaurus.cli")
 local M = {}
 
@@ -53,7 +54,17 @@ local function fold(win)
   set("foldenable", true)
 end
 
---- Sets a buffer up if its file is a document in the library.
+--- Does this buffer have a hidden block of several lines to fold?
+local function has_hidden(buf)
+  for _, level in ipairs(levels(buf)) do
+    if level ~= "0" then
+      return true
+    end
+  end
+  return false
+end
+
+--- Sets a buffer up if its file is Markdown (.md, .markdown).
 function M.attach(buf)
   if vim.b[buf].simplesaurus_doc or not cli.installed() then
     return
@@ -80,7 +91,9 @@ function M.attach(buf)
     end,
   })
 
-  if config.fold_hidden then
+  -- A file that isn't in the library keeps the folds it has (its own, or
+  -- another plugin's) unless it holds something of Simplesaurus's to fold.
+  if config.fold_hidden and (not cli.outside(id) or has_hidden(buf)) then
     for _, win in ipairs(vim.fn.win_findbuf(buf)) do
       fold(win)
     end

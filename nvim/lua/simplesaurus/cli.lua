@@ -82,16 +82,19 @@ function M.library()
   return library or nil
 end
 
---- The id of the document in a file ("Folder/name.md"), or nil if the
---- file isn't a Markdown file in the library.
+--- The id of the document in a file: "Folder/name.md" in the library, the
+--- file's whole path anywhere else. nil if the file isn't Markdown.
 function M.doc_id(file)
   local lib = M.library()
-  if not lib or file == "" or not file:match("%.md$") then
+  local name = file:lower()
+  if not lib or file == "" or not (name:match("%.md$") or name:match("%.markdown$")) then
     return nil
   end
   local real = vim.uv.fs_realpath(file) or vim.fs.normalize(vim.fn.fnamemodify(file, ":p"))
   if real:sub(1, #lib + 1) ~= lib .. "/" then
-    return nil
+    -- A Markdown file that isn't in the library is worked on where it is:
+    -- its id is its whole path, as in the app and the command.
+    return real
   end
   local id = real:sub(#lib + 2)
   -- Nothing hidden is a document (.trash, .simplesaurus).
@@ -102,7 +105,12 @@ function M.doc_id(file)
 end
 
 function M.file_of(id)
-  return M.library() .. "/" .. id
+  return M.outside(id) and id or M.library() .. "/" .. id
+end
+
+--- Is this id a file that isn't in the library (a whole path)?
+function M.outside(id)
+  return id:sub(1, 1) == "/" or id:match("^%a:[/\\]") ~= nil
 end
 
 local docs, docs_at = nil, 0

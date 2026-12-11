@@ -37,7 +37,10 @@ describe.skipIf(!neovim())("the Neovim plugin", () => {
     fs.mkdirSync(path.join(lib, "Sub"), { recursive: true });
     fs.writeFileSync(path.join(lib, "plan.md"), "# The plan\n\nSee [[notes]] and [the notes](Sub/notes.md#second-part).\n\nA -> B\nB -> C\n");
     fs.writeFileSync(path.join(lib, "Sub", "notes.md"), "# Notes\n\nalpha beta\n\n## Second part\n\ngamma\n");
-    fs.writeFileSync(path.join(home, "elsewhere.md"), "# Elsewhere\n");
+    // Markdown that isn't in the library: worked on where it is.
+    fs.writeFileSync(path.join(home, "elsewhere.md"), "# Elsewhere\n\nSee [beside](beside.md#second-part) and [[notes]].\n\n## More\n\nText.\n");
+    fs.writeFileSync(path.join(home, "beside.md"), "# Beside\n\nOne.\n\n## Second part\n\nTwo.\n");
+    fs.writeFileSync(path.join(home, "plain.txt"), "plain\n");
     // A diagram as the command writes it: its drawing, then its source.
     fs.writeFileSync(path.join(lib, "drawn.md"), "# Drawn\n\nHow an idea moves.\n");
     const drew = spawnSync(process.execPath, [bundle, "diagram", "flow", "--into", "drawn"], { env, encoding: "utf8", input: "Idea -> Draft\n" });

@@ -11,7 +11,7 @@ local M = {}
 local function current_doc()
   local id = vim.b.simplesaurus_doc or cli.doc_id(vim.api.nvim_buf_get_name(0))
   if not id then
-    cli.error("This buffer isn't a document in the Simplesaurus library (" .. (cli.library() or "no library found") .. ")")
+    cli.error(cli.library() and "This buffer isn't a Markdown file (.md)" or "The simplesaurus command found no library")
   end
   return id
 end
@@ -96,7 +96,7 @@ local function new(o, template)
   ask("Title: ", table.concat(o.args, " "), function(title)
     local args = { "new", "--title", title }
     local here = cli.doc_id(vim.api.nvim_buf_get_name(0))
-    if here and folder_of(here) ~= "" and not here:match("^Templates/") then
+    if here and not cli.outside(here) and folder_of(here) ~= "" and not here:match("^Templates/") then
       vim.list_extend(args, { "--folder", folder_of(here) })
     end
     if template then

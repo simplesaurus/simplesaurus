@@ -5,6 +5,12 @@ library folder, and the app watches that folder, so what you save in Neovim
 shows in the Simplesaurus window straight away, and what the app saves shows
 in Neovim.
 
+It works on any Markdown file, not only the library's: open a `README.md`
+anywhere and the same commands draw its diagrams, export it, list its
+outline and add notes, on the file where it is. Only what belongs to the
+library (moving between its folders, the trash, sharing, sync and showing
+the document in the app's window) needs the file to be in it.
+
 The plugin is a thin layer over the `simplesaurus` command. It never reads
 or changes a document's Simplesaurus parts itself, so it can't disagree with
 the app about them.
@@ -107,7 +113,7 @@ No setup call is needed. To change a default:
 require("simplesaurus").setup({
   cmd = { "simplesaurus" }, -- the command, as a list
   fold_hidden = true,       -- fold the app's hidden blocks
-  mappings = true,          -- gf and link completion in library documents
+  mappings = true,          -- gf and link completion in Markdown files
   alias = "Sps",            -- a short name for :Simplesaurus; false for none
 })
 ```
