@@ -230,16 +230,18 @@ local function redraw(o)
   end)
 end
 
---- :'<,'>Simplesaurus diagram flow [caption] draws the selected lines
---- (a diagram's source) in their place. With no kind: the source syntax.
+--- :Simplesaurus diagram [kind] opens the diagram editor (diagram.lua): on
+--- the diagram the cursor is in, or for a new one at the cursor's line.
+--- :'<,'>Simplesaurus diagram flow [caption] draws the selected lines (a
+--- diagram's source) in their place. diagram help: how each is written.
 local function diagram(o)
   local kind = o.args[1]
-  if not kind then
+  if kind == "help" then
     local r = cli.sync({ "diagram", "--help" })
     return not cli.failed(r) and show("diagram-help", r.stdout)
   end
-  if o.range == 0 then
-    return cli.error("Select the diagram's source lines first: :'<,'>Simplesaurus diagram " .. kind)
+  if o.range == 0 or not kind then
+    return require("simplesaurus.diagram").open(kind)
   end
   local source = table.concat(vim.api.nvim_buf_get_lines(0, o.line1 - 1, o.line2, false), "\n") .. "\n"
   local args = { "diagram", kind }
@@ -618,7 +620,11 @@ M.list = {
   { "open", "Show this document in the Simplesaurus window", open },
   { "move", "Move this document to another folder, keeping links to it working", move },
   { "delete", "Move this document to the Simplesaurus trash", delete },
-  { "diagram", "Draw the selected source lines as a diagram: diagram <kind> [caption]", diagram },
+  { "diagram", "Make a diagram at the cursor, or change the one it is in, in the diagram editor: diagram [kind|help]", diagram, function()
+    return vim.list_extend({ "help" }, vim.tbl_map(function(k)
+      return k.kind
+    end, require("simplesaurus.diagram").kinds()))
+  end },
   { "redraw", "Redraw this document's diagrams from their sources (! for hand-edited ones)", redraw },
   { "follow", "Follow the link under the cursor", follow },
   { "export", "Clean Markdown for another tool: export [target] [file.md|file.docx] (! copies it)", export, EXPORT_FOR },
@@ -664,7 +670,7 @@ function M.complete(lead, line, name)
     if not sub then
       words[#words + 1] = c[1]
     elseif c[1] == sub then
-      words = c[4] or {}
+      words = type(c[4]) == "function" and c[4]() or c[4] or {}
     end
   end
   return vim.tbl_filter(function(w)

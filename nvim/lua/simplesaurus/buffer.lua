@@ -54,6 +54,59 @@ local function fold(win)
   set("foldenable", true)
 end
 
+-- The diagrams in each buffer, { first, last, width }, as of a change.
+local diagrams = {}
+local function diagrams_in(buf)
+  local tick = vim.api.nvim_buf_get_changedtick(buf)
+  local had = diagrams[buf]
+  if had and had.tick == tick then
+    return had.blocks
+  end
+  local diagram = require("simplesaurus.diagram")
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local blocks = {}
+  for _, f in ipairs(diagram.fences(lines)) do
+    if diagram.is_kind(f.lang) then
+      local width = 0
+      for i = f.first, f.last do
+        width = math.max(width, vim.fn.strdisplaywidth(lines[i]))
+      end
+      blocks[#blocks + 1] = { first = f.first, last = f.last, width = width }
+    end
+  end
+  diagrams[buf] = { tick = tick, blocks = blocks }
+  return blocks
+end
+
+--- Lines of a diagram that are wrapped are no diagram. Wrapping is the
+--- window's, not a line's, so: while the cursor is in a diagram wider than
+--- the window, the window doesn't wrap; outside it, it wraps as it did.
+function M.unwrap(win, buf)
+  local lnum = vim.api.nvim_win_get_cursor(win)[1]
+  local room = vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff
+  local inside = false
+  for _, b in ipairs(diagrams_in(buf)) do
+    if lnum >= b.first and lnum <= b.last and b.width > room then
+      inside = true
+    end
+  end
+  if inside and vim.wo[win].wrap then
+    vim.w[win].simplesaurus_unwrapped = true
+    vim.wo[win].wrap = false
+  elseif not inside and vim.w[win].simplesaurus_unwrapped then
+    vim.w[win].simplesaurus_unwrapped = nil
+    vim.wo[win].wrap = true
+  end
+end
+
+--- The window wraps again (the buffer is leaving it).
+local function rewrap(win)
+  if vim.w[win].simplesaurus_unwrapped then
+    vim.w[win].simplesaurus_unwrapped = nil
+    vim.wo[win].wrap = true
+  end
+end
+
 --- Does this buffer have a hidden block of several lines to fold?
 local function has_hidden(buf)
   for _, level in ipairs(levels(buf)) do
@@ -104,6 +157,30 @@ function M.attach(buf)
         fold(vim.api.nvim_get_current_win())
       end,
     })
+  end
+
+  if config.unwrap_diagrams then
+    vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "BufWinEnter", "WinResized" }, {
+      group = group,
+      buffer = buf,
+      callback = function()
+        if vim.api.nvim_get_current_buf() == buf then
+          M.unwrap(vim.api.nvim_get_current_win(), buf)
+        end
+      end,
+    })
+    vim.api.nvim_create_autocmd("BufWinLeave", {
+      group = group,
+      buffer = buf,
+      callback = function()
+        for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+          rewrap(win)
+        end
+      end,
+    })
+    vim.api.nvim_create_autocmd("BufWipeout", { group = group, buffer = buf, callback = function()
+      diagrams[buf] = nil
+    end })
   end
 
   if config.mappings then

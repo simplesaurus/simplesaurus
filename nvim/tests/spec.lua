@@ -148,6 +148,79 @@ local function run()
   check("diagram drawn", text:find("┌", 1, true) and text:find("```", 1, true), text)
   vim.cmd("silent write")
 
+  -- The diagram editor: with the cursor in a diagram, its source in one
+  -- window and its drawing beside it, drawn again as the source changes.
+  local diagram = require("simplesaurus.diagram")
+  local kinds = diagram.kinds()
+  check("the kinds, from the command", #kinds > 10 and kinds[1].kind == "flow" and kinds[1].example:find("->", 1, true) and kinds[1].syntax ~= "")
+  eq("fenced blocks", vim.tbl_map(function(f) return { f.first, f.last, f.lang } end, diagram.fences({ "a", "```flow", "x", "```", "", "````text", "```", "````", "```tree" })), { { 2, 4, "flow" }, { 6, 8, "text" }, { 9, 9, "tree" } })
+  local doc = vim.api.nvim_get_current_buf()
+  local function floats()
+    return vim.tbl_filter(function(w) return vim.api.nvim_win_get_config(w).relative ~= "" end, vim.api.nvim_list_wins())
+  end
+  local function drawing()
+    for _, w in ipairs(floats()) do
+      if vim.api.nvim_win_get_buf(w) ~= vim.api.nvim_get_current_buf() then
+        return table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(w), 0, -1, false), "\n")
+      end
+    end
+    return ""
+  end
+  vim.fn.search("^```flow$", "w")
+  vim.cmd("normal! j")
+  vim.cmd("Simplesaurus diagram")
+  check("the editor's source window", vim.api.nvim_buf_get_name(0):find("simplesaurus://diagram/flow", 1, true))
+  eq("has the diagram's source", vim.api.nvim_buf_get_lines(0, 0, -1, false), { "A -> B", "B -> C" })
+  eq("two windows over the document", #floats(), 2)
+  wait("the drawing is beside it", function() return drawing():find("│ C │", 1, true) ~= nil end)
+  vim.api.nvim_buf_set_lines(0, -1, -1, false, { "C -> Done and dusted at last" })
+  vim.cmd("doautocmd TextChanged")
+  wait("drawn again as the source changes", function() return drawing():find("│ Done and dusted at last │", 1, true) ~= nil end)
+  vim.api.nvim_buf_set_lines(0, -1, -1, false, { "Done ->" })
+  vim.cmd("doautocmd TextChanged")
+  vim.wait(300)
+  vim.api.nvim_buf_set_lines(0, -2, -1, false, {})
+  vim.cmd("doautocmd TextChanged")
+  vim.cmd("write")
+  eq("saving goes back to the document", vim.api.nvim_get_current_buf(), doc)
+  eq("and closes the editor", #floats(), 0)
+  text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  check("the diagram is changed where it was", text:find("│ Done and dusted at last │", 1, true) and text:find("\nC -> Done and dusted at last\n```", 1, true), text)
+  eq("and is still the one diagram", select(2, text:gsub("```flow", "")), 1)
+
+  -- q leaves the document as it was.
+  local before = text
+  vim.fn.search("^```flow$", "w")
+  vim.cmd("Simplesaurus diagram")
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "X -> Y" })
+  vim.api.nvim_feedkeys("q", "x", false)
+  eq("q closes the editor", #floats(), 0)
+  eq("with the document unchanged", table.concat(vim.api.nvim_buf_get_lines(doc, 0, -1, false), "\n"), before)
+
+  -- Outside a diagram: a new one at the cursor's line, started from the
+  -- kind's example.
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd("Simplesaurus diagram tree")
+  check("a new diagram starts from the example", #vim.api.nvim_buf_get_lines(0, 0, -1, false) > 1)
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "root", "  leaf" })
+  vim.cmd("write")
+  eq("it goes under the cursor's line, with an empty line between", vim.api.nvim_buf_get_lines(doc, 0, 3, false), { "# The plan", "", "```tree" })
+  check("drawn", table.concat(vim.api.nvim_buf_get_lines(doc, 0, -1, false), "\n"):find("└── leaf", 1, true))
+  eq("the kinds complete", vim.fn.getcompletion("Simplesaurus diagram tr", "cmdline"), { "tree", "treemap" })
+
+  -- A diagram wider than the window isn't wrapped while the cursor is in it.
+  vim.wo.wrap = true
+  local columns = vim.o.columns
+  vim.o.columns = 12
+  vim.fn.search("^```flow$", "w")
+  vim.cmd("doautocmd CursorMoved")
+  eq("in a wide diagram: not wrapped", vim.wo.wrap, false)
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd("doautocmd CursorMoved")
+  eq("out of it: wrapped again", vim.wo.wrap, true)
+  vim.o.columns = columns
+  vim.cmd("silent write")
+
   -- Hidden blocks of several lines are folded.
   vim.cmd.edit(lib .. "/kept.md")
   local block = vim.fn.search("^<!-- simplesaurus:diagram")

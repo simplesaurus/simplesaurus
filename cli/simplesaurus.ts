@@ -34,6 +34,7 @@ import { TARGETS, compatFor, type Target } from "../src/format/targets";
 import { plainArt } from "../src/diagrams/ascii";
 import { compareArt, compareWarnings } from "../src/diagrams/compare";
 import { strWidth } from "../src/diagrams/canvas";
+import { chartsIn, hasTable } from "../src/diagrams/chart-file";
 import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
@@ -144,6 +145,9 @@ DIAGRAMS (box-drawing art, editable in the app)
       fit in 80 columns). In a flowchart or state diagram, boxes only in the
       second of two versions are marked new, and those only in the first gone.
   simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
+  simplesaurus diagram --source          The kind and source of the diagram in the
+                                         Markdown on stdin (its \`\`\`kind block), as
+                                         JSON: for editors that change one in place
   simplesaurus diagram --redraw <doc> [--force]
                                          Redraw a document's diagrams from their
                                          sources (after a Simplesaurus update, or
@@ -1502,6 +1506,15 @@ async function main() {
         if (redrawn || dropped) save(doc, md, was);
         process.stderr.write(`Redrew ${redrawn} diagram${redrawn === 1 ? "" : "s"} in ${doc.id}.${dropped ? ` Removed ${dropped} source${dropped === 1 ? "" : "s"} of diagrams no longer in it.` : ""}${skipped ? ` ${skipped} edited by hand left as they are (add --force to redraw them from their source).` : ""}\n`);
         return;
+      }
+      if (has("source")) {
+        // For an editor that changes a diagram where it is (the Neovim
+        // plugin's): what the diagram in this Markdown was drawn from.
+        const found = chartsIn(input())[0];
+        if (!found) fail("no diagram in that Markdown (a ```kind block with its drawing)");
+        if (!found.source.trim())
+          fail(hasTable(found.kind) ? `a ${found.kind} chart is drawn from the table of numbers under it: change the table, and the chart is drawn again when the document is saved in Simplesaurus` : `this ${found.kind} diagram's drawing was changed by hand and can't be read back, and it has no source under it`);
+        return console.log(JSON.stringify({ kind: found.kind, source: found.source }));
       }
       const kind = rest[0] as DiagramKind | undefined;
       if (!kind || has("help")) return void process.stdout.write(DIAGRAM_HELP + "\n");

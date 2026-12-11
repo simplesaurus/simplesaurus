@@ -27,11 +27,19 @@ the app about them.
   working.
 - **See it in the app:** `:Simplesaurus open` shows the current document in
   the Simplesaurus window, as a live preview beside Neovim.
-- **Diagrams:** select a diagram's source lines and run
+- **Diagrams:** `:Simplesaurus diagram` opens the diagram editor, two
+  windows over the document: the diagram's source to type in on the left,
+  and its drawing on the right, drawn again as you type. With the cursor in
+  a diagram it changes that one; anywhere else it asks for a kind (or take
+  one: `:Simplesaurus diagram flow`) and puts the new diagram at the
+  cursor's line. `:w` saves it into the document and `q` cancels.
+  Or select a diagram's source lines and run
   `:'<,'>Simplesaurus diagram flow` to draw them in place.
-  `:Simplesaurus! redraw` draws every diagram in the document again after
-  you change its source. `:Simplesaurus diagram` alone shows the source
-  syntax of every kind.
+  `:Simplesaurus! redraw` draws every diagram in the document again, and
+  `:Simplesaurus diagram help` shows how every kind is written.
+  A diagram wider than its window isn't wrapped while the cursor is in it
+  (Neovim wraps a whole window or none of it, so the window stops wrapping
+  there and wraps again when the cursor leaves).
 - **Links:** `gf` follows `[[Name]]` and `[text](other.md)` links, to the
   heading if the link names one. After `[[`, Ctrl-X Ctrl-O completes
   document names.
@@ -114,6 +122,7 @@ require("simplesaurus").setup({
   cmd = { "simplesaurus" }, -- the command, as a list
   fold_hidden = true,       -- fold the app's hidden blocks
   mappings = true,          -- gf and link completion in Markdown files
+  unwrap_diagrams = true,   -- no wrapping while the cursor is in a wide diagram
   alias = "Sps",            -- a short name for :Simplesaurus; false for none
 })
 ```
@@ -158,7 +167,7 @@ sentence.
 ## What stays in the app
 
 Version history, the page view, organisations' live documents, and the
-windows for editing a diagram, a figure or a citation's details.
+windows for editing a figure or a citation's details.
 `:Simplesaurus open` shows the document there.
 
 ## Tests

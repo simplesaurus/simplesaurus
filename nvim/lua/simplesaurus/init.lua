@@ -11,6 +11,9 @@ M.config = {
   -- In a Markdown file: gf follows a link, and Ctrl-X Ctrl-O after
   -- "[[" completes document names (only if no omnifunc is set already).
   mappings = true,
+  -- A diagram wider than its window isn't wrapped while the cursor is in
+  -- it: the window scrolls sideways there, and wraps again outside it.
+  unwrap_diagrams = true,
   -- A short name for :Simplesaurus (":Sps docs"), which can be typed in
   -- small letters too (":sps docs"). false for none. A command of that
   -- name defined by something else is left alone.

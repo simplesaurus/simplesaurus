@@ -56,10 +56,24 @@ COMMANDS                                                 *simplesaurus-commands*
 :Simplesaurus delete    Move the current document to the Simplesaurus trash.
                         Restore it from the app's home page.
 
+:Simplesaurus diagram [{kind}]
+                        The diagram editor: two windows over the document,
+                        the diagram's source on the left and its drawing on
+                        the right, drawn again as the source changes. With
+                        the cursor in a diagram, that diagram; elsewhere a
+                        new one of {kind} (asked for if not given), which
+                        goes at the cursor's line. `:w` puts it in the
+                        document; `q` or <Esc> leaves the document as it
+                        was; `g?` says how the kind is written. <C-w>w goes
+                        to the drawing, to scroll a large one.
+
 :[range]Simplesaurus diagram {kind} [{caption}]
                         Replace the lines in [range] (a diagram's source)
                         with the drawing. With a caption it is a numbered
-                        figure. With no kind, shows the source syntax.
+                        figure.
+
+:Simplesaurus diagram help
+                        How every kind of diagram is written.
 
 :Simplesaurus[!] redraw
                         Redraw the document's diagrams from their sources.
@@ -169,6 +183,8 @@ SETTINGS                                                 *simplesaurus-settings*
       cmd = { "simplesaurus" }, -- the command, as a list
       fold_hidden = true,       -- fold the app's hidden blocks
       mappings = true,          -- gf and link completion
+      unwrap_diagrams = true,   -- a wide diagram isn't wrapped while the
+                                -- cursor is in it
       alias = "Sps",            -- a short name; false for none
     })
 <
