@@ -132,11 +132,11 @@ describe("diagrams in the editor", () => {
   it("hand edits keep the link and are flagged", async () => {
     const a = await editor("");
     insertDiagram(a.view, "flow", "A -> B");
-    const link = findLinks(a.view.state.doc)[0];
+    const link = findLinks(a.view.state.doc)[0]!;
     a.view.dispatch(a.view.state.tr.insertText("!", link.block + 2));
     const after = findLinks(a.view.state.doc);
     expect(after).toHaveLength(1);
-    expect(after[0].handEdited).toBe(true);
+    expect(after[0]!.handEdited).toBe(true);
     // ...and the link survives a save/reload
     expect(findLinks((await editor(a.md())).view.state.doc)).toHaveLength(1);
   });
@@ -144,7 +144,7 @@ describe("diagrams in the editor", () => {
   it("update redraws from the source", async () => {
     const a = await editor("");
     insertDiagram(a.view, "flow", "A -> B");
-    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "state", "A -> B: go");
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0]!, "state", "A -> B: go");
     expect(a.md()).toBe("```state\n" + render("state", "A -> B: go") + "\n── source ──\nA -> B: go\n```\n");
   });
 
@@ -153,14 +153,14 @@ describe("diagrams in the editor", () => {
     insertDiagram(a.view, "tree", "root\n  kid");
     expect(a.md()).toBe("```tree\nroot\n└── kid\n── source ──\nroot\n  kid\n```\n");
     // Renamed in the drawing: the source still says what the tree is, and the drawing differs from it.
-    const link = findLinks(a.view.state.doc)[0];
+    const link = findLinks(a.view.state.doc)[0]!;
     a.view.dispatch(a.view.state.tr.insertText("!", link.block + 2));
     expect(findLinks(a.view.state.doc)[0]).toMatchObject({ kind: "tree", source: "root\n  kid", sourced: true, handEdited: true });
     // Edit draws over the change, from the source.
-    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "tree", "root\n  kid");
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0]!, "tree", "root\n  kid");
     expect(a.md()).toBe("```tree\nroot\n└── kid\n── source ──\nroot\n  kid\n```\n");
     // Changed to another kind, it is kept the same way.
-    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "flow", "A -> B");
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0]!, "flow", "A -> B");
     expect(a.md()).toBe("```flow\n" + flowchart("A -> B") + "\n── source ──\nA -> B\n```\n");
     expect(a.md()).not.toContain("<!--");
   });
@@ -168,14 +168,14 @@ describe("diagrams in the editor", () => {
   it("a tree kept as its drawing alone, from an older file, is still a tree read from its drawing, and Edit writes its source under it", async () => {
     const a = await editor("```tree\nroot\n└── kid\n```\n");
     expect(findLinks(a.view.state.doc)[0]).toMatchObject({ kind: "tree", source: "root\n  kid", handEdited: false });
-    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "tree", "root\n  kid\n  other");
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0]!, "tree", "root\n  kid\n  other");
     expect(a.md()).toBe("```tree\n" + render("tree", "root\n  kid\n  other") + "\n── source ──\nroot\n  kid\n  other\n```\n");
   });
 
   it("deleting the art deletes its source", async () => {
     const a = await editor("Text.");
     insertDiagram(a.view, "tree", "root\n  kid");
-    const link = findLinks(a.view.state.doc)[0];
+    const link = findLinks(a.view.state.doc)[0]!;
     const block = a.view.state.doc.nodeAt(link.block)!;
     a.view.dispatch(a.view.state.tr.delete(link.block, link.block + block.nodeSize));
     expect(a.md()).not.toContain("simplesaurus:diagram");

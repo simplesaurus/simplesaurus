@@ -49,7 +49,7 @@ describe("charts in the editor", () => {
     atEnd(a.view);
     insertDiagram(a.view, "bar", BAR);
     expect(a.md()).toBe(`Before.\n\n${diagramFence("bar", BAR)}\n`);
-    const [link] = findLinks(a.view.state.doc);
+    const link = findLinks(a.view.state.doc)[0]!;
     expect(link).toMatchObject({ kind: "bar", comment: -1, source: BAR, sourced: true, handEdited: false });
   });
 
@@ -58,7 +58,7 @@ describe("charts in the editor", () => {
     atEnd(a.view);
     insertDiagram(a.view, "line", LINE);
     expect(a.md()).toBe(`Before.\n\n${diagramFence("line", LINE)}\n`);
-    const [link] = findLinks(a.view.state.doc);
+    const link = findLinks(a.view.state.doc)[0]!;
     expect(link).toMatchObject({ kind: "line", source: LINE, sourced: true, handEdited: false });
     expect(link.table).toBeUndefined();
   });
@@ -66,10 +66,10 @@ describe("charts in the editor", () => {
   it("the dialog's changes are written in the block: the new drawing, and the new source under it", async () => {
     const a = await editor(`${diagramFence("line", LINE)}\n`);
     const next = "x: 1, 2\nOther: 5, 6";
-    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "line", next);
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0]!, "line", next);
     expect(a.md()).toBe(`${diagramFence("line", next)}\n`);
     // To another kind too.
-    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "bar", BAR);
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0]!, "bar", BAR);
     expect(a.md()).toBe(`${diagramFence("bar", BAR)}\n`);
   });
 
@@ -87,16 +87,16 @@ describe("charts in the editor", () => {
       if (n.isText) at = pos + n.text!.lastIndexOf("120 ms");
     });
     a.view.dispatch(a.view.state.tr.insertText("240", at, at + 3));
-    const [link] = findLinks(a.view.state.doc);
+    const link = findLinks(a.view.state.doc)[0]!;
     expect(link).toMatchObject({ source: BAR.replace("120", "240"), handEdited: true });
     updateDiagram(a.view, link, link.kind, link.source);
     expect(a.md()).toBe(`${diagramFence("bar", BAR.replace("120", "240"))}\n`);
-    expect(findLinks(a.view.state.doc)[0].handEdited).toBe(false);
+    expect(findLinks(a.view.state.doc)[0]!.handEdited).toBe(false);
   });
 
   it("deleting a chart leaves nothing of it", async () => {
     const a = await editor(`Text.\n\n${diagramFence("line", LINE)}\n\nAfter.\n`);
-    const link = findLinks(a.view.state.doc)[0];
+    const link = findLinks(a.view.state.doc)[0]!;
     const block = a.view.state.doc.nodeAt(link.block)!;
     a.view.dispatch(a.view.state.tr.delete(link.block, link.block + block.nodeSize));
     expect(a.md()).toBe("Text.\n\nAfter.\n");
@@ -114,7 +114,7 @@ describe("an older file's line chart, its numbers in a table under it", () => {
   it("is opened as its drawing with the table's numbers as the source under it, the table gone", async () => {
     const a = await editor(`Text.\n\n${older(LINE)}\n\nAfter.\n`);
     expect(a.md()).toBe(`Text.\n\n${diagramFence("line", LINE)}\n\nAfter.\n`);
-    const [link] = findLinks(a.view.state.doc);
+    const link = findLinks(a.view.state.doc)[0]!;
     expect(link).toMatchObject({ kind: "line", source: LINE, sourced: true, handEdited: false });
     expect(link.table).toBeUndefined();
   });
@@ -126,7 +126,7 @@ describe("an older file's line chart, its numbers in a table under it", () => {
 
   it("reaching the editor as it was, is still read from its table, and a number edited there draws the chart again", async () => {
     const a = await editor(`${older(LINE)}\n`, true);
-    const link = findLinks(a.view.state.doc)[0];
+    const link = findLinks(a.view.state.doc)[0]!;
     expect(link).toMatchObject({ kind: "line", source: LINE, handEdited: false });
     expect(link.table).toBeGreaterThan(link.block);
     // The cell holding 3.4.
@@ -136,23 +136,23 @@ describe("an older file's line chart, its numbers in a table under it", () => {
     });
     a.view.dispatch(a.view.state.tr.insertText("8", at, at + 3));
     const want = "x: 1, 2, 4\nMeasured: 1, 1.9, 8";
-    expect(findLinks(a.view.state.doc)[0].source).toBe(want);
+    expect(findLinks(a.view.state.doc)[0]!.source).toBe(want);
     expect(a.view.state.doc.nodeAt(link.block)!.textContent).toBe(render("line", want));
   });
 
   it("reaching the editor as it was, the dialog's changes go under its drawing and its table is deleted", async () => {
     const a = await editor(`${older(LINE)}\n\nAfter.\n`, true);
     const next = "x: 1, 2\nOther: 5, 6";
-    updateDiagram(a.view, findLinks(a.view.state.doc)[0], "line", next);
+    updateDiagram(a.view, findLinks(a.view.state.doc)[0]!, "line", next);
     expect(a.md()).toBe(`${diagramFence("line", next)}\n\nAfter.\n`);
-    const [link] = findLinks(a.view.state.doc);
+    const link = findLinks(a.view.state.doc)[0]!;
     expect(link).toMatchObject({ source: next, sourced: true });
     expect(link.table).toBeUndefined();
   });
 
   it("reaching the editor as it was, deleting the chart deletes its table", async () => {
     const a = await editor(`Text.\n\n${older(LINE)}\n\nAfter.\n`, true);
-    const link = findLinks(a.view.state.doc)[0];
+    const link = findLinks(a.view.state.doc)[0]!;
     const block = a.view.state.doc.nodeAt(link.block)!;
     a.view.dispatch(a.view.state.tr.delete(link.block, link.block + block.nodeSize));
     expect(a.md()).toBe("Text.\n\nAfter.\n");
