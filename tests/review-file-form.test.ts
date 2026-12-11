@@ -101,3 +101,17 @@ describe("replacements reduced to the part that differs", () => {
     expect(smallestChanges("x <!--del-->gone<!--/del--> y")).toBe("x <!--del-->gone<!--/del--> y");
   });
 });
+
+describe("a quote beside a marker that stayed inline", () => {
+  // (Found by the laws in review.law.test.ts, once in some 200,000 documents.)
+  it("is found when the marker is in the middle of its words", () => {
+    // The note on "c" can't be a quote (where it is can't be said in words
+    // without a bracket), so it stays inline, inside the "cache " the
+    // suggestion's quote names.
+    const inline = "1. <!--note: Source?-->c<!--/note-->ache<!--del--> <!--/del--><!--add: ZX-->[cache](https://example.com/a) cache\n\nNext.\n";
+    const file = reviewOut(inline);
+    expect(file).toBe("1. <!--note: Source?-->c<!--/note-->ache [cache](https://example.com/a) cache\n\n> **Suggested edit:** “cache ” → “cacheZX”\n\nNext.\n");
+    expect(reviewIn(file)).toBe(inline);
+    expect(staleReviews(file)).toEqual([]);
+  });
+});
