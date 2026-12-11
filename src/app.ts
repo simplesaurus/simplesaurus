@@ -64,6 +64,7 @@ import { pageClick } from "./page-click";
 import { tableTools } from "./table-tools";
 import { codeContextMenu, contextMenu } from "./context-menu";
 import { codeReview, codeReviewExtension } from "./review/code";
+import { wholeDocument } from "./whole-document";
 import { highlightMark } from "./highlight";
 import { selectionInk } from "./selection-ink";
 import { dragAcrossCode } from "./drag-across-code";
@@ -1129,7 +1130,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // Tables too wide to line up are written with no padding (table-form.ts).
   crepe.editor.config(tableStringify);
   crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(refPlaceholders).use(citePreview).use(diagrams(openDiagramEditor)).use(addonDiagramsPlugin).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(codeReview).use(linkPopup).use(bareLinks).use(docLinks)
-    .use(underlineHeading).use(embeds).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragAcrossCode).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
+    .use(underlineHeading).use(embeds).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(wholeDocument).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragAcrossCode).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary, packs: settings.wordPacks ?? [] }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))
     .use(findReplace)
