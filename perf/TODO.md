@@ -48,12 +48,12 @@ of ms from run to run here: Ctrl+B and Page Down weren't changed.)
       edited by hand, at each change to the document (`chartLinks` in
       `src/diagrams/plugin.ts`; about 4 ms a key). Now remembered by
       block, as the other kinds were.
-- [ ] **Ctrl+A: 1.8 s in Chromium (Windows), 0.3 s in WebKit.** All of it
-      is one call by ProseMirror, the browser's own `Selection.extend`
-      from the start of the document to its end (`selectionToDOM`). The
-      highlight is drawn by us already (`src/selection-ink.ts`). To try:
-      give the browser a selection that ends at the edge of what is
-      drawn while the editor's own selection is the whole document.
+- [x] **Ctrl+A: 1.8 s in Chromium (Windows), 0.3 s in WebKit.** Done on
+      branch `select-all-popup` (not this one): Ctrl+A opens a menu, Copy
+      everything and Delete everything, in 22 to 36 ms in Chromium and
+      23 ms in WebKit (`src/whole-document.ts`, with a budgeted check in
+      `npm run perf`). Ctrl+A a second time still selects everything, at
+      the old speed.
 - [ ] **A letter in find, WebKit: 210 ms.** Find what is left
       (`findAll` over the whole document at each letter is one part).
 - [ ] **A double click, WebKit: 193 ms.**
