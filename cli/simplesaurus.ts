@@ -621,7 +621,8 @@ function save(doc: Doc, text: string, seen?: string): string {
   const wasNamed = namedForTitle(current, titleOf(before) ?? null) || (seen !== undefined && namedForTitle(current, titleOf(seen) ?? null));
   // (A file outside the library keeps its name, as in the app: outside.rs.)
   const name = wasNamed && !doc.outside ? freeName(taken, slugify(titleOf(body) ?? "untitled"), current) : current;
-  const id = doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
+  // (An outside file's id is its path, which on Windows has \ in it.)
+  const id = doc.outside ? path.join(dir, name) : doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
   // Noted before writing: the app, seeing the file change, asks whether an
   // agent wrote it (to show the agent editing).
   noteAgentWrite(doc.id);
