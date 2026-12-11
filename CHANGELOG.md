@@ -18,7 +18,31 @@ now, in the app's words (STYLE.md: Words).
 - The `simplesaurus` command works on Markdown files that aren't in the library, given by their path (`simplesaurus export ~/project/README.md`): they are read and changed where they are and keep their names. Moving, deleting, opening, sharing and syncing stay the library's.
 - `simplesaurus diagram --redraw` also draws a line chart or heatmap again from its table of numbers, when the table was changed in another editor.
 - **Neovim:** a plugin for writing Simplesaurus documents in Neovim, installed as `simplesaurus/simplesaurus.nvim`: a home page with what is waiting on you (open notes, suggestions and decisions), the recent documents and the folders, pick and search documents, follow and complete links, make and change diagrams in a diagram editor that shows the drawing beside the source as you type, export (to a file, Word or the clipboard), read cited sources beside the document and cite them, add notes and suggestions, open the Share window, sync now, and show the document in the Simplesaurus window as you write. Code in fenced blocks is coloured by your own Neovim syntax. With otter.nvim installed, code blocks also get their language server's errors and completion. Notes and suggested edits are marked as such, with the words they are about. A suggested replacement marks only the words that differ. A note can be on words in a code block (it is a quote under the block; `simplesaurus note` takes them too). It works on any Markdown file, in the library or not. `:Simplesaurus tutor` is a ten-minute tutorial you do in a practice copy. The website's Install for Neovim button has the line to add.
+- Wide flowcharts keep their boxes and connectors aligned when a document opens. Built-in diagrams no longer show a second toolbar saying their add-on is off.
+
+- Change the citation style for all documents from the **Citations** panel or the **Export** window.
+- At the library root, **+ Cloud** can connect an organisation, sync a folder with a Git repository, or open Markdown in a local synced folder. Offline folders stay listed, and forgetting one leaves its files alone.
+- Open a local Obsidian vault from **+ Cloud** to preview its notes or edit their Markdown source. If a file changes on disk before you save, your draft stays open.
+- Hover over a link to another library note to preview the section or block it points to.
+
+- The document top bar now labels **Page layout** and **Note** alongside **Editing/Suggesting**. When the labels do not all fit, the buttons show just their icons. To always use icons, turn off **Settings → Editor → Accessibility → Show top-bar labels**.
+
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
+- In dark mode, the chosen tab in a folder's row of sub-folder tabs is the colour of the page below it, not a different grey.
+- Moving a document with the command keeps an existing document at the destination, even when the two names differ only in case on a case-insensitive disk.
+- Typing while an outside edit or live-room change is being merged no longer lets an older merge replace the latest keystrokes.
+- When two people edit the same `~~~` code block, sync keeps the local block intact and offers the other version in the conflict editor.
+- **Six templates for engineering blog posts**, in a new Blog group: bug hunt, how we built it, rewrite or migration, lessons learned, tutorial, and benchmark results, each laid out the way the best posts of its kind are written.
+- Opening a source while another is open, or switching between the citations list, a source and version history, no longer makes the window flicker: the new panel takes the old one's place at once, and a live page is shown in the same view instead of a new one.
+- **The files tree**: your documents and folders beside the open document, as a code editor shows a project's files. Open it with the folder button in a bottom corner, or Ctrl+Alt+B, and it stays open from one document to the next. Right-click a folder and **Set as workspace** to see only what is in it; right-click the top of the tree to **Widen workspace** to the folder that holds it. Drag documents and folders onto a folder to move them, rename with F2, and make, trash and find them from each one's menu. The arrow keys move through it. Only documents show.
+- **Settings → Editor → Side panels** puts the files tree, attachments, and the citations list, sources and version history each on the left or the right of the document. Each corner button moves with its panel.
+- A document's and a folder's menu, in the files tree and on the home page alike, has more in it: **Duplicate**, **Move to…** for a folder too, **Copy path**, **Show in file manager**, Cloud Sync and the sync location, and **Start agent here**, which opens a terminal there with Claude Code or Kiro running in it.
+- The files tree starts from the folder you opened the document from on the home page.
+- With only panels on the left open (the files tree, attachments), the page moves a little to the left, keeping clear of them and still looking centred. Dragging a panel's edge to resize it follows the pointer smoothly, with the document reflowing as it goes: the editor's own measuring (page breaks, the minimap) waits until you let go, and a site shown in the panel steps aside while you drag.
+- The Tools icon stays hidden when no enabled add-on has a panel.
+- **Settings → General → UI scale** adjusts the desktop interface from 75% to 200% without changing exports. While Settings is open, typing outside an input searches Settings instead of editing the document.
+- Selected blank lines and spaces now show a highlight, so you can see which lines Delete will remove.
+- **Ctrl+R** follows word boundaries when the voice reports them. System voices highlight the sentence being read instead of guessing when each word starts.
 
 ## 0.3.0 (2026-12-09)
 

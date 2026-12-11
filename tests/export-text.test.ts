@@ -83,7 +83,7 @@ describe("the Export window's Text settings", () => {
   const open = (remembered?: object) => {
     if (remembered) localStorage.setItem("simplesaurus:export", JSON.stringify(remembered));
     onDocument();
-    openExportDialog({ title: "T", paged: true, layout: "a4", markdown: () => MD, file: () => MD }, { style: "apa" });
+    openExportDialog({ title: "T", paged: true, layout: "a4", markdown: () => MD, file: () => MD }, { style: "apa", setStyle: () => {} });
     const q = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
     const choose = (format: string) => {
       const r = q<HTMLInputElement>(`input[name=format][value=${format}]`);

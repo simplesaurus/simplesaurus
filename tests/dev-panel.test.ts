@@ -56,6 +56,7 @@ describe("what leads on from a layout", () => {
   it("says for each what it changes: another screen, or what is beside and over this one", () => {
     const from = nextFrom(inDocument);
     expect(from.filter((n) => n.event === "openPanel").map((n) => [n.variant, n.change])).toEqual([
+      ["files", "files"],
       ["attachments", "left attachments"],
       ["citations", "right citations"],
       ["history", "right history"],
@@ -170,7 +171,7 @@ describe("the developer views", () => {
     await update({ devLayout: true });
     expect(marks()).toEqual(["back\n→ home (all, documents)"]);
     // What has no button on screen is listed in the corner.
-    expect(panel()!.textContent).toContain("openPanel (attachments, citations, history): left attachments");
+    expect(panel()!.textContent).toContain("openPanel (files, attachments, citations, history): files");
     expect(panel()!.textContent).not.toContain("→  back:");
     // On the home page the bin's event leads on, and Back's does not.
     document.elementFromPoint = () => bin;

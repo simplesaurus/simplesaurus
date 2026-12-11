@@ -103,6 +103,7 @@ const MENUS: Menu[] = [
   { kind: "pageLayout" },
   { kind: "claude" },
   { kind: "attachment" },
+  { kind: "fileTree" },
   { kind: "context" },
   { kind: "member" },
 ];
@@ -123,11 +124,13 @@ const EVENTS: LayoutEvent[] = [
   ]),
   { kind: "showTrash" },
   { kind: "showDocuments" },
+  { kind: "openPanel", panel: { kind: "files" } },
   { kind: "openPanel", panel: { kind: "attachments" } },
   { kind: "openPanel", panel: { kind: "citations" } },
   { kind: "openPanel", panel: { kind: "history" } },
   { kind: "openPanel", panel: { kind: "source", source: SOURCE } },
   { kind: "openPanel", panel: { kind: "addon", addon: "gantt" } },
+  { kind: "closePanel", side: "files" },
   { kind: "closePanel", side: "left" },
   { kind: "closePanel", side: "right" },
   ...OPENABLE.map((which): LayoutEvent => ({ kind: "openWindow", which })),
@@ -218,7 +221,7 @@ const same = (a: Layout, b: Layout) => numberOf(a) === numberOf(b);
 
 /** More layouts than the machine should ever have. Reaching it means an
  *  event makes new layouts without end. */
-const LIMIT = 30_000;
+const LIMIT = 50_000;
 
 interface Walk {
   layouts: Layout[];
@@ -307,7 +310,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(17464);
+    expect(layouts.length).toBe(33583);
   });
 
   it("never makes step throw, whatever the event", () => {
@@ -480,7 +483,7 @@ describe("every layout the machine can reach", () => {
           if (underSettings.includes(w.kind)) return windowsOf(layout)[i - 1]?.kind === "settings";
           if (alone.includes(w.kind)) return i === 0;
           if (w.kind === "memberKey") return windowsOf(layout)[i - 1]?.kind === "admin";
-          if (w.kind === "syncLocation") return windowsOf(layout)[i - 1]?.kind === "settings" || (i === 0 && screen === "home");
+          if (w.kind === "syncLocation") return windowsOf(layout)[i - 1]?.kind === "settings" || (i === 0 && (screen === "home" || (layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.files !== null)));
           if (w.kind === "share") return layout.screen.kind === "document" && layout.screen.place === "library";
           if (w.kind === "attachmentName") return layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.left !== null;
           if (w.kind === "unsaved" && w.then.kind === "closeApp") return true;
@@ -540,9 +543,12 @@ describe("every layout the machine can reach", () => {
     ).toEqual([]);
   });
 
-  it("needs the library's lists only on the home page, apart from the templates window", () => {
+  it("needs the library's lists only on the home page, apart from the templates window and the files tree", () => {
     const lists = ["documentList", "folderList", "keptFolders", "otherFiles", "trashList", "syncLocations", "templateList"];
-    expect(breaking((layout) => layout.screen.kind === "home" || needs(layout).every((k) => !lists.includes(k.kind)))).toEqual([]);
+    const tree = (layout: Layout) => layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.files !== null;
+    expect(
+      breaking((layout) => layout.screen.kind === "home" || needs(layout).every((k) => !lists.includes(k.kind) || (tree(layout) && ["documentList", "folderList", "keptFolders", "syncLocations"].includes(k.kind)))),
+    ).toEqual([]);
   });
 });
 
@@ -562,7 +568,7 @@ describe("the flows, one at a time", () => {
   it("opens a document from the home page with nothing on top and no panels", () => {
     expect(after(homePage, open)).toEqual({
       kind: "library",
-      screen: { kind: "document", place: "library", doc: A, saves: "saved", sharing: { kind: "private" }, left: null, right: null },
+      screen: { kind: "document", place: "library", doc: A, saves: "saved", sharing: { kind: "private" }, files: null, left: null, right: null },
       windows: [],
       menu: null,
     });
@@ -717,11 +723,36 @@ describe("the flows, one at a time", () => {
     expect(after(doc, { kind: "closePanel", side: "left" }).screen).toMatchObject({ left: null, right: { kind: "history" } });
   });
 
+  it("keeps the files tree open from one document to the next, and beside attachments", () => {
+    const tree = after(homePage, open, { kind: "openPanel", panel: { kind: "files" } }, { kind: "openPanel", panel: { kind: "attachments" } });
+    expect(tree.screen).toMatchObject({ files: { kind: "files" }, left: { kind: "attachments" } });
+    const next = after(tree, { kind: "openDocument", doc: B, place: "library" });
+    expect(next.screen).toMatchObject({ doc: B, files: { kind: "files" }, left: null, right: null });
+    // The same value: the tree drawn for the last document stays (side-panel.ts).
+    expect(next.screen.kind === "document" && next.screen.place !== "outside" && next.screen.files).toBe(tree.screen.kind === "document" && tree.screen.place !== "outside" && tree.screen.files);
+    expect(needs(next).map(keyOf)).toEqual(expect.arrayContaining(["documentList", "folderList"]));
+    expect(after(next, { kind: "closePanel", side: "files" }).screen).toMatchObject({ files: null });
+    // A file outside the library has no tree; nor does the home page.
+    expect(after(tree, { kind: "openDocument", doc: B, place: "outside" }).screen).not.toHaveProperty("files");
+    expect(after(tree, back)).toEqual(homePage);
+  });
+
+  it("lets the files tree ask before deleting a folder, and open its menu", () => {
+    const tree = after(homePage, open, { kind: "openPanel", panel: { kind: "files" } });
+    expect(after(tree, { kind: "openWindow", which: { kind: "confirm", about: "deleteFolder" } }).windows).toEqual([{ kind: "confirm", about: "deleteFolder" }]);
+    expect(after(tree, { kind: "openMenu", menu: { kind: "fileTree" } }).menu).toEqual({ kind: "fileTree" });
+    // Without the tree, neither.
+    const plain = after(homePage, open);
+    expect(step(plain, { kind: "openWindow", which: { kind: "confirm", about: "deleteFolder" } })).toBe(plain);
+    expect(step(plain, { kind: "openMenu", menu: { kind: "fileTree" } })).toBe(plain);
+  });
+
   it("gives a file outside the library no history, attachments or sharing", () => {
     const outside = after(homePage, { kind: "openDocument", doc: B, place: "outside" });
     for (const event of [
       { kind: "openPanel", panel: { kind: "history" } },
       { kind: "openPanel", panel: { kind: "attachments" } },
+      { kind: "openPanel", panel: { kind: "files" } },
       { kind: "openWindow", which: { kind: "share" } },
       { kind: "sharingStarted", kept: false },
     ] satisfies LayoutEvent[])

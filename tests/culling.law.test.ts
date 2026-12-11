@@ -4,12 +4,25 @@
 // speed checks (perf/), which run the real editor.
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { blocksBetween, cullRules, hiddenRanges, moved, settle, shownRanges, type Range } from "../src/culling";
+import { blocksBetween, cullingMode, cullRules, Guesses, hiddenRanges, moved, settle, shownRanges, type Range } from "../src/culling";
 
 const count = fc.integer({ min: 1, max: 60 });
 const rangeIn = (n: number) => fc.tuple(fc.integer({ min: 0, max: n }), fc.integer({ min: 0, max: n })).map(([a, b]): Range => [Math.min(a, b), Math.max(a, b)]);
 const blocksOf = (ranges: Range[]) => new Set(ranges.flatMap(([a, b]) => Array.from({ length: b - a }, (_, i) => a + i)));
 const inOrderApart = (ranges: Range[]) => ranges.every(([a, b], i) => a < b && (i === 0 || ranges[i - 1]![1] < a));
+
+it("uses measured culling unless estimates are explicitly enabled", () => {
+  const key = "simplesaurus-culling";
+  try {
+    expect(cullingMode()).toBe("measured");
+    for (const [value, mode] of [["on", "measured"], ["estimate", "estimate"], ["off", "off"]] as const) {
+      localStorage.setItem(key, value);
+      expect(cullingMode()).toBe(mode);
+    }
+  } finally {
+    localStorage.removeItem(key);
+  }
+});
 
 describe("the blocks drawn", () => {
   it("are the window and what must be kept, as ranges in order that don't touch", () => {
@@ -91,5 +104,43 @@ describe("the blocks drawn", () => {
     expect(cullRules(".e", [{ from: 3, to: 10, space: 512.5 }])).toBe(".e>:nth-child(n+4):nth-child(-n+10){display:none!important}.e>:nth-child(11){margin-top:512.500px!important}");
     // (Never `:nth-child(… of selector)`: culling.ts says why.)
     expect(cullRules(".e", [{ from: 0, to: 1, space: 0 }, { from: 5, to: 9, space: 1 }])).not.toContain(" of ");
+  });
+
+  it("to the end of the document are hidden by a rule that hides whatever comes after too, with their space in a box at the end", () => {
+    const css = cullRules(".e", [{ from: 40, to: null, space: 9000, gap: 16 }]);
+    // (So blocks added at the end of a document still opening are never laid out.)
+    expect(css).toContain(".e>:nth-child(n+41):not(.prosemirror-virtual-cursor){display:none!important}");
+    expect(css).toContain('.e::after{content:"";display:block;height:9000.000px;margin-top:16.000px}');
+  });
+});
+
+describe("the size guessed for a block never drawn", () => {
+  const size = (h: number) => ({ h, gap: 12, x: 56, w: 700 });
+
+  it("follows how much the blocks of its kind hold", () => {
+    const g = new Guesses();
+    // Paragraphs of 100, 200 and 400 characters, a line of 24 px for every 100.
+    for (const n of [100, 200, 400, 100, 300]) g.add("paragraph", n, size(24 * (n / 100)));
+    expect(g.size("paragraph", 500).h).toBeCloseTo(120, 5);
+    expect(g.size("paragraph", 200)).toMatchObject({ gap: 12, x: 56, w: 700 });
+  });
+
+  it("is the usual height of its kind when they are all alike, and of any block for a kind not seen", () => {
+    const g = new Guesses();
+    for (let i = 0; i < 4; i++) g.add("heading", 20, size(30));
+    for (let i = 0; i < 4; i++) g.add("paragraph", 300, size(70));
+    expect(g.size("heading", 80).h).toBe(30);
+    expect(g.size("table", 900).h).toBe(50);
+  });
+
+  it("is never next to nothing, however little the block holds", () => {
+    fc.assert(
+      fc.property(fc.array(fc.tuple(fc.integer({ min: 1, max: 2000 }), fc.integer({ min: 10, max: 900 })), { minLength: 1, maxLength: 30 }), fc.integer({ min: 0, max: 5000 }), (seen, holds) => {
+        const g = new Guesses();
+        for (const [n, h] of seen) g.add("paragraph", n, size(h));
+        const mean = seen.reduce((a, [, h]) => a + h, 0) / seen.length;
+        expect(g.size("paragraph", holds).h).toBeGreaterThanOrEqual(0.3 * mean - 1e-6);
+      }),
+    );
   });
 });

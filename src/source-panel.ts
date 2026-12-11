@@ -15,10 +15,12 @@ import { htmlToText } from "./extract";
 import { openExternal } from "./cite-preview";
 import { setOpenSource } from "./references";
 import { evaluatorBox } from "./source-evaluator";
+import { nativeBounds } from "./ui-scale";
 import { settings } from "./settings";
 import { el } from "./ui";
 import { sourceId } from "./layout/kinds";
 import { closePanel, openPanel, panelOn } from "./side-panel";
+import { resizing, unlessResizing } from "./resizing";
 
 type Page = { url: string; content_type: string; html: string };
 type Saved = { title: string; text: string; fetched: string; private: boolean };
@@ -99,9 +101,11 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
   const p = el("aside", "source-panel");
   const shown = openPanel("right", p, { kind: "source", source: sourceId(opts.url) }, {
     width: { key: WIDTH_KEY, min: 300 },
-    onClose: () => {
+    onClose: (next) => {
       setOpenSource(null);
-      void invoke("live_hide", { close: true }).catch(() => null);
+      // Another source in its place keeps the live view, which goes to the
+      // new page (live_open) instead of being made again.
+      void invoke("live_hide", { close: next?.kind !== "source" }).catch(() => null);
       liveCleanup?.();
       liveCleanup = null;
       panel = null;
@@ -197,13 +201,16 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
   // ------------------------------------------------------------ live
   // A browser view laid over the panel's view area; it sits above the
   // page, so it steps aside while a menu or dialog is open.
-  const area = () => {
-    const r = view.getBoundingClientRect();
-    return { x: r.left, y: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
-  };
+  const area = () => nativeBounds(view.getBoundingClientRect());
   const covered = () => !!document.querySelector(".dialog-overlay, .menu, .gallery-overlay");
   const follow = () => {
     if (mode !== "live" || panel !== p) return;
+    // A panel's edge being dragged: the page is out of the way until it is let
+    // go (it would lag behind the edge, and take the pointer as it passed).
+    if (resizing()) {
+      void invoke("live_hide", { close: false });
+      return unlessResizing(follow);
+    }
     if (covered()) void invoke("live_hide", { close: false });
     else void invoke("live_bounds", area());
   };
@@ -212,10 +219,12 @@ export async function openSourcePanel(opts: { url: string; title?: string; archi
   const mo = new MutationObserver(follow);
   mo.observe(document.body, { childList: true });
   window.addEventListener("resize", follow);
+  window.addEventListener("simplesaurus:ui-scale", follow);
   liveCleanup = () => {
     ro.disconnect();
     mo.disconnect();
     window.removeEventListener("resize", follow);
+    window.removeEventListener("simplesaurus:ui-scale", follow);
   };
   const showLive = async () => {
     const target = useArchive && opts.archived ? opts.archived : currentUrl;

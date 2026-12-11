@@ -250,7 +250,11 @@ src/
 ├── home.ts: the home page
 ├── folder-tabs.ts: folders as tabs
 ├── settings.ts: preferences and the Settings window
-├── side-panel.ts: one panel each side
+├── side-panel.ts: the panels beside a document, each on its chosen side
+├── file-tree.ts: the files tree (its rows: file-tree-model.ts)
+├── library-actions.ts: moving, renaming and trashing documents and folders
+├── library-menus.ts: a document's and a folder's menu, the same in the tree and on the home page
+├── resizing.ts: while a panel's edge is dragged, the measuring a new width sets off waits until it is let go
 ├── minimap.ts: a small picture of the document
 ├── sea.ts: the sea theme, loaded only when it's on
 ├── pagination.ts: A4 and book pages
@@ -594,6 +598,7 @@ src-tauri/
     ├── links.rs: links kept working after moves
     ├── claude.rs: Connect to Claude
     ├── agents.rs: background Claude Code sessions
+    ├── agent_here.rs: "Start agent here": a terminal in a folder running the agent
     └── updates.rs: signed updates
 ```
 

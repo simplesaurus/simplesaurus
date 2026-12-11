@@ -46,7 +46,7 @@ describe("the Settings window's tree", () => {
     const groups = () => [...dialog().querySelectorAll<HTMLElement>(".settings-nav-groups")].filter((g) => !g.hidden).map((g) => [...g.querySelectorAll("button")].map((b) => b.textContent));
     expect(groups()).toEqual([]);
     press("Editor");
-    expect(groups()).toEqual([["Text", "Pages", "Minimap", "Accessibility", "Code blocks", "Previews"]]);
+    expect(groups()).toEqual([["Text", "Pages", "Minimap", "Side panels", "Accessibility", "Code blocks", "Previews"]]);
     expect(navButtons().find((b) => b.textContent === "Editor")!.getAttribute("aria-expanded")).toBe("true");
     press("Writing");
     expect(groups()).toEqual([["Spelling and grammar", "Word packs", "Completion", "Word count"]]);
@@ -61,7 +61,7 @@ describe("the Settings window's tree", () => {
     press("Minimap");
     expect(current().map((b) => b.textContent)).toEqual(["Minimap"]);
     // The whole section is on its page, each group under its heading.
-    expect([...dialog().querySelectorAll(".settings-pane .settings-group")].map((h) => h.textContent)).toEqual(["Text", "Pages", "Minimap", "Accessibility", "Code blocks", "Previews"]);
+    expect([...dialog().querySelectorAll(".settings-pane .settings-group")].map((h) => h.textContent)).toEqual(["Text", "Pages", "Minimap", "Side panels", "Accessibility", "Code blocks", "Previews"]);
     expect(titles()).toContain("Side");
   });
 
@@ -137,6 +137,20 @@ describe("the editor's settings", () => {
     expect({ ...document.documentElement.dataset }).toMatchObject({ lineSpacing: "relaxed", textWidth: "wide", codeNumbers: "true", codeWrap: "true" });
     await update({ lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false });
     expect({ ...document.documentElement.dataset }).toMatchObject({ lineSpacing: "normal", codeNumbers: "false" });
+  });
+
+  it("defaults to top-bar labels and applies each choice before saving it", async () => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await openSettings("editor");
+    const title = [...dialog().querySelectorAll(".settings-pane .setting-title")].find((t) => t.textContent === "Show top-bar labels")!;
+    const box = dialog().querySelector<HTMLInputElement>(`input[aria-labelledby="${title.id}"]`)!;
+    expect(box.checked).toBe(true);
+    for (const enabled of [false, true]) {
+      vi.mocked(invoke).mockClear();
+      box.click();
+      expect(document.documentElement.dataset.toolbarLabels).toBe(String(enabled));
+      await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("save_settings", { settings: expect.objectContaining({ toolbarLabels: enabled }) }));
+    }
   });
 
   it("tell only the minimap about the minimap's own", async () => {

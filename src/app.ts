@@ -5,6 +5,7 @@ import { codeTheme } from "./code-theme";
 import { inOrder } from "./in-order";
 import { DocSaves, inTime, pauseBeforeSaving, whileUnchanged } from "./doc-saves";
 import { wordCounter } from "./word-count";
+import { fitToolbarLabels } from "./toolbar-labels";
 import { el, onPress, h, iconButton, nextPaint, placeholder, toolButton, toast, showMenu, attempt, errorText, confirm, type LeavingQuestion, type MenuItem, whenPointerRests } from "./ui";
 import { ICON, FIGURE_ICON, IMAGE_ICON, MATHS_ICON } from "./icons";
 import { localImages, imageUploads, setImageDocument, insertImageFromComputer } from "./local-images";
@@ -55,7 +56,8 @@ import { docFromFile, reviewPlugin, fileMarkdown, fileMarkdownAhead, isSuggestin
 import { reviewMargin } from "./review/margin";
 import { linkPopup } from "./link-popup";
 import { bareLinks } from "./bare-links";
-import { docLinks, setLinkFollower, shownAs } from "./doc-links";
+import { excerptFor } from "./doc-link-preview";
+import { docLinks, setLinkPreview, setLinkFollower, shownAs } from "./doc-links";
 import { refPlaceholders } from "./ref-placeholders";
 import { underlineHeading } from "./underline-heading";
 import { embeds } from "./embeds";
@@ -102,8 +104,10 @@ import { docId } from "./layout/kinds";
 import type { EndsSharing, Place, Window } from "./layout/layout";
 import { openHistoryPanel } from "./history-panel";
 import { forgetAhead, loadAhead, takeAhead } from "./ahead";
-import { onPanelsChange } from "./side-panel";
+import { adoptPanels, drawnSide, onPanelsChange, type Side } from "./side-panel";
 import { closeTools, isToolsOpen, openTools, panelAddons } from "./addons/panel";
+import { filesWanted, isFilesOpen, openFiles, refreshFiles, setTreeHost, toggleFiles } from "./file-tree";
+import { moveDocument } from "./library-actions";
 
 import { markExit } from "./mark-exit";
 import { agentEdits, changeTo, showAgentEdit, agentPeople, onAgentPresence } from "./agent-edits";
@@ -181,6 +185,13 @@ async function followLink(link: string, wiki: boolean) {
   if (!goToHeading(view, `#${encodeURIComponent(heading)}`) && !goToHeading(view, `#${slugs([heading])[0] ?? ""}`)) toast(`“${heading}” is no longer a heading there`);
 }
 setLinkFollower((link, wiki) => void followLink(link, wiki));
+setLinkPreview(async (link, wiki) => {
+  const from = saves.id;
+  if (!from || guest || isOutside(from)) return null;
+  const found = await invoke<{ id: string; heading: string | null } | null>("find_link", { from, link, wiki });
+  if (!found || saves.id !== from || found.id === from) return null;
+  return excerptFor(found.id, await invoke<string>("read_doc", { id: found.id }), found.heading);
+});
 onLibraryMoved(() => void showHome());
 /** The open document's Export window (Ctrl+Shift+E). */
 let openExportNow: (() => void) | null = null;
@@ -474,6 +485,48 @@ async function discardNew(made: { id: string; text: string }) {
   if (gone) await docMoved(made.id, null);
 }
 
+/** Move the open document to the trash (its ⋮ menu, or the files tree),
+ *  once any question about leaving it is answered, and go home. */
+async function trashOpen(isTemplate: boolean) {
+  const asked = request({ kind: "trashDocument", tab: homeTab() });
+  if (asked === "no" || (asked === "ask" && !(await answerQuestions()))) return;
+  await flush();
+  const target = saves.id!;
+  saves.discard();
+  // To the trash as asked, new or not.
+  openedNew = null;
+  await closeEditor();
+  await trash(target, isTemplate ? "Template" : "Document");
+}
+
+/** Give the open document the title `title`: its first top-level heading
+ *  says it (one is added at the top if it has none), and the save that
+ *  follows renames its file. */
+function retitleOpen(title: string) {
+  if (!crepe || readOnly) return;
+  const view = editorView();
+  const { state } = view;
+  let at: { pos: number; size: number } | null = null;
+  state.doc.forEach((node, pos) => {
+    if (!at && node.type.name === "heading" && node.attrs.level === 1) at = { pos, size: node.nodeSize };
+  });
+  const found = at as { pos: number; size: number } | null;
+  const tr = found
+    ? state.tr.replaceWith(found.pos + 1, found.pos + found.size - 1, state.schema.text(title))
+    : state.tr.insert(0, state.schema.node("heading", { level: 1 }, state.schema.text(title)));
+  view.dispatch(tr);
+}
+
+// What the files tree asks of the open document (file-tree.ts).
+setTreeHost({
+  open: (id) => void openEditor(id),
+  openId: () => (crepe && !guest && saves.id && !isOutside(saves.id) ? saves.id : null),
+  newDocument: (folder) => void newDocument(null, false, folder),
+  renameOpen: retitleOpen,
+  trashOpen: () => void trashOpen(!!saves.id?.startsWith("Templates/")),
+  moveOpen: (folder) => saves.relocate((id) => moveDocument(id, folder, titleEl?.textContent || "this document")),
+});
+
 /** Zen mode on or off (the ⋮ menu, Ctrl+Alt+Z): a document with almost
  *  nothing around it. What it keeps is chosen in Settings → Zen mode. */
 function toggleZen() {
@@ -692,14 +745,18 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
           text: () => (crepe ? currentText() : ""),
           flush,
         });
-  const commentBtn = iconButton(ICON.comment, "Add a note (Ctrl+Alt+M)", () => noteAtCursor());
+  const commentBtn = toolButton(ICON.comment, "Note", "Add a note (Ctrl+Alt+M)", () => noteAtCursor());
+  commentBtn.setAttribute("aria-label", commentBtn.title);
 
   // Editing / Suggesting, as in Google Docs.
   const modeBtn = h("button", { class: "mode-button" });
   const showMode = () => {
     const on = crepe ? isSuggesting(editorView().state) : false;
     modeBtn.classList.toggle("suggesting", on);
-    modeBtn.innerHTML = `${on ? ICON.suggest : ICON.pencil}<span>${on ? "Suggesting" : "Editing"}</span><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+    const label = on ? "Suggesting" : "Editing";
+    modeBtn.setAttribute("aria-label", label);
+    modeBtn.title = label;
+    modeBtn.innerHTML = `${on ? ICON.suggest : ICON.pencil}<span class="toolbar-label">${label}</span><svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
   };
   modeBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -711,7 +768,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   showMode();
 
   // Page layout, stored in the document.
-  const layoutBtn = iconButton(ICON.layout, "Page layout", (e) => {
+  const layoutBtn = toolButton(ICON.layout, "Page layout", "Page layout", (e) => {
     e.stopPropagation();
     const now = layoutOf(editorView().state.doc).layout;
     showMenu({ kind: "pageLayout" }, layoutBtn, LAYOUTS.map((l) => ({ label: `${l.id === now ? "✓ " : "\u2003"}${l.name} — ${l.hint}`, run: () => setLayout(editorView(), l.id) })));
@@ -735,7 +792,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         file: currentText,
         doc: saves.id ?? undefined,
       },
-      { style: settings.citationStyle },
+      { style: settings.citationStyle, setStyle: (citationStyle) => void updateSettings({ citationStyle }) },
     );
   const exportBtn = toolButton(ICON.export, "Export", "Export as Markdown, HTML, PDF or Word (Ctrl+Shift+E)", openExport);
 
@@ -806,17 +863,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         await invoke("create_doc", { template: saves.id, asTemplate: true, today: localDate() });
         toast("Saved as a template");
       }) },
-      owns && !outside && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: async () => {
-        const asked = request({ kind: "trashDocument", tab: homeTab() });
-        if (asked === "no" || (asked === "ask" && !(await answerQuestions()))) return;
-        await flush();
-        const target = saves.id!;
-        saves.discard();
-        // To the trash as asked, new or not.
-        openedNew = null;
-        await closeEditor();
-        await trash(target, isTemplate ? "Template" : "Document");
-      } },
+      owns && !outside && { label: isTemplate ? "Remove template" : "Move to trash", danger: true, run: () => trashOpen(isTemplate) },
     ];
     showMenu({ kind: "more" }, more, items.filter((i): i is MenuItem => !!i));
   });
@@ -827,14 +874,20 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     if (id && !readOnly && role !== "suggest" && !guest && !outside) loadAhead("history", id, () => invoke("history_versions", { id }));
   });
 
-  // Corner buttons: attachments (the brief, a rubric…) on the left, the
-  // citations list on the right; each opens its panel on that side.
+  // Corner buttons: the files tree, attachments (the brief, a rubric…) and
+  // the citations list; each sits in the bottom corner of the side its
+  // panel opens on (Settings → Editor → Side panels).
+  const filesBtn = iconButton(ICON.files, "Files: your documents and folders (Ctrl+Alt+B)", () => {
+    toggleFiles();
+    filesBtn.classList.toggle("on", isFilesOpen());
+  });
+  filesBtn.classList.add("corner-button", "files-button");
   const attachBtn = iconButton(ICON.attach, "Attachments: the assignment brief, the rubric, readings", () => {
     if (isAttachmentsOpen()) closeAttachments(saves.id ?? undefined);
     else if (saves.id) void openAttachments(editorView(), saves.id);
     attachBtn.classList.toggle("on", isAttachmentsOpen());
   });
-  attachBtn.classList.add("corner-button", "corner-left", "attach-button");
+  attachBtn.classList.add("corner-button", "attach-button");
   // Resting on it fetches what shows a PDF or a Word file, if this document
   // has one attached: the panel then opens with the file, not a wait.
   whenPointerRests(attachBtn, () => crepe && warmAttachments(editorView()));
@@ -843,16 +896,28 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     else openCitations(editorView(), () => openCiteDialog(editorView()));
     citesBtn.classList.toggle("on", isCitationsOpen());
   });
-  citesBtn.classList.add("corner-button", "corner-right");
-  // Above it, the add-ons' own pages (addons/panel.ts), when one has a panel.
+  citesBtn.classList.add("corner-button", "cites-button");
+  // Beside it, the add-ons' own pages (addons/panel.ts), when one has a panel.
   const toolsBtn = iconButton(ICON.tools, "Tools: pages from your add-ons", () => {
     if (isToolsOpen()) closeTools();
     else void openTools();
     toolsBtn.classList.toggle("on", isToolsOpen());
   });
-  toolsBtn.classList.add("corner-button", "corner-right", "corner-tools");
+  toolsBtn.classList.add("corner-button", "corner-tools");
   // Shown while an add-on with a panel is on (panel.ts keeps it so).
   toolsBtn.hidden = panelAddons().length === 0;
+  const corners = { left: h("div", { class: "corner-group corner-left" }), right: h("div", { class: "corner-group corner-right" }) };
+  // A guest has no add-ons: they run on the host's computer.
+  const tools: [Side, HTMLElement][] = guest ? [] : [["right", toolsBtn]];
+  const cornerButtons: [Side, HTMLElement][] = builtIn ? [] : outside ? [["right", citesBtn], ...tools] : [["files", filesBtn], ["left", attachBtn], ["right", citesBtn], ...tools];
+  /** Each button in the corner of its panel's side, the outermost panel's
+   *  nearest the window's edge. */
+  const placeCorners = () => {
+    corners.left.replaceChildren(...cornerButtons.filter(([slot]) => drawnSide(slot) === "left").map(([, b]) => b));
+    corners.right.replaceChildren(...cornerButtons.filter(([slot]) => drawnSide(slot) === "right").map(([, b]) => b).reverse());
+  };
+  placeCorners();
+  window.addEventListener("simplesaurus:panel-sides", () => (corners.left.isConnected ? placeCorners() : undefined));
   const attachCount = () => {
     const n = crepe ? readAttachments(editorView().state.doc).length : 0;
     attachBtn.dataset.count = n ? String(n) : "";
@@ -860,6 +925,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     attachBtn.classList.toggle("on", isAttachmentsOpen());
     citesBtn.classList.toggle("on", isCitationsOpen());
     toolsBtn.classList.toggle("on", isToolsOpen());
+    filesBtn.classList.toggle("on", isFilesOpen());
   };
 
   const root = h("div", { class: "editor-root" });
@@ -872,7 +938,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       { class: "editor-page" },
       h(
         "header",
-        { class: "doc-bar", dataset: { tauriDragRegion: "" } },
+        { class: "doc-bar", dataset: { tauriDragRegion: "", compact: "" } },
         ...(guest ? [h("span", { class: "doc-home guest-logo", html: ICON.logo })] : [back, home]),
         h(
           "div",
@@ -893,20 +959,20 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         presence,
         // The guide is read-only: no editing tools. Suggesting guests can't
         // switch to editing; page layout is the host's (or an editor's).
-        ...(claudeBtn ? [claudeBtn] : []),
+        ...(claudeBtn ? [claudeBtn.button] : []),
         ...(readOnly ? [] : [citeInput, citeBtn, diagramBtn, commentBtn, h("span", { class: "bar-divider" }), ...(role === "suggest" ? [] : [modeBtn, layoutBtn])]),
         ...(builtIn || guest || isTemplate || outside ? [] : [shareBtn]),
         exportBtn,
         more,
         ...(guest ? [] : [settingsButton(), windowControls()]),
       ),
-      // The document, with attachments on its left and a source or the
-      // citations list on its right; corner buttons open them.
-      h("div", { class: "editor-body" }, h("div", { class: "editor-center", role: "main" }, root, ...(builtIn ? [] : outside ? [citesBtn, ...(guest ? [] : [toolsBtn])] : [attachBtn, citesBtn, ...(guest ? [] : [toolsBtn])]))),
+      // The document, with its side panels beside it (side-panel.ts);
+      // corner buttons open them.
+      h("div", { class: "editor-body" }, h("div", { class: "editor-center", role: "main" }, root, corners.left, corners.right)),
     );
   // What Zen mode leaves in the bar when it hides the tools (style.css).
   for (const stays of [back, home, more, presence]) stays.classList.add("zen-stays");
-  return { page, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport };
+  return { page, claudeBtn, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport };
 }
 
 /** A screen made ahead (prepare), for the document it's for. */
@@ -961,6 +1027,12 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // placeholder is the shape the document most likely has.
   assumeDefaultLayout();
   app.append(screen.page);
+  whileOpen.push(fitToolbarLabels(screen.page.querySelector<HTMLElement>(".doc-bar")!));
+  if (screen.claudeBtn) whileOpen.push(screen.claudeBtn.mount());
+  // The files tree stays open from the document before (the layout kept
+  // it), or opens as it was when last left.
+  adoptPanels(screen.page.querySelector<HTMLElement>(".editor-body")!);
+  if (!builtIn && !guest && placeOf(id) !== "outside" && filesWanted() && !isFilesOpen()) openFiles();
   // A guest's document arrives from the host (through the shared document).
   let markdown: string;
   // Left with changes that aren't saved yet: opened as it was left.
@@ -1509,19 +1581,20 @@ async function joinOrgRoom(id: string, first: boolean, bind: (c: ShareConnection
   if (base !== null && ours !== base) {
     // (Made again with the room's text as it is now if anyone typed while
     // the merge was away: its text replaces the room's, for everyone.)
-    const m = await whileUnchanged(
-      () => crepe && editorView().state.doc,
+    await whileUnchanged(
+      () => orgLive === conn && saves.id === id && crepe === editor ? editorView().state.doc : null,
       () => {
         if (crepe === editor) shared = currentText();
         return invoke<{ text: string; conflicts: number }>("merge_text", { base, ours, theirs: shared, path: id });
       },
+      (m) => {
+        replaceText(m.text);
+        if (m.conflicts) void showConflicts();
+        const what = first ? "Your changes made offline were merged with everyone's" : "Back in live editing. What you typed meanwhile was merged with everyone's changes";
+        // (Typed as the document opened: it is simply there, nothing to say.)
+        if (from !== "filled" || m.conflicts) toast(m.conflicts ? `${what}; where they overlap someone else's, theirs are shown as suggestions.` : `${what}.`);
+      },
     );
-    if (orgLive !== conn || saves.id !== id || crepe !== editor) return true;
-    replaceText(m.text);
-    if (m.conflicts) void showConflicts();
-    const what = first ? "Your changes made offline were merged with everyone's" : "Back in live editing. What you typed meanwhile was merged with everyone's changes";
-    // (Typed as the document opened: it is simply there, nothing to say.)
-    if (from !== "filled" || m.conflicts) toast(m.conflicts ? `${what}; where they overlap someone else's, theirs are shown as suggestions.` : `${what}.`);
   } else if (!first) toast("Back in live editing.");
   if (orgLive === conn && saves.id === id) markLive(id, currentText());
   return true;
@@ -1590,12 +1663,14 @@ function clearSlashText(view: EditorView) {
 
 // ---------------------------------------------------------------- shortcuts
 
+const settingsOpen = () => layoutNow().windows.some((w) => w.kind === "settings");
+
 // Find and replace, before the editor's own keys see them.
 document.addEventListener(
   "keydown",
   (e) => {
     const mod = e.ctrlKey || e.metaKey;
-    if (!mod || !crepe || e.shiftKey) return;
+    if (!mod || !crepe || e.shiftKey || settingsOpen()) return;
     const k = e.key.toLowerCase();
     if (k === "f" && !e.altKey) {
       e.preventDefault();
@@ -1616,7 +1691,7 @@ document.addEventListener(
 document.addEventListener(
   "keydown",
   (e) => {
-    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || !crepe) return;
+    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || !crepe || settingsOpen()) return;
     const k = e.key.toLowerCase();
     const run = k === "e" ? openExportNow : k === "c" ? openWordCount : null;
     if (!run) return;
@@ -1628,6 +1703,7 @@ document.addEventListener(
 );
 
 document.addEventListener("keydown", (e) => {
+  if (settingsOpen()) return;
   const mod = e.ctrlKey || e.metaKey;
   // A guest has no library: no new documents, nothing to go back to.
   // (In lower case: with Caps Lock on the key arrives as "N".)
@@ -1645,6 +1721,9 @@ document.addEventListener("keydown", (e) => {
   } else if (mod && e.altKey && e.key.toLowerCase() === "m" && crepe) {
     e.preventDefault();
     noteAtCursor();
+  } else if (mod && e.altKey && k === "b" && crepe && !guest && saves.id && !isOutside(saves.id)) {
+    e.preventDefault();
+    toggleFiles();
   } else if (mod && e.altKey && k === "z" && crepe && !guest) {
     e.preventDefault();
     toggleZen();
@@ -1781,6 +1860,7 @@ async function onLibraryChanged(ids: string[]) {
     }, 250);
     return;
   }
+  if (isFilesOpen()) refreshFiles();
   if (!saves.id) return;
   await saves.changedOnDisk(ids);
 }
@@ -1806,18 +1886,20 @@ async function tookOutsideChange(id: string, text: string, base: string | null) 
     // (Made again if something was typed while the merge was away: its
     // text replaces what's on screen.)
     const from = base;
-    const m = await whileUnchanged(
-      () => crepe && editorView().state.doc,
+    const editor = crepe;
+    await whileUnchanged(
+      () => saves.id === id && crepe === editor ? editorView().state.doc : null,
       async () => {
         if (id !== saves.id || !crepe) return { text, conflicts: 0 };
         const ours = currentText();
         return ours === from ? { text, conflicts: 0 } : invoke<{ text: string; conflicts: number }>("merge_text", { base: from, ours, theirs: text, path: id, from: "Outside Simplesaurus" });
       },
+      (m) => {
+        replaceText(m.text, { agent });
+        if (m.conflicts) void showConflicts();
+        if (m.conflicts || !agent) toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
+      },
     );
-    if (id !== saves.id || !crepe) return;
-    replaceText(m.text, { agent });
-    if (m.conflicts) void showConflicts();
-    if (m.conflicts || !agent) toast(m.conflicts ? "Changes made outside Simplesaurus were merged with yours; where they overlap, they're shown as suggestions" : "Updated with changes made outside Simplesaurus");
     return;
   }
   // Loaded: the change goes in where it is, as the few edits it is (no

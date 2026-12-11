@@ -131,6 +131,8 @@ function screenNeeds(layout: LibraryLayout): ContentKey[] {
             text,
             { kind: "keptMark", doc: screen.doc },
             ...(screen.left === null ? [] : [{ kind: "attachments", doc: screen.doc } as const]),
+            // The tree is made from the library's lists, as the home page is.
+            ...(screen.files === null ? [] : [{ kind: "documentList" } as const, { kind: "folderList" } as const, { kind: "keptFolders" } as const, { kind: "syncLocations" } as const]),
             ...rightPanelNeeds(screen.doc, screen.right),
           ];
         case "outside":

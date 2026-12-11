@@ -69,13 +69,14 @@ A document's file name is made from its title:
 
 A template is an ordinary document in `Templates/`. A document made from a template gets a copy of its text, with each `{{date}}` replaced by today's local date (`YYYY-MM-DD`). **Save as template** copies a document into `Templates/` without filling in `{{date}}`.
 
-Simplesaurus has 25 built-in templates in three groups:
+Simplesaurus has 33 built-in templates in four groups:
 
 | Group | Templates |
 | --- | --- |
-| Study | Essay, Literature review, Lab report, Research proposal, Case study, Reflection, Lecture notes, Reading notes |
-| Work | Memo, Project plan, Meeting notes, Status report, Options shortlist, Decision record, Retrospective, Product requirements, Investigation, How-to or runbook |
-| Engineering | Design proposal, Spike report, Code review or audit, Explainer, Incident postmortem, Merge request, Jira ticket |
+| Study | Case study, Essay, Lab report, Lecture notes, Literature review, Reading notes, Reflection, Research proposal |
+| Work | Decision record, How-to or runbook, Investigation, Meeting notes, Memo, Options shortlist, Product requirements, Project plan, Retrospective, Status report |
+| Engineering | Architecture plan, Codebase guide, Explainer, Jira ticket, Merge request, Incident postmortem, Design proposal, Code review or audit, Spike report |
+| Blog | Benchmark results, Bug hunt, How we built it, Lessons learned, Rewrite or migration, Tutorial |
 
 - **Updates.** Built-in templates are added to every library. A newer version replaces a built-in you have not edited. Edited built-ins are not replaced, and removed ones are not added back. `Templates/.builtin` records which built-ins a library has received.
 - **Template details.** A hidden line under a built-in's title gives its name: `<!-- simplesaurus:template name="Essay" category="Study" -->`. Documents made from the template don't get this line. A template without it is listed under **Your templates** by its title.
@@ -86,7 +87,7 @@ Simplesaurus has 25 built-in templates in three groups:
 ### 2.4 The home page
 
 - **Start a new document** shows Blank document, four templates and **All templates**. The four are those you used most recently, then your own, then Essay, Lecture notes, Meeting notes, Memo, Project plan and Design proposal.
-- **All templates** opens a gallery with a search box, grouped into Your templates, Study, Work and Engineering. Each card shows a thumbnail of the first 1,500 characters and what the template is for. **Edit** opens the template.
+- **All templates** opens a gallery with a search box, grouped into Your templates, Study, Work, Engineering and Blog. Each card shows a thumbnail of the first 1,500 characters and what the template is for. **Edit** opens the template.
 - **Documents** lists every document, with this documentation's card last. The menu beside the heading sets the order, and the date on each card matches it:
   - **Last edited**: file modification time.
   - **Last opened**: when you last opened it in Simplesaurus. Documents never opened go last.
@@ -108,6 +109,21 @@ Simplesaurus has 25 built-in templates in three groups:
 - The list refreshes 250 ms after the library folder changes.
 - **Import…** brings files from outside the library in as documents: Markdown and text files as they are, Word files (`.docx`) turned into Markdown with their images and footnotes, or a whole folder of them, which keeps its folders. The files you chose stay where they were.
 - **Other files.** Opening a Markdown file (`.md` or `.markdown`) with Simplesaurus from the file manager, by double-clicking it or with **Open with**, opens it where it is; it isn't copied into the library. One already in the library opens as that document. Each one opened from outside is added to the top of the **Other files** tab, at the end of the first row of tabs, which appears once there is one. Saving writes to the file itself and never renames it to match its title. Other files have no version history, attachments, sharing, templates or trash, which belong to the library. Pasted images go in an `images` folder beside the file. Their cards show the file's folder. **Show in folder** opens it in the file manager, and **Remove from Other files** takes it off the list without touching the file. The list is kept on this computer only, in `other-files.json` beside the settings.
+
+### 2.5 The files tree
+
+The tree of your documents and folders sits beside the open document, as a code editor shows a project's files. The **folder button** in a bottom corner of the document, or **Ctrl+Alt+B**, opens and closes it. It stays open as you go from one document to the next, and opens again with the next document if you left it open. Only documents show: attachments, images and other files in the library don't.
+
+- **Click a document** to open it. The open document is highlighted, and the folders down to it open.
+- **Click a folder**, or its arrow, to open or close it. **Close all folders** is at the top of the tree.
+- **The workspace** is the folder the tree starts from, named at its top. A document opened from the home page sets it to the folder whose tab it was opened from (the whole library from **All files**, **New** or **Other files**); moving between documents keeps it. Right-click a folder and choose **Set as workspace** to see only what is in that folder and the folders inside it. Opening and closing folders never changes the workspace. Right-click the workspace's own row and choose **Widen workspace** to start the tree from the folder that holds it, or **Workspace: the whole library** to go straight back. The workspace is remembered.
+- **Your organisation's folder** (section 17) is a folder in the library, so it appears in the tree's top level, marked as shared, when the workspace is the whole library.
+- **Moving:** drag a document or a folder onto another folder, or onto the workspace's row. Dropping on a document puts it in that document's folder. Hold it over a closed folder to open it, and near the top or bottom of the tree to scroll. Escape cancels. Moving into or out of the organisation's folder asks first, as on the home page. The open document can be moved too: it is saved first, and stays open.
+- **Renaming:** **Rename** in a row's menu, or **F2**. A document's name is its title, so renaming it changes its first heading, and its file name follows (section 2.2). The organisation's folder can't be renamed.
+- **Right-click** (or the menu key, or Shift+F10) for the rest. A document's menu: **Open**, **Rename**, **Duplicate** (a copy beside it, titled "… (copy)"), **Move to…**, **New document here**, **Start agent here**, **Copy path**, **Show in file manager**, **Disable Cloud Sync** (or Enable), **Save as template** and **Move to trash**. A folder's: **New document**, **New folder**, the workspace choices, **Rename**, **Move to…**, **Start agent here**, **Copy path**, **Show in file manager**, **Disable Cloud Sync**, **Sync location…** and **Delete folder…**. The same menus are on the home page, from a card's ⋮ or a folder tab's. A folder holding the open document can't be deleted. The buttons at the top make a new document or folder in the workspace.
+- **Start agent here** opens a terminal in that folder (or the document's folder) with the agent chosen in Settings → Agents running in it, Claude Code or Kiro, to talk to as you would in any terminal; from a document, the agent is first told which document it is. When the agent ends the terminal stays open.
+- **Keys:** with the tree focused, the up and down arrows move between rows, right opens a folder or goes into it, left closes it or goes to the folder above, Enter opens, Home and End go to the first and last row, and typing a letter goes to the next row that starts with it. Escape goes back to the text.
+- **Its side:** **Settings → Editor → Side panels** puts the tree, attachments, and citations, sources and version history each on the left or the right. Panels on the same side sit side by side, the tree nearest the window's edge. Drag a panel's inner edge to resize it; its width is remembered.
 
 ## 3. Saving and outside changes
 
@@ -269,7 +285,7 @@ To refer to a section, type `[^` and some of its heading's words, and choose it:
 
 ## 6. Attachments
 
-Attach files such as an assignment brief, marking rubric or reading to a document. The **paperclip** at the bottom left of the document opens the attachments panel on the left. Its badge counts the document's attachments.
+Attach files such as an assignment brief, marking rubric or reading to a document. The **paperclip** at the bottom left of the document opens the attachments panel on the left (or on the right: **Settings → Editor → Side panels**). Its badge counts the document's attachments.
 
 - **Adding:** **Attach a file…**, **+**, or drop files on the open panel.
 - **The assignment brief** is the first file, or one named like a brief ("brief", "assignment", "task", "instructions"). The panel opens it first. **⋮ → Mark as the assignment brief** changes it.
@@ -313,7 +329,7 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
 - **Citations typed by hand.** Text like "(Smith, 2024)", "(Smith & Lee 2024, p. 3)", "Smith et al. (2024)" or, in numbered styles, "[3]", gets a wavy underline when its author and year match a source in the references. Click it and choose **Link it** to make the text a citation of that source, with its style, numbering and reference entry. If two sources share an author and year, pick one. **Leave as text** hides the underline for this session.
 - **Editing a citation:** **Edit** on a citation's hover card, or the pencil at the end of its reference, opens the citation window on its details. Changing the **key** renames it everywhere it's cited. An entry not written by Simplesaurus opens as text. **Edit as fields** switches to fields.
 - **Lookup:** Simplesaurus first sends a web address or DOI to Wikipedia's Citoid service, which returns author, date, title and publisher. If Citoid fails or is turned off, or the link isn't public (section 12), Simplesaurus fetches the page itself. It reads the page's `citation_*` tags (used by journals and scholarly sites), Dublin Core tags, Open Graph tags and title.
-- **In-text form:** the editor shows citations in the style chosen in **Settings → Citations**. The file stores only `[^key]`. A narrative citation adds `<!--cite: narrative-->` after it.
+- **In-text form:** the editor shows citations in the style chosen in the **Citations** panel, the **Export** window or **Settings → Citations**. All three change the same setting for all documents. The file stores only `[^key]`. A narrative citation adds `<!--cite: narrative-->` after it.
 
 | Style | Parenthetical | Narrative |
 | --- | --- | --- |
@@ -330,7 +346,7 @@ Citations are Markdown footnotes: `[^key]` in the text and a `[^key]: …` defin
 
 ### 7.1 Reading a source beside the document
 
-**Open beside** on a citation's card, or the panel icon shown on hover at the end of a reference, opens the source in a panel right of the document. Drag the panel's left edge to resize it. The width is remembered. While the panel is open, the source's citations and its reference are highlighted.
+**Open beside** on a citation's card, or the panel icon shown on hover at the end of a reference, opens the source in a panel right of the document (or left: **Settings → Editor → Side panels**). Drag the panel's inner edge to resize it. The width is remembered. While the panel is open, the source's citations and its reference are highlighted.
 
 - **Live**, the default, shows the site itself in a browser view over the panel. Scripts run, links work, and you can sign in to sites such as GitLab and Jira. Sign-ins are remembered. The view is hidden while a menu or dialog is open. It isn't a frame, so sites that refuse to be framed still show.
 - **Copy** shows a copy of the page, loaded by this computer, with no scripts running. A clicked link loads in the panel, and **←** goes back. Ctrl+click opens the link in your browser. Sites you've signed in to in Live or a Simplesaurus window use that sign-in.
@@ -612,7 +628,7 @@ Markdown settings (at the top of Settings when Markdown is chosen). **For** says
 
 Other settings (not for Simplesaurus Markdown, which has none):
 
-- **Citations:** the in-text citation style, written before each footnote marker. It defaults to the style in Settings.
+- **Citations:** the in-text citation style, written before each footnote marker. Changing it updates the preview and the style for all documents.
 - **Suggestions:** *as before the suggestions* keeps deletions and drops insertions; *with all suggestions applied* applies them. The document is not changed.
 - **Style** (HTML, PDF and Word): the look, chosen when you export, so every document exported in a style looks the same. A Word file takes the style's font (the nearest one Word has: Times New Roman for Academic, Georgia for Book, Arial for the others), size, line spacing and margins; its covers, colours and running heads are for HTML and PDF.
   - *Simplesaurus*: a modern technical document, like AWS whitepapers. Sans-serif type, tinted table heads, the title at the top of each page, and the section and page number at the foot.
@@ -698,6 +714,9 @@ A document or a folder can be left out of sync, so it is never sent to the remot
 
 A folder can sync with a git location of its own: a work folder with the company's repository, the rest of the library with your own.
 
+- **+ Cloud** beside the root folder **+** opens organisation settings or lets you name a folder and enter a Git repository address (GitHub, GitLab, Codeberg or your own Git server). Nothing syncs until you confirm the connection.
+- **+ Cloud → Add synced folder…** remembers a local folder kept up to date by another app. Shortcuts appear for provider folders found in common locations. For a custom location, use the folder picker. Choose the saved path under **+ Cloud** to open a Markdown file there; files are edited in place, not copied into the library. Simplesaurus puts a small hidden `.simplesaurus-location-…` file in the folder to recognise it. If the folder or its marker is missing, the menu says **Location unavailable** and keeps the entry. **Forget a saved location…** removes the bookmark even when offline; files stay where they are.
+- **Obsidian vaults.** Under **+ Cloud**, choose a detected local vault or use **Add synced folder…** to choose its folder (identified by `.obsidian`). Edit the note as Markdown source. **Save** (Ctrl+S or Cmd+S) writes to the same file, without interpreting its HTML, links, embeds or plugin blocks. If the note changed on disk or the folder disconnected, Save stops and your draft stays open for copying. Files with mixed line endings or NUL characters are read-only. It does not run Obsidian plugins or connect to Obsidian Sync.
 - **Sync location…**, in a folder tab's ⋯ menu, gives the folder an address. **Settings → History & sync** lists every location, with **Sync now** and how its last sync went, and **Add a folder…**.
 - **It syncs there and nowhere else.** The folder and everything in it leave the library's own location at the next sync, and go to the folder's. Earlier versions on the library's location still hold them.
 - **What shows it.** The folder's tab has a cloud, and so have the tabs of folders inside it. Its tooltip gives the address.
@@ -743,12 +762,14 @@ The sections are listed at the left of the Settings window. A section with sever
 | Editor → Text | Text size | Small (0.875×), Default, Large (1.125×), Larger (1.25×) |
 | Editor → Text | Line spacing | Compact, Default, Relaxed: the room between lines on screen. Exports have their own (section 14) |
 | Editor → Text | Line width | Narrow, Default, Wide: how far a line runs in the full-width layout |
+| Editor → Accessibility | Show top-bar labels | On by default. Labels appear beside the top-bar icons, including the suggestion icon, only when there is room. Turn it off to keep just the icons. |
 | Editor → Minimap | Show a minimap | On, off: a small picture of the whole document beside it (section 4.8). Also **⋮ → Show minimap** |
 | Editor → Minimap | Side | Left, Right |
 | Editor → Minimap | Width | Narrow, Default, Wide |
 | Editor → Minimap | Show section titles | On, off: the main headings' words in the picture |
 | Editor → Minimap | Show marks | On, off: notes, suggestions, find results and flagged sentences along its edge |
 | Editor → Minimap | Fade when not in use | Off, on: out of sight until the pointer is over it or the document scrolls |
+| Editor → Side panels | Files, Attachments, Citations sources and history | Left or Right, for each: the side of the document each panel opens on, with its corner button. Files and attachments start on the left, the rest on the right (section 2.5) |
 | Editor → Code blocks | Number lines | Off, on. Diagrams have no numbers |
 | Editor → Code blocks | Wrap long lines | Off, on: off, a long line scrolls sideways. Diagrams never wrap |
 | Editor → Previews | Preview figures | On, off: resting the pointer on “Figure 2” shows the figure |
@@ -843,6 +864,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | --- | --- |
 | Ctrl+N | New document |
 | Ctrl+Alt+Z | Zen mode, on or off |
+| Ctrl+Alt+B | The files tree, open or closed (section 2.5) |
 | Ctrl+S | Save now |
 | Ctrl+W | Back to the home page |
 | Ctrl+, | Settings |
@@ -865,7 +887,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | Alt+Shift+PageDown / Alt+Shift+PageUp | Next or previous heading, list, table, picture, diagram, code, maths or quote |
 | Alt+Enter | From a citation to its reference entry, and back |
 | Ctrl+E | Show what is under the pointer enlarged (a paragraph, table, diagram, button or field), until the pointer leaves it |
-| Ctrl+R | Read it aloud, enlarged, marking each word as it is said; again or Esc to stop |
+| Ctrl+R | Read it aloud, enlarged, marking the word or sentence being spoken; again or Esc to stop |
 | Enter, Tab, Shift+Tab, Ctrl+Enter | Table navigation (section 4.2) |
 | `$$` then Enter | A block of maths; Esc or Ctrl+Enter leaves it (section 4.7) |
 | Escape | Close a menu, card or dialog |
@@ -881,7 +903,7 @@ Simplesaurus is built to work the way a screen reader already works with a web p
 - **Every button has a name**, including those that show only an icon; a screen reader says it, and so do the two keys below.
 - **Ctrl+E enlarges** whatever is under the pointer, over where it is: a paragraph, list or table, a diagram (drawn as large as the window has room for, with its description under it), or a button, field or line of text anywhere in the app (its name, what it is, and its state: "Bold (Ctrl+B). Button, off."). It stays while the pointer is on it and goes when the pointer leaves; you don't hold the keys. **Ctrl+E** again, or **Esc**, also takes it away. Held down for more than a second, it is a look for as long as you hold: letting go takes it away.
 - **The popups on buttons** (a button's name and keys, when the pointer rests on it) can be turned off in **Settings → Editor → Accessibility**. Every button keeps its name for a screen reader and for Ctrl+E.
-- **Ctrl+R reads it aloud**, enlarged, marking each word as it is said. A table is read row by row with each cell's heading; a diagram by its description; a button by its name, what it is and its state. Both keys show and say exactly what a screen reader is given. **Ctrl+R** again or **Esc** stops. With no pointer over the document, both keys use the section the cursor is in. Reading uses the window's own voice where it has one (it then marks exactly the word being said), and otherwise your computer's speech program (on Linux: speech-dispatcher or espeak-ng), marking words at a reading pace. **Ctrl+E no longer makes inline code:** use a backtick either side.
+- **Ctrl+R reads it aloud**, enlarged, marking the word or sentence being spoken. A table is read row by row with each cell's heading; a diagram by its description; a button by its name, what it is and its state. Both keys show and say exactly what a screen reader is given. **Ctrl+R** again or **Esc** stops. With no pointer over the document, both keys use the section the cursor is in. Reading uses the window's own voice where it has one (it then marks exactly the word being said), and otherwise your computer's speech program (on Linux: speech-dispatcher or espeak-ng), keeping the current sentence marked until the speech program finishes it. **Ctrl+E no longer makes inline code:** use a backtick either side.
 - **What happens is said.** Messages that appear for a moment, a save or sync that failed, and where a jump landed are announced. What is only for the eye (the drawn selection, a suggested word ending, an agent's cursor) is hidden from a screen reader.
 - **Windows** opened over the app are dialogs named by their heading. **Tab** stays inside one, **Esc** closes it, and the keyboard goes back to where it was.
 - **F6** and **Shift+F6** move between the parts of the window: the toolbar, the document, and a panel beside it.

@@ -6,6 +6,7 @@ import { BUILTIN_SCHEMES } from "./theme/builtin";
 import { applyTheme, onSystemTheme, type ThemeChoice } from "./theme/appearance";
 import { THEME_FORMATS, paletteOf, schemeFromFile, type StoredScheme } from "./theme/formats";
 import { locationsBox } from "./sync-locations";
+import { UI_SCALES, applyUiScale, canScaleUi, uiScale, type UiScale } from "./ui-scale";
 import { inOrder } from "./in-order";
 import { moveAttachmentFlags, movedKeys } from "./doc-moves";
 import { confirm, el, onPress, openOverlay, placeholder, toast, errorText, closeAllOverlays } from "./ui";
@@ -25,6 +26,8 @@ import { hoverHints } from "./a11y/hints";
 
 export interface Settings {
   theme: ThemeChoice;
+  /** Desktop interface size, as a percentage of the system scale. */
+  uiScale: UiScale;
   /** Colour schemes added from files (theme/formats.ts), and the name of
    *  the one in use (null: Simplesaurus's own colours, by `theme`). */
   schemes: StoredScheme[];
@@ -79,6 +82,12 @@ export interface Settings {
   minimapTitles: boolean;
   /** Which side of the window the minimap is on. */
   minimapSide: "left" | "right";
+  /** Which side of a document each side panel is drawn on (side-panel.ts):
+   *  the files tree, attachments, and the right-hand slot (a source, the
+   *  citations list, version history). */
+  filesSide: "left" | "right";
+  attachmentsSide: "left" | "right";
+  sourcesSide: "left" | "right";
   /** How wide the minimap may be (minimap.ts `MINIMAP_WIDTHS`). */
   minimapSize: "small" | "normal" | "large";
   /** The minimap marks notes, suggestions, flagged claims and find results along its edge. */
@@ -89,6 +98,8 @@ export interface Settings {
   wholeDocument: boolean;
   /** The popups that say what a button does when the pointer rests on it (a11y/hints.ts). */
   hoverHints: boolean;
+  /** Show text beside top-bar icons when there is room. */
+  toolbarLabels: boolean;
   /** What the developer views show on screen (dev-panel.ts). */
   devLayout: boolean;
   devContent: boolean;
@@ -149,7 +160,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, minimapTitles: true, minimapSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
+const DEFAULTS: Settings = { theme: "system", uiScale: 100, schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -223,7 +234,7 @@ export async function loadSettings() {
   watchOrgSync();
   try {
     const [saved, supported] = await Promise.all([invoke<Partial<Settings>>("get_settings"), invoke<boolean>("ai_supported").catch(() => false)]);
-    chosen = { ...DEFAULTS, ...saved };
+    chosen = { ...DEFAULTS, ...saved, uiScale: uiScale(saved?.uiScale) };
     if (!chosen.minimapOnce) {
       chosen.minimap = true;
       chosen.minimapOnce = true;
@@ -238,6 +249,7 @@ export async function loadSettings() {
     chosen = { ...DEFAULTS };
     settings = chosen;
   }
+  await scaleWindow();
   applySettings();
   window.dispatchEvent(new Event("simplesaurus:dev"));
 }
@@ -321,9 +333,10 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["uiScale", "toolbarLabels", "opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
 
 export async function update(patch: Partial<Settings>) {
+  if ("uiScale" in patch) patch = { ...patch, uiScale: uiScale(patch.uiScale) };
   chosen = { ...chosen, ...patch };
   settings = acting(chosen);
   if (Object.keys(patch).some((k) => k.startsWith("ai") || k.startsWith("zen"))) syncLocalAi(settings);
@@ -335,10 +348,16 @@ export async function update(patch: Partial<Settings>) {
   // A code block measures itself again when the window's size changes: its
   // gutter and its wrapping change the room its lines have.
   if ("codeLineNumbers" in patch || "codeWrap" in patch) window.dispatchEvent(new Event("resize"));
+  // The side panels and their corner buttons move to their new sides.
+  if ("filesSide" in patch || "attachmentsSide" in patch || "sourcesSide" in patch) window.dispatchEvent(new Event("simplesaurus:panel-sides"));
   if ("claudeButton" in patch || "docAgent" in patch || "aiOff" in patch) window.dispatchEvent(new Event("simplesaurus:claude-button"));
   if (Object.keys(patch).some((k) => k.startsWith("dev"))) window.dispatchEvent(new Event("simplesaurus:dev"));
   const saved = chosen;
-  await inOrder("settings", () => invoke("save_settings", { settings: saved }));
+  await Promise.all([inOrder("settings", () => invoke("save_settings", { settings: saved })), "uiScale" in patch && scaleWindow()]);
+}
+
+function scaleWindow() {
+  return applyUiScale(settings.uiScale).catch((e) => toast(`Could not apply UI scale: ${errorText(e)}`));
 }
 
 // "System" follows the system as it changes.
@@ -357,6 +376,7 @@ function applySettings(tell = true) {
   root.dataset.textWidth = settings.textWidth;
   root.dataset.wholeDocument = String(settings.wholeDocument);
   hoverHints(settings.hoverHints);
+  root.dataset.toolbarLabels = String(settings.toolbarLabels);
   root.dataset.codeNumbers = String(settings.codeLineNumbers);
   root.dataset.codeWrap = String(settings.codeWrap);
   setDefaultLayout(settings.defaultLayout);
@@ -597,6 +617,17 @@ function toggle(key: Flag): HTMLElement {
   return label;
 }
 
+/** Browser guests use the zoom control their browser provides. */
+function uiScaleRow(): HTMLElement {
+  const pick = document.createElement("select");
+  pick.className = "settings-select";
+  pick.replaceChildren(...UI_SCALES.map((n) => new Option(n === 100 ? "100% (default)" : `${n}%`, String(n))));
+  pick.value = String(chosen.uiScale);
+  pick.disabled = !canScaleUi();
+  pick.addEventListener("change", () => void update({ uiScale: uiScale(Number(pick.value)) }));
+  return row("UI scale", pick.disabled ? "Use your browser’s zoom to change the size of this window." : "Size of the whole app, including menus and buttons. 100% follows your display scale. Document zoom and exported files are unchanged.", pick);
+}
+
 /** The default page layout: a list of the layouts. */
 function layoutPicker(): HTMLElement {
   const pick = document.createElement("select");
@@ -696,6 +727,20 @@ function packToggle(id: string): HTMLElement {
     void update({ wordPacks: box.checked ? [...others, id] : others });
   });
   return label;
+}
+
+export function citationStyleSelect(): HTMLSelectElement {
+  const style = document.createElement("select");
+  style.className = "settings-select";
+  for (const s of STYLES) {
+    const o = document.createElement("option");
+    o.value = s.id;
+    o.textContent = `${s.name} — ${s.example}`;
+    style.append(o);
+  }
+  style.value = settings.citationStyle;
+  style.addEventListener("change", () => update({ citationStyle: style.value as CitationStyle }));
+  return style;
 }
 
 /** A segmented control for one setting. */
@@ -880,6 +925,7 @@ function buildSettings(section?: string) {
 
   const dialog = document.createElement("div");
   dialog.className = "dialog settings-dialog";
+  dialog.tabIndex = -1;
   dialog.setAttribute("role", "dialog");
   dialog.setAttribute("aria-label", "Settings");
 
@@ -1109,16 +1155,7 @@ function buildSettings(section?: string) {
   };
   drawDict();
 
-  const style = document.createElement("select");
-  style.className = "settings-select";
-  for (const s of STYLES) {
-    const o = document.createElement("option");
-    o.value = s.id;
-    o.textContent = `${s.name} — ${s.example}`;
-    style.append(o);
-  }
-  style.value = settings.citationStyle;
-  style.addEventListener("change", () => update({ citationStyle: style.value as CitationStyle }));
+  const style = citationStyleSelect();
 
   // Your name, as people you share with see it (and on history versions).
   const nameBox = document.createElement("input");
@@ -1139,6 +1176,7 @@ function buildSettings(section?: string) {
         only(() => [
           aiRow(),
           row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
+          uiScaleRow(),
           row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
           row("Colour scheme", `Other colours for Simplesaurus: one of the schemes that come with it, or your own from a ${THEME_FORMATS.map((f) => f.name).join(" or ")} scheme file (Add…). A scheme is light or dark itself, so it is used whatever Theme says. Colours too faint to read on the scheme's background are made stronger.`, schemePicker()),
           row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
@@ -1180,10 +1218,20 @@ function buildSettings(section?: string) {
           ],
         },
         {
+          id: "side-panels",
+          name: "Side panels",
+          rows: () => [
+            row("Files", "The tree of your documents and folders, opened with the folder button in a bottom corner.", choice("filesSide", [["left", "Left"], ["right", "Right"]])),
+            row("Attachments", "The brief, the rubric and the other files attached to a document, opened with the paperclip.", choice("attachmentsSide", [["left", "Left"], ["right", "Right"]])),
+            row("Citations, sources and history", "The citations list, a source opened beside the document, and version history. They take turns in one panel.", choice("sourcesSide", [["left", "Left"], ["right", "Right"]])),
+          ],
+        },
+        {
           id: "accessibility",
           name: "Accessibility",
           rows: () => [
             row("Keep the whole document in the page", "Turn this on if you use a screen reader. In a long document, the parts far from the screen are normally left undrawn to keep typing quick, and a screen reader can't find what isn't drawn: its list of headings would be short and reading from the top would skip. On, everything is drawn, and a very long document is slower to open. Documents laid out as pages are always whole.", toggle("wholeDocument")),
+            row("Show top-bar labels", "Show text beside the top-bar icons, including the suggestion icon, when there is room. Turn this off for icons only.", toggle("toolbarLabels")),
             row("Show what a button does when the pointer rests on it", "The small popup with a button's name and its keys. Off, no popups appear; every button keeps its name for a screen reader, and Ctrl+E still shows it enlarged.", toggle("hoverHints")),
           ],
         },
@@ -1559,6 +1607,13 @@ function buildSettings(section?: string) {
     mark("");
   };
   search.addEventListener("input", find);
+  // Redirect typing before the browser inserts the first character. Keep
+  // shortcuts, Space on a button, and controls' own editing keys intact.
+  dialog.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.key === " ") return;
+    if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select"))) return;
+    search.focus();
+  });
   // Escape empties the search first; the next closes Settings.
   search.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !search.value) return;
@@ -1654,7 +1709,13 @@ export async function openSettings(section?: string) {
   const s = ready ?? buildSettings(section);
   ready = null;
   if (section) s.show(section);
-  const close = openOverlay(s.dialog, { window: { kind: "settings", section: settingsSection(s.section()) } });
+  const app = document.getElementById("app");
+  const wasInert = app?.inert ?? false;
+  const close = openOverlay(s.dialog, {
+    window: { kind: "settings", section: settingsSection(s.section()) },
+    onClose: () => { if (app) app.inert = wasInert; },
+  });
+  if (app && s.dialog.isConnected) app.inert = true;
   s.closeBtn.addEventListener("click", close);
   s.closeBtn.focus();
 }

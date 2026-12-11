@@ -228,7 +228,7 @@ const firstInstalled = (stack: string) => fontNames(stack).find(hasFont) ?? null
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export function openExportDialog(src: ExportSource, defaults: { style: CitationStyle }) {
+export function openExportDialog(src: ExportSource, citations: { style: CitationStyle; setStyle: (style: CitationStyle) => void }) {
   let remembered: Partial<ExportOptions> = {};
   try {
     remembered = JSON.parse(localStorage.getItem("simplesaurus:export") ?? "{}");
@@ -237,7 +237,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
   }
   // Pandoc or Quarto was a format of its own: a choice remembered from then is Markdown with the option on.
   if ((remembered.format as string) === "pandoc") remembered = { ...remembered, format: "markdown", pandoc: true };
-  const o: ExportOptions = { format: "markdown", style: defaults.style, suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...compatFor("standard"), ...remembered, text: typeof remembered.text === "object" && remembered.text ? { ...remembered.text } : {}, paper: "document" };
+  const o: ExportOptions = { format: "markdown", suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...compatFor("standard"), ...remembered, style: citations.style, text: typeof remembered.text === "object" && remembered.text ? { ...remembered.text } : {}, paper: "document" };
   if (!FORMATS.some((f) => f.id === o.format)) o.format = "markdown";
   if (!PRESETS.some((p) => p.id === o.preset)) o.preset = "simplesaurus";
   if (!src.paged) o.pageBreaks = false;
@@ -270,7 +270,7 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
               ${PAPERS.map((p) => `<option value="${p.id}">${p.name}</option>`).join("")}
             </select>
           </label>
-          <label class="field export-style">Citations
+          <label class="field export-style">Citation style (all documents)
             <select class="export-style-select">${STYLES.map((s) => `<option value="${s.id}">${s.name} — ${esc(s.example)}</option>`).join("")}</select>
           </label>
           <label class="field export-suggestions">Suggestions
@@ -445,7 +445,8 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     go.textContent = o.format === "pdf" ? "Download PDF" : "Save as…";
     printBtn.hidden = o.format !== "pdf";
     try {
-      localStorage.setItem("simplesaurus:export", JSON.stringify(o));
+      const { style: _globalStyle, ...exportSettings } = o;
+      localStorage.setItem("simplesaurus:export", JSON.stringify(exportSettings));
     } catch {
       /* fine */
     }
@@ -464,7 +465,11 @@ export function openExportDialog(src: ExportSource, defaults: { style: CitationS
     }),
   );
   paperSel.addEventListener("change", () => ((o.paper = paperSel.value as Paper), refresh()));
-  styleSel.addEventListener("change", () => ((o.style = styleSel.value as CitationStyle), refresh()));
+  styleSel.addEventListener("change", () => {
+    o.style = styleSel.value as CitationStyle;
+    citations.setStyle(o.style);
+    refresh();
+  });
   sugSel.addEventListener("change", () => ((o.suggestions = sugSel.value as ExportOptions["suggestions"]), refresh()));
   breaks.addEventListener("change", () => ((o.pageBreaks = breaks.checked), refresh()));
   dialog.querySelectorAll<HTMLSelectElement>("select[data-text]").forEach((sel) =>

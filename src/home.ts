@@ -1,17 +1,18 @@
 // The home page: start a document (blank or from a template), folders, and
 // every document, with search and the trash.
 
-import { syncLocations, locationOf, shortAddress, openLocationDialog, withChange, type SyncLocation } from "./sync-locations";
+import { syncLocations, locationOf, shortAddress, withChange, type SyncLocation } from "./sync-locations";
 import { invoke } from "@tauri-apps/api/core";
 import { commands } from "./bindings";
-import { h, iconButton, toast, showMenu, confirm, whenPointerRests, scrolling } from "./ui";
+import { h, iconButton, toast, showMenu, whenPointerRests, scrolling } from "./ui";
 import { ICON } from "./icons";
-import { docMoved, openSettings, prepareSettings, setSortBy, settings } from "./settings";
+import { openSettings, prepareSettings, setSortBy, settings } from "./settings";
 import { forgetAhead, loadAhead } from "./ahead";
 import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
 import { makeDraggable } from "./card-drag";
 import { showTrash, BIN_ICON } from "./trash-view";
+import { cloudLocationsMenu } from "./cloud-locations-menu";
 import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { makeQuickNote, onNow, quickNoteText } from "./calendar";
@@ -22,6 +23,9 @@ import { importFiles, importSummary, pickForImport, droppedForImport, type Picke
 import { layoutNow, send } from "./layout-driver";
 import { loadFor, orElse } from "./content-driver";
 import { docId, folderPath } from "./layout/kinds";
+import { documentMenu, folderMenu, type MenuPlace } from "./library-menus";
+import type { Menu } from "./layout/layout";
+import { createFolder, deleteFolder as deleteFolderNow, moveDocument, moveFolder as moveFolderNow, renameDocument, renameFolder as renameFolderTo, trashDocument } from "./library-actions";
 
 export interface DocSummary {
   id: string;
@@ -47,10 +51,8 @@ interface Nav {
 let nav: Nav;
 export const setNav = (n: Nav) => void (nav = n);
 
-/** Today as YYYY-MM-DD in the local time zone (not UTC). */
-export function localDate(d = new Date()): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+import { localDate } from "./library-actions";
+export { localDate };
 
 /** The date that matches the current ordering. */
 function cardDate(d: DocSummary): string {
@@ -134,15 +136,18 @@ let search = "";
  *  as each is opened, so an id is never thought new a second time. */
 export const newlyMade = new Set<string>();
 
-export async function newDocument(template: string | null, asTemplate = false) {
+/** Make a document (from `template`, if given) and open it. It goes in
+ *  `folder`, or else the folder chosen on the home page. */
+export async function newDocument(template: string | null, asTemplate = false, folder?: string) {
   if (template && !asTemplate) noteTemplateUse(template);
   // Its screen at once; the document once its file is made.
   send({ kind: "newDocument", template: asTemplate });
   nav.opening?.(asTemplate ? "New template" : "Untitled document", asTemplate);
-  // A new document goes in the folder chosen on the home page.
+  // A new document goes in the folder asked for, or the one chosen on the home page.
+  const into = folder ?? (currentFolder() === NEW ? "" : currentFolder());
   let id: string;
   try {
-    id = await invoke<string>("create_doc", { template, asTemplate, today: localDate(), folder: asTemplate || currentFolder() === NEW ? null : currentFolder() || null });
+    id = await invoke<string>("create_doc", { template, asTemplate, today: localDate(), folder: asTemplate || into === OTHER ? null : into || null });
   } catch (e) {
     toast(`Couldn't make the document: ${e}`);
     send({ kind: "createFailed", tab: homeTab() });
@@ -184,11 +189,7 @@ function quickNoteCard(event: Happening): HTMLElement {
 }
 
 export async function trash(id: string, what: string) {
-  if (inShared(id) && !(await everyoneAgrees("trash", homeDocs.find((d) => d.id === id)?.title ?? "this document"))) return;
-  await invoke("delete_doc", { id });
-  void docMoved(id, null);
-  toast(`${what} moved to the trash`);
-  void nav.home();
+  if (await trashDocument(id, homeDocs.find((d) => d.id === id)?.title ?? "this document", what)) void nav.home();
 }
 
 /** The last card in the strip: every template, grouped. */
@@ -298,97 +299,47 @@ let places: SyncLocation[] = [];
 /** The kept folder a path is in, if any ("Work/" for "Work/2026"). */
 const keptIn = (path: string) => keptFolders.find((f) => `${path}/`.startsWith(f) || path.startsWith(f));
 
-/** Keep a document or folder on this computer, or sync it again. */
-async function keepHere(path: string, folder: boolean, on: boolean) {
-  try {
-    await invoke("keep_here", { path, folder, on });
-    const what = folder ? "Folder" : "Document";
-    toast(on ? `Cloud sync disabled for this ${what.toLowerCase()}: it stays on this computer` : `Cloud sync enabled for this ${what.toLowerCase()}`);
-  } catch (e) {
-    toast(String(e));
-  }
-  void nav.home();
-}
-const KEEP = "Disable Cloud Sync";
-const UNKEEP = "Enable Cloud Sync";
-const KEEP_HINT = "Stays on this computer";
 
 
 async function renameFolder(folder: string, anchor: HTMLElement) {
   const to = await renameInPlace(anchor, folderName(folder));
-  if (!to) return;
-  try {
-    const path = await invoke<string>("rename_folder", { path: folder, name: to });
-    void docMoved(folder, path);
-    // The chosen folder (or one inside it) follows the rename.
-    send({ kind: "folderRenamed", from: folderPath(folder), to: folderPath(path) });
-  } catch (e) {
-    toast(String(e));
-  }
+  if (to) await renameFolderTo(folder, to);
   void nav.home();
 }
 
+/** Draw the folder tabs again, from what is known (set by renderHome). */
+let redrawTabs = () => {};
+
+/** The home page as a place menus are opened from (library-menus.ts). */
+const menuPlace = (submenu: Menu): MenuPlace => ({
+  library: () => ({ folders: homeFolders, kept: keptFolders, places }),
+  submenu,
+  changed: () => void nav.home(),
+  // A new sync location shows on its tab at the press.
+  syncPressed: (folder, url) => ((places = withChange(places, folder, url)), redrawTabs()),
+  open: (id) => nav.open(id),
+  newDocument: (folder) => void newDocument(null, false, folder),
+  newFolder: (parent) => {
+    // The folder's row of tabs, and its + made ready to type in.
+    setCurrentFolder(parent);
+    void nav.home().then(() => document.querySelector<HTMLElement>(".home:not(.parked) .folder-row:last-child .folder-add")?.click());
+  },
+});
+
 /** A folder into another ("" for the library itself), with everything in it. */
 async function moveFolder(folder: string, into: string) {
-  // Into or out of the organisation's folder changes who has everything
-  // in it: asked first, as for a document.
-  if (inShared(folder) !== inShared(into) && !(await everyoneAgrees(inShared(into) ? "into" : "out", `${folderName(folder)} and everything in it`))) return;
-  try {
-    const path = await invoke<string>("move_folder", { path: folder, into });
-    void docMoved(folder, path);
-    // The chosen folder (or one inside it) follows the move, as a rename.
-    send({ kind: "folderRenamed", from: folderPath(folder), to: folderPath(path) });
-    toast(into ? `Moved ${folderName(folder)} into ${folderName(into)}` : `Moved ${folderName(folder)} out of its folder`);
-  } catch (e) {
-    toast(String(e));
-  }
+  await moveFolderNow(folder, into);
   void nav.home();
 }
 
 async function deleteFolder(folder: string, count: number) {
-  const what = count ? `${folderName(folder)} and the ${count === 1 ? "document" : `${count} documents`} in it` : folderName(folder);
-  // In the organisation's folder it leaves everyone's: asked as such.
-  const ok = inShared(folder)
-    ? await everyoneAgrees("trash", folderName(folder))
-    : await confirm({ title: `Delete ${folderName(folder)}?`, body: [`${what[0].toUpperCase()}${what.slice(1)} will move to the trash, where you can restore ${count ? "them" : "it"}.`], ok: "Delete folder", about: "deleteFolder" });
-  if (!ok) return;
-  try {
-    await invoke("delete_folder", { path: folder });
-    void docMoved(folder, null);
-    // The chosen folder went with it: the folder it was in shows.
-    send({ kind: "folderGone", path: folderPath(folder) });
-    toast(`${folderName(folder)} moved to the trash`);
-  } catch (e) {
-    toast(String(e));
-  }
-  void nav.home();
+  if (await deleteFolderNow(folder, count)) void nav.home();
 }
 
 /** Move a document to another folder, then show the list again. */
-/** Moving a document into or out of the organisation's shared folder, or
- *  trashing one in it, changes it for everyone there: asked first. */
-async function everyoneAgrees(action: "into" | "out" | "trash", title: string): Promise<boolean> {
-  const org = settings.org;
-  if (!org) return true;
-  const say = {
-    into: { title: `Share “${title}” with ${org.organisation}?`, body: `Everyone in ${org.organisation} will have it in their “${org.folder}” folder, and can work on it.`, ok: "Share it" },
-    out: { title: `Take “${title}” out of ${org.organisation}'s folder?`, body: `It stays with you, but leaves everyone else's “${org.folder}” folder.`, ok: "Take it out" },
-    trash: { title: `Move “${title}” to the trash for everyone?`, body: `It leaves everyone's “${org.folder}” folder. It stays in the folder's history.`, ok: "Move to trash" },
-  }[action];
-  return confirm({ title: say.title, body: [say.body], ok: say.ok, about: "changeForEveryone" });
-}
-
-const inShared = (path: string) => !!settings.org && (path === settings.org.folder || path.startsWith(`${settings.org.folder}/`));
-
 async function moveTo(id: string, folder: string) {
   const title = homeDocs.find((d) => d.id === id)?.title ?? "this document";
-  if (inShared(id) !== inShared(folder) && !(await everyoneAgrees(inShared(folder) ? "into" : "out", title))) return;
-  try {
-    void docMoved(id, await invoke<string>("move_doc", { id, folder }));
-    toast(folder ? `Moved to ${folder}` : "Moved out of its folder");
-  } catch (e) {
-    toast(String(e));
-  }
+  if (await moveDocument(id, folder, title)) toast(folder ? `Moved to ${folder}` : "Moved out of its folder");
   void nav.home();
 }
 
@@ -400,31 +351,17 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
   const here = d.id.includes("/") ? d.id.slice(0, d.id.lastIndexOf("/")) : "";
   // The card's menu: from its ⋮ button, or a right-click on the card.
   const menu = (at: HTMLElement | { x: number; y: number }) =>
-    showMenu({ kind: "documentCard", doc: docId(d.id) }, at, [
-      { label: "Open", run: () => nav.open(d.id) },
-      {
-        label: "Move to…",
-        // Where it can go: New (no folder), then every folder; not where it is.
-        run: () =>
-          showMenu({ kind: "moveTo", doc: docId(d.id) }, at, [
-            { label: "New (no folder)", disabled: here === "", run: () => void moveTo(d.id, "") },
-            ...(homeFolders.length ? (["sep"] as const) : []),
-            ...homeFolders.map((f) => ({ label: `${"\u2003".repeat(f.split("/").length - 1)}${f.split("/").pop()}`, disabled: f === here, run: () => void moveTo(d.id, f) })),
-          ]),
-      },
-      // Out of sync, or back in. One kept by its folder is the folder's to change.
-      d.kept
-        ? { label: UNKEEP, disabled: keptIn(d.id) ? `Cloud sync is disabled for its folder “${keptIn(d.id)!.slice(0, -1)}”` : false, run: () => void keepHere(d.id, false, false) }
-        : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(d.id, false, true) },
-      "sep",
-      { label: "Save as template", run: async () => {
-        await invoke("create_doc", { template: d.id, asTemplate: true, today: localDate() });
-        toast("Saved as a template");
-        void nav.home();
-      } },
-      "sep",
-      { label: "Move to trash", danger: true, run: () => trash(d.id, "Document") },
-    ]);
+    showMenu(
+      { kind: "documentCard", doc: docId(d.id) },
+      at,
+      documentMenu(d, at, menuPlace({ kind: "moveTo", doc: docId(d.id) }), {
+        rename: () => {
+          const title = card.querySelector<HTMLElement>(".doc-title");
+          if (title) void renameInPlace(title, d.title, "Document name").then(async (to) => (to && (await renameDocument(d.id, to)), nav.home()));
+        },
+        trash: () => trash(d.id, "Document"),
+      }),
+    );
   const more = iconButton(ICON.more, "More actions", (e) => {
     e.stopPropagation();
     menu(more);
@@ -585,6 +522,10 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
       folderTabs({
         folders,
         current: folder,
+        addCloud: (anchor) => cloudLocationsMenu(anchor, {
+          pressed: (f, url) => { places = withChange(places, f, url); drawTabs(); },
+          settled: () => void nav.home(),
+        }, (id) => void nav.open(id)),
         shared: settings.org
           ? {
               folder: settings.org.folder,
@@ -609,35 +550,23 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
           drawTabs();
         },
         menu: (f, anchor) =>
-          showMenu({ kind: "folder", path: folderPath(f) }, anchor, [
-            { label: "Rename folder", run: () => void renameFolder(f, anchor) },
-            keptIn(f)
-              ? { label: UNKEEP, disabled: keptIn(f) !== `${f}/` ? `Cloud sync is disabled for the folder “${keptIn(f)!.slice(0, -1)}” it is in` : false, run: () => void keepHere(f, true, false) }
-              : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(f, true, true) },
-            // Its own git location, or the library's.
-            ((at) => ({
-              label: "Sync location…",
-              hint: at ? shortAddress(at.url) || "No address yet" : "The library's",
-              disabled: at && at.folder !== f ? `It syncs with the location of the folder “${at.folder}” it is in` : false,
-              // The tab shows it at the press; the page is drawn again
-              // from the backend once that has answered.
-              run: () => openLocationDialog(f, at?.url ?? "", { pressed: (folder, url) => ((places = withChange(places, folder, url)), drawTabs()), settled: () => void nav.home() }),
-            }))(locationOf(places, f)),
-            "sep",
-            { label: "Delete folder…", danger: true, run: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length) },
-          ]),
+          showMenu(
+            { kind: "folder", path: folderPath(f) },
+            anchor,
+            folderMenu(f, anchor, menuPlace({ kind: "folder", path: folderPath(f) }), {
+              rename: () => void renameFolder(f, anchor),
+              remove: () => void deleteFolder(f, docs.filter((d) => inFolder(d.id, f)).length),
+            }),
+          ),
         create: async (parent, name) => {
-          try {
-            const made = await invoke<string>("create_folder", { path: parent ? `${parent}/${name}` : name });
-            setCurrentFolder(made);
-          } catch (e) {
-            toast(String(e));
-          }
+          const made = await createFolder(parent, name);
+          if (made) setCurrentFolder(made);
           void nav.home();
         },
       }),
     );
   };
+  redrawTabs = drawTabs;
   const heading = h("h2", { textContent: "Documents" });
   const recent = h("section", { class: "recent" });
   // The trash: out of the way at the bottom, not one of the folders.

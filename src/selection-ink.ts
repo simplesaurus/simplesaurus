@@ -32,7 +32,7 @@ export function textRects(range: Range, height = innerHeight): DOMRect[] {
   const root = range.commonAncestorContainer;
   const out: DOMRect[] = [];
   const add = (node: Text, start: number, end: number) => {
-    if (end <= start || !node.data.slice(start, end).trim()) return;
+    if (end <= start) return;
     const r = document.createRange();
     r.setStart(node, start);
     r.setEnd(node, end);
@@ -57,7 +57,14 @@ export function textRects(range: Range, height = innerHeight): DOMRect[] {
       // Not drawn at all, or wholly off to one side of the window.
       if (!box.width && !box.height && !node.getClientRects().length) continue;
       if ((box.width || box.height) && (box.bottom < from || box.top > to)) continue;
-      if (range.intersectsNode(node)) walk(node);
+      if (!range.intersectsNode(node)) continue;
+      // An empty paragraph has no text to measure. Its placeholder break
+      // is inside the range only if selection continues past the caret.
+      // Give it a space-sized mark rather than tinting the whole block.
+      if (node.matches("p > br.ProseMirror-trailingBreak:only-child")) {
+        const line = box.height ? box : node.parentElement!.getBoundingClientRect();
+        if (line.height) out.push(new DOMRect(line.left, line.top, line.height / 3, line.height));
+      } else walk(node);
     }
   };
   walk(root);

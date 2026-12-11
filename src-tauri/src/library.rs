@@ -37,6 +37,12 @@ const TEMPLATES: &str = "Templates";
 /// template stays removed).
 const STARTER_TEMPLATES: &[(&str, &str)] = &[
     ("architecture-plan.md", include_str!("../templates/architecture-plan.md")),
+    ("blog-benchmark.md", include_str!("../templates/blog-benchmark.md")),
+    ("blog-bug-hunt.md", include_str!("../templates/blog-bug-hunt.md")),
+    ("blog-how-we-built-it.md", include_str!("../templates/blog-how-we-built-it.md")),
+    ("blog-lessons-learned.md", include_str!("../templates/blog-lessons-learned.md")),
+    ("blog-rewrite-or-migration.md", include_str!("../templates/blog-rewrite-or-migration.md")),
+    ("blog-tutorial.md", include_str!("../templates/blog-tutorial.md")),
     ("case-study.md", include_str!("../templates/case-study.md")),
     ("codebase-guide.md", include_str!("../templates/codebase-guide.md")),
     ("decision-record.md", include_str!("../templates/decision-record.md")),
@@ -502,6 +508,77 @@ fn folders_below(dir: &Path, depth: usize) -> usize {
         .map(|e| 1 + folders_below(&e.path(), depth + 1))
         .max()
         .unwrap_or(0)
+}
+
+/// Give a document a new title, which renames its file as a save does;
+/// returns its new id. Its first top-level heading takes the title, or one
+/// is added at the top when it has none.
+#[tauri::command(async)]
+pub fn rename_doc(id: String, title: String) -> Result<String, String> {
+    rename_doc_in(&library_dir()?, &id, &title)
+}
+
+fn rename_doc_in(root: &Path, id: &str, title: &str) -> Result<String, String> {
+    if !valid_id(id) || id.starts_with("Templates/") {
+        return Err(format!("invalid document id: {id}"));
+    }
+    let title = title.trim().replace(['\n', '\r'], " ");
+    if title.is_empty() {
+        return Err("A document needs a name.".into());
+    }
+    let text = fs::read_to_string(root.join(id)).map_err(|e| e.to_string())?;
+    let saved = save_doc_in(root, id, retitled(&text, &title), Some(&text))?;
+    if saved.found.is_some() || saved.gone {
+        return Err("The document changed while it was being renamed. Try again.".into());
+    }
+    Ok(saved.id)
+}
+
+/// A copy of a document beside it, titled "… (copy)"; returns the copy's id.
+#[tauri::command(async)]
+pub fn duplicate_doc(id: String) -> Result<String, String> {
+    duplicate_doc_in(&library_dir()?, &id)
+}
+
+fn duplicate_doc_in(root: &Path, id: &str) -> Result<String, String> {
+    if !valid_id(id) || id.starts_with("Templates/") {
+        return Err(format!("invalid document id: {id}"));
+    }
+    let text = fs::read_to_string(root.join(id)).map_err(|e| e.to_string())?;
+    let title = format!("{} (copy)", title_of(&text).unwrap_or_else(|| "Untitled".into()));
+    let folder = id.rfind('/').map_or("", |at| &id[..at]);
+    let dir = if folder.is_empty() { root.to_path_buf() } else { root.join(folder) };
+    let name = free_name(&dir, &slugify(&title), None);
+    write_atomic(&dir.join(&name), retitled(&text, &title))?;
+    Ok(if folder.is_empty() { name } else { format!("{folder}/{name}") })
+}
+
+/// `markdown` with `title` as its title: in place of its first `# ` line
+/// (outside front matter and code), or as a new first line.
+fn retitled(markdown: &str, title: &str) -> String {
+    let body = without_front_matter(markdown);
+    let front = &markdown[..markdown.len() - body.len()];
+    let mut fence = false;
+    let mut out = String::with_capacity(markdown.len() + title.len());
+    let mut done = false;
+    for line in body.split_inclusive('\n') {
+        let t = line.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = !fence;
+        }
+        if !done && !fence && t.starts_with("# ") {
+            let end = if line.ends_with("\r\n") { "\r\n" } else if line.ends_with('\n') { "\n" } else { "" };
+            out.push_str(&format!("# {title}{end}"));
+            done = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    if done {
+        format!("{front}{out}")
+    } else {
+        format!("{front}# {title}\n\n{body}")
+    }
 }
 
 /// Delete a folder: it moves, with everything in it, to the library's
@@ -1241,6 +1318,35 @@ mod folder_tests {
         // Saved with no file seen (the person chose to keep it here): written.
         assert_eq!(save_doc_in(&d, "plan.md", "# Plan\n\nTyped.\n".into(), None).unwrap().gone, false);
         assert_eq!(fs::read_to_string(d.join("plan.md")).unwrap(), "# Plan\n\nTyped.\n");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn duplicating_a_document_puts_a_retitled_copy_beside_it() {
+        let d = library("duplicate-doc");
+        let root = d.as_path();
+        fs::create_dir_all(root.join("Work")).unwrap();
+        fs::write(root.join("Work/plan.md"), "# Plan\n\nText.\n").unwrap();
+        let id = duplicate_doc_in(root, "Work/plan.md").unwrap();
+        assert!(id.starts_with("Work/") && id != "Work/plan.md", "{id}");
+        assert_eq!(fs::read_to_string(root.join(&id)).unwrap(), "# Plan (copy)\n\nText.\n");
+        assert_eq!(fs::read_to_string(root.join("Work/plan.md")).unwrap(), "# Plan\n\nText.\n");
+        let again = duplicate_doc_in(root, "Work/plan.md").unwrap();
+        assert_ne!(again, id);
+        assert!(duplicate_doc_in(root, "../x.md").is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn renaming_a_document_changes_its_title_and_file() {
+        assert_eq!(retitled("# Old\n\nText\n", "New"), "# New\n\nText\n");
+        assert_eq!(retitled("---\na: 1\n---\n```\n# not\n```\n# Old\n", "New"), "---\na: 1\n---\n```\n# not\n```\n# New\n");
+        assert_eq!(retitled("Just text\n", "New"), "# New\n\nJust text\n");
+        let d = library("rename-doc");
+        fs::write(d.join("plan.md"), "# Plan\n\nHere.\n").unwrap();
+        assert_eq!(rename_doc_in(&d, "plan.md", "Goals").unwrap(), "goals.md");
+        assert_eq!(fs::read_to_string(d.join("goals.md")).unwrap(), "# Goals\n\nHere.\n");
+        assert!(rename_doc_in(&d, "goals.md", "  ").is_err());
         fs::remove_dir_all(&d).unwrap();
     }
 

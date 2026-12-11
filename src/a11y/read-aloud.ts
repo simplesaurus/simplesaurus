@@ -242,20 +242,20 @@ export function enlarge(target: Target, aloud: boolean) {
   if (!aloud) return;
   card.classList.add("reading");
   status.textContent = "Reading aloud. Esc or Ctrl+R stops.";
-  let now: HTMLElement | null = null;
+  let marked: HTMLElement[] = [];
   mine.speaking = speak(
     section.spoken,
-    (i) => {
-      now?.classList.remove("now");
-      now = spans[i] ?? null;
-      now?.classList.add("now");
-      now?.scrollIntoView?.({ block: "nearest" });
+    (first, last) => {
+      for (const word of marked) word.classList.remove("now");
+      marked = spans.slice(first, last + 1);
+      for (const word of marked) word.classList.add("now");
+      marked[0]?.scrollIntoView?.({ block: "nearest" });
     },
     (why) => {
       if (open !== mine) return;
       mine.speaking = null;
       reading = false;
-      now?.classList.remove("now");
+      for (const word of marked) word.classList.remove("now");
       card.classList.remove("reading");
       status.textContent = typeof why === "object" ? `Couldn't read this aloud: ${why.failed}` : "";
     },

@@ -10,6 +10,7 @@ mod calendar;
 mod cite;
 mod agent_targets;
 mod agents;
+mod agent_here;
 mod kiro_agent;
 mod claude;
 mod config;
@@ -31,6 +32,7 @@ mod bindings;
 mod images;
 mod import;
 mod outside;
+mod synced_folders;
 mod problems;
 mod pdf;
 mod sync;
@@ -944,12 +946,21 @@ pub fn run() {
             library::move_doc,
             library::rename_folder,
             library::move_folder,
+            library::rename_doc,
+            library::duplicate_doc,
+            agent_here::start_agent_here,
             history_commit,
             agent_wrote,
             import::import_read,
             import::import_list,
             import::import_doc,
             import::take_launch_file,
+            synced_folders::synced_folder_choices,
+            synced_folders::choose_synced_folder,
+            synced_folders::forget_synced_folder,
+            synced_folders::open_synced_markdown,
+            synced_folders::save_vault_note,
+            synced_folders::close_vault_note,
             outside::list_other_docs,
             outside::forget_other_doc,
             config::first_run,

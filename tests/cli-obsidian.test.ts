@@ -58,3 +58,13 @@ describe("front matter from the command line", () => {
     expect(read("note.md")).toBe(`${FRONT}\n# Note\n\n## Part\n\nText.\n\nMore.\n`);
   });
 });
+
+it("exports a shared-library note for Obsidian without rewriting vault syntax or touching the originals", () => {
+  const body = `${FRONT}\n# Note\n\n[Other](sub/Other.md) and [[sub/Other#Heading|alias]].\n\n![[drawing.png]]\n\n> [!tip]- Fold me\n> Text ^block-id\n\n<details data-kind="tip">\n<summary>More</summary>\nSome <mark>HTML</mark>.\n</details>\n\n\`\`\`dataview\nLIST FROM #work\n\`\`\`\n`;
+  const note = `${body}\n<!-- simplesaurus:layout a4 -->\n`;
+  const settings = '{"showFrontmatter":true}';
+  const { run, read } = library({ "note.md": note, "sub/Other.md": "# Heading\n", ".obsidian/app.json": settings });
+  expect(run("", "export", "note", "--for", "obsidian")).toMatchObject({ code: 0, out: body });
+  expect(read("note.md")).toBe(note);
+  expect(read(".obsidian/app.json")).toBe(settings);
+});
