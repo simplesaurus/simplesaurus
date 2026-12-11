@@ -7,6 +7,13 @@
 //!    "2026/jan/x.md", "Templates/x.md") and folders ("2026/jan/"): the home page refreshes, an open document reloads.
 //!  - "open-doc" with an id: written by `simplesaurus open` as the file
 //!    `.simplesaurus-open` in the library folder; the window opens that document.
+//!
+//! The command can ask the running app for two more things, by writing
+//! `.simplesaurus-ask` ([`Ask`]): to open a document's Share window, and
+//! to sync now. The app writes how it went to `.simplesaurus-answer`,
+//! which the command waits for. Neither starts anything a person hasn't
+//! chosen: sharing still begins with a press in the Share window, and a
+//! sync is what the app does every few minutes anyway.
 
 use notify::{RecursiveMode, Watcher};
 use std::fs;
@@ -15,6 +22,58 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
 pub const OPEN_REQUEST: &str = ".simplesaurus-open";
+pub const ASK_REQUEST: &str = ".simplesaurus-ask";
+pub const ASK_ANSWER: &str = ".simplesaurus-answer";
+
+/// What the command asks the running app to do (cli/ask.ts writes these).
+#[derive(Debug, PartialEq, serde::Deserialize)]
+#[serde(tag = "ask", rename_all = "lowercase")]
+pub enum Ask {
+    /// Open the document and its Share window.
+    Share { doc: String },
+    /// Sync the library, and each folder with a location of its own, now.
+    Sync,
+}
+
+/// A request as the file holds it: `{"id": "…", "ask": "sync"}`. The id
+/// is the asker's, so it takes only its own answer.
+#[derive(Debug, PartialEq, serde::Deserialize)]
+pub struct Asked {
+    pub id: String,
+    #[serde(flatten)]
+    pub ask: Ask,
+}
+
+/// Take (read and remove) a pending request, if there is one this app
+/// understands. One it doesn't (from a newer command) is removed and
+/// answered, so the command can say so instead of waiting.
+pub fn take_ask(root: &Path) -> Option<Asked> {
+    let file = root.join(ASK_REQUEST);
+    let text = fs::read_to_string(&file).ok()?;
+    let _ = fs::remove_file(&file);
+    match serde_json::from_str::<Asked>(&text) {
+        Ok(asked) => Some(asked),
+        Err(_) => {
+            if let Some(id) = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["id"].as_str().map(str::to_owned)) {
+                answer(root, &id, Err("This version of Simplesaurus can't do that: update it (Settings → Updates).".into()));
+            }
+            None
+        }
+    }
+}
+
+/// Write the answer to request `id`: what was done, or why it wasn't. In
+/// one step (a rename), so the command never reads half of it.
+pub fn answer(root: &Path, id: &str, outcome: Result<serde_json::Value, String>) {
+    let value = match outcome {
+        Ok(done) => serde_json::json!({ "id": id, "done": done }),
+        Err(why) => serde_json::json!({ "id": id, "error": why }),
+    };
+    let part = root.join(format!("{ASK_ANSWER}.part"));
+    if fs::write(&part, value.to_string()).is_ok() {
+        let _ = fs::rename(&part, root.join(ASK_ANSWER));
+    }
+}
 
 static WATCHER: Mutex<Option<notify::RecommendedWatcher>> = Mutex::new(None);
 
@@ -46,6 +105,9 @@ pub fn take_open_request(root: &Path) -> Option<String> {
 
 /// (Re)start watching `root`. Called at startup and when the library moves.
 pub fn watch(app: AppHandle, root: PathBuf) {
+    // A request left from before this app started is too old to act on
+    // (the command that wrote it has stopped waiting).
+    let _ = fs::remove_file(root.join(ASK_REQUEST));
     let handler_root = root.clone();
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         let Ok(event) = res else { return };
@@ -55,6 +117,12 @@ pub fn watch(app: AppHandle, root: PathBuf) {
         if event.paths.iter().any(|p| p.file_name().is_some_and(|n| n == OPEN_REQUEST)) {
             if let Some(id) = take_open_request(&handler_root) {
                 let _ = app.emit("open-doc", id);
+            }
+            return;
+        }
+        if event.paths.iter().any(|p| p.file_name().is_some_and(|n| n == ASK_REQUEST)) {
+            if let Some(asked) = take_ask(&handler_root) {
+                crate::asked(&app, &handler_root, asked);
             }
             return;
         }
@@ -94,6 +162,33 @@ pub fn watch_problem() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asks_are_taken_once_and_answered() {
+        let dir = std::env::temp_dir().join(format!("simplesaurus-ask-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let root = dir.as_path();
+        assert_eq!(take_ask(root), None);
+        fs::write(root.join(ASK_REQUEST), r#"{"id":"a1","ask":"share","doc":"2026/plan.md"}"#).unwrap();
+        assert_eq!(take_ask(root), Some(Asked { id: "a1".into(), ask: Ask::Share { doc: "2026/plan.md".into() } }));
+        assert_eq!(take_ask(root), None, "taken once");
+        fs::write(root.join(ASK_REQUEST), r#"{"id":"a2","ask":"sync"}"#).unwrap();
+        assert_eq!(take_ask(root), Some(Asked { id: "a2".into(), ask: Ask::Sync }));
+
+        answer(root, "a2", Ok(serde_json::json!([])));
+        let said: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join(ASK_ANSWER)).unwrap()).unwrap();
+        assert_eq!(said, serde_json::json!({ "id": "a2", "done": [] }));
+
+        // One a newer command wrote: not acted on, and told so.
+        fs::write(root.join(ASK_REQUEST), r#"{"id":"a3","ask":"fly"}"#).unwrap();
+        assert_eq!(take_ask(root), None);
+        let said: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join(ASK_ANSWER)).unwrap()).unwrap();
+        assert_eq!(said["id"], "a3");
+        assert!(said["error"].as_str().unwrap().contains("update"));
+        assert!(!root.join(ASK_REQUEST).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn ids_of_library_paths() {

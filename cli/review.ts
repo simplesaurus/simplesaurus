@@ -4,6 +4,7 @@
 // the numbers after it, so each action prints the list again.
 
 import { dec } from "../src/review/format";
+import { codeNotes } from "../src/review/file-form";
 
 export interface ReviewItem {
   n: number;
@@ -16,6 +17,8 @@ export interface ReviewItem {
   deleted: string;
   from: number;
   to: number;
+  /** A note on words in a code block: [from, to) is the quote under the block. */
+  quote?: true;
 }
 
 // (U+2060 is before each marker in a code block: src/review/format.ts.)
@@ -32,6 +35,7 @@ export function reviewItems(md: string): ReviewItem[] {
   for (const m of md.matchAll(SUGGESTION)) {
     found.push({ kind: "suggestion", note: "", on: "", deleted: m[1] ?? "", added: dec(m[2] ?? m[3] ?? ""), from: m.index!, to: m.index! + m[0].length });
   }
+  for (const n of codeNotes(md)) found.push({ kind: "note", note: n.note, on: n.on, added: "", deleted: "", from: n.from, to: n.to, quote: true });
   return found.sort((a, b) => a.from - b.from).map((x, i) => ({ ...x, n: i + 1 }));
 }
 
@@ -59,6 +63,10 @@ export function settleSuggestion(md: string, n: number, accept: boolean): string
 /** Resolve note `n`: the note goes, the text it was on stays. */
 export function resolveNote(md: string, n: number): string {
   const it = item(md, n, "note");
+  if (it.quote) {
+    const [before, after] = [md.slice(0, it.from).replace(/\n+$/, ""), md.slice(it.to).replace(/^\n+/, "")];
+    return before + (after ? "\n\n" + after : "\n");
+  }
   const m = new RegExp(NOTE.source).exec(md.slice(it.from, it.to))!;
   return md.slice(0, it.from) + m[2] + md.slice(it.to);
 }

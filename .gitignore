@@ -11,3 +11,4 @@ release/
 node-runtime/
 # Made by scripts/notices.mjs at each build
 public/licences.txt
+nvim/doc/tags

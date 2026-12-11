@@ -5,7 +5,7 @@
 import crypto from "node:crypto";
 
 /** The commands other than publishing. Anything else is refused. */
-export const WORDS = ["status", "login", "site", "builds"];
+export const WORDS = ["status", "login", "site", "plugin", "builds"];
 
 /** What to do about the Linux packages, which are built on this computer
  *  from whatever is checked out (main's newest commit), when the version's

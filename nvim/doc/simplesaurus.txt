@@ -1,0 +1,218 @@
+*simplesaurus.txt*  Simplesaurus documents in Neovim
+
+Simplesaurus documents are Markdown files in the library folder. The app
+watches that folder, so a save in Neovim shows in its window at once. This
+plugin is a thin layer over the `simplesaurus` command.
+
+A Markdown file that isn't in the library gets the same commands, on the
+file where it is. Only move, delete, open, share and sync need the file to
+be in the library, and say so.
+
+Needs Neovim 0.10 or newer and the `simplesaurus` command (in the app:
+Settings → Agents → Connect). Run `:checkhealth simplesaurus` to check.
+
+New to it? `:Simplesaurus tutor` is a ten-minute tutorial.
+
+==============================================================================
+COMMANDS                                                 *simplesaurus-commands*
+
+                                                                 *:Simplesaurus*
+:Simplesaurus tutor     A ten-minute tutorial in a practice copy you can
+                        change freely (as |:Tutor|): each lesson is done in
+                        the file. The copy is in Neovim's temporary folder.
+                        `T` on the home page opens it too.
+
+:Simplesaurus           The home page: the documents with open notes,
+                        suggestions or decisions, the recent documents and
+                        the folders. Enter opens the line under the cursor
+                        (a document, a folder, or the rest of the recent
+                        list); `-` goes up from a folder; `o` lists the
+                        Markdown files opened from outside the library; `n`
+                        makes a new document (in the folder shown), `t` one
+                        from a template, `s` searches, `a` shows the
+                        document in the Simplesaurus window, `r` reads the
+                        library again, `?` lists every command and `q`
+                        closes. Also `:Simplesaurus home`.
+
+:Simplesaurus help      List the subcommands.
+
+                                                                         *:Sps*
+:Sps                    Short for :Simplesaurus, with the same subcommands
+                        (`:Sps docs`). Typed in small letters at the start
+                        of a command line (`:sps docs`) it becomes :Sps.
+                        Change it with the `alias` setting. If
+                        another plugin already has a command of that name,
+                        it is left alone and only :Simplesaurus is defined.
+
+:Simplesaurus docs      Pick a document by title and open it. Uses
+                        |vim.ui.select()|, so a picker plugin that replaces
+                        it (Telescope, fzf-lua, snacks) is used if present.
+
+:Simplesaurus search {words}
+                        Every line in the library holding all the words, in
+                        the |quickfix| list. Asks for the words if none are
+                        given.
+
+:Simplesaurus new {title}
+                        A new document, in the current document's folder.
+
+:Simplesaurus template  A new document from a template you pick.
+
+:Simplesaurus open      Show the current document in the Simplesaurus window.
+
+:Simplesaurus move [{folder}]
+                        Move the current document to a folder ("/" for the
+                        library's own folder; asks if none is given). Links
+                        to it in other documents are rewritten.
+
+:Simplesaurus delete    Move the current document to the Simplesaurus trash.
+                        Restore it from the app's home page.
+
+:Simplesaurus diagram [{kind}]
+                        The diagram editor: two windows over the document,
+                        the diagram's source on the left and its drawing on
+                        the right, drawn again as the source changes. With
+                        the cursor in a diagram, that diagram; elsewhere a
+                        new one of {kind} (asked for if not given), which
+                        goes at the cursor's line. `:w` puts it in the
+                        document; `q` or <Esc> leaves the document as it
+                        was; `g?` says how the kind is written. <C-w>w goes
+                        to the drawing, to scroll a large one.
+
+:[range]Simplesaurus diagram {kind} [{caption}]
+                        Replace the lines in [range] (a diagram's source)
+                        with the drawing. With a caption it is a numbered
+                        figure.
+
+:Simplesaurus diagram help
+                        How every kind of diagram is written.
+
+:Simplesaurus[!] redraw
+                        Redraw the document's diagrams from their sources.
+                        With !, also those whose source or drawing you
+                        changed by hand: use it after editing the source
+                        lines under "── source ──".
+
+:Simplesaurus follow    Follow the link under the cursor (also on |gf|).
+
+:Simplesaurus[!] export [{target}] [{file}]
+                        Clean Markdown, without Simplesaurus's own parts, in
+                        a window. {target} is what it is for: standard,
+                        obsidian, confluence, slack, discord or pandoc.
+                        With {file} it is written there; a name ending
+                        .docx makes a Word file. With ! it is copied to the
+                        clipboard.
+
+:Simplesaurus sources [all]
+                        The sources this document cites (all: every source
+                        fetched on this computer). <CR> on one opens it
+                        beside the document.
+
+:Simplesaurus source    Open the source cited under the cursor ([^key])
+                        beside the document. ]] and [[ turn its pages.
+:Simplesaurus source read {id} [{page}]
+                        Open a source by its id.
+:Simplesaurus source add {address}
+                        Fetch a web page, DOI or file as a source for this
+                        document. The address is sent to the services that
+                        look up its details, so don't give a private one.
+
+:[range]Simplesaurus[!] cite [{id}]
+                        Cite a source for the selected claim. The source
+                        ({id}, or one you pick) opens beside the document:
+                        select the passage that supports the claim there
+                        and press <CR>. Every page of a source must have
+                        been opened before its first citation. With ! the
+                        citation reads as part of the sentence.
+
+:Simplesaurus share     Show this document in the app with its Share window
+                        open; sharing starts when you press Share there.
+
+:Simplesaurus sync now  Sync the library with its remote, through the
+                        running app, and say what it did.
+
+:[range]Simplesaurus note [{text}]
+:[range]Simplesaurus comment [{text}]
+                        (With no {text}, it is asked for.)
+                        A note on the selected text, shown in the app's
+                        margin.
+:[range]Simplesaurus suggest [{text}]
+                        Suggest replacing the selected text with {text}
+                        (with none: suggest deleting it).
+:Simplesaurus accept {n}
+:Simplesaurus reject {n}
+:Simplesaurus resolve {n}
+                        Settle suggestion or note {n}, numbered as
+                        :Simplesaurus review lists them.
+:Simplesaurus decide {id} {option} [{why}]
+                        Choose a decision's option.
+
+:Simplesaurus sync [on|off]
+                        Whether this document goes to the library's remote
+                        when the app syncs. With no word, says which.
+:Simplesaurus layout [{layout}]
+:Simplesaurus headings [number|plain]
+:Simplesaurus contents [{depth}|remove]
+                        The document's page layout, numbered headings and
+                        contents list.
+
+:Simplesaurus folder new {path}
+:Simplesaurus folder rename {path} {name}
+:Simplesaurus folder move {path} {folder}
+                        Make, rename or move a folder of the library.
+
+:Simplesaurus check     Problems that keep the document from being finished.
+:Simplesaurus review    Its notes and suggested edits.
+:Simplesaurus outline   Its headings, with word counts.
+:Simplesaurus refs      What its text can refer to.
+:Simplesaurus figures   Its figures.
+:Simplesaurus decisions Its decisions.
+                        Each opens in a window of its own; q closes it.
+
+==============================================================================
+IN A DOCUMENT                                            *simplesaurus-document*
+
+A Markdown file (.md, .markdown), in the library or not, gets these when it
+is opened. Outside the library, folds are set only for a file that has a
+hidden block, and a link is followed to the file it names beside this one,
+then (for a [[name]]) to the library's document of that name:
+
+- 'autoread', and a check for the app's saves when you return to Neovim.
+- Notes and suggested edits marked as such: the quote's line coloured and
+  ended with its number and the command that settles it, and the words it
+  is about marked in the paragraph above, whose line ends with the note
+  or suggestion itself. Groups: SimplesaurusNote,
+  SimplesaurusNoted, SimplesaurusSuggestion, SimplesaurusDelete,
+  SimplesaurusAdd, SimplesaurusReviewHint (linked to your colour scheme's
+  diagnostic and diff groups).
+- Language servers in code blocks, when otter.nvim is installed: it is
+  switched on for the block languages the file uses, but for those in
+  `code_lsp_skip` (Rust: rust-analyzer needs a Cargo project).
+- Code in fenced blocks coloured by your own syntax files: the languages
+  the file uses are added to |g:markdown_fenced_languages| (yours stay).
+  Left to tree-sitter when it is highlighting the buffer.
+- Folds over the hidden blocks (`<!-- simplesaurus:… -->`) the app keeps.
+- |gf| follows `[[Name]]`, `[[Folder/Name#Heading]]` and `[text](other.md)`.
+  On a citation (`[^key]`) it opens the source beside the document, or
+  goes to its entry in the references.
+- |i_CTRL-X_CTRL-O| after `[[` completes document names, and after `[^`
+  the keys of the document's references.
+
+Sharing and syncing are done by the running app, which `:Simplesaurus share`
+and `:Simplesaurus sync now` ask.
+
+The document's id is in `b:simplesaurus_doc`.
+
+==============================================================================
+SETTINGS                                                 *simplesaurus-settings*
+>lua
+    require("simplesaurus").setup({
+      cmd = { "simplesaurus" }, -- the command, as a list
+      fold_hidden = true,       -- fold the app's hidden blocks
+      mappings = true,          -- gf and link completion
+      unwrap_diagrams = true,   -- a wide diagram isn't wrapped while the
+                                -- cursor is in it
+      alias = "Sps",            -- a short name; false for none
+    })
+<
+ vim:tw=78:ts=8:ft=help:norl:

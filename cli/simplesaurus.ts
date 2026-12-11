@@ -34,6 +34,7 @@ import { TARGETS, compatFor, type Target } from "../src/format/targets";
 import { plainArt } from "../src/diagrams/ascii";
 import { compareArt, compareWarnings } from "../src/diagrams/compare";
 import { strWidth } from "../src/diagrams/canvas";
+import { chartsIn, hasTable, redrawCharts } from "../src/diagrams/chart-file";
 import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
@@ -49,6 +50,8 @@ import {
   freeKey, freeName, namedForTitle, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
+import { askApp, type Synced } from "./ask";
+import { syncSummary } from "../src/sync-summary";
 import { findAddons, run as runAddon, render as renderAddon, skillText as addonSkill, withAddon } from "./addons";
 
 const HELP = `simplesaurus — create and edit Simplesaurus documents from the command line.
@@ -57,11 +60,17 @@ Documents are Markdown files in the Simplesaurus library folder. The app watches
 that folder: whatever you write shows up in its window straight away.
 
 A <doc> is a document's id ("my-report.md"), its name without ".md", its
-title, or a path to a file inside the library.
+title, or a path to its file. The path of a Markdown file that isn't in the
+library works too: it is read and changed where it is and keeps its name.
+(Not for move, delete, open, share or sync, which are the library's.)
 
 DOCUMENTS
   simplesaurus path                         Print the library folder
   simplesaurus list [--templates] [--json]  List documents (newest first)
+  simplesaurus home --json                  The library at a glance, for an editor's home
+                                         page: each document with its open notes,
+                                         suggestions and decisions, the folders, and
+                                         the files opened from outside the library
   simplesaurus templates                    List templates, each with what it is for
   simplesaurus search <words> [--folder F] [--json]
                                          Which documents say something, and where:
@@ -96,6 +105,10 @@ DOCUMENTS
   simplesaurus open <doc>                   Show the document in the Simplesaurus window;
                                          says whether it is on screen (exit 2 if
                                          the app isn't running)
+  simplesaurus share <doc>                  Show the document in Simplesaurus with its Share
+                                         window open, where the user chooses who may
+                                         view, suggest or edit and starts sharing
+                                         (exit 2 if the app isn't running)
   simplesaurus delete <doc>                 Move a document to the library's .trash
   simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--underlined] [--format docx --out F]
                                          Clean Markdown for other tools: no
@@ -136,6 +149,9 @@ DIAGRAMS (box-drawing art, editable in the app)
       fit in 80 columns). In a flowchart or state diagram, boxes only in the
       second of two versions are marked new, and those only in the first gone.
   simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
+  simplesaurus diagram --source          The kind and source of the diagram in the
+                                         Markdown on stdin (its \`\`\`kind block), as
+                                         JSON: for editors that change one in place
   simplesaurus diagram --redraw <doc> [--force]
                                          Redraw a document's diagrams from their
                                          sources now (any write of the document
@@ -305,6 +321,10 @@ LONG DOCUMENTS
                                          sent to the library's git remote (with the
                                          images and attachments it shows), and
                                          keeps its versions here
+  simplesaurus sync --now                   Sync the library (and each folder with a sync
+                                         location of its own) now, through the running
+                                         app, and say what it did. Exit 2 if the app
+                                         isn't running: it syncs when it next starts
   simplesaurus pages <doc> [--json]         Where each page starts, as the app lays
                                          the document out on screen (the file line,
                                          the block, and pages that end early). The
@@ -381,7 +401,7 @@ for (let i = 0; i < argv.length; i++) {
     const v = eq < 0 ? undefined : a.slice(eq + 1);
     const next = argv[i + 1];
     if (v !== undefined) flags.set(k, v);
-    else if (next !== undefined && !next.startsWith("--") && !["templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all", "delete"].includes(k)) {
+    else if (next !== undefined && !next.startsWith("--") && !["now", "templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all", "delete"].includes(k)) {
       flags.set(k, next);
       i++;
     } else flags.set(k, true);
@@ -456,7 +476,9 @@ const citationStyle = (): CitationStyle => {
 
 // ------------------------------------------------------------ documents
 
-interface Doc { id: string; file: string; title: string; modified: number }
+/** `outside`: a Markdown file that isn't in the library, worked on where it
+ *  is. Its id is its absolute path, as in the app (outside.rs). */
+interface Doc { id: string; file: string; title: string; modified: number; outside?: true }
 
 /** A folder inside the library ("2026/jan"; "" is the library itself), as
  *  the app allows: plain names, nothing hidden, not Templates. */
@@ -506,11 +528,31 @@ function resolveDoc(ref: string | undefined, templates = false): Doc {
     all.find((d) => d.title.toLowerCase() === want) ??
     (templates ? all.find((d) => d.id === `Templates/${ref}` || d.id === `Templates/${ref}.md`) : undefined);
   if (!found) {
+    const outside = outsideDoc(abs);
+    if (outside) return outside;
     // What it was probably meant to be, so the next try is right.
     const near = nearestDocs(ref, all);
     fail(near.length ? `no document “${ref}”. Did you mean:\n${near.map((d) => `  ${d.id}\t${d.title}`).join("\n")}` : `no document “${ref}” (try: simplesaurus list, or simplesaurus search <words>)`);
   }
   return found;
+}
+
+/** The Markdown file at `abs`, when it is one that isn't in the library
+ *  folder: the app opens such a file where it is, and so does this command.
+ *  (A file in the library that isn't a document, in .trash say, is neither.) */
+function outsideDoc(abs: string): Doc | null {
+  if (!/\.(md|markdown)$/i.test(abs) || !fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) return null;
+  const real = fs.realpathSync(abs);
+  const lib = fs.realpathSync(library());
+  if (real === lib || real.startsWith(lib + path.sep)) return null;
+  return { id: abs, file: abs, title: titleOf(fs.readFileSync(abs, "utf8")) ?? path.basename(abs).replace(/\.(md|markdown)$/i, ""), modified: fs.statSync(abs).mtimeMs, outside: true };
+}
+
+/** For what only a document in the library has (a place in its folders,
+ *  the trash, sharing, sync, the app's window by request). */
+function inLibrary(doc: Doc, what: string): Doc {
+  if (doc.outside) fail(`${doc.file} isn't in the library (${library()}), and ${what}. To bring it in: simplesaurus new --stdin < ${JSON.stringify(doc.file)}`);
+  return doc;
 }
 
 function readStdin(): string {
@@ -529,6 +571,8 @@ const isoToday = (d = new Date()) =>
 /** Note that this command (an agent, usually) wrote a file, so the app's
  *  version history marks the change as made with an agent. */
 function noteAgentWrite(id: string) {
+  // (The history is of the library's folder: a file outside it has none.)
+  if (path.isAbsolute(id)) return;
   try {
     const dir = path.join(library(), ".simplesaurus");
     fs.mkdirSync(dir, { recursive: true });
@@ -574,7 +618,8 @@ function save(doc: Doc, text: string, seen?: string): string {
   const taken = new Set(fs.readdirSync(dir));
   // (The title it had: in the file, or in what the command read of it.)
   const wasNamed = namedForTitle(current, titleOf(before) ?? null) || (seen !== undefined && namedForTitle(current, titleOf(seen) ?? null));
-  const name = wasNamed ? freeName(taken, slugify(titleOf(body) ?? "untitled"), current) : current;
+  // (A file outside the library keeps its name, as in the app: outside.rs.)
+  const name = wasNamed && !doc.outside ? freeName(taken, slugify(titleOf(body) ?? "untitled"), current) : current;
   const id = doc.id.slice(0, doc.id.lastIndexOf("/") + 1) + name;
   // Noted before writing: the app, seeing the file change, asks whether an
   // agent wrote it (to show the agent editing).
@@ -592,6 +637,8 @@ function save(doc: Doc, text: string, seen?: string): string {
     throw e;
   }
   if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
+  // Nothing in the library links to a file outside it by id.
+  if (doc.outside) return id;
   // Links written with its title as it was follow a new one too.
   const titles = titleOf(onDisk) !== titleOf(body) ? titled(titleOf(onDisk), doc.id) : undefined;
   if (id !== doc.id) sideFilesMoved(library(), doc.id, id);
@@ -1181,6 +1228,38 @@ async function main() {
       return;
     }
 
+    case "home": {
+      // The library at a glance, for a home page that isn't the app's (the
+      // Neovim plugin's): every document with what is waiting in it, the
+      // folders, and the Markdown files opened from outside the library.
+      if (!has("json")) fail("home --json (the library at a glance, for an editor's home page)");
+      const docs = listDocs(false).map((d) => {
+        const md = readDoc(d.file);
+        const items = reviewItems(md);
+        return {
+          id: d.id,
+          title: d.title,
+          modified: new Date(d.modified).toISOString(),
+          notes: items.filter((i) => i.kind === "note").length,
+          suggestions: items.filter((i) => i.kind === "suggestion").length,
+          decisions: parseDecisions(upgradeDecisions(md)).filter((x) => x.chose === null).length,
+        };
+      });
+      const folders = listFolders().map((f) => ({ path: f, documents: docs.filter((d) => path.posix.dirname(d.id) === f).length }));
+      // (The app's list, on this computer only: outside.rs. Newest first.)
+      let other: { file: string; title: string }[] = [];
+      try {
+        const listed: unknown = JSON.parse(fs.readFileSync(path.join(path.dirname(configFile()), "other-files.json"), "utf8"));
+        other = (Array.isArray(listed) ? listed : []).filter((f): f is string => typeof f === "string").flatMap((f) => {
+          const d = outsideDoc(f);
+          return d ? [{ file: d.file, title: d.title }] : [];
+        });
+      } catch {
+        /* none opened yet */
+      }
+      return console.log(JSON.stringify({ library: library(), docs, folders, other }, null, 2));
+    }
+
     case "search": {
       const query = rest.join(" ").trim();
       if (!query) fail("search <words> [--folder F] [--json]");
@@ -1208,7 +1287,7 @@ async function main() {
       const written = has("stdin") ? readStdin() : "";
       let template = "";
       if (flag("template")) {
-        const t = resolveDoc(flag("template")!.replace(/^Templates\//, "Templates/"), true);
+        const t = inLibrary(resolveDoc(flag("template")!.replace(/^Templates\//, "Templates/"), true), "templates are its Templates folder's");
         // The template's own name-and-category line stays with the template.
         template = fs.readFileSync(t.file, "utf8").replace(/^[ \t]*<!-- simplesaurus:template[^\n]*-->[ \t]*\n(?:[ \t]*\n)?/m, "").replaceAll("{{date}}", isoToday());
       }
@@ -1241,7 +1320,7 @@ async function main() {
     }
 
     case "move": {
-      const doc = resolveDoc(rest[0]);
+      const doc = inLibrary(resolveDoc(rest[0]), "only its documents have a folder there to move to");
       if (doc.id.startsWith("Templates/")) fail("templates stay in Templates");
       const to = (flag("to") ?? fail("move needs --to <folder> (\"\" for the library itself)")).replace(/^\/+|\/+$/g, "");
       if (!validFolder(to)) fail(`not a folder name Simplesaurus allows: ${to}`);
@@ -1293,7 +1372,7 @@ async function main() {
     }
 
     case "open": {
-      const doc = resolveDoc(rest[0], true);
+      const doc = inLibrary(resolveDoc(rest[0], true), "Simplesaurus opens a file outside it from the file itself (Open with, or its Open button)");
       const request = path.join(library(), ".simplesaurus-open");
       fs.writeFileSync(request, doc.id);
       // The running app takes the request at once (it watches the folder).
@@ -1305,7 +1384,7 @@ async function main() {
     }
 
     case "delete": {
-      const doc = resolveDoc(rest[0], true);
+      const doc = inLibrary(resolveDoc(rest[0], true), "the trash is the library's");
       // As the app does (files.ts).
       moveToTrash(library(), doc.id, doc.file);
       noteAgentWrite(doc.id);
@@ -1457,12 +1536,28 @@ async function main() {
         // always; hand-edited ones only with --force.
         const doc = resolveDoc(flag("redraw")!, true);
         const was = readDoc(doc.file);
-        const { md, redrawn, skipped } = redrawDiagrams(was, has("force"));
+        const drawn = redrawDiagrams(was, has("force"));
+        const { skipped } = drawn;
+        // A chart whose table of numbers was changed in another editor is
+        // drawn again from the table too.
+        const md = redrawCharts(drawn.md);
+        const arts = (text: string) => chartsIn(text).map((c) => c.art);
+        const before = arts(drawn.md);
+        const redrawn = drawn.redrawn + arts(md).filter((art, i) => art !== before[i]).length;
         // Sources whose drawing is gone go too (save drops them).
         const { dropped } = dropOrphanSources(md);
         if (redrawn || dropped) save(doc, md, was);
         process.stderr.write(`Redrew ${redrawn} diagram${redrawn === 1 ? "" : "s"} in ${doc.id}.${dropped ? ` Removed ${dropped} source${dropped === 1 ? "" : "s"} of diagrams no longer in it.` : ""}${skipped ? ` ${skipped} edited by hand left as they are (add --force to redraw them from their source).` : ""}\n`);
         return;
+      }
+      if (has("source")) {
+        // For an editor that changes a diagram where it is (the Neovim
+        // plugin's): what the diagram in this Markdown was drawn from.
+        const found = chartsIn(input())[0];
+        if (!found) fail("no diagram in that Markdown (a ```kind block with its drawing)");
+        if (!found.source.trim())
+          fail(hasTable(found.kind) ? `a ${found.kind} chart is drawn from the table of numbers under it: change the table, and the chart is drawn again when the document is saved in Simplesaurus` : `this ${found.kind} diagram's drawing was changed by hand and can't be read back, and it has no source under it`);
+        return console.log(JSON.stringify({ kind: found.kind, source: found.source }));
       }
       const kind = rest[0] as DiagramKind | undefined;
       if (!kind || has("help")) return void process.stdout.write(DIAGRAM_HELP + "\n");
@@ -1736,8 +1831,42 @@ async function main() {
       return console.log(id);
     }
 
+    case "share": {
+      const doc = inLibrary(resolveDoc(rest[0]), "only its documents are shared");
+      const said = await askApp(library(), { ask: "share", doc: doc.id }, 10000);
+      if (!said) {
+        console.log(`Simplesaurus isn't running (or is a version from before this command could ask it), so ${doc.id} can't be shared yet: start Simplesaurus and run this again.`);
+        process.exitCode = 2;
+        return;
+      }
+      if ("error" in said) fail(said.error);
+      return console.log(`The Share window for ${doc.id} is open in Simplesaurus: choose there who may view, suggest or edit, and send them a link.`);
+    }
+
     case "sync": {
-      const doc = resolveDoc(rest[0], true);
+      if (has("now")) {
+        if (rest.length) fail("sync --now syncs the whole library: leave the document out");
+        // A sync waits on the network: give it the time git itself would.
+        const said = await askApp(library(), { ask: "sync" }, 180000);
+        if (!said) {
+          console.log("Simplesaurus isn't running (or is a version from before this command could ask it): the library syncs when it next starts.");
+          process.exitCode = 2;
+          return;
+        }
+        if ("error" in said) fail(said.error);
+        let failed = false;
+        for (const { folder, outcome } of said.done as Synced[]) {
+          const where = folder ? `“${folder}”: ` : "";
+          if (outcome.Ok) console.log(where + syncSummary(outcome.Ok));
+          else {
+            failed = true;
+            console.log(`${where}Couldn't sync: ${outcome.Err}`);
+          }
+        }
+        if (failed) process.exitCode = 1;
+        return;
+      }
+      const doc = inLibrary(resolveDoc(rest[0], true), "only its documents sync");
       const md = readDoc(doc.file);
       const want = rest[1];
       if (!want) return console.log(keptHere(md) ? "off" : "on");

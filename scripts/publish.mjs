@@ -4,6 +4,7 @@
 //   npm run publish-release -- status    what's published, built and waiting
 //   npm run publish-release -- --dry-run show every step without changing anything
 //   npm run publish-release -- site      deploy only the website (site.dir)
+//   npm run publish-release -- plugin    copy only the Neovim plugin to its repository
 //   npm run publish-release -- builds    check Windows and macOS build from main
 //                                        (on GitHub) and sign; publishes nothing
 //
@@ -39,7 +40,9 @@
 //      signature against the key installed copies trust.
 //   7. Uploads every package and signature to the R2 bucket, then
 //      latest.json last, and reads latest.json back from the live address.
-//   8. Uploads the advert video if it changed, and deploys the website.
+//   8. Copies the Neovim plugin (nvim/) to its own repository, which is
+//      what plugin managers install (scripts/plugin-mirror.ts).
+//   9. Uploads the advert video if it changed, and deploys the website.
 //
 // If a build on GitHub fails, nothing has been uploaded: fix it, push, and
 // run this again (Finish publishing), which offers to move the tag to the
@@ -56,6 +59,8 @@
 //   bucket      the R2 bucket's name.
 //   site        dir: the website's folder (relative to the repository; ""
 //               for none), project: its Cloudflare Pages project.
+//   plugin      repo: the Neovim plugin's own repository on GitHub ("" for
+//               none).
 //   video       file: the advert to upload ("" for none), name: its name in
 //               the bucket, under media/.
 // Uploads use wrangler (`npx wrangler login` once on this computer).
@@ -67,6 +72,7 @@ import os from "node:os";
 import path from "node:path";
 import { bump, compareVersions, notesFor, parseChangelog, release, unreleased } from "../src/changelog.ts";
 import { WORDS, linuxBuild, signedBy } from "./publish-lib.ts";
+import { PLUGIN_DIR, mirrorPlugin } from "./plugin-mirror.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const at = (...p) => path.join(root, ...p);
@@ -347,6 +353,19 @@ function deploySite() {
   run("npx", [...WRANGLER, "pages", "deploy", dir, "--project-name", config.site.project, "--branch", "main", "--commit-dirty=true"]);
 }
 
+/** Copy the Neovim plugin, as it is at `ref`, to its own repository. */
+function copyPlugin(ref, version) {
+  const remote = `https://github.com/${config.plugin.repo}.git`;
+  say(dim(`  ${PLUGIN_DIR}/ at ${ref} → ${remote}`));
+  if (dry) return;
+  try {
+    say(mirrorPlugin({ root, ref, remote, version }) === "pushed" ? `  The plugin's repository has ${version}.` : dim("  The plugin hasn't changed since it was last copied."));
+  } catch (e) {
+    fail(`copying the plugin to ${config.plugin.repo} failed: ${String(e.stderr || e.message).trim()}
+(nothing else is affected; when it's fixed: npm run publish-release -- plugin)`);
+  }
+}
+
 /** The files a release changes (the version and the changelog): the
  *  release commit takes them, and they may be uncommitted between a run that
  *  stopped part way and Finish publishing. */
@@ -571,6 +590,15 @@ if (argv[0] === "login") {
   await ensureWrangler();
   process.exit(0);
 }
+if (argv[0] === "plugin") {
+  if (!config.plugin?.repo) fail("set plugin.repo in scripts/publish.config.json first");
+  // The published version's plugin, as tagged: main may be ahead of it.
+  const v = live?.version;
+  if (!v || !tags().includes(`v${v}`)) fail(`no published version with a tag here to copy the plugin from${v ? ` (v${v})` : ""}`);
+  copyPlugin(`v${v}`, v);
+  say(green(bold(`\n${dry ? "Dry run done" : "Done"}.`)));
+  process.exit(0);
+}
 if (argv[0] === "site") {
   if (!config.site?.dir) fail("set site.dir in scripts/publish.config.json first");
   if (!dry) await ensureWrangler();
@@ -672,6 +700,7 @@ const steps = [
   ...(linux === "keep" ? [] : [{ id: "build", label: isBuilt ? `Build the Linux packages again` : `Build and sign the Linux packages`, detail: isBuilt ? "they're built already, in release/" : "a few minutes, while GitHub builds the others", on: !isBuilt, locked: !isBuilt }]),
   { id: "gather", label: gathered ? "Fetch the Windows and macOS packages again" : "Fetch and sign the Windows and macOS packages", detail: gathered ? "they're here already, in release/" : "waits for GitHub's builds", on: !gathered, locked: !gathered },
   { id: "upload", label: "Upload every package, then latest.json", detail: `to ${config.bucket}, served at ${downloads}`, on: true },
+  ...(config.plugin?.repo ? [{ id: "plugin", label: "Copy the Neovim plugin to its repository", detail: config.plugin.repo, on: true }] : []),
   ...(video
     ? [{ id: "video", label: `Upload the advert (${path.basename(video)})`, detail: !fs.existsSync(video) ? "the file isn't there" : videoChanged ? "it changed" : "unchanged since the last upload", on: !!videoChanged, locked: !fs.existsSync(video) }]
     : []),
@@ -799,6 +828,11 @@ if (does("upload")) {
     r.versions[v] = { published: new Date().toISOString(), files: [...files] };
     saveRecord(r);
   }
+}
+
+if (does("plugin")) {
+  step(++n, total, "Neovim plugin");
+  copyPlugin(tag, v);
 }
 
 if (does("video")) {

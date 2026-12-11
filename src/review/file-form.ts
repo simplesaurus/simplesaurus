@@ -73,6 +73,7 @@ function blocks(md: string): Block[] {
   return out;
 }
 
+const isFenced = (b: Block) => /^[ \t]*(?:`{3,}|~{3,})/.test(b.text);
 const isQuote = (b: Block) => HEAD.test(b.text) && b.text.split("\n").every((l) => /^>/.test(l));
 const LIST = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]/;
 
@@ -385,13 +386,16 @@ export function reviewIn(md: string): string {
   let out = "";
   let at = 0;
   for (let i = 0; i < gs.length; i++) {
-    if (isQuote(gs[i])) continue;
+    // (Code is never marked inline: a comment there would be code. A note
+    // on words in a code block stays the quote under it: `codeNotes`.)
+    const g = gs[i];
+    if (!g || isQuote(g) || isFenced(g)) continue;
     // The group may hold inline markers already (the ones `reviewOut`
     // couldn't write as quotes). A quote's words are looked for in the text
     // without them, as they were chosen: a marker in the middle of the
     // words would otherwise hide them, and the quote be left as text.
-    const inline = unmark(gs[i].text);
-    const plain = inline?.plain ?? gs[i].text;
+    const inline = unmark(g.text);
+    const plain = inline?.plain ?? g.text;
     // The quotes straight after this group.
     let j = i + 1;
     const items: Item[] = [];
@@ -421,6 +425,66 @@ export function reviewIn(md: string): string {
   return (out + md.slice(at)).replace(/\n{3,}/g, "\n\n");
 }
 
+// ------------------------------------------------------ notes on code
+
+/** A note on words in a code block: the quote under the block, in the
+ *  file and in the inline form alike. */
+export interface CodeNote {
+  /** The quote, in `md`. */
+  from: number;
+  to: number;
+  on: string;
+  note: string;
+}
+
+/** A fenced block's lines between its fences. */
+const inside = (b: Block) => b.text.split("\n").slice(1, -1).join("\n");
+
+/** Each code block with the review quotes straight after it. */
+function codeBlocks(md: string): { block: Block; quotes: Block[] }[] {
+  const out: { block: Block; quotes: Block[] }[] = [];
+  let cur: { block: Block; quotes: Block[] } | null = null;
+  for (const g of groups(md)) {
+    if (isFenced(g)) out.push((cur = { block: g, quotes: [] }));
+    else if (cur && isQuote(g)) cur.quotes.push(g);
+    else cur = null;
+  }
+  return out;
+}
+
+/** The notes on code in `md`: the note quotes after a code block whose
+ *  words are in that block. */
+export function codeNotes(md: string): CodeNote[] {
+  if (!/^>[ \t]*\*\*Note on “/m.test(md)) return [];
+  const out: CodeNote[] = [];
+  for (const { block, quotes } of codeBlocks(md)) {
+    const code = inside(block);
+    for (const quote of quotes) {
+      const body = quote.text
+        .split("\n")
+        .map((l) => l.replace(/^>[ \t]?/, ""))
+        .join("\n");
+      const head = HEAD.exec(`> ${body}`);
+      if (head?.[2] && code.includes(head[2])) out.push({ from: quote.start, to: quote.end, on: head[2], note: `> ${body}`.slice(head[0].length).trim() });
+    }
+  }
+  return out;
+}
+
+/** `md` with a note on `phrase`, words of one line in a code block: a quote
+ *  under the first block that has them. null when no block does (or the
+ *  words can't be quoted: they hold curly quotes, or run over lines). */
+export function addCodeNote(md: string, phrase: string, note: string): string | null {
+  if (!phrase.trim() || !safe(phrase) || phrase.includes("\n")) return null;
+  for (const { block, quotes } of codeBlocks(md)) {
+    if (!inside(block).includes(phrase)) continue;
+    // After the notes already under it.
+    const end = (quotes.at(-1) ?? block).end;
+    return md.slice(0, end) + "\n\n" + quoted(`> **Note on ${q(phrase)}:** ${note.trim()}`) + md.slice(end);
+  }
+  return null;
+}
+
 /** A review quote, anywhere in a file (stale ones are those `reviewIn` leaves). */
 export const REVIEW_QUOTE = /^>[ \t]*\*\*(?:Suggested edit|Note on “[^\n]*?”)(?: \([^)\n]*\))?:\*\*/m;
 
@@ -428,8 +492,9 @@ export const REVIEW_QUOTE = /^>[ \t]*\*\*(?:Suggested edit|Note on “[^\n]*?”
  *  paragraph above them, or are there more than once. Their first lines. */
 export function staleReviews(md: string): string[] {
   const inline = reviewIn(md);
+  const onCode = new Set(codeNotes(inline).map((n) => n.from));
   return groups(inline)
-    .filter(isQuote)
+    .filter((b) => isQuote(b) && !onCode.has(b.start))
     .map((b) => b.text.split("\n")[0].replace(/^>[ \t]*/, ""));
 }
 
