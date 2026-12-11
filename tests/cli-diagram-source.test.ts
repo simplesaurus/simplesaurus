@@ -37,7 +37,7 @@ describe("simplesaurus diagram --source", () => {
     }
   });
 
-  it("--redraw draws a chart again from its table, changed in another editor", () => {
+  it("--redraw draws a chart again from its source, changed in another editor", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "ss-chart-"));
     const file = path.join(home, "chart.md");
     fs.writeFileSync(file, "# Chart\n");
@@ -45,7 +45,8 @@ describe("simplesaurus diagram --source", () => {
     const chart = () => fs.readFileSync(file, "utf8").match(/```line\n[\s\S]*?\n```/)![0];
     const was = chart();
     expect(run(["diagram", "--redraw", file], "").err).toContain("Redrew 0 diagrams");
-    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^\| 3 +\| 3 +\|$/m, "| 3 | 9 |"));
+    // A chart keeps its source under the drawing (diagram-source-everywhere).
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^Speed: 1, 2, 3$/m, "Speed: 1, 2, 9"));
     expect(run(["diagram", "--redraw", file], "").err).toContain("Redrew 1 diagram ");
     expect(chart()).not.toBe(was);
   });
@@ -53,7 +54,8 @@ describe("simplesaurus diagram --source", () => {
   it("says so when there is no diagram, or none it can read", () => {
     expect(run(["diagram", "--source"], "Just text.\n").err).toContain("no diagram");
     expect(run(["diagram", "--source"], "```flow\nnot a drawing\n```\n").err).toContain("no diagram");
-    const line = run(["diagram", "line"], "Speed: 1, 2, 3\n").out.match(/```line\n[\s\S]*?\n```/)![0];
+    // A chart saved before charts kept their source, with no table beside it.
+    const line = run(["diagram", "line"], "Speed: 1, 2, 3\n").out.match(/```line\n[\s\S]*?\n```/)![0].replace(/── source ──\n[\s\S]*?\n```$/, "```");
     const r = run(["diagram", "--source"], line + "\n");
     expect(r.code).toBe(1);
     expect(r.err).toContain("table");

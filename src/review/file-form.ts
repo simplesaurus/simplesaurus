@@ -386,10 +386,10 @@ export function reviewIn(md: string): string {
   let out = "";
   let at = 0;
   for (let i = 0; i < gs.length; i++) {
-    // (Code is never marked inline: a comment there would be code. A note
-    // on words in a code block stays the quote under it: `codeNotes`.)
+    // Code blocks too: their markers carry U+2060 (format.ts, WJ), so a
+    // marker-like comment that is the code's own text stays code.
     const g = gs[i];
-    if (!g || isQuote(g) || isFenced(g)) continue;
+    if (!g || isQuote(g)) continue;
     // The group may hold inline markers already (the ones `reviewOut`
     // couldn't write as quotes). A quote's words are looked for in the text
     // without them, as they were chosen: a marker in the middle of the
