@@ -37,6 +37,19 @@ describe("simplesaurus diagram --source", () => {
     }
   });
 
+  it("--redraw draws a chart again from its table, changed in another editor", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "ss-chart-"));
+    const file = path.join(home, "chart.md");
+    fs.writeFileSync(file, "# Chart\n");
+    run(["diagram", "line", "--into", file], "x: 1, 2, 3\nSpeed: 1, 2, 3\n");
+    const chart = () => fs.readFileSync(file, "utf8").match(/```line\n[\s\S]*?\n```/)![0];
+    const was = chart();
+    expect(run(["diagram", "--redraw", file], "").err).toContain("Redrew 0 diagrams");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^\| 3 +\| 3 +\|$/m, "| 3 | 9 |"));
+    expect(run(["diagram", "--redraw", file], "").err).toContain("Redrew 1 diagram ");
+    expect(chart()).not.toBe(was);
+  });
+
   it("says so when there is no diagram, or none it can read", () => {
     expect(run(["diagram", "--source"], "Just text.\n").err).toContain("no diagram");
     expect(run(["diagram", "--source"], "```flow\nnot a drawing\n```\n").err).toContain("no diagram");

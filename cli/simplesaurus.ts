@@ -34,7 +34,7 @@ import { TARGETS, compatFor, type Target } from "../src/format/targets";
 import { plainArt } from "../src/diagrams/ascii";
 import { compareArt, compareWarnings } from "../src/diagrams/compare";
 import { strWidth } from "../src/diagrams/canvas";
-import { chartsIn, hasTable } from "../src/diagrams/chart-file";
+import { chartsIn, hasTable, redrawCharts } from "../src/diagrams/chart-file";
 import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
@@ -1500,7 +1500,14 @@ async function main() {
         // always; hand-edited ones only with --force.
         const doc = resolveDoc(flag("redraw")!, true);
         const was = readDoc(doc.file);
-        const { md, redrawn, skipped } = redrawDiagrams(was, has("force"));
+        const drawn = redrawDiagrams(was, has("force"));
+        const { skipped } = drawn;
+        // A chart whose table of numbers was changed in another editor is
+        // drawn again from the table too.
+        const md = redrawCharts(drawn.md);
+        const arts = (text: string) => chartsIn(text).map((c) => c.art);
+        const before = arts(drawn.md);
+        const redrawn = drawn.redrawn + arts(md).filter((art, i) => art !== before[i]).length;
         // Sources whose drawing is gone go too (save drops them).
         const { dropped } = dropOrphanSources(md);
         if (redrawn || dropped) save(doc, md, was);
