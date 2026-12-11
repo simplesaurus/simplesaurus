@@ -114,3 +114,30 @@ describe("simplesaurus home --json", () => {
     expect(home.other).toEqual([{ file: s.file, title: "My project" }]);
   });
 });
+
+describe("a note on words in a code block", () => {
+  it("is a quote under the block, numbered and resolved like any note, and the code is never changed", () => {
+    const s = setup();
+    const code = "```rust\nstruct SiteFetcher {\n\n    url: String,\n}\n```";
+    fs.writeFileSync(path.join(s.lib, "code.md"), `# Code\n\nThe fetcher is fast.\n\n${code}\n\nAfter.\n`);
+    const file = () => fs.readFileSync(path.join(s.lib, "code.md"), "utf8");
+    expect(s.run(["note", "code.md", "--on=SiteFetcher", "--text=Rename this?"]).code).toBe(0);
+    expect(file()).toBe(`# Code\n\nThe fetcher is fast.\n\n${code}\n\n> **Note on “SiteFetcher”:** Rename this?\n\nAfter.\n`);
+    expect(s.run(["note", "code.md", "--on=url: String", "--text=A Url type?"]).code).toBe(0);
+    expect(s.run(["note", "code.md", "--on=fast", "--text=How fast?"]).code).toBe(0);
+    expect(file()).toContain(`${code}\n\n> **Note on “SiteFetcher”:** Rename this?\n\n> **Note on “url: String”:** A Url type?\n\nAfter.`);
+    expect(s.run(["review", "code.md"]).out.trim().split("\n")).toEqual([
+      "1  note on “fast”: How fast?",
+      "2  note on “SiteFetcher”: Rename this?",
+      "3  note on “url: String”: A Url type?",
+    ]);
+    // (Not reported as a quote whose words can't be found.)
+    expect(s.run(["check", "code.md"]).out + s.run(["check", "code.md"]).err).not.toContain("stale");
+    expect(s.run(["review", "code.md", "resolve", "2"]).code).toBe(0);
+    expect(file()).toContain(`${code}\n\n> **Note on “url: String”:** A Url type?\n\nAfter.`);
+    expect(file()).not.toContain("SiteFetcher”");
+    const missing = s.run(["note", "code.md", "--on=NoSuchWords", "--text=x"]);
+    expect(missing.code).not.toBe(0);
+    expect(missing.err).toContain("in a code block the words must be on one line");
+  });
+});

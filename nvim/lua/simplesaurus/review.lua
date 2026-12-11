@@ -74,8 +74,17 @@ function M.items(lines)
         last = last - 1
       end
       local first = last
-      while first > 1 and vim.trim(lines[first - 1]) ~= "" do
-        first = first - 1
+      local fence = last >= 1 and lines[last]:match("^%s*([`~][`~][`~]+)%s*$")
+      if fence then
+        -- A code block (it may hold empty lines): up to the fence that opens it.
+        first = last - 1
+        while first > 1 and lines[first]:sub(1, 3) ~= fence:sub(1, 3) do
+          first = first - 1
+        end
+      else
+        while first > 1 and vim.trim(lines[first - 1]) ~= "" do
+          first = first - 1
+        end
       end
       for l = first, last do
         local from, to = (lines[l] or ""):find(item.on or "\0", 1, true)

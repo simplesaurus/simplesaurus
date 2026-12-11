@@ -348,6 +348,9 @@ local function run()
   eq("a deletion", review.parse("> **Suggested edit:** delete “ very”"), { kind = "delete", on = " very" })
   eq("an insertion", review.parse("> **Suggested edit:** after “Redis” add “ 7”"), { kind = "insert", on = "Redis", with = " 7" })
   eq("an ordinary quote", review.parse("> Somebody said this."), nil)
+  -- A note on code: its words are found in the block above, past the
+  -- block's own empty lines.
+  eq("a note on words in a code block finds them", review.items({ "```rust", "struct SiteFetcher {", "", "    url: String,", "}", "```", "", "> **Note on “url: String”:** A Url type?" })[1].at, { 4, 4, 15 })
   local scratch = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(scratch, 0, -1, false, { "Redis is fast and cheap.", "", "> **Note on “cheap”:** Is it?", "", "> **Suggested edit:** “fast” → “quick”", "", "> **Suggested edit:** after “Redis” add “ 7”" })
   review.render(scratch)

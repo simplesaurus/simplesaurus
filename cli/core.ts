@@ -21,7 +21,7 @@ import { refsTail } from "../src/format/insert";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
-import { LINE_MARKUP, staleReviews } from "../src/review/file-form";
+import { LINE_MARKUP, addCodeNote, staleReviews } from "../src/review/file-form";
 import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
 
 // ------------------------------------------------------------- naming
@@ -170,7 +170,7 @@ export function codeSpans(md: string, skip: [number, number][] = []): [number, n
 /** "Couldn't find …", with the nearest text in the document: the longest
  *  start of the phrase that does occur, shown in context. Markdown
  *  formatting (**bold**, `code`) is the usual reason for a miss. */
-export function notFound(md: string, phrase: string): Error {
+export function notFound(md: string, phrase: string, what: "text" | "note" = "text"): Error {
   const words = phrase.trim().split(/\s+/);
   // Formatting characters between the words?
   const loose = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s*_`~]+"));
@@ -180,7 +180,7 @@ export function notFound(md: string, phrase: string): Error {
     if (at >= 0) hint = md.slice(at, Math.min(md.length, at + phrase.length + 30)).split("\n")[0];
   }
   return new Error(
-    `Couldn't find “${phrase}” in the document's text (code blocks and comments aren't searched; the text must match exactly, including Markdown such as **bold** or \`code\`).` +
+    `Couldn't find “${phrase}” in the document's text (${what === "note" ? "comments aren't searched, and in a code block the words must be on one line" : "code blocks and comments aren't searched"}; the text must match exactly, including Markdown such as **bold** or \`code\`).` +
       (hint ? ` Nearest text: “${hint.trim()}”` : ""),
   );
 }
@@ -233,7 +233,12 @@ const MARKUP_REFUSED = (words: string) =>
  *  ends with the line before: it is on the same words for a reader. */
 export function addNote(md: string, phrase: string, note: string): string {
   const at = findPhrase(md, phrase);
-  if (at < 0) throw notFound(md, phrase);
+  if (at < 0) {
+    // Words in a code block: the note is a quote under the block.
+    const onCode = addCodeNote(md, phrase, note);
+    if (onCode === null) throw notFound(md, phrase, "note");
+    return onCode;
+  }
   let [from, to] = [at, at + phrase.length];
   if (inMarkup(md, from)) from = markupOf(md, from)!.words;
   if (to > from && inMarkup(md, to)) to = Math.max(from, markupOf(md, to)!.line - 1);
