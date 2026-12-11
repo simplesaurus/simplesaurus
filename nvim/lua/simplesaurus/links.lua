@@ -151,6 +151,24 @@ function M.citation_at(line, col)
   end
 end
 
+--- The document a wikilink names by its title, when no file name answers
+--- to it: a file's name is cut from its title, and the title is what a
+--- person sees and writes ("[[Codebase guide: DataMasque]]"). The one
+--- document so titled; of several, the one in this folder. As the app's
+--- rule (links.rs `by_title`). `docs`: { id, title } each.
+function M.by_title(target, folder, docs)
+  local want = vim.trim(target):lower()
+  local found = vim.tbl_filter(function(d)
+    return (d.title or ""):lower() == want
+  end, docs)
+  if #found > 1 then
+    found = vim.tbl_filter(function(d)
+      return folder_of(d.id):lower() == folder:lower()
+    end, found)
+  end
+  return #found == 1 and found[1].id or nil
+end
+
 --- The references a document has: { key, entry } for each "[^key]: …" line.
 function M.references(lines)
   local out = {}
@@ -237,7 +255,8 @@ function M.follow()
       return false
     end
   end
-  local id = M.resolve(link.target, outside and "" or folder_of(here), ids, link.wiki)
+  local folder = outside and "" or folder_of(here)
+  local id = M.resolve(link.target, folder, ids, link.wiki) or (link.wiki and M.by_title(link.target, folder, cli.docs()))
   if not id then
     cli.notify("No document for “" .. link.target .. "” (or more than one has that name)", vim.log.levels.WARN)
     return true
