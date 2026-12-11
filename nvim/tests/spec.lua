@@ -247,6 +247,7 @@ local function run()
   text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   check("the diagram is changed where it was", text:find("│ Done and dusted at last │", 1, true) and text:find("\nC -> Done and dusted at last\n```", 1, true), text)
   eq("and is still the one diagram", select(2, text:gsub("```flow", "")), 1)
+  check("the document had nothing unsaved, so the changed diagram is written with it", not vim.bo.modified and table.concat(vim.fn.readfile(vim.api.nvim_buf_get_name(0)), "\n"):find("Done and dusted at last", 1, true))
 
   -- q leaves the document as it was.
   local before = text
@@ -368,13 +369,29 @@ local function run()
   -- A note on code: its words are found in the block above, past the
   -- block's own empty lines.
   eq("a note on words in a code block finds them", review.items({ "```rust", "struct SiteFetcher {", "", "    url: String,", "}", "```", "", "> **Note on “url: String”:** A Url type?" })[1].at, { 4, 4, 15 })
+  eq("a replacement's own part: what the two share at each end is left out", { review.shared("fast and cheap", "fast, but costs more") }, { 4, 0 })
+  eq("shared at the end too", { review.shared("the old way", "the new way") }, { 4, 4 })
+  eq("never part of a character", { review.shared("café", "cafè") }, { 3, 0 })
+  local long = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(long, 0, -1, false, { ("Redis is fast and cheap, " .. ("and so on "):rep(6)), "", "> **Suggested edit:** “fast and cheap” → “fast, but costs more at scale”" })
+  review.render(long)
+  eq("only the part that differs is marked, and with no room beside the line what it says goes under it", vim.tbl_map(function(m) return { m[1], m[2], m[3] } end, review.marks(long)), {
+    { 1, 0, "under:   ◂ suggestion 1: “fast and cheap” → “fast, but costs more at scale”" },
+    { 1, 13, "SimplesaurusDelete" },
+    { 1, 23, ", but costs more at scale" },
+    { 3, 0, "SimplesaurusSuggestion" },
+  })
+  local commands = require("simplesaurus.commands")
+  eq("settling an item says so in one line", commands.settled("accept", "2", "1  note on “4”: Measured where?\n2  note on “x”: y"), "Accepted suggestion 2: 2 left (:Sps review lists them)")
+  eq("and when it was the last", commands.settled("resolve", "1", "No notes or suggestions left in a.md."), "Resolved note 1: none left")
   local scratch = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(scratch, 0, -1, false, { "Redis is fast and cheap.", "", "> **Note on “cheap”:** Is it?", "", "> **Suggested edit:** “fast” → “quick”", "", "> **Suggested edit:** after “Redis” add “ 7”" })
   review.render(scratch)
   eq("the words are marked in the paragraph, and each quote is coloured", vim.tbl_map(function(m) return { m[1], m[2], m[3] } end, review.marks(scratch)), {
     { 1, 0, "  ◂ note 1: Is it?" },
     { 1, 0, "  ◂ suggestion 2: “fast” → “quick”" },
-    { 1, 0, "  ◂ suggestion 3: add “ 7”" },
+    -- (The third has no room left beside the line: it goes under it.)
+    { 1, 0, "under:   ◂ suggestion 3: add “ 7”" },
     { 1, 5, " 7" },
     { 1, 9, "SimplesaurusDelete" },
     { 1, 13, "quick" },

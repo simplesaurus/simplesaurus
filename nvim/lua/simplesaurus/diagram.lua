@@ -256,6 +256,21 @@ local function pick_kind(then_)
   end)
 end
 
+--- Change the document's lines with `change`, and write the file if it had
+--- nothing unsaved before (as a comment is written at once). With changes
+--- of the writer's own unsaved, theirs to write: it says so.
+local function put(buf, change)
+  local clean = not vim.bo[buf].modified and vim.bo[buf].buftype == "" and vim.api.nvim_buf_get_name(buf) ~= ""
+  change()
+  if clean then
+    vim.api.nvim_buf_call(buf, function()
+      vim.cmd("silent update")
+    end)
+  else
+    cli.notify("The diagram is in the document, which has unsaved changes: :w saves it.")
+  end
+end
+
 --- Change the diagram the cursor is in.
 local function change(buf, block)
   local lines = vim.api.nvim_buf_get_lines(buf, block.first - 1, block.last, false)
@@ -277,7 +292,9 @@ local function change(buf, block)
         vim.fn.setreg('"', markdown .. "\n", "l")
         return cli.error("The document changed while the diagram was open, so it wasn't replaced. The new one is in the unnamed register: p pastes it.")
       end
-      vim.api.nvim_buf_set_lines(buf, block.first - 1, block.last, false, vim.split(markdown, "\n"))
+      put(buf, function()
+        vim.api.nvim_buf_set_lines(buf, block.first - 1, block.last, false, vim.split(markdown, "\n"))
+      end)
     end,
   })
 end
@@ -301,22 +318,24 @@ local function insert(buf, win, kind)
       local line = vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
       local above = vim.api.nvim_buf_get_lines(buf, lnum - 2, lnum - 1, false)[1]
       local below = vim.api.nvim_buf_get_lines(buf, lnum, lnum + 1, false)[1]
-      if vim.trim(line) == "" then
-        -- (A block has an empty line either side of it.)
-        if above and vim.trim(above) ~= "" then
+      put(buf, function()
+        if vim.trim(line) == "" then
+          -- (A block has an empty line either side of it.)
+          if above and vim.trim(above) ~= "" then
+            table.insert(new, 1, "")
+          end
+          if below and vim.trim(below) ~= "" then
+            new[#new + 1] = ""
+          end
+          vim.api.nvim_buf_set_lines(buf, lnum - 1, lnum, false, new)
+        else
           table.insert(new, 1, "")
+          if below and vim.trim(below) ~= "" then
+            new[#new + 1] = ""
+          end
+          vim.api.nvim_buf_set_lines(buf, lnum, lnum, false, new)
         end
-        if below and vim.trim(below) ~= "" then
-          new[#new + 1] = ""
-        end
-        vim.api.nvim_buf_set_lines(buf, lnum - 1, lnum, false, new)
-      else
-        table.insert(new, 1, "")
-        if below and vim.trim(below) ~= "" then
-          new[#new + 1] = ""
-        end
-        vim.api.nvim_buf_set_lines(buf, lnum, lnum, false, new)
-      end
+      end)
     end,
   })
 end

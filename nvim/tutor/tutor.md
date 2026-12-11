@@ -99,8 +99,8 @@ Review -> Publish
    windows open: the source on the left, the drawing on the right.
 2. Add a line to the source: `Publish -> Celebrate`. The drawing follows
    as you type.
-3. Type `:w` to put the new diagram in the document. (`q` would leave it
-   as it was.)
+3. Type `:w` to put the new diagram in the document, which is saved with
+   it. (`q` would leave it as it was.)
 
 ## 6. Make a diagram
 

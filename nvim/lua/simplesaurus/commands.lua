@@ -429,6 +429,20 @@ local ACTIONS = {
   },
 }
 
+--- What settling a review item says, in one line (more would stop Neovim
+--- at "Press ENTER"): what was done, and how many are left. `left`: the
+--- command's list of them.
+local SETTLED = { accept = "Accepted suggestion", reject = "Rejected suggestion", resolve = "Resolved note" }
+function M.settled(what, n, left)
+  local count = 0
+  for line in (left .. "\n"):gmatch("(.-)\n") do
+    if line:match("^%d+%s") then
+      count = count + 1
+    end
+  end
+  return ("%s %s: %s"):format(SETTLED[what], n, count == 0 and "none left" or count .. " left (:Sps review lists them)")
+end
+
 local function action(row)
   return function(o)
     local id = current_doc()
@@ -454,6 +468,9 @@ local function action(row)
         -- A change prints the document's id (nothing worth showing); asking
         -- how it is set, or settling a review item, prints the answer.
         local out, err = cli.trimmed(r.stdout), cli.trimmed(r.stderr)
+        if SETTLED[row[1]] then
+          return cli.notify(M.settled(row[1], o.args[1], out))
+        end
         cli.notify(out == id and (err ~= "" and err or row[1] .. ": done") or (err ~= "" and err .. "\n" .. out or row[1] .. ": " .. out))
       end)
     end

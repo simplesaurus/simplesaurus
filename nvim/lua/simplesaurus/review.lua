@@ -99,10 +99,40 @@ function M.items(lines)
   return out
 end
 
+--- The part of a replacement that differs, as the app marks it: how many
+--- bytes `old` and `new` share at the start and at the end (whole
+--- characters only). "fast and cheap" → "fast, but dear": 4 and 0.
+function M.shared(old, new)
+  local function whole(s, i)
+    -- (Not inside a character of several bytes.)
+    local b = s:byte(i)
+    return not b or b < 0x80 or b >= 0xC0
+  end
+  local p = 0
+  while p < #old and p < #new and old:byte(p + 1) == new:byte(p + 1) do
+    p = p + 1
+  end
+  while p > 0 and not (whole(old, p + 1) and whole(new, p + 1)) do
+    p = p - 1
+  end
+  local s = 0
+  while s < #old - p and s < #new - p and old:byte(#old - s) == new:byte(#new - s) do
+    s = s + 1
+  end
+  while s > 0 and not (whole(old, #old - s + 1) and whole(new, #new - s + 1)) do
+    s = s - 1
+  end
+  return p, s
+end
+
 --- Mark the buffer's notes and suggestions (again, after a change).
 function M.render(buf)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  -- What a line has room for beside it, in the window showing the buffer.
+  local win = vim.fn.bufwinid(buf)
+  local room = win > 0 and (vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff) or 80
+  local used = {}
   for n, item in ipairs(M.items(lines)) do
     local note = item.kind == "note"
     vim.api.nvim_buf_set_extmark(buf, ns, item.line - 1, 0, {
@@ -119,17 +149,30 @@ function M.render(buf)
         or item.kind == "delete" and ("delete “" .. item.on .. "”")
         or item.kind == "insert" and ("add “" .. item.with .. "”")
         or ("“" .. item.on .. "” → “" .. item.with .. "”")
-      vim.api.nvim_buf_set_extmark(buf, ns, l, 0, {
-        virt_text = { { ("  ◂ %s %d: %s"):format(note and "note" or "suggestion", n, says), note and "SimplesaurusNote" or "SimplesaurusSuggestion" } },
-        virt_text_pos = "eol",
-      })
+      local beside = ("  ◂ %s %d: %s"):format(note and "note" or "suggestion", n, says)
+      local chunk = { { beside, note and "SimplesaurusNote" or "SimplesaurusSuggestion" } }
+      -- (The words a suggestion adds are shown in the line too.)
+      used[l] = (used[l] or vim.fn.strdisplaywidth(lines[l + 1]) + (note and 0 or vim.fn.strdisplaywidth(item.with or ""))) + vim.fn.strdisplaywidth(beside)
+      if used[l] <= room then
+        vim.api.nvim_buf_set_extmark(buf, ns, l, 0, { virt_text = chunk, virt_text_pos = "eol" })
+      else
+        -- No room beside the line: under it, whole.
+        vim.api.nvim_buf_set_extmark(buf, ns, l, 0, { virt_lines = { chunk } })
+      end
       if item.kind == "insert" then
         vim.api.nvim_buf_set_extmark(buf, ns, l, to, { virt_text = { { item.with, "SimplesaurusAdd" } }, virt_text_pos = "inline" })
+      elseif item.kind == "replace" then
+        -- Only the part that differs, as the app marks it.
+        local p, s = M.shared(item.on, item.with)
+        if to - s > from + p then
+          vim.api.nvim_buf_set_extmark(buf, ns, l, from + p, { end_col = to - s, hl_group = "SimplesaurusDelete" })
+        end
+        local added = item.with:sub(p + 1, #item.with - s)
+        if added ~= "" then
+          vim.api.nvim_buf_set_extmark(buf, ns, l, to - s, { virt_text = { { added, "SimplesaurusAdd" } }, virt_text_pos = "inline" })
+        end
       else
         vim.api.nvim_buf_set_extmark(buf, ns, l, from, { end_col = to, hl_group = note and "SimplesaurusNoted" or "SimplesaurusDelete" })
-        if item.kind == "replace" then
-          vim.api.nvim_buf_set_extmark(buf, ns, l, to, { virt_text = { { item.with, "SimplesaurusAdd" } }, virt_text_pos = "inline" })
-        end
       end
     end
   end
@@ -139,7 +182,7 @@ end
 function M.marks(buf)
   local out = vim.tbl_map(function(m)
     local d = m[4]
-    return { m[2] + 1, m[3], d.hl_group or (d.virt_text and d.virt_text[1][1]) }
+    return { m[2] + 1, m[3], d.hl_group or (d.virt_text and d.virt_text[1][1]) or (d.virt_lines and "under: " .. d.virt_lines[1][1][1]) }
   end, vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true }))
   -- (Marks at one place come back in no promised order.)
   table.sort(out, function(a, b)
