@@ -407,7 +407,7 @@ function calendarRows(): HTMLElement[] {
   folder.spellcheck = false;
   folder.addEventListener("change", () => void update({ quickNotesFolder: folder.value.trim().replace(/^\/+|\/+$/g, "") }));
   return [
-    row("Calendar link", "The calendar's secret iCal address: in Google Calendar, Settings → your calendar → Secret address in iCal format; in Outlook, Publish a calendar → ICS. It is read every 15 minutes and sent nowhere else. Empty: no notes from a calendar.", urlBox),
+    row("Calendar link", "The calendar's secret iCal address: in Google Calendar, Settings → your calendar → Secret address in iCal format; in Outlook, Publish a calendar → ICS. It is read every minute and sent nowhere else. Empty: no notes from a calendar.", urlBox),
     row("Quick notes folder", "Where notes for events are made, in your documents folder. A folder inside another is written like Uni/Notes.", folder),
   ];
 }
@@ -1318,7 +1318,7 @@ function buildSettings(section?: string) {
     {
       id: "calendar",
       name: "Calendar",
-      intro: "Notes for what's on your calendar. While a meeting, class or other event is on, the first template on the home page is a note for it, titled with the date and the event's name.",
+      intro: "Notes for what's on your calendar. From five minutes before a meeting, class or other event starts until it ends, the first template on the home page is a note for it, titled with the date and the event's name.",
       groups: [only(() => calendarRows())],
     },
     {
