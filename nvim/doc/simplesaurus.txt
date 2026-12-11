@@ -11,6 +11,8 @@ be in the library, and say so.
 Needs Neovim 0.10 or newer and the `simplesaurus` command (in the app:
 Settings → Agents → Connect). Run `:checkhealth simplesaurus` to check.
 
+New to it? `:Simplesaurus tutor` is a ten-minute tutorial.
+
 ==============================================================================
 COMMANDS                                                 *simplesaurus-commands*
 

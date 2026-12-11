@@ -129,6 +129,9 @@ git clone https://github.com/simplesaurus/simplesaurus.nvim \
   ~/.local/share/nvim/site/pack/simplesaurus/start/simplesaurus.nvim
 ```
 
+Then start Neovim and type `:Simplesaurus tutor` (or `:sps tutor`): a
+ten-minute tutorial you do in a practice copy.
+
 Each Simplesaurus release brings the plugin that goes with it, so update the
 two together: a command the plugin has and your Simplesaurus doesn't yet
 says so when you use it.
