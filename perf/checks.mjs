@@ -87,6 +87,11 @@ const CHECKS = {
   // which looked for the selected text from the top of the document and
   // gave up after 4,000 pieces of it.)
   "select all in the middle of 60,000 words: no highlight on screen (0 or 1)": { budget: [0, 0], run: (u, s) => culled(u, s, "ink") },
+  // Ctrl+A opens a menu (whole-document.ts) where it used to select
+  // everything, which took 1.6 s here in Chromium and 0.3 s in WebKit. Also
+  // that the menu works: Ctrl+C copies, Delete empties the document, and
+  // one Ctrl+Z brings it back.
+  "Ctrl+A, 60,000 words: key to menu on screen": { budget: [{ chromium: 80, webkit: 120 }, 250], run: wholeDocument },
   // A press waits for whatever the window is doing when it comes: after
   // launch, the editor's code loading (main.ts EDITOR_STEPS) and the card
   // pictures. The longest the window can't answer, in the 4 s after the
@@ -242,6 +247,9 @@ async function culled(url, s, what) {
     value = Math.abs(all.height - some.height);
   }
   if (what === "ink") {
+    // Twice: the first opens the Copy everything / Delete everything menu
+    // (whole-document.ts), the second selects everything.
+    await page.keyboard.press("Control+a");
     await page.keyboard.press("Control+a");
     await page.waitForTimeout(500 * s.cpu);
     const onScreen = await page.evaluate(() => [...document.querySelectorAll(".selection-stroke")].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).length);
@@ -294,6 +302,55 @@ async function dragging(url, s) {
   const times = await dragTimes(page, from);
   await context.close();
   return { value: quantile(times, 0.9), errors };
+}
+
+async function wholeDocument(url, s) {
+  const { page, context, errors } = await openToType(url, s, "", {}, 4);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+  await page.evaluate(() => {
+    window.__menu = null;
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key !== "a" || window.__menu !== null) return;
+        const t0 = e.timeStamp;
+        const mo = new MutationObserver(() => {
+          if (!document.querySelector(".menu.whole-document")) return;
+          mo.disconnect();
+          requestAnimationFrame(() => setTimeout(() => (window.__menu = performance.now() - t0)));
+        });
+        mo.observe(document.body, { childList: true });
+      },
+      { capture: true },
+    );
+  });
+  const blocks = () => page.evaluate(() => document.querySelector(".ProseMirror").childElementCount);
+  const before = await blocks();
+  await page.keyboard.press("Control+a");
+  await page.waitForFunction(() => window.__menu !== null, null, { timeout: 60000 });
+  const value = await page.evaluate(() => window.__menu);
+  const focused = await page.evaluate(() => document.activeElement?.textContent ?? "");
+  if (!focused.startsWith("Copy everything")) errors.push(`the menu's first item doesn't have the keyboard: "${focused}" has`);
+  await page.keyboard.press("Control+c");
+  const said = await page.waitForFunction(() => document.querySelector(".toast")?.textContent, null, { timeout: 20000 }).then((t) => t.jsonValue()).catch(() => "nothing");
+  if (said !== "Copied the whole document") errors.push(`Ctrl+C in the menu said: ${said}`);
+  else {
+    const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
+    if (copied !== null && copied.length < 300000) errors.push(`only ${copied.length} characters were copied`);
+  }
+  if (await page.evaluate(() => !document.activeElement?.classList.contains("ProseMirror"))) errors.push("the keyboard didn't go back to the document when the menu closed");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await page.waitForTimeout(1500 * s.cpu);
+  const emptied = await blocks();
+  // (One paragraph, and what the app draws beside the text.)
+  if (emptied > 8) errors.push(`Delete in the menu left ${emptied} blocks of ${before}`);
+  await page.keyboard.press("Control+z");
+  await page.waitForTimeout(3000 * s.cpu);
+  const back = await blocks();
+  if (back < before - 8) errors.push(`Ctrl+Z after deleting everything brought back ${back} blocks of ${before}`);
+  await context.close();
+  return { value, errors };
 }
 
 async function codePerKey(url, s) {

@@ -187,13 +187,25 @@ let shownMenu: { menu: Menu; remove: () => void } | null = null;
 /** Close the open menu, if there is one. */
 export const closeMenu = () => void (layoutNow().menu !== null && send({ kind: "closeMenu" }));
 
+/** A menu opened by a key and not from a button: the keyboard goes into it
+ *  and back to `back` when it closes, a screen reader hears `label` as its
+ *  name, and `key` may give an action for a key pressed while it is open
+ *  (the menu closes, then the action runs). */
+export interface ByKeys {
+  back: HTMLElement;
+  label: string;
+  key?: (e: KeyboardEvent) => (() => void) | null;
+}
+
 /** Menu `menu` under a button, or at a point (where the mouse was
- *  right-clicked). Clicking an item doesn't take focus from the editor. */
-export function showMenu(menu: Menu, at: HTMLElement | { x: number; y: number }, items: MenuItem[], cls = "") {
+ *  right-clicked, or where a key opened it: `byKeys`). Clicking an item
+ *  doesn't take focus from the editor. */
+export function showMenu(menu: Menu, at: HTMLElement | { x: number; y: number }, items: MenuItem[], cls = "", byKeys?: ByKeys) {
   send({ kind: "openMenu", menu });
   if (layoutNow().menu !== menu) return refused(`menu ${menu.kind}`);
   const box = el("div", `menu ${cls}`.trim());
   box.setAttribute("role", "menu");
+  if (byKeys) box.setAttribute("aria-label", byKeys.label);
   const close = () => void (layoutNow().menu === menu && send({ kind: "closeMenu" }));
   for (const it of items) {
     if (it === "sep") {
@@ -221,6 +233,13 @@ export function showMenu(menu: Menu, at: HTMLElement | { x: number; y: number },
   // The arrow keys, Home and End move through its items (Tab still does,
   // too). Escape is the layout's: see the end of this file.
   const keys = (e: KeyboardEvent) => {
+    const act = box.contains(document.activeElement) ? byKeys?.key?.(e) : null;
+    if (act) {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      return act();
+    }
     const move = { ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 }[e.key];
     if (move === undefined || !box.contains(document.activeElement)) return;
     const all = [...box.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
@@ -232,9 +251,10 @@ export function showMenu(menu: Menu, at: HTMLElement | { x: number; y: number },
   const remove = () => {
     // The keyboard goes back to the button the menu opened from (only if
     // it was in the menu: one opened by the mouse leaves focus where it is).
-    const back = anchored && box.contains(document.activeElement);
+    const from = anchored ? at : byKeys?.back;
+    const back = !!from && box.contains(document.activeElement);
     box.remove();
-    if (back && at.isConnected) at.focus();
+    if (back && from.isConnected) from.focus();
     document.removeEventListener("mousedown", outside, true);
     document.removeEventListener("keydown", keys, true);
   };
@@ -248,7 +268,7 @@ export function showMenu(menu: Menu, at: HTMLElement | { x: number; y: number },
   box.style.top = `${Math.max(8, top)}px`;
   box.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - box.offsetWidth - 8))}px`;
   // From a button, the keyboard carries on into the menu.
-  if (anchored) box.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  if (anchored || byKeys) box.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
 }
 
 // ------------------------------------------------------------ loading

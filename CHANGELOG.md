@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Ctrl+A opens a menu:** Copy everything and Delete everything, there at once however long the document is, where selecting everything in a very long document took a second or more. Ctrl+C, Ctrl+X and Delete after Ctrl+A do what they always did, and Ctrl+A a second time selects everything.
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
 
 ## 0.3.0 (2026-12-09)
