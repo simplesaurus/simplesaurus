@@ -38,8 +38,9 @@ the app about them.
 - **Diagrams:** `:Simplesaurus diagram` opens the diagram editor, two
   windows over the document: the diagram's source to type in on the left,
   and its drawing on the right, drawn again as you type. With the cursor in
-  a diagram it changes that one; anywhere else it asks for a kind (or take
-  one: `:Simplesaurus diagram flow`) and puts the new diagram at the
+  a diagram it changes that one; anywhere else it asks for a kind, as the
+  app does: with telescope.nvim, the kinds beside a preview of each, its
+  example drawn (or take one: `:Simplesaurus diagram flow`) and puts the new diagram at the
   cursor's line. `:w` saves it into the document and `q` cancels.
   Or select a diagram's source lines and run
   `:'<,'>Simplesaurus diagram flow` to draw them in place.

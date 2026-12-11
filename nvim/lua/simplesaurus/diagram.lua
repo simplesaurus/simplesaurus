@@ -243,7 +243,147 @@ end
 
 -- ------------------------------------------------------ in the document
 
+-- The drawings of each kind's example, as the command draws them: made
+-- once, the first time a kind is looked at.
+local examples = {}
+
+--- The drawing of `kind`'s example; `done(lines)`, at once when it is known.
+function M.example(kind, done)
+  if examples[kind.kind] then
+    return done(examples[kind.kind])
+  end
+  cli.run({ "diagram", kind.kind, "--art" }, kind.example, function(r)
+    local lines = vim.split(cli.trimmed(r.code == 0 and r.stdout or kind.example), "\n")
+    examples[kind.kind] = lines
+    done(lines)
+  end)
+end
+
+-- The kinds charting numbers rather than drawing things: listed apart, after
+-- the others, as the app lists them.
+local CHARTS = { bar = true, line = true, progress = true }
+
+--- Choose a kind as the app does: the kinds on the left (type to narrow
+--- them), and on the right what the one under the cursor looks like, its
+--- example drawn, with how it is written. Needs telescope.nvim; without it,
+--- a plain list.
+local function pick_with_preview(then_)
+  local ok = pcall(require, "telescope")
+  if not ok then
+    return false
+  end
+  local pickers, finders = require("telescope.pickers"), require("telescope.finders")
+  local previewers = require("telescope.previewers")
+  local conf = require("telescope.config").values
+  local actions, action_state = require("telescope.actions"), require("telescope.actions.state")
+  local list = {}
+  for _, k in ipairs(M.kinds()) do
+    if not CHARTS[k.kind] then
+      list[#list + 1] = k
+    end
+  end
+  for _, k in ipairs(M.kinds()) do
+    if CHARTS[k.kind] then
+      list[#list + 1] = k
+    end
+  end
+  local width = 0
+  for _, k in ipairs(list) do
+    width = math.max(width, vim.fn.strdisplaywidth(k.name))
+  end
+  pickers
+    .new({}, {
+      prompt_title = "New diagram",
+      results_title = "Kinds",
+      prompt_prefix = "  Find a kind  ",
+      sorting_strategy = "ascending",
+      layout_strategy = "horizontal",
+      layout_config = { width = 0.9, height = 0.8, preview_width = 0.65, prompt_position = "top" },
+      finder = finders.new_table({
+        results = list,
+        entry_maker = function(k)
+          local name = k.name .. (" "):rep(width - vim.fn.strdisplaywidth(k.name))
+          return {
+            value = k,
+            ordinal = k.name .. " " .. k.kind,
+            display = name .. "  " .. (CHARTS[k.kind] and "chart" or k.kind),
+          }
+        end,
+      }),
+      sorter = conf.generic_sorter({}),
+      previewer = previewers.new_buffer_previewer({
+        title = "Preview",
+        define_preview = function(self, entry)
+          local buf, k = self.state.bufnr, entry.value
+          local function show(lines)
+            if not vim.api.nvim_buf_is_valid(buf) then
+              return
+            end
+            local out = { "", "  " .. k.name, "" }
+            for _, l in ipairs(lines) do
+              out[#out + 1] = "  " .. l
+            end
+            out[#out + 1] = ""
+            out[#out + 1] = "  How it is written"
+            local syntax_from = #out + 1
+            -- (Wrapped here: the preview doesn't wrap, so drawings keep their shape.)
+            local line = ""
+            for word in k.syntax:gmatch("%S+") do
+              if line ~= "" and vim.fn.strdisplaywidth(line .. " " .. word) > 64 then
+                out[#out + 1] = "  " .. line
+                line = word
+              else
+                line = line == "" and word or (line .. " " .. word)
+              end
+            end
+            out[#out + 1] = "  " .. line
+            out[#out + 1] = ""
+            out[#out + 1] = "  The example's source"
+            for _, l in ipairs(vim.split(k.example, "\n")) do
+              out[#out + 1] = "    " .. l
+            end
+            vim.api.nvim_buf_set_lines(buf, 0, -1, false, out)
+            local ns = vim.api.nvim_create_namespace("simplesaurus-kind-preview")
+            vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+            vim.api.nvim_buf_set_extmark(buf, ns, 1, 0, { end_col = #out[2], hl_group = "Title" })
+            vim.api.nvim_buf_set_extmark(buf, ns, syntax_from - 2, 0, { end_col = #out[syntax_from - 1], hl_group = "Title" })
+            vim.api.nvim_buf_set_extmark(buf, ns, syntax_from - 1, 0, { end_row = #out, end_col = 0, hl_group = "Comment" })
+            local win = self.state.winid
+            if win and vim.api.nvim_win_is_valid(win) then
+              vim.wo[win].wrap = false
+            end
+          end
+          if not examples[k.kind] then
+            vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "", "  " .. k.name, "", "  drawing…" })
+          end
+          M.example(k, function(lines)
+            -- (Only if it is still the kind in front.)
+            local now = action_state.get_selected_entry()
+            if not now or now.value.kind == k.kind then
+              show(lines)
+            end
+          end)
+        end,
+      }),
+      attach_mappings = function(prompt)
+        actions.select_default:replace(function()
+          local entry = action_state.get_selected_entry()
+          actions.close(prompt)
+          if entry then
+            then_(entry.value.kind)
+          end
+        end)
+        return true
+      end,
+    })
+    :find()
+  return true
+end
+
 local function pick_kind(then_)
+  if pick_with_preview(then_) then
+    return
+  end
   vim.ui.select(M.kinds(), {
     prompt = "Diagram",
     format_item = function(k)
