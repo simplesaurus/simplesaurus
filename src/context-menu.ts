@@ -9,6 +9,9 @@ import { describeImage, imageAt } from "./local-images";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
+import type { EditorView as CodeView } from "@codemirror/view";
+import { codeStart } from "./drag-across-code";
+import { coordsAt } from "./review/code";
 import { addNote, suggestReplace } from "./review/plugin";
 import { wordAt } from "./review/model";
 import { toast, showMenu, type MenuItem } from "./ui";
@@ -64,8 +67,10 @@ export function openSuggestBox(view: EditorView) {
     document.removeEventListener("mousedown", outside, true);
     view.focus();
   };
+  // (In code a line break is one; in a paragraph it is a space.)
+  const inCode = !!view.state.doc.resolve(range.from).parent.type.spec.code;
   const apply = () => {
-    suggestReplace(view, range.from, range.to, input.value.replace(/\n/g, " "));
+    suggestReplace(view, range.from, range.to, inCode ? input.value : input.value.replace(/\n/g, " "));
     close();
   };
   const outside = (e: MouseEvent) => !box.contains(e.target as Node) && close();
@@ -79,7 +84,7 @@ export function openSuggestBox(view: EditorView) {
   ok.addEventListener("click", apply);
   document.addEventListener("mousedown", outside, true);
   document.body.append(box);
-  const r = view.coordsAtPos(range.to);
+  const r = coordsAt(view, range.to);
   const h = box.offsetHeight;
   box.style.top = `${r.bottom + 8 + h > window.innerHeight - 8 ? r.top - h - 8 : r.bottom + 8}px`;
   box.style.left = `${Math.max(8, Math.min(r.left - 40, window.innerWidth - box.offsetWidth - 8))}px`;
@@ -103,6 +108,43 @@ export function reviewItems(view: EditorView): MenuItem[] {
       disabled: hasSelection ? undefined : "Select the text to suggest deleting",
     },
   ];
+}
+
+/** The menu in a code block, opened by its own editor (review/code.ts):
+ *  the document's editor doesn't hear of a click inside one. Cut, Copy and
+ *  the review items, on the code selected or the word clicked. */
+export function codeContextMenu(view: EditorView, cm: CodeView, e: MouseEvent): boolean {
+  const block = cm.dom.closest<HTMLElement>(".milkdown-code-block");
+  const start = block ? codeStart(view, block) : null;
+  if (start === null) return false;
+  e.preventDefault();
+  // Right-clicking outside the selection moves the cursor there.
+  const at = cm.posAtCoords({ x: e.clientX, y: e.clientY }, false);
+  let { from, to } = cm.state.selection.main;
+  cm.focus();
+  if (at < from || at > to) {
+    cm.dispatch({ selection: { anchor: at } });
+    from = to = at;
+  }
+  // The document's selection is the code's (it follows by itself only
+  // while the code has the keyboard).
+  const size = view.state.doc.nodeAt(start - 1)?.content.size ?? 0;
+  const sel = view.state.selection;
+  if (sel.from !== start + from || sel.to !== start + to) {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start + Math.min(from, size), start + Math.min(to, size))));
+  }
+  const exec = (cmd: string) => () => {
+    cm.focus();
+    document.execCommand(cmd);
+  };
+  const none = from === to ? { disabled: "Nothing selected" } : {};
+  showMenu({ kind: "context" }, { x: e.clientX, y: e.clientY }, [
+    { label: "Cut", hint: "Ctrl+X", run: exec("cut"), ...none },
+    { label: "Copy", hint: "Ctrl+C", run: exec("copy"), ...none },
+    "sep",
+    ...reviewItems(view),
+  ]);
+  return true;
 }
 
 export const contextMenu = $prose(

@@ -18,12 +18,13 @@ export interface ReviewItem {
   to: number;
 }
 
-const Z = "\\u200b?";
-const NOTE = new RegExp(`${Z}<!--note: ?([\\s\\S]*?)-->([\\s\\S]*?)<!--/note-->`, "g");
-const SUGGESTION = new RegExp(`${Z}<!--del-->([\\s\\S]*?)<!--/del-->(?:${Z}<!--add: ?([\\s\\S]*?)-->)?|${Z}<!--add: ?([\\s\\S]*?)-->`, "g");
+// (U+2060 is before each marker in a code block: src/review/format.ts.)
+const Z = "[\\u200b\\u2060]?";
+const NOTE = new RegExp(`${Z}<!--note: ?([\\s\\S]*?)-->([\\s\\S]*?)\\u2060?<!--/note-->`, "g");
+const SUGGESTION = new RegExp(`${Z}<!--del-->([\\s\\S]*?)\\u2060?<!--/del-->(?:${Z}<!--add: ?([\\s\\S]*?)-->)?|${Z}<!--add: ?([\\s\\S]*?)-->`, "g");
 
 /** Inline review marks out of a stretch of text (a note's anchor may hold suggestions). */
-const plain = (s: string) => s.replace(/​?<!--(?:add:[\s\S]*?|\/?del|\/?note(?::[\s\S]*?)?)-->/g, "");
+const plain = (s: string) => s.replace(/[​\u2060]?<!--(?:add:[\s\S]*?|\/?del|\/?note(?::[\s\S]*?)?)-->/g, "");
 
 export function reviewItems(md: string): ReviewItem[] {
   const found: Omit<ReviewItem, "n">[] = [];

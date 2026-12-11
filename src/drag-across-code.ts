@@ -25,7 +25,7 @@ const CODE = ".milkdown-code-block";
 const HOLD_MS = 300;
 
 /** The document position of the first character of a code block's text. */
-function codeStart(view: EditorView, block: HTMLElement): number | null {
+export function codeStart(view: EditorView, block: HTMLElement): number | null {
   let at = view.posAtDOM(block, 0);
   if (view.state.doc.nodeAt(at)?.type.name !== "code_block") at -= 1;
   return at >= 0 && view.state.doc.nodeAt(at)?.type.name === "code_block" ? at + 1 : null;

@@ -1,6 +1,7 @@
 // The comment margin: a card beside the page for every suggestion and note,
 // lined up with the text it refers to, as in Google Docs.
 
+import { coordsAt } from "./code";
 import { $prose } from "@milkdown/kit/utils";
 import { farTop, placesOf } from "../culling";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
@@ -225,7 +226,7 @@ export const reviewMargin = $prose(
             const want = (c: (typeof ordered)[number]) => {
               try {
                 const at = Math.min(c.item.from, view.state.doc.content.size);
-                return (farTop(view, at, places) ?? view.coordsAtPos(at).top) - rootRect.top - 6;
+                return (farTop(view, at, places) ?? coordsAt(view, at).top) - rootRect.top - 6;
               } catch {
                 return 0;
               }

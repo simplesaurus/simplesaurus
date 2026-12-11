@@ -27,8 +27,13 @@
 // whose words can't be found (the paragraph was changed since) stays a
 // quote, as ordinary text; one that can't be written this way (its words
 // hold curly quotes) stays in the comment form.
+//
+// Code blocks have them too: the quote comes after the block, and the code
+// in the file is as it was. Inside a code block the inline form's markers
+// each have an invisible U+2060 before them (format.ts, WJ), and a
+// "<!--del-->" without one is the code's own text.
 
-import { ZWSP, dec, enc } from "./format";
+import { WJ, ZWSP, dec, enc } from "./format";
 
 /** A review quote's first line. */
 // (The words in brackets, if any: where a note's words are, when they are
@@ -85,6 +90,24 @@ function groups(md: string): Block[] {
   return out;
 }
 
+/** Is the line holding `at` a line of code: inside a fenced block of
+ *  `text`, not one of its fence lines? */
+function codeLines(text: string): (at: number) => boolean {
+  if (!/^[ \t]*(?:`{3,}|~{3,})/m.test(text)) return () => false;
+  const ranges: [number, number][] = [];
+  let at = 0;
+  let fence: string | null = null;
+  for (const line of text.split("\n")) {
+    const f = /^[ \t]*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence) {
+      if (f && f[0] === fence[0] && f.length >= fence.length && !line.trim().slice(f.length).trim()) fence = null;
+      else ranges.push([at, at + line.length]);
+    } else if (f) fence = f;
+    at += line.length + 1;
+  }
+  return (pos) => ranges.some(([a, b]) => pos >= a && pos <= b);
+}
+
 // -------------------------------------------------------------- items
 
 type Item =
@@ -94,7 +117,8 @@ type Item =
 /** A group's text with the inline markers taken out (as it was before any
  *  suggestion: deletions still there, additions not), and the items. */
 function unmark(text: string): { plain: string; items: Item[] } | null {
-  const re = new RegExp(`${ZWSP}?<!--(add: ?[\\s\\S]*?|del|/del|note: ?[\\s\\S]*?|/note)-->`, "g");
+  const re = new RegExp(`([${ZWSP}${WJ}]?)<!--(add: ?[\\s\\S]*?|del|/del|note: ?[\\s\\S]*?|/note)-->`, "g");
+  const inCode = codeLines(text);
   let plain = "";
   let at = 0;
   const items: Item[] = [];
@@ -104,12 +128,14 @@ function unmark(text: string): { plain: string; items: Item[] } | null {
   // A deletion just closed, with nothing after it yet: an addition there replaces it.
   let replacing = false;
   for (const m of text.matchAll(re)) {
+    // In code, only a marker with U+2060 before it; outside, one without.
+    if (inCode(m.index!) !== (m[1] === WJ)) continue;
     any = true;
     const between = text.slice(at, m.index);
     if (between) replacing = false;
     plain += between;
     at = m.index! + m[0].length;
-    const v = m[1];
+    const v = m[2]!;
     const closesDel = v === "/del";
     if (v === "del") del = plain.length;
     else if (v === "/del") {
@@ -325,12 +351,13 @@ function itemOf(plain: string, body: string): Item | null {
 function mark(plain: string, items: Item[]): string {
   // Each marker at its place; where several meet, closing ones first.
   const at: { pos: number; rank: number; text: string }[] = [];
+  const inCode = codeLines(plain);
   for (const it of items) {
     if (it.kind === "note") {
       at.push({ pos: it.from, rank: 3, text: `<!--note: ${enc(it.note)}-->` }, { pos: it.to, rank: 2, text: "<!--/note-->" });
     } else {
       if (it.to > it.from) at.push({ pos: it.from, rank: 4, text: "<!--del-->" }, { pos: it.to, rank: 0, text: "<!--/del-->" });
-      if (it.add) at.push({ pos: it.to, rank: 1, text: `<!--add: ${enc(it.add)}-->` });
+      if (it.add) at.push({ pos: it.to, rank: 1, text: `<!--add: ${enc(it.add, inCode(it.to))}-->` });
     }
   }
   at.sort((a, b) => a.pos - b.pos || a.rank - b.rank);
@@ -339,6 +366,10 @@ function mark(plain: string, items: Item[]): string {
   for (const m of at) {
     out += plain.slice(last, m.pos);
     last = m.pos;
+    if (inCode(m.pos)) {
+      out += WJ + m.text;
+      continue;
+    }
     // A line must not start with a comment (model.ts).
     if (m.pos === 0 || plain[m.pos - 1] === "\n") if (!out.endsWith(ZWSP) && !/-->$/.test(out)) out += ZWSP;
     out += m.text;
@@ -427,7 +458,7 @@ export function smallestChanges(s: string): string {
   // insertion after it must not be read, with everything up to the next
   // replacement, as that replacement's deleted text (both then came back
   // changed, in a document where a clash was resolved).
-  return s.replace(new RegExp(`<!--del-->((?:(?!<!--/del-->)[\\s\\S])*)<!--/del-->${ZWSP}?<!--add: ?([\\s\\S]*?)-->`, "g"), (whole, x: string, yEnc: string) => {
+  return s.replace(new RegExp(`<!--del-->((?:(?!<!--/del-->)[\\s\\S])*)<!--/del-->[${ZWSP}${WJ}]?<!--add: ?([\\s\\S]*?)-->`, "g"), (whole, x: string, yEnc: string) => {
     const y = dec(yEnc);
     let p = 0;
     while (p < x.length && p < y.length && x[p] === y[p]) p++;

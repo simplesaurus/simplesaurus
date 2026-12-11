@@ -844,6 +844,10 @@ html, body { background: transparent; }
 .milkdown ins.suggest-add { color: var(--suggest); text-decoration: underline; text-decoration-color: var(--suggest); text-underline-offset: 2px; }
 .milkdown del.suggest-del { color: var(--suggest); text-decoration: line-through; text-decoration-color: var(--suggest); }
 .milkdown span.note { background: var(--note-bg); border-bottom: 2px solid transparent; }
+/* The same in a code block, which CodeMirror draws (review/code.ts). */
+.milkdown .cm-suggest-add, .milkdown .cm-suggest-add span { color: var(--suggest); text-decoration: underline; text-decoration-color: var(--suggest); text-underline-offset: 2px; }
+.milkdown .cm-suggest-del, .milkdown .cm-suggest-del span { color: var(--suggest-del); text-decoration: line-through; text-decoration-color: var(--suggest-del); }
+.milkdown .cm-note { background: var(--note-bg); }
 .milkdown span.note .review-active,
 .milkdown .review-active span.note,
 .milkdown span.note.review-active { background: var(--note-active); }
