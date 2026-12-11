@@ -355,6 +355,12 @@ export function reviewIn(md: string): string {
   let at = 0;
   for (let i = 0; i < gs.length; i++) {
     if (isQuote(gs[i])) continue;
+    // The group may hold inline markers already (the ones `reviewOut`
+    // couldn't write as quotes). A quote's words are looked for in the text
+    // without them, as they were chosen: a marker in the middle of the
+    // words would otherwise hide them, and the quote be left as text.
+    const inline = unmark(gs[i].text);
+    const plain = inline?.plain ?? gs[i].text;
     // The quotes straight after this group.
     let j = i + 1;
     const items: Item[] = [];
@@ -364,11 +370,11 @@ export function reviewIn(md: string): string {
         .split("\n")
         .map((l) => l.replace(/^>[ \t]?/, ""))
         .join("\n");
-      const it = itemOf(gs[i].text, `> ${body}`);
+      const it = itemOf(plain, `> ${body}`);
       if (it) items.push(it), used.push(gs[j]);
     }
     if (!items.length) continue;
-    out += md.slice(at, gs[i].start) + mark(gs[i].text, items);
+    out += md.slice(at, gs[i].start) + mark(plain, [...(inline?.items ?? []), ...items]);
     at = gs[i].end;
     // The quotes found go; any not found stay, as text.
     for (const b of gs.slice(i + 1, j)) {
