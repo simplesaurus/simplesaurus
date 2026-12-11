@@ -401,6 +401,30 @@ local function run()
     { 7, 0, "SimplesaurusSuggestion" },
   })
   check("and ends with its number and the command that settles it", vim.inspect(vim.api.nvim_buf_get_extmarks(scratch, -1, { 4, 0 }, { 4, -1 }, { details = true })):find("suggestion 2  :Sps accept 2 | reject 2", 1, true))
+  -- With render-markdown.nvim: its handler (simplesaurus.render) gives the
+  -- same marks to it to draw, and review.lua then draws none of its own.
+  local render = require("simplesaurus.render")
+  local handed = render.handler.parse({ buf = scratch, last = true })
+  check("render-markdown is given the review marks, the decorations hidden on the cursor's line",
+    #vim.tbl_filter(function(m) return m.conceal == true end, handed) > 0 and #vim.tbl_filter(function(m) return m.opts.hl_group == "SimplesaurusDelete" and m.conceal == false end, handed) == 1,
+    vim.inspect(handed))
+  check("with an icon at each quote", #vim.tbl_filter(function(m) return m.opts.virt_text_pos == "inline" and m.start_col == 2 end, handed) == 3, vim.inspect(handed))
+  eq("and review.lua's own marks give way", review.marks(scratch), {})
+  review.render(scratch)
+  eq("for good, while render-markdown draws the buffer", review.marks(scratch), {})
+  eq("a handler call for a tree that isn't the last adds nothing", render.handler.parse({ buf = scratch, last = false }), {})
+  local cited = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(cited, 0, -1, false, { "A claim[^b-key] and another[^a-key].", "", "```flow", "drawing", "── source ──", "A -> B", "```", "", "[^b-key]: First.", "[^a-key]: Second." })
+  vim.api.nvim_set_current_buf(cited)
+  local marks = render.handler.parse({ buf = cited, last = true })
+  eq("a citation shows its number in the references", { render.footnote({ text = "b-key" }), render.footnote({ text = "a-key" }), render.footnote({ text = "nowhere" }) }, { "1", "2", "nowhere" })
+  local kinds = require("simplesaurus.diagram").kinds()
+  if #kinds > 0 then
+    check("a diagram's block is named for its kind", vim.tbl_contains(vim.tbl_map(function(m) return m.opts.virt_text and m.opts.virt_text[1][1] or "" end, marks), "\u{f0e8} Flowchart  ·  :Sps diagram to change it "), vim.inspect(marks))
+    check("and its source is quieter than its drawing", #vim.tbl_filter(function(m) return m.opts.hl_group == "SimplesaurusDiagramSource" and m.start_row == 4 and m.opts.end_row == 6 end, marks) == 1, vim.inspect(marks))
+  end
+  vim.cmd("buffer #")
+
   vim.cmd("doautocmd FileChangedShellPost")
   check("the comment just made is marked in its document", vim.tbl_contains(vim.tbl_map(function(m) return m[3] end, review.marks(0)), "SimplesaurusNoted"), vim.inspect(review.marks(0)))
 

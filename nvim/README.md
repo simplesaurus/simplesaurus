@@ -143,6 +143,33 @@ release. Problems and changes go to the Simplesaurus repository. To run the
 plugin from a clone of it, give your plugin manager the folder
 (lazy.nvim: `{ dir = "~/simplesaurus/nvim" }`).
 
+### With render-markdown.nvim
+
+If you use [render-markdown.nvim](https://github.com/MeanderingProgrammer/render-markdown.nvim),
+which draws headings, lists, quotes and code blocks in the buffer, it can
+draw Simplesaurus's parts with them. Add the plugin's handler and footnote
+text to its setup:
+
+```lua
+require("render-markdown").setup({
+  custom_handlers = { markdown = require("simplesaurus.render").handler },
+  link = { footnote = { body = require("simplesaurus.render").footnote } },
+})
+```
+
+Then:
+
+- notes and suggested edits are drawn by render-markdown, with an icon at
+  each quote, and their numbers and the words beside their lines are hidden
+  on the line the cursor is on, as render-markdown hides its own marks;
+- a diagram's block is named for its kind, and the source under its
+  `── source ──` line is dimmed below the drawing;
+- a citation shows as its number in the references (`[^redis-docs]` as ¹),
+  not its key.
+
+`:RenderMarkdown toggle` turns all of it off and on. Without the handler,
+the plugin draws notes and suggestions itself, as before.
+
 ## Settings
 
 No setup call is needed. To change a default:

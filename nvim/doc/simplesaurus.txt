@@ -204,6 +204,21 @@ and `:Simplesaurus sync now` ask.
 The document's id is in `b:simplesaurus_doc`.
 
 ==============================================================================
+RENDER-MARKDOWN                                   *simplesaurus-render-markdown*
+
+With render-markdown.nvim, Simplesaurus's parts are drawn along with the
+Markdown: notes and suggested edits (with an icon at each quote), a
+diagram's block named for its kind with its source dimmed, and a citation
+as its number in the references. Give render-markdown the handler: >lua
+
+    require("render-markdown").setup({
+      custom_handlers = { markdown = require("simplesaurus.render").handler },
+      link = { footnote = { body = require("simplesaurus.render").footnote } },
+    })
+<
+Without it, the plugin draws notes and suggestions itself.
+
+==============================================================================
 SETTINGS                                                 *simplesaurus-settings*
 >lua
     require("simplesaurus").setup({
