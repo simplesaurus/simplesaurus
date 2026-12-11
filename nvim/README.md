@@ -67,7 +67,11 @@ the app about them.
   it asks for the words, or take them after the command) or
   `:'<,'>Simplesaurus suggest <new text>`; they show as margin cards in the
   app. `:Simplesaurus review` lists them, and `accept <n>`, `reject <n>` and
-  `resolve <n>` settle them. `:Simplesaurus decide <id> <option>` chooses a
+  `resolve <n>` settle them. In the file a note or suggestion is a quote
+  under its paragraph; the plugin colours that line as a note or a
+  suggestion, ends it with its number and the command that settles it, and
+  marks the words it is about in the paragraph (underlined for a note,
+  struck through for words to go, the new words shown beside them). `:Simplesaurus decide <id> <option>` chooses a
   decision's option.
 - **Settings of a document:** `:Simplesaurus sync [on|off]` (whether it goes
   to the library's remote), `layout`, `headings [number|plain]` and
@@ -131,6 +135,7 @@ require("simplesaurus").setup({
   mappings = true,          -- gf and link completion in Markdown files
   unwrap_diagrams = true,   -- no wrapping while the cursor is in a wide diagram
   highlight_code = true,    -- colour code blocks with your own syntax files
+  render_review = true,     -- mark notes, suggestions and the words they are about
   alias = "Sps",            -- a short name for :Simplesaurus; false for none
 })
 ```

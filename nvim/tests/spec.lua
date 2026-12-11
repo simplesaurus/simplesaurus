@@ -288,6 +288,30 @@ local function run()
   end)
   vim.cmd("silent! checktime")
 
+  -- Notes and suggestions are marked as what they are, and so are the
+  -- words they are about.
+  local review = require("simplesaurus.review")
+  eq("a note's line", review.parse("> **Note on “40k req/s”:** Source?"), { kind = "note", on = "40k req/s", text = "Source?" })
+  eq("a replacement", review.parse("> **Suggested edit:** “fast” → “quick”"), { kind = "replace", on = "fast", with = "quick" })
+  eq("a deletion", review.parse("> **Suggested edit:** delete “ very”"), { kind = "delete", on = " very" })
+  eq("an insertion", review.parse("> **Suggested edit:** after “Redis” add “ 7”"), { kind = "insert", on = "Redis", with = " 7" })
+  eq("an ordinary quote", review.parse("> Somebody said this."), nil)
+  local scratch = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(scratch, 0, -1, false, { "Redis is fast and cheap.", "", "> **Note on “cheap”:** Is it?", "", "> **Suggested edit:** “fast” → “quick”", "", "> **Suggested edit:** after “Redis” add “ 7”" })
+  review.render(scratch)
+  eq("the words are marked in the paragraph, and each quote is coloured", vim.tbl_map(function(m) return { m[1], m[2], m[3] } end, review.marks(scratch)), {
+    { 1, 5, " 7" },
+    { 1, 9, "SimplesaurusDelete" },
+    { 1, 13, "quick" },
+    { 1, 18, "SimplesaurusNoted" },
+    { 3, 0, "SimplesaurusNote" },
+    { 5, 0, "SimplesaurusSuggestion" },
+    { 7, 0, "SimplesaurusSuggestion" },
+  })
+  check("and ends with its number and the command that settles it", vim.inspect(vim.api.nvim_buf_get_extmarks(scratch, -1, { 4, 0 }, { 4, -1 }, { details = true })):find("suggestion 2  :Sps accept 2 | reject 2", 1, true))
+  vim.cmd("doautocmd FileChangedShellPost")
+  check("the comment just made is marked in its document", vim.tbl_contains(vim.tbl_map(function(m) return m[3] end, review.marks(0)), "SimplesaurusNoted"), vim.inspect(review.marks(0)))
+
 
   -- A new document goes beside the current one.
   vim.cmd.edit(lib .. "/Sub/notes.md")

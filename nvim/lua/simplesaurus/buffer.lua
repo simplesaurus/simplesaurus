@@ -205,6 +205,15 @@ function M.attach(buf)
     end })
   end
 
+  if config.render_review then
+    local review = require("simplesaurus.review")
+    review.render(buf)
+    -- (FileChangedShellPost: the app, or a command, wrote the file.)
+    vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave", "BufWritePost", "FileChangedShellPost" }, { group = group, buffer = buf, callback = function()
+      review.render(buf)
+    end })
+  end
+
   if config.unwrap_diagrams then
     vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "BufWinEnter", "WinResized" }, {
       group = group,

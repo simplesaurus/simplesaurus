@@ -166,6 +166,12 @@ hidden block, and a link is followed to the file it names beside this one,
 then (for a [[name]]) to the library's document of that name:
 
 - 'autoread', and a check for the app's saves when you return to Neovim.
+- Notes and suggested edits marked as such: the quote's line coloured and
+  ended with its number and the command that settles it, and the words it
+  is about marked in the paragraph above. Groups: SimplesaurusNote,
+  SimplesaurusNoted, SimplesaurusSuggestion, SimplesaurusDelete,
+  SimplesaurusAdd, SimplesaurusReviewHint (linked to your colour scheme's
+  diagnostic and diff groups).
 - Code in fenced blocks coloured by your own syntax files: the languages
   the file uses are added to |g:markdown_fenced_languages| (yours stay).
   Left to tree-sitter when it is highlighting the buffer.

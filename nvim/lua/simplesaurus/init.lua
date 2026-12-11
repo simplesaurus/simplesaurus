@@ -17,6 +17,9 @@ M.config = {
   -- Code in a fenced block is coloured as a file of that language is here:
   -- by your own syntax files and colours, not ones of the plugin's.
   highlight_code = true,
+  -- Notes and suggested edits are marked as such: their line coloured and
+  -- numbered, and the words they are about marked in the paragraph.
+  render_review = true,
   -- A short name for :Simplesaurus (":Sps docs"), which can be typed in
   -- small letters too (":sps docs"). false for none. A command of that
   -- name defined by something else is left alone.
