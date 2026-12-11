@@ -30,7 +30,7 @@ import { KINDS, render, type DiagramKind } from "./render";
 import { captionKey, figureComment, figureId } from "../figures";
 import { figureIdsOf, figuresOf, plainOf } from "../figure-plugin";
 import { RENDERER, hash, makeComment, parseComment, type Source } from "./format";
-import { chartTable, chartTableSource, drawnChartSource, hasTable, isPlainKind, plainOk, tableCells } from "./chart-file";
+import { chartTableSource, drawnChartSource, hasTable, isPlainKind } from "./chart-file";
 import { blockText, hasSourceLine, splitBlock } from "./source-line";
 import { sourceOfArt } from "./read-art";
 import { isRemote } from "../collab";
@@ -222,14 +222,6 @@ function refersTo(para: PMNode, id: string): boolean {
   return yes;
 }
 
-/** A table node for a line chart's or heatmap's source. */
-function tableNode(schema: EditorState["schema"], kind: "line" | "heatmap", source: string): PMNode {
-  const [head, ...rows] = tableCells(chartTable(kind, source));
-  const n = schema.nodes;
-  const cell = (type: typeof n.table_cell, text: string) => type.create(null, n.paragraph.create(null, text ? schema.text(text) : null));
-  return n.table.create(null, [n.table_header_row.create(null, head.map((h) => cell(n.table_header, h))), ...rows.map((r) => n.table_row.create(null, r.map((c) => cell(n.table_cell, c))))]);
-}
-
 // --------------------------------------------------------------- commands
 
 /** Insert a new diagram at the cursor; returns where its drawing is. */
@@ -237,9 +229,8 @@ export function insertDiagram(view: EditorView, kind: DiagramKind, source: strin
   const { state } = view;
   const { schema } = state;
   const art = render(kind, source);
-  const chart = plainOk(kind, art);
-  // Its drawing, and its source under it when the drawing can't be read back.
-  const text = chart ? art : blockText(art, source);
+  // Its drawing, and its source under it (chart-file.ts).
+  const text = blockText(art, source);
   const block = schema.nodes.code_block.create({ language: kind }, text ? schema.text(text) : null);
 
   const $from = state.selection.$from;
@@ -254,8 +245,6 @@ export function insertDiagram(view: EditorView, kind: DiagramKind, source: strin
     at = topNode ? top + topNode.nodeSize : $from.pos;
     tr = tr.insert(at, block);
   }
-  // A chart keeps no hidden source: a line chart's or heatmap's data is a table under it.
-  if (hasTable(kind)) tr = tr.insert(at + block.nodeSize, tableNode(schema, kind, source));
   view.dispatch(tr.scrollIntoView());
   return at;
 }
@@ -304,23 +293,15 @@ export function updateDiagram(view: EditorView, link: Link, kind: DiagramKind, s
   const { schema } = view.state;
   const art = render(kind, source);
   const block = view.state.doc.nodeAt(link.block)!;
-  const chart = plainOk(kind, art);
-  const text = chart ? art : blockText(art, source);
+  const text = blockText(art, source);
   let tr = view.state.tr.replaceWith(link.block + 1, link.block + block.nodeSize - 1, text ? schema.text(text) : []);
   // Only when it changes: a node's markup replaced counts as deleted where it starts (sync).
   const language = kind;
   if (block.attrs.language !== language) tr = tr.setNodeMarkup(link.block, null, { ...block.attrs, language });
-  // Where the source is kept: a hidden block, a table, or the drawing itself.
+  // An older chart's table of data goes: the source is in the block now.
   if (link.table !== undefined) {
     const tpos = tr.mapping.map(link.table);
-    const tnode = tr.doc.nodeAt(tpos)!;
-    if (hasTable(kind)) tr = tr.replaceWith(tpos, tpos + tnode.nodeSize, tableNode(schema, kind, source));
-    else tr = tr.delete(tpos, tpos + tnode.nodeSize);
-  } else if (hasTable(kind)) {
-    const after = tr.mapping.map(link.block) + tr.doc.nodeAt(tr.mapping.map(link.block))!.nodeSize;
-    const cap = diagramFigure(tr.doc, tr.mapping.map(link.block));
-    const at = cap ? cap.captionPos + tr.doc.nodeAt(cap.captionPos)!.nodeSize : after;
-    tr = tr.insert(at, tableNode(schema, kind, source));
+    tr = tr.delete(tpos, tpos + tr.doc.nodeAt(tpos)!.nodeSize);
   }
   // An older file's hidden source goes: the source is in the block now.
   if (link.comment >= 0) {
@@ -364,7 +345,7 @@ function sync(trs: readonly Transaction[], oldState: EditorState, newState: Edit
   // Charts: deleting a line chart deletes its table; editing the table
   // draws the chart again from it.
   const before = findLinks(oldState.doc).filter((l) => l.comment < 0);
-  for (const link of findLinks(newState.doc).filter((l) => l.comment < 0 && hasTable(l.kind) && l.source)) {
+  for (const link of findLinks(newState.doc).filter((l) => l.comment < 0 && !l.sourced && hasTable(l.kind) && l.source)) {
     const was = before.find((o) => o.table !== undefined && mapping.map(o.block) === link.block);
     if (!was || was.source === link.source) continue;
     const art = render(link.kind, link.source);

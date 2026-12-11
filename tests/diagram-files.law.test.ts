@@ -1,11 +1,13 @@
 // Laws of diagrams kept in a file (src/diagrams/read-art.ts, format.ts,
-// and upgradeCharts in chart-file.ts). A tree, layers, timeline or sequence
-// diagram is kept as its drawing alone: the source is read back out of the
-// drawing when someone edits it. So what is read must be what was written,
-// and a drawing must never be taken for a source that draws something
-// else: that would change a person's diagram the next time it was drawn.
-// The other kinds keep their source in a hidden block, which must give it
-// back whatever it holds. tests/read-art.test.ts and
+// and upgradeCharts and redrawCharts in chart-file.ts). Every diagram is
+// kept as its drawing with its source under it. Older files keep a tree,
+// layers or timeline diagram as its drawing alone, and the source is read
+// back out of the drawing once, to be written under it. So what is read
+// must be what was written, and a drawing must never be taken for a source
+// that draws something else: that would change a person's diagram when its
+// file is written the new way. The oldest files keep every source in a
+// hidden block, which must give it back whatever it holds.
+// tests/read-art.test.ts and
 // tests/chart-file.test.ts check the cases someone thought of; here
 // fast-check makes the sources (tests/gen/diagrams.ts) and the documents
 // around them. The charts have their own laws (tests/charts.law.test.ts).
@@ -13,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { KINDS, render, type DiagramKind } from "../src/diagrams/render";
 import { READABLE, sourceOfArt } from "../src/diagrams/read-art";
-import { chartBlock, lineTable, plainOk, upgradeCharts } from "../src/diagrams/chart-file";
+import { chartsIn, diagramFence, isPlainKind, redrawCharts, upgradeCharts } from "../src/diagrams/chart-file";
 import { RENDERER, hash, makeComment, parseComment } from "../src/diagrams/format";
 import { anySource, arrows, bars, events, label, layers, lines, progress, sequence, timeline, tree } from "./gen/diagrams";
 import { RUNS } from "./gen/runs";
@@ -30,9 +32,9 @@ const readable: fc.Arbitrary<Drawn> = fc.oneof(
   timeline.map((t) => ({ kind: "timeline" as const, source: t.source })),
   sequence.map((t) => ({ kind: "sequence" as const, source: t.source })),
 );
-/** A chart, which has no hidden source either (tests/charts.law.test.ts). */
+/** A chart (tests/charts.law.test.ts). */
 const chart: fc.Arbitrary<Drawn> = fc.oneof(bars.map((t) => ({ kind: "bar" as const, source: t.source })), progress.map((t) => ({ kind: "progress" as const, source: t.source })), lines.map((t) => ({ kind: "line" as const, source: t.source })));
-/** A kind that keeps a hidden source: its drawing isn't read back. */
+/** A kind whose drawing isn't read back. */
 const hidden: fc.Arbitrary<Drawn> = fc.oneof(arrows(false).map((t) => ({ kind: "flow" as const, source: t.source })), arrows(true).map((t) => ({ kind: "state" as const, source: t.source })));
 
 const paragraph = fc.array(label, { minLength: 1, maxLength: 6 }).map((w) => w.join(" "));
@@ -40,11 +42,15 @@ const paragraph = fc.array(label, { minLength: 1, maxLength: 6 }).map((w) => w.j
 const fileOf = (blocks: string[]) => blocks.join("\n\n") + "\n";
 
 describe("the laws of reading a drawing back", () => {
-  it("a tree, layers, timeline or sequence drawing is read back as the source it was drawn from, and is kept in the file as its drawing alone", () => {
+  it("a tree, layers, timeline or sequence drawing is read back as the source it was drawn from; alone in an older file, it is written once with that source under it", () => {
     fc.assert(
       fc.property(readable, ({ kind, source }) => {
         const art = render(kind, source);
-        expect([sourceOfArt(kind, art), plainOk(kind, art)]).toEqual([source, true]);
+        expect(sourceOfArt(kind, art)).toBe(source);
+        const older = "Before.\n\n```" + kind + "\n" + art + "\n```\n\nAfter.\n";
+        const today = `Before.\n\n${diagramFence(kind, source)}\n\nAfter.\n`;
+        // (Lines that read back as themselves, a tree of one name, have nothing drawn: left as they are.)
+        expect([redrawCharts(older), redrawCharts(today)]).toEqual([art === source ? older : today, today]);
       }),
       { numRuns: fewer },
     );
@@ -67,7 +73,7 @@ describe("the laws of reading a drawing back", () => {
     );
   });
 
-  it("a drawing changed by hand is read as a source only if that source draws it exactly as it now is: otherwise it is not read, and keeps a hidden source", () => {
+  it("a drawing changed by hand is read as a source only if that source draws it exactly as it now is: otherwise it is not read, and alone in an older file it is left exactly as it is", () => {
     const change = fc.tuple(fc.nat(), fc.constantFrom(" ", "x", "│", "─", "└", "●", "◆", "▶", "\n", ""));
     fc.assert(
       fc.property(fc.oneof(readable, events.map((t) => ({ kind: "events" as const, source: t.source }))), fc.array(change, { minLength: 1, maxLength: 3 }), ({ kind, source }, changes) => {
@@ -76,17 +82,25 @@ describe("the laws of reading a drawing back", () => {
         const art = chars.join("");
         const back = sourceOfArt(kind, art);
         if (back !== null) expect(render(kind, back)).toBe(art);
-        expect(plainOk(kind, art)).toBe(back !== null);
+        // (A drawing that ends its own code block isn't one block in a file.)
+        if (art.includes("```") || !art.trim() || art !== art.replace(/^\n+|\n+$/g, "")) return;
+        const older = "Before.\n\n```" + kind + "\n" + art + "\n```\n\nAfter.\n";
+        const now = redrawCharts(older);
+        if (back === null || back === art) expect(now).toBe(older);
+        else expect(chartsIn(now).map((c) => [c.sourced, c.art, render(c.kind, c.source)])).toEqual([[true, art, art]]);
+        expect(redrawCharts(now)).toBe(now);
       }),
       { numRuns: fewer },
     );
   });
 
-  it("a flowchart or state machine is never read back, so it keeps its hidden source", () => {
+  it("a flowchart or state machine is never read back: its drawing alone in a file, with no source line, isn't a diagram and is left exactly as it is", () => {
     fc.assert(
       fc.property(hidden, ({ kind, source }) => {
         const art = render(kind, source);
-        expect([READABLE.includes(kind), sourceOfArt(kind, art), plainOk(kind, art)]).toEqual([false, null, false]);
+        expect([READABLE.includes(kind), isPlainKind(kind), sourceOfArt(kind, art)]).toEqual([false, false, null]);
+        const md = "Before.\n\n```" + kind + "\n" + art + "\n```\n\nAfter.\n";
+        expect([chartsIn(md), redrawCharts(md)]).toEqual([[], md]);
       }),
       { numRuns: fewer },
     );
@@ -106,18 +120,30 @@ describe("the laws of a diagram's hidden source", () => {
     );
   });
 
-  it("a file from before charts and plain drawings (every drawing in a text block, its source hidden) is written in today's form, with nothing hidden: the kinds that read back lose their hidden source, a line chart gets its table, flowcharts and state machines show theirs under their drawings; and doing it again changes nothing", () => {
+  it("a file in the oldest form (every drawing in a text block, its source hidden) is written in today's form, with nothing hidden: every kind's source under its drawing, a line chart's too, with no table; doing it again, or drawing them again, changes nothing", () => {
     fc.assert(
       fc.property(fc.array(fc.oneof(paragraph, readable, chart, hidden), { minLength: 1, maxLength: 5 }), (blocks) => {
         const diagrams = blocks.filter((b) => typeof b !== "string");
         const old = (d: Drawn) => "```text\n" + render(d.kind, d.source) + "\n```";
         const comment = (d: Drawn) => makeComment(d.kind, render(d.kind, d.source), d.source);
-        const today = (d: Drawn) => chartBlock(d.kind, d.source) + (d.kind === "line" ? `\n\n${lineTable(d.source)}` : "");
-        const kept = (d: Drawn) => d.kind === "flow" || d.kind === "state";
         const before = fileOf([...blocks.map((b) => (typeof b === "string" ? b : old(b))), ...diagrams.map(comment)]);
         const inView = (d: Drawn) => "```" + d.kind + "\n" + render(d.kind, d.source) + "\n── source ──\n" + d.source.replace(/\n+$/, "") + "\n```";
-        const after = fileOf(blocks.map((b) => (typeof b === "string" ? b : kept(b) ? inView(b) : today(b))));
-        expect([upgradeCharts(before), upgradeCharts(after)]).toEqual([after, after]);
+        const after = fileOf(blocks.map((b) => (typeof b === "string" ? b : inView(b))));
+        expect([upgradeCharts(before), upgradeCharts(after), redrawCharts(after)]).toEqual([after, after, after]);
+      }),
+      { numRuns: fewer },
+    );
+  });
+
+  it("a file in the oldest form whose drawings were changed since (by hand, or by an older renderer) keeps each drawing as it was when its source is put under it, and drawing them again makes each what its source draws", () => {
+    fc.assert(
+      fc.property(fc.array(fc.oneof(paragraph, readable, chart, hidden), { minLength: 1, maxLength: 5 }), (blocks) => {
+        const diagrams = blocks.filter((b) => typeof b !== "string");
+        const changed = (d: Drawn) => render(d.kind, d.source) + "\n(changed)";
+        const before = fileOf([...blocks.map((b) => (typeof b === "string" ? b : "```text\n" + changed(b) + "\n```")), ...diagrams.map((d) => makeComment(d.kind, changed(d), d.source))]);
+        const kept = fileOf(blocks.map((b) => (typeof b === "string" ? b : "```" + b.kind + "\n" + changed(b) + "\n── source ──\n" + b.source.replace(/\n+$/, "") + "\n```")));
+        const today = fileOf(blocks.map((b) => (typeof b === "string" ? b : diagramFence(b.kind, b.source))));
+        expect([upgradeCharts(before), redrawCharts(kept), redrawCharts(today)]).toEqual([kept, today, today]);
       }),
       { numRuns: fewer },
     );

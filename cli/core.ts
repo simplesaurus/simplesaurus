@@ -346,13 +346,9 @@ export function redrawDiagrams(md: string, force = false): { md: string; redrawn
     redrawn++;
   }
   // With the source in view: a drawing that differs from it is drawn again
-  // only with `force` (it may have been changed by hand).
+  // (the source is the diagram: chart-file.ts).
   for (const c of chartsIn(out).filter((x) => x.sourced).reverse()) {
-    if (render(c.kind, c.source) === c.art) continue;
-    if (!force) {
-      skipped++;
-      continue;
-    }
+    if (!render(c.kind, c.source) || render(c.kind, c.source) === c.art) continue;
     out = out.slice(0, c.start) + diagramFence(c.kind, c.source) + out.slice(c.end);
     redrawn++;
   }
@@ -838,7 +834,7 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
     else {
       for (const w of diagramsOk(`${c.kind}\n${c.source}`)) problems.push({ kind: "diagram", detail: w });
       if (c.sourced && render(c.kind, c.source) !== c.art)
-        problems.push({ kind: "diagram", detail: `A ${c.kind} diagram's drawing differs from its source under it (one of them was changed by hand). Draw it again from its source with simplesaurus diagram --redraw <doc> --force, or Edit in the app.` });
+        problems.push({ kind: "diagram", detail: `A ${c.kind} diagram's drawing differs from its source under it. It is drawn again from the source when the document is next written or opened; simplesaurus diagram --redraw <doc> does it now.` });
     }
   }
   // Sources no drawing in the file has, or looks like (dropOrphanSources).

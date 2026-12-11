@@ -37,7 +37,7 @@ import { figuresIn, figuresToEnd, renumberFigures, stripFigures } from "../figur
 import { readNumbered, renumberNumbered, stripNumbered, tieNumbered } from "../numbered";
 import { renumberHeadings, stripContentsMark } from "../headings";
 import { stripDecisions, upgradeDecisions } from "../decisions/format";
-import { drawingsOnly, redrawCharts, upgradeCharts } from "../diagrams/chart-file";
+import { drawingsOnly, hasDiagramFence, redrawCharts, upgradeCharts } from "../diagrams/chart-file";
 import { reviewIn } from "../review/file-form";
 import { applyArchiveBlock } from "./archive";
 import { citedAgain, definitionsToEnd } from "./definitions";
@@ -186,9 +186,9 @@ export function forEditor(md: string): string {
   md = definitionsToEnd(citedAgain(reviewIn(upgradeDecisions(applyArchiveBlock(figuresToEnd(md))))));
   // References written as placeholders, as an agent writes them, as references.
   md = resolvePlaceholders(md);
-  // Charts in the old form in the new, drawn from their data, and diagrams'
-  // hidden sources put in view under their drawings (chart-file.ts).
-  if (/^```(?:bar|line|progress)\b|simplesaurus:diagram \w/m.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
+  // Every diagram drawn from its source, and those in older forms written
+  // with their source under their drawing (chart-file.ts).
+  if (hasDiagramFence(md) || /simplesaurus:diagram \w/.test(md)) md = redrawCharts(upgradeCharts(metaToEnd(md)));
   const { front, body } = splitFrontMatter(md);
   if (!front) return md;
   const blank = Math.max(0, (/^(?:\r?\n)*/.exec(body)![0].match(/\n/g)?.length ?? 0) - 1);
