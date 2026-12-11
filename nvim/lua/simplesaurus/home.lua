@@ -1,13 +1,19 @@
--- The home page: the library's documents, newest first, with the keys for
--- what people do most. :Simplesaurus alone opens it, so nothing has to be
--- remembered to get started.
+-- The home page: the library in one ordinary buffer. What is waiting on
+-- you (documents with open notes, suggestions or decisions), the recent
+-- documents, and the folders; Enter opens the line the cursor is on. A
+-- folder opens as the same page narrowed to it, and - goes back up.
+-- :Simplesaurus alone opens it, so nothing has to be remembered to start.
+-- The simplesaurus command says what is in the library (`home --json`).
 local cli = require("simplesaurus.cli")
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("simplesaurus-home")
 
+--- How many recent documents the page lists before "… more".
+M.RECENT = 10
+
 --- The keys, in the order the page shows them: key, what it says, and the
---- command it runs (a function for the ones that need the line).
+--- command it runs (nil: it needs the page, and is mapped in `open`).
 M.keys = {
   { "<CR>", "open" },
   { "n", "new", "Simplesaurus new" },
@@ -53,50 +59,214 @@ local function pad(text, width)
   return text .. (" "):rep(width - w)
 end
 
---- The page's lines, the document on each (by line number) and what to
---- colour: { line, from, to, group }.
-function M.page(docs, library, width)
+local function folder_of(id)
+  return id:match("^(.*)/[^/]*$") or ""
+end
+
+local function count(n, one)
+  return n .. " " .. one .. (n == 1 and "" or "s")
+end
+
+--- What is waiting in a document, in words ("2 notes · 1 suggestion"), or "".
+function M.waiting(d)
+  local parts = {}
+  if (d.notes or 0) > 0 then
+    parts[#parts + 1] = count(d.notes, "note")
+  end
+  if (d.suggestions or 0) > 0 then
+    parts[#parts + 1] = count(d.suggestions, "suggestion")
+  end
+  if (d.decisions or 0) > 0 then
+    parts[#parts + 1] = count(d.decisions, "decision") .. " open"
+  end
+  return table.concat(parts, " · ")
+end
+
+--- The page. `data`: what `simplesaurus home --json` gives ({ library,
+--- docs, folders, other }). `view`: { folder = "Work" } for one folder,
+--- { other = true } for the files outside the library, { all = true } for
+--- every recent document; nothing for the library's front page.
+--- Returns its lines, what each line opens (by line number: { doc = id },
+--- { folder = path }, { file = path }, { other = true } or { all = true })
+--- and what to colour ({ line, from, to, group }).
+function M.page(data, view, width)
+  view = view or {}
+  local docs = vim.deepcopy(data.docs or {})
   table.sort(docs, function(a, b)
     return (a.modified or "") > (b.modified or "")
   end)
-  local lines, ids, marks = {}, {}, {}
-  local function add(text, group)
+  local lines, opens, marks = {}, {}, {}
+  local function add(text, group, open)
     lines[#lines + 1] = text
+    opens[#lines] = open
     if group then
       marks[#marks + 1] = { #lines - 1, 0, #text, group }
     end
   end
-  add(("Simplesaurus  %s  %d document%s"):format(vim.fn.fnamemodify(library or "", ":~"), #docs, #docs == 1 and "" or "s"), "Title")
-  add("")
+  local function section(name)
+    if #lines > 4 then
+      add("")
+    end
+    add(name, "Title")
+  end
+  -- A document's line: its title, its folder (on pages that mix folders),
+  -- when it changed, and what is waiting in it.
+  local folder_w = 0
+  for _, d in ipairs(docs) do
+    folder_w = math.max(folder_w, vim.fn.strdisplaywidth(folder_of(d.id)))
+  end
+  folder_w = view.folder and 0 or math.min(folder_w, math.floor(width / 5))
+  -- (As wide as the longest "waiting" on the page needs, within reason.)
+  local when_w, waiting_w = 11, 0
+  for _, d in ipairs(docs) do
+    waiting_w = math.max(waiting_w, vim.fn.strdisplaywidth(M.waiting(d)))
+  end
+  waiting_w = math.min(waiting_w, math.floor(width / 3))
+  local title_w = math.max(width - folder_w - when_w - waiting_w - 8, 16)
+  local function doc_line(d)
+    local title = pad(d.title or d.id, title_w)
+    local rest = (folder_w > 0 and pad(folder_of(d.id), folder_w) .. "  " or "") .. pad(M.when(d.modified), when_w)
+    local waiting = vim.trim(pad(M.waiting(d), waiting_w))
+    local line = "  " .. title .. "  " .. rest .. (waiting ~= "" and "  " .. waiting or "")
+    line = line:gsub("%s+$", "")
+    add(line, nil, { doc = d.id })
+    local from = 2 + #title
+    marks[#marks + 1] = { #lines - 1, from, math.min(from + 2 + #rest, #line), "Comment" }
+    if waiting ~= "" then
+      marks[#marks + 1] = { #lines - 1, #line - #waiting, #line, "DiagnosticInfo" }
+    end
+  end
+  local function folder_line(f, shown)
+    local inside = 0
+    for _, d in ipairs(docs) do
+      if d.id:sub(1, #f.path + 1) == f.path .. "/" then
+        inside = inside + 1
+      end
+    end
+    local name = pad("▸ " .. shown, title_w)
+    add("  " .. name .. "  " .. count(inside, "document"), nil, { folder = f.path })
+    marks[#marks + 1] = { #lines - 1, 2 + #name, #lines[#lines], "Comment" }
+  end
   local keys = {}
   for _, k in ipairs(M.keys) do
     keys[#keys + 1] = (k[1] == "<CR>" and "Enter" or k[1]) .. " " .. k[2]
   end
-  add(table.concat(keys, "   "), "Comment")
+
+  local library = vim.fn.fnamemodify(data.library or "", ":~")
+  if view.other then
+    add("Simplesaurus  Files outside the library", "Title")
+    add("")
+    add("- back   " .. table.concat(keys, "   "), "Comment")
+    add("")
+    for _, f in ipairs(data.other or {}) do
+      local title = pad(f.title, title_w)
+      add("  " .. title .. "  " .. vim.fn.fnamemodify(f.file, ":~"), nil, { file = f.file })
+      marks[#marks + 1] = { #lines - 1, 2 + #title, #lines[#lines], "Comment" }
+    end
+    return lines, opens, marks
+  end
+
+  local here = vim.tbl_filter(function(d)
+    return not view.folder or folder_of(d.id) == view.folder
+  end, docs)
+  add(("Simplesaurus  %s  %s"):format(library .. (view.folder and "/" .. view.folder or ""), count(#here, "document")), "Title")
   add("")
+  add((view.folder and "- up   " or "") .. table.concat(keys, "   "), "Comment")
+  add("")
+  if data.missing then
+    add("The simplesaurus command isn't installed, so there is nothing to list.")
+    add("In Simplesaurus: Settings → Agents → Connect installs it. :checkhealth simplesaurus says what was found.", "Comment")
+    return lines, opens, marks
+  end
   if #docs == 0 then
-    add("No documents yet: press n to write the first.")
+    add("No documents yet: press n to write the first, or t to start from a template.")
+    add("")
+    add("Any Markdown file you open in Neovim gets the same commands, in this folder or not.", "Comment")
+    return lines, opens, marks
   end
-  local folder_w, when_w = 0, 11
-  for _, d in ipairs(docs) do
-    folder_w = math.max(folder_w, vim.fn.strdisplaywidth(vim.fs.dirname(d.id) == "." and "" or vim.fs.dirname(d.id)))
+
+  -- A folder's page: its own folders, then its documents.
+  if view.folder then
+    local inside = vim.tbl_filter(function(f)
+      return folder_of(f.path) == view.folder
+    end, data.folders or {})
+    if #inside > 0 then
+      section("Folders")
+      for _, f in ipairs(inside) do
+        folder_line(f, f.path:sub(#view.folder + 2))
+      end
+    end
+    section("Documents")
+    for _, d in ipairs(here) do
+      doc_line(d)
+    end
+    if #here == 0 then
+      add("  None here yet: press n for one.", "Comment")
+    end
+    return lines, opens, marks
   end
-  folder_w = math.min(folder_w, math.floor(width / 3))
-  local title_w = math.max(width - folder_w - when_w - 6, 20)
-  for _, d in ipairs(docs) do
-    local folder = vim.fs.dirname(d.id)
-    local title = pad(d.title or d.id, title_w)
-    local line = "  " .. title .. "  " .. pad(folder == "." and "" or folder, folder_w) .. "  " .. M.when(d.modified)
-    lines[#lines + 1] = line
-    ids[#lines] = d.id
-    marks[#marks + 1] = { #lines - 1, 2 + #title, #line, "Comment" }
+
+  local waiting = vim.tbl_filter(function(d)
+    return M.waiting(d) ~= ""
+  end, docs)
+  if #waiting > 0 then
+    section("Waiting on you")
+    for _, d in ipairs(waiting) do
+      doc_line(d)
+    end
   end
-  return lines, ids, marks
+  section("Recent")
+  for i, d in ipairs(docs) do
+    if view.all or i <= M.RECENT then
+      doc_line({ id = d.id, title = d.title, modified = d.modified })
+    end
+  end
+  if not view.all and #docs > M.RECENT then
+    add(("  … %d more: Enter here lists them all"):format(#docs - M.RECENT), "Comment", { all = true })
+  end
+  local top = vim.tbl_filter(function(f)
+    return not f.path:find("/", 1, true)
+  end, data.folders or {})
+  if #top > 0 then
+    section("Folders")
+    for _, f in ipairs(top) do
+      folder_line(f, f.path)
+    end
+  end
+  if #(data.other or {}) > 0 then
+    add("")
+    local text = ("Other files  %s opened from outside the library: o lists them"):format(count(#data.other, "Markdown file"))
+    add(text, nil, { other = true })
+    marks[#marks + 1] = { #lines - 1, 0, 11, "Title" }
+    marks[#marks + 1] = { #lines - 1, 11, #text, "Comment" }
+  end
+  return lines, opens, marks
 end
 
-local function draw(buf)
+--- What the command says is in the library. An older simplesaurus has no
+--- `home`: then the documents alone, as `list` gives them.
+function M.data()
+  if not cli.installed() then
+    return { missing = true, docs = {}, folders = {}, other = {} }
+  end
+  local r = cli.sync({ "home", "--json" })
+  local ok, data = pcall(vim.json.decode, r.code == 0 and r.stdout or "")
+  if ok and type(data) == "table" and data.docs then
+    return data
+  end
   cli.forget_docs()
-  local lines, ids, marks = M.page(cli.docs(), cli.library(), vim.api.nvim_win_get_width(0))
+  return { library = cli.library(), docs = cli.docs(), folders = {}, other = {} }
+end
+
+-- Each open page: what it shows (its view) and what its lines open.
+local pages = {}
+
+local function draw(buf, view)
+  local page = pages[buf] or {}
+  page.view = view or page.view or {}
+  local lines, opens, marks = M.page(M.data(), page.view, vim.api.nvim_win_get_width(0))
+  page.opens = opens
+  pages[buf] = page
   vim.bo[buf].modifiable = true
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
@@ -104,15 +274,19 @@ local function draw(buf)
   for _, m in ipairs(marks) do
     vim.api.nvim_buf_set_extmark(buf, ns, m[1], m[2], { end_col = m[3], hl_group = m[4] })
   end
-  vim.b[buf].simplesaurus_home = ids
-  return ids
+  -- A new document from here goes in the folder the page shows.
+  vim.b[buf].simplesaurus_folder = page.view.folder or ""
+  -- The cursor starts on the first line that opens something.
+  local first
+  for line in pairs(opens) do
+    first = math.min(first or line, line)
+  end
+  vim.api.nvim_win_set_cursor(0, { first or 1, first and 2 or 0 })
 end
 
---- The document on the cursor's line, if there is one.
+--- What the cursor's line opens, if anything.
 local function here(buf)
-  -- (A Lua table kept in b: comes back with its numbers as strings.)
-  local ids = vim.b[buf].simplesaurus_home or {}
-  return ids[tostring(vim.api.nvim_win_get_cursor(0)[1])] or ids[vim.api.nvim_win_get_cursor(0)[1]]
+  return pages[buf] and pages[buf].opens[vim.api.nvim_win_get_cursor(0)[1]]
 end
 
 --- Open the home page in this window, or go to it if it is open.
@@ -121,7 +295,7 @@ function M.open()
     local b = vim.api.nvim_win_get_buf(win)
     if vim.bo[b].filetype == "simplesaurus-home" then
       vim.api.nvim_set_current_win(win)
-      draw(b)
+      draw(b, {})
       return b
     end
   end
@@ -136,21 +310,39 @@ function M.open()
   vim.wo[0][0].wrap = false
   vim.wo[0][0].number = false
   vim.wo[0][0].relativenumber = false
-  local ids = draw(buf)
+  vim.api.nvim_create_autocmd("BufWipeout", { buffer = buf, callback = function()
+    pages[buf] = nil
+  end })
+  draw(buf, {})
 
   local function map(key, what, desc)
     vim.keymap.set("n", key, what, { buffer = buf, nowait = true, desc = desc })
   end
   map("<CR>", function()
-    local id = here(buf)
-    if id then
-      vim.cmd.edit(vim.fn.fnameescape(cli.file_of(id)))
+    local on = here(buf)
+    if not on then
+      return
+    elseif on.doc then
+      vim.cmd.edit(vim.fn.fnameescape(cli.file_of(on.doc)))
+    elseif on.file then
+      vim.cmd.edit(vim.fn.fnameescape(on.file))
+    else
+      draw(buf, on)
     end
-  end, "Open the document")
+  end, "Open the document, folder or list on this line")
+  map("-", function()
+    local view = pages[buf].view
+    -- Up from a folder to the one it is in; from anything else, to the front page.
+    local up = view.folder and folder_of(view.folder) or ""
+    draw(buf, up ~= "" and { folder = up } or {})
+  end, "Up to the folder above, or back to the front page")
+  map("o", function()
+    draw(buf, { other = true })
+  end, "The Markdown files opened from outside the library")
   map("a", function()
-    local id = here(buf)
-    if id then
-      cli.run({ "open", id }, nil, cli.failed)
+    local on = here(buf)
+    if on and on.doc then
+      cli.run({ "open", on.doc }, nil, cli.failed)
     end
   end, "Show the document in the Simplesaurus window")
   map("r", function()
@@ -168,15 +360,6 @@ function M.open()
     if k[3] then
       map(k[1], "<cmd>" .. k[3] .. "<cr>", k[2])
     end
-  end
-
-  -- The cursor starts on the newest document.
-  local first = next(ids) and math.huge or nil
-  for line in pairs(ids) do
-    first = math.min(first, tonumber(line))
-  end
-  if first then
-    vim.api.nvim_win_set_cursor(0, { first, 2 })
   end
   return buf
 end

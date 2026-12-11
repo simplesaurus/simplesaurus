@@ -17,9 +17,13 @@ the app about them.
 
 ## What it does
 
-- **Start from the home page:** `:Simplesaurus` alone (or `:sps`) lists the
-  library's documents, newest first. Enter opens one, and the keys for a new
-  document, a search and the rest are written at the top.
+- **Start from the home page:** `:Simplesaurus` alone (or `:sps`) shows the
+  library in one buffer: the documents with open notes, suggestions or
+  decisions ("Waiting on you"), the recent documents, and the folders.
+  Enter opens the line the cursor is on; a folder opens as the same page
+  narrowed to it, `-` goes back up, and `n` there makes the new document in
+  that folder. `o` lists the Markdown files opened from outside the
+  library. It is an ordinary buffer, so `/` and your own keys work on it.
 - **Find documents:** `:Simplesaurus docs` picks one by title;
   `:Simplesaurus search <words>` puts every matching line in the quickfix list.
 - **Make and move them:** `:Simplesaurus new <title>`, `:Simplesaurus template`,

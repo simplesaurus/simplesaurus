@@ -95,3 +95,22 @@ describe("a Markdown file outside the library", () => {
     expect(s.run(["write", path.join(s.lib, "the-plan.md")], { input: "# Renamed\n\nText.\n" }).out.trim()).toBe("renamed.md");
   });
 });
+
+describe("simplesaurus home --json", () => {
+  it("gives the library at a glance: what is waiting in each document, the folders, and the files opened from outside", () => {
+    const s = setup();
+    fs.mkdirSync(path.join(s.lib, "Work", "Notes"), { recursive: true });
+    fs.writeFileSync(path.join(s.lib, "Work", "plan.md"), "# Plan\n\nRedis is fast.\n");
+    expect(s.run(["note", "Work/plan.md", "--on=fast", "--text=How fast?"]).code).toBe(0);
+    expect(s.run(["suggest", "Work/plan.md", "--replace=Redis", "--with=Valkey"]).code).toBe(0);
+    const config = path.dirname(fs.readdirSync(s.home, { recursive: true, withFileTypes: true }).filter((e) => e.name === "config.json").map((e) => path.join(e.parentPath, e.name))[0]!);
+    fs.writeFileSync(path.join(config, "other-files.json"), JSON.stringify([s.file, path.join(s.project, "gone.md")]));
+    const home = JSON.parse(s.run(["home", "--json"]).out);
+    expect(home.library).toBe(s.lib);
+    expect(home.docs.find((d: { id: string }) => d.id === "Work/plan.md")).toMatchObject({ title: "Plan", notes: 1, suggestions: 1, decisions: 0 });
+    expect(home.docs.find((d: { id: string }) => d.id === "the-plan.md")).toMatchObject({ notes: 0, suggestions: 0, decisions: 0 });
+    expect(home.folders).toEqual([{ path: "Work", documents: 1 }, { path: "Work/Notes", documents: 0 }]);
+    // (A listed file that is gone is left out.)
+    expect(home.other).toEqual([{ file: s.file, title: "My project" }]);
+  });
+});

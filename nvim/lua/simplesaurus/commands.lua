@@ -98,6 +98,9 @@ local function new(o, template)
     local here = cli.doc_id(vim.api.nvim_buf_get_name(0))
     if here and not cli.outside(here) and folder_of(here) ~= "" and not here:match("^Templates/") then
       vim.list_extend(args, { "--folder", folder_of(here) })
+    elseif (vim.b.simplesaurus_folder or "") ~= "" then
+      -- (From the home page, showing a folder.)
+      vim.list_extend(args, { "--folder", vim.b.simplesaurus_folder })
     end
     if template then
       vim.list_extend(args, { "--template", template })

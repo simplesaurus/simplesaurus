@@ -15,12 +15,17 @@ Settings → Agents → Connect). Run `:checkhealth simplesaurus` to check.
 COMMANDS                                                 *simplesaurus-commands*
 
                                                                  *:Simplesaurus*
-:Simplesaurus           The home page: the library's documents, newest
-                        first. Enter opens the one under the cursor; `n`
-                        makes a new one, `t` one from a template, `s`
-                        searches, `a` shows it in the Simplesaurus window,
-                        `r` reads the library again, `?` lists every
-                        command and `q` closes. Also `:Simplesaurus home`.
+:Simplesaurus           The home page: the documents with open notes,
+                        suggestions or decisions, the recent documents and
+                        the folders. Enter opens the line under the cursor
+                        (a document, a folder, or the rest of the recent
+                        list); `-` goes up from a folder; `o` lists the
+                        Markdown files opened from outside the library; `n`
+                        makes a new document (in the folder shown), `t` one
+                        from a template, `s` searches, `a` shows the
+                        document in the Simplesaurus window, `r` reads the
+                        library again, `?` lists every command and `q`
+                        closes. Also `:Simplesaurus home`.
 
 :Simplesaurus help      List the subcommands.
 

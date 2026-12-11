@@ -66,22 +66,61 @@ local function run()
   eq("when: days ago", home.when(os.date("!%Y-%m-%dT%H:%M:%S.000Z", os.time() - 3 * 86400)), "3 days ago")
   -- (The date where this computer is, which can be the day either side.)
   check("when: long ago", home.when("2020-06-15T12:00:00.000Z"):match("^2020%-06%-1[456]$"))
-  local lines, at = home.page({ { id = "a.md", title = "Older", modified = "2026-01-01T00:00:00.000Z" }, { id = "Sub/b.md", title = "Newer", modified = "2026-02-01T00:00:00.000Z" } }, lib, 80)
-  local order = {}
-  for n, line in ipairs(lines) do
-    if at[n] then
-      order[#order + 1] = at[n]
-      check("a document's line fits the window", vim.fn.strdisplaywidth(line) <= 80)
+  local data = {
+    library = lib,
+    docs = {
+      { id = "a.md", title = "Older", modified = "2026-01-01T00:00:00.000Z", notes = 2, suggestions = 1, decisions = 0 },
+      { id = "Sub/b.md", title = "Newer", modified = "2026-02-01T00:00:00.000Z", notes = 0, suggestions = 0, decisions = 1 },
+      { id = "Sub/Deep/c.md", title = "Deepest", modified = "2026-01-15T00:00:00.000Z", notes = 0, suggestions = 0, decisions = 0 },
+    },
+    folders = { { path = "Sub", documents = 1 }, { path = "Sub/Deep", documents = 1 } },
+    other = { { file = "/tmp/readme.md", title = "Read me" } },
+  }
+  local function shown(view)
+    local lines, opens = home.page(data, view, 100)
+    local out = {}
+    for n, line in ipairs(lines) do
+      if opens[n] then
+        check("a line that opens something fits the window", vim.fn.strdisplaywidth(line) <= 100, line)
+        out[#out + 1] = vim.trim(line):match("^(.-)%s%s") or vim.trim(line)
+      end
     end
+    return out, lines, opens
   end
-  eq("newest first", order, { "Sub/b.md", "a.md" })
+  eq("what is waiting, in words", home.waiting(data.docs[1]), "2 notes · 1 suggestion")
+  eq("a decision", home.waiting(data.docs[2]), "1 decision open")
+  eq("the front page: waiting, recent (newest first), top folders, other files", shown(), { "Newer", "Older", "Newer", "Deepest", "Older", "▸ Sub", "Other files" })
+  eq("a folder: its folders, then its documents", shown({ folder = "Sub" }), { "▸ Deep", "Newer" })
+  eq("files outside the library", shown({ other = true }), { "Read me" })
+  local _, front, opens = shown()
+  check("the page says what is waiting", table.concat(front, "\n"):find("2 notes · 1 suggestion", 1, true))
+  check("a folder counts what is inside it", table.concat(front, "\n"):find("▸ Sub%s+2 documents"))
+  local many = { library = lib, docs = {}, folders = {}, other = {} }
+  for i = 1, 14 do
+    many.docs[i] = { id = i .. ".md", title = "Doc " .. i, modified = ("2026-01-%02dT00:00:00.000Z"):format(i) }
+  end
+  local short, _, more = home.page(many, {}, 100)
+  check("a long library lists the newest and offers the rest", table.concat(short, "\n"):find("… 4 more", 1, true) and not table.concat(short, "\n"):find("Doc 1 ", 1, true))
+  check("and all of them when asked", table.concat(home.page(many, { all = true }, 100), "\n"):find("Doc 1 ", 1, true))
+  check("an empty library says how to start", table.concat(home.page({ library = lib, docs = {} }, {}, 100), "\n"):find("press n to write the first", 1, true))
+  check("no command says how to get it", table.concat(home.page({ missing = true, docs = {} }, {}, 100), "\n"):find("Settings → Agents → Connect", 1, true))
   vim.cmd("Simplesaurus")
   eq("the command alone opens the home page", vim.bo.filetype, "simplesaurus-home")
   check("with the library's documents", vim.fn.search("Sub *", "w") > 0)
   vim.fn.search("^  Notes", "w")
   vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
   eq("Enter opens the document", here(), "Sub/notes.md")
+  -- A folder opens as the page narrowed to it; - goes back up; a new
+  -- document made there goes in that folder.
   vim.cmd("Simplesaurus home")
+  vim.fn.search("▸ Sub", "w")
+  vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+  check("Enter on a folder shows the folder", vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]:find("/Sub  ", 1, true), vim.api.nvim_buf_get_lines(0, 0, 1, false)[1])
+  check("with its documents", vim.fn.search("^  Notes", "wn") > 0 and vim.fn.search("The plan", "wn") == 0)
+  eq("a new document from here would go in it", vim.b.simplesaurus_folder, "Sub")
+  vim.api.nvim_feedkeys("-", "x", false)
+  check("- goes back up", vim.fn.search("^Recent$", "wn") > 0)
+  eq("where a new document goes in the library itself", vim.b.simplesaurus_folder, "")
   vim.api.nvim_feedkeys("q", "x", false)
   check("q leaves the home page", vim.bo.filetype ~= "simplesaurus-home")
   vim.cmd("Simplesaurus help")

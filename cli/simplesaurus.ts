@@ -67,6 +67,10 @@ library works too: it is read and changed where it is and keeps its name.
 DOCUMENTS
   simplesaurus path                         Print the library folder
   simplesaurus list [--templates] [--json]  List documents (newest first)
+  simplesaurus home --json                  The library at a glance, for an editor's home
+                                         page: each document with its open notes,
+                                         suggestions and decisions, the folders, and
+                                         the files opened from outside the library
   simplesaurus templates                    List templates, each with what it is for
   simplesaurus search <words> [--folder F] [--json]
                                          Which documents say something, and where:
@@ -1222,6 +1226,38 @@ async function main() {
       }
       for (const d of docs) console.log(`${d.id}\t${d.title}`);
       return;
+    }
+
+    case "home": {
+      // The library at a glance, for a home page that isn't the app's (the
+      // Neovim plugin's): every document with what is waiting in it, the
+      // folders, and the Markdown files opened from outside the library.
+      if (!has("json")) fail("home --json (the library at a glance, for an editor's home page)");
+      const docs = listDocs(false).map((d) => {
+        const md = readDoc(d.file);
+        const items = reviewItems(md);
+        return {
+          id: d.id,
+          title: d.title,
+          modified: new Date(d.modified).toISOString(),
+          notes: items.filter((i) => i.kind === "note").length,
+          suggestions: items.filter((i) => i.kind === "suggestion").length,
+          decisions: parseDecisions(upgradeDecisions(md)).filter((x) => x.chose === null).length,
+        };
+      });
+      const folders = listFolders().map((f) => ({ path: f, documents: docs.filter((d) => path.posix.dirname(d.id) === f).length }));
+      // (The app's list, on this computer only: outside.rs. Newest first.)
+      let other: { file: string; title: string }[] = [];
+      try {
+        const listed: unknown = JSON.parse(fs.readFileSync(path.join(path.dirname(configFile()), "other-files.json"), "utf8"));
+        other = (Array.isArray(listed) ? listed : []).filter((f): f is string => typeof f === "string").flatMap((f) => {
+          const d = outsideDoc(f);
+          return d ? [{ file: d.file, title: d.title }] : [];
+        });
+      } catch {
+        /* none opened yet */
+      }
+      return console.log(JSON.stringify({ library: library(), docs, folders, other }, null, 2));
     }
 
     case "search": {
