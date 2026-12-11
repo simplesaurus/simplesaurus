@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Agents you can see, and no surprise copies:** an agent started from a document's agent button now opens in a terminal window, so you can watch it work. And when **Address suggestions** goes back to the session that wrote the document and that session is busy, your request waits for it to finish instead of starting a copy of it; the button's menu can start the copy at once, or cancel.
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
 
 ## 0.3.0 (2026-12-09)

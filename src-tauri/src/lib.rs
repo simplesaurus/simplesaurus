@@ -915,6 +915,7 @@ pub fn run() {
             agents::runnable_agents,
             agents::start_agent,
             agents::agent_state,
+            agents::session_in_use,
             agents::stop_agent,
             server_check,
             server_join,
