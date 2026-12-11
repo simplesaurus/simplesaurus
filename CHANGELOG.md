@@ -8,6 +8,9 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Suggest deleting a bullet point:** accepting a suggestion that deletes all of a bullet's words now deletes the bullet too (and a list whose bullets all go goes with them), where it used to leave an empty bullet behind.
+- **Neovim:** with render-markdown.nvim, notes, suggested edits, diagrams and citations are drawn with the rest of the Markdown (a citation shows as its number), and choosing a new diagram's kind shows a preview of each kind, as in the app. A suggestion's new words are shown once, beside its line, rather than in the line too. Selecting whole lines (`V`) of a list, heading or quote and suggesting an edit works on their words, where it used to say the suggestion would change the line's marker.
+
 ## 0.3.1 (2026-12-11)
 
 - **Tables that read better as plain text:** in the file, a table's columns are lined up when it fits in 100 characters, and written without padding when it doesn't, where one long cell used to pad every row to its length. Agents using the Simplesaurus skill are now told to keep tables for short cells.

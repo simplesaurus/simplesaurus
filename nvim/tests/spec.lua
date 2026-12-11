@@ -358,6 +358,22 @@ local function run()
   end)
   vim.cmd("silent! checktime")
 
+  -- Whole lines selected (V) start at their list item's marker, which a
+  -- suggestion can't change: the words after it are what is suggested on.
+  local list = vim.fs.dirname(outside) .. "/list.md"
+  vim.fn.writefile({ "# List", "", " - [ ] item 1", " - [ ] Item 2", " - [ ] Item 3" }, list)
+  vim.cmd.edit(list)
+  vim.cmd("3")
+  vim.cmd("normal! Vjj\27")
+  vim.cmd("3,5Simplesaurus suggest")
+  wait("a suggestion on whole list lines is on their words", function()
+    return table.concat(vim.fn.readfile(list), "\n"):find("delete “item 1", 1, true) ~= nil
+  end)
+  vim.cmd("normal! 0w")
+  vim.cmd("normal! v$\27")
+  eq("words chosen mid-line are taken as they are", { require("simplesaurus.commands")._words(" - [ ] x", true), require("simplesaurus.commands")._words("2024. Then", false), require("simplesaurus.commands")._words("## Heading", true), require("simplesaurus.commands")._words("> > - quoted item", true) }, { "x", "2024. Then", "Heading", "quoted item" })
+  vim.cmd.edit(lib .. "/Sub/notes.md")
+
   -- Notes and suggestions are marked as what they are, and so are the
   -- words they are about.
   local review = require("simplesaurus.review")
@@ -375,10 +391,9 @@ local function run()
   local long = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(long, 0, -1, false, { ("Redis is fast and cheap, " .. ("and so on "):rep(6)), "", "> **Suggested edit:** “fast and cheap” → “fast, but costs more at scale”" })
   review.render(long)
-  eq("only the part that differs is marked, and with no room beside the line what it says goes under it", vim.tbl_map(function(m) return { m[1], m[2], m[3] } end, review.marks(long)), {
+  eq("only the part that differs is marked (its new words are said beside the line, not put in it), and with no room beside the line what it says goes under it", vim.tbl_map(function(m) return { m[1], m[2], m[3] } end, review.marks(long)), {
     { 1, 0, "under:   ◂ suggestion 1: “fast and cheap” → “fast, but costs more at scale”" },
     { 1, 13, "SimplesaurusDelete" },
-    { 1, 23, ", but costs more at scale" },
     { 3, 0, "SimplesaurusSuggestion" },
   })
   local commands = require("simplesaurus.commands")
@@ -392,9 +407,7 @@ local function run()
     { 1, 0, "  ◂ suggestion 2: “fast” → “quick”" },
     -- (The third has no room left beside the line: it goes under it.)
     { 1, 0, "under:   ◂ suggestion 3: add “ 7”" },
-    { 1, 5, " 7" },
     { 1, 9, "SimplesaurusDelete" },
-    { 1, 13, "quick" },
     { 1, 18, "SimplesaurusNoted" },
     { 3, 0, "SimplesaurusNote" },
     { 5, 0, "SimplesaurusSuggestion" },

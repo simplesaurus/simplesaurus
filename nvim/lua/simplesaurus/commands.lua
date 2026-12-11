@@ -266,16 +266,43 @@ local function follow()
 end
 
 --- The text selected when the command was given a range from visual
---- mode (the characters, not whole lines), else the range's lines.
+--- mode (the characters, not whole lines), else the range's lines; and
+--- whether it starts where its line does.
 local function selection(o)
   if o.range == 0 then
     return nil
   end
   local from, to = vim.fn.getpos("'<"), vim.fn.getpos("'>")
-  if from[2] == o.line1 and to[2] == o.line2 and vim.fn.visualmode() ~= "" then
-    return table.concat(vim.fn.getregion(from, to, { type = vim.fn.visualmode() }), "\n")
+  local mode = vim.fn.visualmode()
+  if from[2] == o.line1 and to[2] == o.line2 and mode ~= "" then
+    local starts = mode == "V" or vim.trim(vim.fn.getline(from[2]):sub(1, from[3] - 1)) == ""
+    return table.concat(vim.fn.getregion(from, to, { type = mode }), "\n"), starts
   end
-  return table.concat(vim.api.nvim_buf_get_lines(0, o.line1 - 1, o.line2, false), "\n")
+  return table.concat(vim.api.nvim_buf_get_lines(0, o.line1 - 1, o.line2, false), "\n"), true
+end
+
+--- The selection's words, without the start of the heading, list item or
+--- quote it begins in (its #, - [ ] or >) or the space around it: whole
+--- lines selected (V) begin there, and a note or a suggestion is on words,
+--- which the command holds to. Markers further in are the command's to
+--- judge; it takes them as part of the words.
+local function words(text, starts_line)
+  if not text or not starts_line then
+    return text
+  end
+  local rest = text:gsub("^%s+", "")
+  local before
+  repeat
+    before = rest
+    rest = rest:gsub("^>%s*", "") -- a quote, or a quote in a quote
+  until rest == before
+  rest = rest:gsub("^#+%s+", "", 1)
+  local marker = rest:match("^[-*+]%s+") or rest:match("^%d+[.)]%s+")
+  if marker then
+    rest = rest:sub(#marker + 1):gsub("^%[[ xX]%]%s+", "", 1)
+  end
+  rest = rest:gsub("%s+$", "")
+  return rest ~= "" and rest or text
 end
 
 -- What the Markdown is for: the command's `export --for` (TARGETS in
@@ -352,7 +379,7 @@ end
 --- A note (a comment) on the selected text. With no words after the
 --- command, it asks for them.
 local function note(a, o)
-  local on = selection(o)
+  local on = words(selection(o))
   if not on then
     return nil, "Select the text to comment on first: :'<,'>Simplesaurus note"
   end
@@ -400,7 +427,7 @@ local ACTIONS = {
     "suggest",
     "Suggest replacing the selected text: suggest <new text> (none: suggest deleting it)",
     function(a, o)
-      local old = selection(o)
+      local old = words(selection(o))
       if not old then
         return nil, "Select the text first: :'<,'>Simplesaurus suggest <new text>"
       end
@@ -721,5 +748,7 @@ function M.complete(lead, line, name)
     return w:sub(1, #lead) == lead
   end, words)
 end
+
+M._words = words -- (for the tests)
 
 return M

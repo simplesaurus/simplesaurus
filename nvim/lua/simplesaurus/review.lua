@@ -7,9 +7,10 @@
 -- which reads as an ordinary quote unless you know. So the quote's line is
 -- coloured as a note or a suggestion and ends with its number and the
 -- command that settles it, and the words it is about are marked in the
--- paragraph: underlined for a note, struck through for words to go, with
--- the words to come shown beside them. The line those words are on ends
--- with the note or suggestion itself. Only marks: the buffer's text is
+-- paragraph: underlined for a note, and coloured as a deletion for words a
+-- suggestion takes out or changes. The line those words are
+-- on ends with the note or suggestion itself (a suggestion's new words are
+-- said there only, not put in the line). Only marks: the buffer's text is
 -- never changed. Colours are linked to the colour scheme's own groups.
 local M = {}
 
@@ -161,15 +162,16 @@ function M.compute(buf, icons)
     if item.at then
       local l, from, to = item.at[1] - 1, item.at[2], item.at[3]
       -- Beside the line its words are on: what it says, so the paragraph
-      -- reads with its notes and suggestions without looking under it.
+      -- reads with its notes and suggestions without looking under it. A
+      -- suggestion is said there only: its new words aren't put in the line
+      -- as well (the words it changes are marked).
       local says = note and item.text
         or item.kind == "delete" and ("delete “" .. item.on .. "”")
         or item.kind == "insert" and ("add “" .. item.with .. "”")
         or ("“" .. item.on .. "” → “" .. item.with .. "”")
       local beside = ("  %s %s %d: %s"):format(icons and (note and "\u{f0e5}" or "\u{f040}") or "◂", note and "note" or "suggestion", n, says)
       local chunk = { { beside, group } }
-      -- (The words a suggestion adds are shown in the line too.)
-      used[l] = (used[l] or vim.fn.strdisplaywidth(lines[l + 1]) + (note and 0 or vim.fn.strdisplaywidth(item.with or ""))) + vim.fn.strdisplaywidth(beside)
+      used[l] = (used[l] or vim.fn.strdisplaywidth(lines[l + 1])) + vim.fn.strdisplaywidth(beside)
       if used[l] <= room then
         mark(l, 0, { virt_text = chunk, virt_text_pos = "eol" }, true)
       else
@@ -177,16 +179,12 @@ function M.compute(buf, icons)
         mark(l, 0, { virt_lines = { chunk } }, true)
       end
       if item.kind == "insert" then
-        mark(l, to, { virt_text = { { item.with, "SimplesaurusAdd" } }, virt_text_pos = "inline" })
+        -- (Nothing in the line to mark: what is added is said beside it.)
       elseif item.kind == "replace" then
         -- Only the part that differs, as the app marks it.
         local p, s = M.shared(item.on, item.with)
         if to - s > from + p then
           mark(l, from + p, { end_col = to - s, hl_group = "SimplesaurusDelete" })
-        end
-        local added = item.with:sub(p + 1, #item.with - s)
-        if added ~= "" then
-          mark(l, to - s, { virt_text = { { added, "SimplesaurusAdd" } }, virt_text_pos = "inline" })
         end
       else
         mark(l, from, { end_col = to, hl_group = note and "SimplesaurusNoted" or "SimplesaurusDelete" })
