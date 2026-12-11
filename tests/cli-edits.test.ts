@@ -46,12 +46,11 @@ describe("replace --from-file", () => {
 });
 
 describe("diagram --redraw after an edit outside Simplesaurus", () => {
-  it("a source changed in another editor shows as differing from its drawing, and --force draws it again", async () => {
+  it("a source changed in another editor shows as differing from its drawing, and is drawn again without being forced", async () => {
     const { checkDocument } = await import("../cli/core");
     const edited = DOC.replace("Offload daemon -> EC2\n```", "Offload daemon -> EC2 instances\n```");
     expect(checkDocument(edited).filter((p) => p.kind === "diagram").map((p) => p.detail)).toEqual([expect.stringContaining("drawing differs from its source")]);
-    expect(redrawDiagrams(edited)).toMatchObject({ redrawn: 0, skipped: 1 });
-    const { md, redrawn } = redrawDiagrams(edited, true);
+    const { md, redrawn } = redrawDiagrams(edited);
     expect(redrawn).toBe(1);
     expect(chartsIn(md)[0]!.art).toContain("EC2 instances");
     expect(checkDocument(md).filter((p) => p.kind === "diagram")).toEqual([]);

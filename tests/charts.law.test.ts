@@ -1,11 +1,13 @@
 // Laws of charts (src/diagrams/charts.ts and chart-file.ts). A chart is
-// text in the file, read in any Markdown viewer, and it has no hidden
-// source: a bar or progress chart is read back out of its own drawing, and
-// a line chart is drawn from the table under it. So a drawing must show
-// each value as it was written and in proportion, and what is read back
-// from a drawing or a table must be the source that drew it: otherwise a
-// chart would change, or lose a bar, the next time its document was
-// opened. tests/diagrams.test.ts and tests/chart-file.test.ts check the
+// text in the file, read in any Markdown viewer, with nothing hidden: its
+// drawing, and its source under it in the same block. The source is what
+// the chart is, so a drawing must show each value as it was written and in
+// proportion, and a chart must be drawn again from its source wherever the
+// two differ. Older files keep a chart as its drawing alone (a bar or
+// progress chart, read back out of the drawing) or with its numbers in a
+// table (a line chart): what is read back from a drawing or a table must
+// be the source that drew it, or a chart would change, or lose a bar, when
+// its file is written the new way. tests/diagrams.test.ts and tests/chart-file.test.ts check the
 // charts someone thought of; here fast-check makes the charts
 // (tests/gen/diagrams.ts) and the documents around them.
 import { describe, expect, it } from "vitest";
@@ -13,7 +15,7 @@ import fc from "fast-check";
 import { render, type DiagramKind } from "../src/diagrams/render";
 import { strWidth } from "../src/diagrams/canvas";
 import { BAR_WIDTH, LINE_HEIGHT, PROGRESS_WIDTH, parseProgressArt } from "../src/diagrams/charts";
-import { chartBlock, chartsIn, drawnChartSource, lineTable, parseBarArt, plainOk, redrawCharts, tableCells, tableSource } from "../src/diagrams/chart-file";
+import { chartsIn, diagramFence, drawnChartSource, lineTable, parseBarArt, redrawCharts, tableCells, tableSource } from "../src/diagrams/chart-file";
 import { bars, label, layers, lines, progress, timeline, tree } from "./gen/diagrams";
 import { columns, count, untidy } from "./gen/drawings";
 import { RUNS } from "./gen/runs";
@@ -28,12 +30,18 @@ const chart: fc.Arbitrary<Drawn> = fc.oneof(
   progress.map((t) => ({ kind: "progress" as const, source: t.source })),
   lines.map((t) => ({ kind: "line" as const, source: t.source })),
 );
-/** The diagrams kept like charts, as their drawing alone. */
+/** The diagrams older files keep like charts, as their drawing alone. */
 const plain: fc.Arbitrary<Drawn> = fc.oneof(tree.map((t) => ({ kind: "tree" as const, source: t.source })), layers.map((t) => ({ kind: "layers" as const, source: t.source })), timeline.map((t) => ({ kind: "timeline" as const, source: t.source })));
 
-/** A chart as it is in a file: its drawing, and under a line chart the
- *  table of its data. */
-const inFile = (d: Drawn) => chartBlock(d.kind, d.source) + (d.kind === "line" ? `\n\n${lineTable(d.source)}` : "");
+/** A chart as it is in a file: its drawing, and its source under it. */
+const inFile = (d: Drawn) => diagramFence(d.kind, d.source);
+/** A chart as it is in an older file: its drawing alone, and under a line
+ *  chart the table of its data. */
+const drawingOnly = (d: Drawn) => "```" + d.kind + "\n" + render(d.kind, d.source) + "\n```";
+const inOlderFile = (d: Drawn) => drawingOnly(d) + (d.kind === "line" ? `\n\n${lineTable(d.source)}` : "");
+/** An older file's chart as it is written today: with its source under
+ *  it, unless nothing was drawn (a tree of one name reads back as itself). */
+const converted = (d: Drawn) => (d.kind !== "line" && render(d.kind, d.source) === d.source ? drawingOnly(d) : inFile(d));
 /** A document: paragraphs and charts, a blank line between. */
 const fileOf = (blocks: string[]) => blocks.join("\n\n") + "\n";
 const paragraph = fc.array(label, { minLength: 1, maxLength: 6 }).map((w) => w.join(" "));
@@ -112,17 +120,17 @@ describe("the laws of drawing charts", () => {
 });
 
 describe("the laws of charts in a file", () => {
-  it("a bar or progress chart's drawing is read back as its source, numbers and units as written", () => {
+  it("a bar or progress chart's drawing, all an older file has of it, is read back as its source, numbers and units as written", () => {
     fc.assert(
       fc.property(bars, progress, (b, p) => {
         const [bar, prog] = [render("bar", b.source), render("progress", p.source)];
-        expect([parseBarArt(bar), drawnChartSource("bar", bar), parseProgressArt(prog), drawnChartSource("progress", prog), plainOk("bar", bar)]).toEqual([b.source, b.source, p.source, p.source, true]);
+        expect([parseBarArt(bar), drawnChartSource("bar", bar), parseProgressArt(prog), drawnChartSource("progress", prog)]).toEqual([b.source, b.source, p.source, p.source]);
       }),
       { numRuns: RUNS },
     );
   });
 
-  it("a line chart's table holds its values as written, and gives the source back", () => {
+  it("a line chart's table, as an older file has it, holds its values as written, and gives the source back", () => {
     fc.assert(
       fc.property(lines, ({ source, xs, series }) => {
         const table = lineTable(source);
@@ -134,20 +142,55 @@ describe("the laws of charts in a file", () => {
     );
   });
 
-  it("every chart and plain diagram in a document is found, in order, with the source it was drawn from; and drawing them again changes nothing", () => {
+  it("every chart and diagram in a document is found, in order, with its source and the drawing over it; and drawing them again changes nothing", () => {
     fc.assert(
       fc.property(fc.array(fc.oneof(paragraph, plain, chart), { minLength: 1, maxLength: 6 }), (blocks) => {
         const md = fileOf(blocks.map((b) => (typeof b === "string" ? b : inFile(b))));
         const found = chartsIn(md);
         expect(found.map((c) => ({ kind: c.kind, source: c.source }))).toEqual(blocks.filter((b) => typeof b !== "string"));
-        expect(found.map((c) => md.slice(c.start, c.end))).toEqual(found.map((c) => "```" + c.kind + "\n" + c.art + "\n```"));
+        expect(found.map((c) => [c.sourced, c.art, md.slice(c.start, c.end)])).toEqual(found.map((c) => [true, render(c.kind, c.source), "```" + c.kind + "\n" + c.art + "\n── source ──\n" + c.source + "\n```"]));
         expect(redrawCharts(md)).toBe(md);
       }),
       { numRuns: fewer },
     );
   });
 
-  it("a chart whose data was changed is drawn again from it, where it is; the rest of the document stays as it was, and drawing again changes nothing more", () => {
+  it("an older document, its charts and diagrams kept as drawings alone and its line charts' numbers in tables, is read with the same sources and written once in today's form, the tables gone; doing it again changes nothing", () => {
+    fc.assert(
+      fc.property(fc.array(fc.oneof(paragraph, plain, chart), { minLength: 1, maxLength: 6 }), (blocks) => {
+        const older = fileOf(blocks.map((b) => (typeof b === "string" ? b : inOlderFile(b))));
+        const today = fileOf(blocks.map((b) => (typeof b === "string" ? b : inFile(b))));
+        const once = fileOf(blocks.map((b) => (typeof b === "string" ? b : converted(b))));
+        const found = chartsIn(older);
+        expect(found.map((c) => ({ kind: c.kind, source: c.source, sourced: c.sourced }))).toEqual(blocks.filter((b) => typeof b !== "string").map((b) => ({ ...b, sourced: false })));
+        expect(found.map((c) => older.slice(c.start, c.end))).toEqual(found.map((c) => "```" + c.kind + "\n" + c.art + "\n```"));
+        expect([redrawCharts(older), redrawCharts(today)]).toEqual([once, today]);
+      }),
+      { numRuns: fewer },
+    );
+  });
+
+  it("a chart whose source was changed, or whose drawing was changed by hand, or that has no drawing yet, is drawn from its source, where it is; the rest of the document stays as it was, and drawing again changes nothing more", () => {
+    fc.assert(
+      fc.property(fc.array(fc.oneof(paragraph, plain, chart), { maxLength: 3 }), fc.nat({ max: 3 }), bars, bars, lines, lines, progress, (others, at, bar, newBar, line, newLine, prog) => {
+        // The bar chart: another source under its drawing.
+        const sourceChanged = "```bar\n" + render("bar", bar.source) + "\n── source ──\n" + newBar.source + "\n```";
+        // The line chart: another chart's drawing over its source.
+        const drawingChanged = "```line\n" + render("line", line.source) + "\n── source ──\n" + newLine.source + "\n```";
+        // The progress chart: its source alone.
+        const notDrawn = "```progress\n── source ──\n" + prog.source + "\n```";
+        const stale = [sourceChanged, drawingChanged, notDrawn];
+        const fresh = [diagramFence("bar", newBar.source), diagramFence("line", newLine.source), diagramFence("progress", prog.source)];
+        const around = others.map((b) => (typeof b === "string" ? b : inFile(b)));
+        const file = (charts: string[]) => fileOf([...around.slice(0, at), ...charts, ...around.slice(at)]);
+        const once = redrawCharts(file(stale));
+        expect([once, redrawCharts(once)]).toEqual([file(fresh), file(fresh)]);
+      }),
+      { numRuns: fewer },
+    );
+  });
+
+  it("an older chart whose data was changed is written from the data as it now is: a value typed over in a bar chart's drawing, another table under a line chart's; the rest of the document stays as it was, and drawing again changes nothing more", () => {
     fc.assert(
       fc.property(fc.array(fc.oneof(paragraph, plain), { maxLength: 3 }), fc.nat({ max: 3 }), bars, lines, lines, (others, at, bar, line, newLine) => {
         // The bar chart: the first bar's value typed over in the drawing.
@@ -158,12 +201,13 @@ describe("the laws of charts in a file", () => {
         drawn[0] = (drawn[0] ?? "").slice(0, -was.length) + " 7 new";
         const barNow = [typed, ...bar.source.split("\n").slice(1)].join("\n");
         // The line chart: another table under its drawing.
-        const stale = ["```bar\n" + drawn.join("\n") + "\n```", chartBlock("line", line.source) + "\n\n" + lineTable(newLine.source)];
-        const fresh = [chartBlock("bar", barNow), chartBlock("line", newLine.source) + "\n\n" + lineTable(newLine.source)];
-        const around = others.map((b) => (typeof b === "string" ? b : inFile(b)));
-        const file = (charts: string[]) => fileOf([...around.slice(0, at), ...charts, ...around.slice(at)]);
-        const once = redrawCharts(file(stale));
-        expect([once, redrawCharts(once)]).toEqual([file(fresh), file(fresh)]);
+        const stale = ["```bar\n" + drawn.join("\n") + "\n```", drawingOnly({ kind: "line", source: line.source }) + "\n\n" + lineTable(newLine.source)];
+        const fresh = [diagramFence("bar", barNow), diagramFence("line", newLine.source)];
+        const around = others.map((b) => (typeof b === "string" ? b : inOlderFile(b)));
+        const aroundNow = others.map((b) => (typeof b === "string" ? b : converted(b)));
+        const file = (blocks: string[], charts: string[]) => fileOf([...blocks.slice(0, at), ...charts, ...blocks.slice(at)]);
+        const once = redrawCharts(file(around, stale));
+        expect([once, redrawCharts(once)]).toEqual([file(aroundNow, fresh), file(aroundNow, fresh)]);
       }),
       { numRuns: fewer },
     );

@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **One form for every diagram:** in the file, every diagram and chart is now its drawing, a `── source ──` line, then its source, where a bar chart used to be its drawing alone and a line chart kept its numbers in a table. Change the source in any editor and the drawing is made again the next time the document is opened; a block with only a source is drawn too, so an agent can write a diagram as its source. Older documents are converted when opened, and a line chart's or heatmap's table of data goes into its source. A drawing changed by hand is now drawn over from its source: make it plain text to keep it.
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
 
 ## 0.3.0 (2026-12-09)

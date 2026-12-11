@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// The heatmap (src/diagrams/charts.ts `heatChart`, kept in the file with a
-// table of its numbers: chart-file.ts), and chart data from outside
+// The heatmap (src/diagrams/charts.ts `heatChart`, kept in the file as its
+// drawing with its source under it; older files have its numbers in a
+// table: chart-file.ts), and chart data from outside
 // (diagrams/import-data.ts): a CSV file's cells, a Google Sheets link's
 // address as CSV, and the credit a chart gives the link its data came from
 // (diagrams/credit.ts).
@@ -16,7 +17,7 @@ import { TextSelection } from "@milkdown/kit/prose/state";
 import { diagrams, findLinks, insertDiagram, setDiagramCaption, updateDiagram, captionWords, diagramFigure } from "../src/diagrams/plugin";
 import { KINDS, diagramWarnings, render } from "../src/diagrams/render";
 import { strWidth } from "../src/diagrams/canvas";
-import { chartBlock, chartsIn, heatSource, heatTable, redrawCharts, tableCells } from "../src/diagrams/chart-file";
+import { chartsIn, diagramFence, heatSource, heatTable, redrawCharts, tableCells } from "../src/diagrams/chart-file";
 import { parseDelimited, plainNumber, sourceFromCells, tableLink } from "../src/diagrams/import-data";
 import { creditChart } from "../src/diagrams/credit";
 import { reviewSchema } from "../src/review/model";
@@ -49,17 +50,27 @@ describe("a heatmap", () => {
     expect(diagramWarnings("heatmap", KINDS.find((k) => k.kind === "heatmap")!.example)).toEqual([]);
   });
 
-  it("keeps its numbers in a table laid out as it is drawn, which is its source", () => {
-    expect(heatTable(HEAT)).toBe(["|     | 9am | 12pm | 3pm |", "| :-- | :-- | :--- | :-- |", "| Mon | 3   | 8    | 12  |", "| Tue | 4   | 9    | 14  |", "| Sat | 0   | 2    | 5   |"].join("\n"));
-    expect(heatSource(tableCells(heatTable(HEAT)))).toBe(HEAT);
-    const md = `# R\n\n${chartBlock("heatmap", HEAT)}\n\n${heatTable(HEAT)}\n\nAfter.\n`;
-    expect(chartsIn(md)[0]).toMatchObject({ kind: "heatmap", source: HEAT, figure: null });
-    // A number changed in the table, in any editor, draws it again.
-    const changed = redrawCharts(md.replace("| 12  |", "| 1   |"));
-    expect(chartsIn(changed)[0]!.art).toBe(render("heatmap", HEAT.replace("3, 8, 12", "3, 8, 1")));
+  it("is kept as its drawing with its source under it, and is drawn again when a number in the source changes", () => {
+    const md = `# R\n\n${diagramFence("heatmap", HEAT)}\n\nAfter.\n`;
+    expect(md).toContain("```heatmap\n" + render("heatmap", HEAT) + "\n── source ──\n" + HEAT + "\n```");
+    expect(chartsIn(md)).toMatchObject([{ kind: "heatmap", source: HEAT, sourced: true, table: null }]);
+    expect(redrawCharts(md)).toBe(md);
+    const next = HEAT.replace("3, 8, 12", "3, 8, 1");
+    expect(redrawCharts(md.replace(HEAT, next))).toBe(`# R\n\n${diagramFence("heatmap", next)}\n\nAfter.\n`);
   });
 
-  it("law: whatever its numbers, every row is as wide as the axis, a larger number is never lighter, and its table draws it again", () => {
+  it("in an older file has its numbers in a table laid out as it is drawn: read as its source, written under the drawing once, and removed", () => {
+    expect(heatTable(HEAT)).toBe(["|     | 9am | 12pm | 3pm |", "| :-- | :-- | :--- | :-- |", "| Mon | 3   | 8    | 12  |", "| Tue | 4   | 9    | 14  |", "| Sat | 0   | 2    | 5   |"].join("\n"));
+    expect(heatSource(tableCells(heatTable(HEAT)))).toBe(HEAT);
+    const md = `# R\n\n\`\`\`heatmap\n${render("heatmap", HEAT)}\n\`\`\`\n\n${heatTable(HEAT)}\n\nAfter.\n`;
+    expect(chartsIn(md)[0]).toMatchObject({ kind: "heatmap", source: HEAT, figure: null, sourced: false });
+    const now = `# R\n\n${diagramFence("heatmap", HEAT)}\n\nAfter.\n`;
+    expect([redrawCharts(md), redrawCharts(now)]).toEqual([now, now]);
+    // A number changed in the table before then is the number it is drawn from.
+    expect(redrawCharts(md.replace("| 12  |", "| 1   |"))).toBe(`# R\n\n${diagramFence("heatmap", HEAT.replace("3, 8, 12", "3, 8, 1"))}\n\nAfter.\n`);
+  });
+
+  it("law: whatever its numbers, every row is as wide as the axis, a larger number is never lighter, and an older file's table of it draws it again", () => {
     const shades = "░▒▓█";
     fc.assert(
       fc.property(lines, ({ source }) => {
@@ -196,15 +207,20 @@ const atEnd = (view: Awaited<ReturnType<typeof editor>>["view"]) => view.dispatc
 const SHEET = "https://docs.google.com/spreadsheets/d/abc123/edit";
 
 describe("a heatmap in the editor", () => {
-  it("is saved as its drawing with its table under it, and the dialog's changes go to the table", async () => {
+  it("is saved as its drawing with its source under it and no table, and the dialog's changes are written there", async () => {
     const a = await editor("Before.");
     atEnd(a.view);
     insertDiagram(a.view, "heatmap", HEAT);
-    expect(a.md()).toBe(`Before.\n\n${chartBlock("heatmap", HEAT)}\n\n${heatTable(HEAT)}\n`);
-    expect(findLinks(a.view.state.doc)[0]).toMatchObject({ kind: "heatmap", source: HEAT, handEdited: false });
+    expect(a.md()).toBe(`Before.\n\n${diagramFence("heatmap", HEAT)}\n`);
+    expect(findLinks(a.view.state.doc)[0]).toMatchObject({ kind: "heatmap", source: HEAT, sourced: true, handEdited: false });
     const next = "x: a, b\nOne: 1, 2\nTwo: 3, 4";
     updateDiagram(a.view, findLinks(a.view.state.doc)[0]!, "heatmap", next);
-    expect(a.md()).toBe(`Before.\n\n${chartBlock("heatmap", next)}\n\n${heatTable(next)}\n`);
+    expect(a.md()).toBe(`Before.\n\n${diagramFence("heatmap", next)}\n`);
+  });
+
+  it("from an older file, with its table, is opened as its drawing with the table's numbers as its source, the table gone", async () => {
+    const a = await editor(`Before.\n\n\`\`\`heatmap\n${render("heatmap", HEAT)}\n\`\`\`\n\n${heatTable(HEAT)}\n\nAfter.\n`);
+    expect(a.md()).toBe(`Before.\n\n${diagramFence("heatmap", HEAT)}\n\nAfter.\n`);
   });
 });
 
@@ -224,7 +240,8 @@ describe("crediting a chart's imported data", () => {
     let narrative = false;
     a.view.state.doc.descendants((n) => void (narrative ||= n.type.name === "footnote_reference" && n.marks.some((m) => m.type.name === "cite_narrative")));
     expect(narrative).toBe(true);
-    // Its table is still its source, straight after the caption.
+    // Its source is still the one under its drawing.
+    expect(md).toContain(`${diagramFence("heatmap", HEAT)}\n\n*Figure 1.* Sign-ups by hour.`);
     expect(findLinks(a.view.state.doc)[0]).toMatchObject({ kind: "heatmap", source: HEAT });
   });
 
@@ -251,8 +268,8 @@ describe("crediting a chart's imported data", () => {
     const md = a.md();
     expect(md.match(/^Data from \[\^/gm)).toHaveLength(1);
     expect(md.match(/^\[\^[a-z0-9-]+\]: /gm)).toHaveLength(1);
-    // Under the table, which stays next to the drawing as its source.
-    expect(findLinks(a.view.state.doc)[0]).toMatchObject({ kind: "line", source: "x: 1, 2\nS: 3, 4" });
-    expect(md.indexOf("Data from")).toBeGreaterThan(md.indexOf("| x "));
+    // Straight under the chart, which keeps its source under its drawing.
+    expect(findLinks(a.view.state.doc)[0]).toMatchObject({ kind: "line", source: "x: 1, 2\nS: 3, 4", sourced: true });
+    expect(md).toContain(`${diagramFence("line", "x: 1, 2\nS: 3, 4")}\n\nData from [^`);
   });
 });

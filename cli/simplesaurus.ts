@@ -138,10 +138,10 @@ DIAGRAMS (box-drawing art, editable in the app)
   simplesaurus diagram tree --from-folder DIR [--depth N] [--hidden] [--into <doc>]
   simplesaurus diagram --redraw <doc> [--force]
                                          Redraw a document's diagrams from their
-                                         sources (after a Simplesaurus update, or
-                                         when a drawing was changed outside
-                                         Simplesaurus and lost its source);
-                                         --force also redraws hand-edited ones
+                                         sources now (any write of the document
+                                         does it too). --force: also the oldest
+                                         files' hand-edited ones, whose source
+                                         is hidden at the end of the file
   simplesaurus skill diagrams [on|off]
   simplesaurus addons                        The add-ons installed, what each adds
   simplesaurus addon <add-on> skill          What an add-on's blocks and commands do
