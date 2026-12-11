@@ -684,6 +684,9 @@ M.list = {
   { "help", "This list", function()
     M.help()
   end },
+  { "suggesting", "Suggesting mode on or off: edit as usual, and your edits become suggested edits", function()
+    require("simplesaurus.suggesting").toggle()
+  end },
   { "docs", "Pick a document to open", docs },
   { "search", "Search the library; results go to the quickfix list", search },
   { "new", "A new document (beside the current one)", function(o) new(o) end },

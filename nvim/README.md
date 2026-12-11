@@ -78,6 +78,15 @@ the app about them.
   `:'<,'>Simplesaurus cite` cites a source for the selected claim (below).
 - **Share and sync:** `:Simplesaurus share` opens the document's Share
   window in the app, and `:Simplesaurus sync now` syncs the library.
+- **Suggesting mode:** `:Simplesaurus suggesting` turns it on, as the
+  app's Suggesting mode: edit as you always do, and each edit becomes a
+  suggested edit when you finish it (leave insert mode, or a change in
+  normal mode such as `dw`), the text staying as it was. A word changed is
+  a suggested replacement, words taken out (bullet points too) a suggested
+  deletion. A new line, or a change to a line's `#`, list marker or `>`,
+  can't be a suggestion: it is put back and you are told. The same command
+  turns it off. `b:simplesaurus_suggesting` is true while it is on, for a
+  status line.
 - **Review:** select text and run `:'<,'>Simplesaurus comment` (or `note`;
   it asks for the words, or take them after the command) or
   `:'<,'>Simplesaurus suggest <new text>`; they show as margin cards in the

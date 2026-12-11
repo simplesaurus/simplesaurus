@@ -201,6 +201,11 @@ then (for a [[name]]) to the library's document of that name:
 Sharing and syncing are done by the running app, which `:Simplesaurus share`
 and `:Simplesaurus sync now` ask.
 
+`:Simplesaurus suggesting` turns suggesting mode on and off: edits become
+suggested edits as each is finished, the text staying as it was. A new
+line or a change to a line's marker can't be one, and is put back.
+`b:simplesaurus_suggesting` is true while it is on.
+
 The document's id is in `b:simplesaurus_doc`.
 
 ==============================================================================
