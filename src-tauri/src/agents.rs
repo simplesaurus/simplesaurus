@@ -1,7 +1,9 @@
 // Agents started from the app's agent button: "Request review" and "Address
 // suggestions". Claude Code's are here; Kiro's are in kiro_agent.rs. Claude's (src/ai-actions.ts writes what they are asked). Each runs as
 // a Claude Code background session (`claude --bg`), so it appears in
-// `claude agents` and can be opened with `claude attach`. It may only run
+// `claude agents`, and is shown at once in a terminal window of its own
+// (`claude attach`), so what it does is seen as it does it. Closing that
+// window leaves the session working. It may only run
 // the simplesaurus command and read files: anything else is refused
 // without asking (`--permission-mode dontAsk`), so it never stops to wait
 // for a permission nobody is there to give.
@@ -9,9 +11,11 @@
 // "Address suggestions" goes back to the session that wrote the document
 // when it can (`--resume`). Claude Code continues a session under the same
 // id only when it isn't running; a background session that has finished is
-// stopped first (its conversation is kept), and one that is busy or open in
-// a terminal is left alone: Claude Code then starts a copy that knows
-// everything the original did.
+// stopped first (its conversation is kept). One that is busy or open in a
+// terminal can't be continued as itself: Claude Code would start a copy
+// that knows everything the original did. So the app asks first
+// (`session_in_use`) and holds the request until the session is free
+// (src/ai-actions.ts), unless the person asks for the copy.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -32,6 +36,9 @@ pub struct Started {
     pub copy: bool,
     /// Resumed the session asked for (false: a new session).
     pub resumed: bool,
+    /// Opened in a terminal window (false: none was found to open; it
+    /// works unseen, and `claude attach <id>` shows it).
+    pub shown: bool,
 }
 
 #[derive(Serialize)]
@@ -63,6 +70,27 @@ pub fn start_agent(agent: String, library: String, name: String, prompt: String,
         "kiro" => crate::kiro_agent::start(&library, &prompt, login_path()),
         _ => Err(format!("Simplesaurus can't start {agent} from a document yet")),
     }
+}
+
+/// Why a Claude Code session can't be continued as itself now: "busy" (it
+/// is working, or waiting for an answer) or "open" (in a terminal, doing
+/// nothing). None when it can be.
+#[tauri::command(async)]
+pub fn session_in_use(session: String) -> Option<String> {
+    in_use(&sessions(), &session).map(str::to_string)
+}
+
+fn in_use(sessions: &[Value], session: &str) -> Option<&'static str> {
+    let text = |s: &Value, key: &str| s.get(key).and_then(Value::as_str).map(str::to_string);
+    sessions
+        .iter()
+        .filter(|s| text(s, "sessionId").as_deref() == Some(session))
+        .find_map(|s| match (text(s, "kind").as_deref(), text(s, "state").as_deref(), text(s, "status").as_deref()) {
+            // Finished in the background: `start_claude_agent` stops it and it continues.
+            (Some("background"), Some("done" | "failed"), _) => None,
+            (Some("background"), ..) | (_, _, Some("busy")) => Some("busy"),
+            _ => Some("open"),
+        })
 }
 
 /// Where an agent the app started is up to; None once it's gone.
@@ -175,7 +203,7 @@ fn start_claude_agent(library: String, name: String, prompt: String, resume: Opt
             // Finished in the background: stop it, so it continues as itself.
             for s in sessions() {
                 let same = s.get("sessionId").and_then(Value::as_str) == Some(session.as_str());
-                let finished = s.get("kind").and_then(Value::as_str) == Some("background") && s.get("state").and_then(Value::as_str) == Some("done");
+                let finished = s.get("kind").and_then(Value::as_str) == Some("background") && matches!(s.get("state").and_then(Value::as_str), Some("done" | "failed"));
                 if same && finished {
                     if let Some(short) = s.get("id").and_then(Value::as_str) {
                         let _ = claude(&["stop", short], None);
@@ -204,7 +232,73 @@ fn start_claude_agent(library: String, name: String, prompt: String, resume: Opt
         ));
     }
     let id = started_id(&text).ok_or_else(|| text.trim().lines().last().unwrap_or("Claude Code didn't start").to_string())?;
-    Ok(Started { id, copy: text.contains("started a copy"), resumed: back.is_some() })
+    let shown = show_in_terminal(&id);
+    Ok(Started { id, copy: text.contains("started a copy"), resumed: back.is_some(), shown })
+}
+
+/// Terminal programs on Linux, most general first, each with what goes
+/// between its name and the command to run in it.
+const TERMINALS: &[(&str, &[&str])] = &[
+    ("x-terminal-emulator", &["-e"]),
+    ("gnome-terminal", &["--"]),
+    ("ptyxis", &["--"]),
+    ("kgx", &["-e"]),
+    ("konsole", &["-e"]),
+    ("xfce4-terminal", &["-x"]),
+    ("ghostty", &["-e"]),
+    ("kitty", &[]),
+    ("alacritty", &["-e"]),
+    ("wezterm", &["start", "--"]),
+    ("foot", &[]),
+    ("xterm", &["-e"]),
+];
+
+/// The program and arguments that open a terminal window running
+/// `claude attach <id>`. `found`: where a program is, if it is on this computer.
+fn terminal_command(os: &str, claude: &str, id: &str, found: &dyn Fn(&str) -> Option<String>) -> Option<(String, Vec<String>)> {
+    match os {
+        "macos" => {
+            // (AppleScript's string, holding the shell's: the program's path quoted for both.)
+            let line = format!("'{}' attach {id}", claude.replace('\'', "'\\''")).replace('\\', "\\\\").replace('"', "\\\"");
+            let script = format!("tell application \"Terminal\"\nactivate\ndo script \"{line}\"\nend tell");
+            Some(("osascript".into(), vec!["-e".into(), script]))
+        }
+        // `start` gives the new program a console window of its own.
+        "windows" => Some(("cmd".into(), ["/C", "start", "Claude", "cmd", "/K", claude, "attach", id].map(String::from).to_vec())),
+        _ => TERMINALS.iter().find_map(|(name, before)| {
+            let program = found(name)?;
+            let mut args: Vec<String> = before.iter().map(|s| (*s).to_string()).collect();
+            args.extend([claude.to_string(), "attach".to_string(), id.to_string()]);
+            Some((program, args))
+        }),
+    }
+}
+
+/// Open a terminal window on a session. False when none could be opened.
+fn show_in_terminal(id: &str) -> bool {
+    let Ok(claude) = claude_program() else { return false };
+    // The terminals on this computer, asked for in one go (each question is a login shell).
+    let here: Vec<String> = if cfg!(any(windows, target_os = "macos")) {
+        Vec::new()
+    } else {
+        let names: Vec<&str> = TERMINALS.iter().map(|(name, _)| *name).collect();
+        shell(&format!("for t in {}; do command -v \"$t\"; done; true", names.join(" "))).map(|out| out.lines().map(str::to_string).collect()).unwrap_or_default()
+    };
+    let found = |name: &str| here.iter().find(|p| Path::new(p).file_name().and_then(|f| f.to_str()) == Some(name)).cloned();
+    let Some((program, args)) = terminal_command(std::env::consts::OS, &claude, id, &found) else { return false };
+    let mut cmd = crate::quiet::quiet(Command::new(program));
+    cmd.args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    if let Some(path) = login_path() {
+        cmd.env("PATH", path);
+    }
+    match cmd.spawn() {
+        Ok(mut child) => {
+            // (Waited for, so it doesn't stay behind as a dead process.)
+            std::thread::spawn(move || drop(child.wait()));
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 fn claude_agent_state(id: String) -> Option<AgentState> {
@@ -222,6 +316,37 @@ fn stop_claude_agent(id: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_working_or_open_is_in_use_and_a_finished_one_is_not() {
+        let all: Vec<Value> = serde_json::from_str(
+            r#"[
+              {"sessionId":"a","kind":"background","state":"working"},
+              {"sessionId":"b","kind":"background","state":"blocked","status":"idle"},
+              {"sessionId":"c","kind":"background","state":"done"},
+              {"sessionId":"d","kind":"interactive","status":"busy"},
+              {"sessionId":"e","kind":"interactive","status":"idle"},
+              {"sessionId":"f","kind":"background","state":"failed"}
+            ]"#,
+        )
+        .unwrap();
+        let got: Vec<_> = ["a", "b", "c", "d", "e", "f", "not-listed"].iter().map(|s| in_use(&all, s)).collect();
+        assert_eq!(got, [Some("busy"), Some("busy"), None, Some("busy"), Some("open"), None, None]);
+    }
+
+    #[test]
+    fn a_terminal_window_is_opened_on_the_session() {
+        let only = |have: &'static str| move |name: &str| (name == have).then(|| format!("/usr/bin/{name}"));
+        let args = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        assert_eq!(terminal_command("linux", "/bin/claude", "fa10e136", &only("gnome-terminal")), Some(("/usr/bin/gnome-terminal".into(), args(&["--", "/bin/claude", "attach", "fa10e136"]))));
+        assert_eq!(terminal_command("linux", "/bin/claude", "fa10e136", &only("kitty")), Some(("/usr/bin/kitty".into(), args(&["/bin/claude", "attach", "fa10e136"]))));
+        assert_eq!(terminal_command("linux", "/bin/claude", "fa10e136", &|_| None), None);
+        let (program, mac) = terminal_command("macos", "/Users/a b/claude", "fa10e136", &|_| None).unwrap();
+        assert_eq!(program, "osascript");
+        assert!(mac[1].contains("do script \"'/Users/a b/claude' attach fa10e136\""), "{}", mac[1]);
+        let (program, win) = terminal_command("windows", "C:\\x\\claude.exe", "fa10e136", &|_| None).unwrap();
+        assert_eq!((program.as_str(), win.last().map(String::as_str)), ("cmd", Some("fa10e136")));
+    }
 
     #[test]
     fn reads_the_id_claude_prints() {

@@ -5,7 +5,13 @@
 // that deals with them, going back to the Claude Code session that wrote the
 // document when there is one (agents.rs, kiro_agent.rs). While an agent works the button
 // says so, with Stop; what it writes appears in the document as any
-// agent's edits do (agent-edits.ts).
+// agent's edits do (agent-edits.ts). A Claude Code agent is also opened in
+// a terminal window, so what it does can be watched.
+//
+// When that session is busy, or open in a terminal, it can't take the
+// request now (Claude Code would start a copy of it in its place). The
+// request then waits here and goes to the session when it is free; the
+// button says so, with "Start a copy now" and "Cancel".
 
 import { invoke } from "@tauri-apps/api/core";
 import { addressPrompt, authorSession, reviewPrompt, type DocRef } from "./ai-prompts";
@@ -33,6 +39,23 @@ interface Running {
 
 /** Agents started from this window, by document id. */
 const running = new Map<string, Running>();
+
+/** A request waiting for the session that wrote its document to be free. */
+interface Waiting {
+  doc: DocRef;
+  library: string;
+  session: string;
+  /** "busy": the session is working; "open": it is open in a terminal. */
+  why: string;
+}
+/** Requests waiting, by document id. (Kept by this window: closing the app drops them.) */
+const waiting = new Map<string, Waiting>();
+const WAITING: Record<string, string> = {
+  busy: "The session that wrote this document is busy. Your request is waiting, and goes to it when it has finished.",
+  open: "The session that wrote this document is open in a terminal. Your request is waiting, and goes to it when that is closed.",
+};
+/** What `claude attach` needs said when no terminal window could be opened. */
+const unseen = (shown: boolean, id: string) => (shown ? "" : ` No terminal window could be opened for it: claude attach ${id} shows it.`);
 let ready: Promise<string[]> | null = null;
 /** The agents on this computer the button can start (agents.rs). */
 export const runnableAgents = () => (ready ??= invoke<string[]>("runnable_agents").catch(() => [] as string[]));
@@ -84,10 +107,19 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
   const label = (text: string) => (b.querySelector("span")!.textContent = text);
   const show = () => {
     const r = current();
+    const w = r ? undefined : queued();
     const name = agentName(r?.agent ?? agent ?? "");
-    b.classList.toggle("working", !!r);
-    label(r ? `${WORKING[r.task](name)}…` : name);
-    b.title = r ? `${WORKING[r.task](name)}. Its changes appear as it makes them; open the menu to stop it.` : `Ask ${name} to review this document or to deal with its notes and suggestions`;
+    b.classList.toggle("working", !!r || !!w);
+    label(r ? `${WORKING[r.task](name)}…` : w ? "Waiting for Claude…" : name);
+    b.title = r
+      ? `${WORKING[r.task](name)}. Its changes appear as it makes them; open the menu to stop it.`
+      : w
+        ? `${WAITING[w.why] ?? WAITING.busy} Open the menu to start a copy now, or to cancel.`
+        : `Ask ${name} to review this document or to deal with its notes and suggestions`;
+  };
+  const queued = () => {
+    const id = c.docId();
+    return id ? waiting.get(id) : undefined;
   };
   const current = () => {
     const id = c.docId();
@@ -99,9 +131,19 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
   const watch = () => {
     clearTimeout(timer);
     show();
-    if (!running.size) return;
+    if (!running.size && !waiting.size) return;
     timer = window.setTimeout(async () => {
       if (!b.isConnected) return;
+      // A request whose session is free now goes to it.
+      for (const w of [...waiting.values()]) {
+        const why = await invoke<string | null>("session_in_use", { session: w.session }).catch(() => "busy");
+        if (waiting.get(w.doc.id) !== w) continue;
+        if (why) w.why = why;
+        else {
+          waiting.delete(w.doc.id);
+          await launch("address", "claude", w.doc, w.library, w.session);
+        }
+      }
       for (const r of [...running.values()]) {
         const s = await invoke<{ state: string } | null>("agent_state", { agent: r.agent, id: r.id }).catch(() => null);
         if (!s || s.state === "done") {
@@ -117,15 +159,28 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
     const docId = c.docId();
     const who = agent;
     if (!docId || !who) return;
-    const name = agentName(who);
     await c.flush();
     const d: DocRef = { id: c.docId() ?? docId, title: c.title() };
     const md = c.text();
     // Only Claude Code sessions are recorded in a document (the AI use line).
     const author = task === "address" && who === "claude" ? authorSession(md) : null;
     const library = await c.library();
+    // Its session can't take the request now: the request waits for it.
+    const why = author ? await invoke<string | null>("session_in_use", { session: author }).catch(() => null) : null;
+    if (author && why) {
+      waiting.set(d.id, { doc: d, library, session: author, why });
+      toast(`${WAITING[why] ?? WAITING.busy} The agent button can start a copy now instead.`);
+      return watch();
+    }
+    await launch(task, who, d, library, author);
+    watch();
+  };
+
+  /** Start the agent (`author`: the session to go back to), and say what was started. */
+  const launch = async (task: Task, who: string, d: DocRef, library: string, author: string | null) => {
+    const name = agentName(who);
     const begin = (resume: string | null) =>
-      invoke<{ id: string; copy: boolean; resumed: boolean }>("start_agent", {
+      invoke<{ id: string; copy: boolean; resumed: boolean; shown: boolean }>("start_agent", {
         agent: who,
         library,
         name: `${task === "review" ? "Review" : "Address suggestions"}: ${d.title}`.slice(0, 80),
@@ -144,7 +199,7 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
       });
       running.set(d.id, { agent: who, id: started.id, task, doc: d.id });
       toast(
-        task === "review"
+        (task === "review"
           ? `${name} is reviewing this document. Its notes and suggested edits will appear in the margin.`
           : started.resumed
             ? started.copy
@@ -152,12 +207,11 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
               : "The session that wrote this document is dealing with the notes and suggestions."
             : untrusted
               ? "The session that wrote this document was started in a folder Claude Code hasn't been allowed to work in, so a new session is dealing with the notes and suggestions."
-              : `${name} is dealing with the notes and suggestions.`,
+              : `${name} is dealing with the notes and suggestions.`) + (who === "claude" ? unseen(started.shown, started.id) : ""),
       );
     } catch (e) {
       toast(errorText(e));
     }
-    watch();
   };
 
   const open = () => {
@@ -174,6 +228,27 @@ export function agentButton(c: AiButtonContext): HTMLButtonElement {
                 watch();
               })
               .catch((e) => toast(errorText(e))),
+        },
+      ]);
+      return;
+    }
+    const w = queued();
+    if (w) {
+      showMenu({ kind: "claude" }, b, [
+        {
+          label: "Start a copy now",
+          hint: "A copy of the session, which knows what it knew",
+          run: () => {
+            waiting.delete(w.doc.id);
+            void launch("address", "claude", w.doc, w.library, w.session).then(watch);
+          },
+        },
+        {
+          label: "Cancel the request",
+          run: () => {
+            waiting.delete(w.doc.id);
+            watch();
+          },
         },
       ]);
       return;

@@ -12,6 +12,7 @@ now, in the app's words (STYLE.md: Words).
 - **Notes and suggestions in code blocks:** select code and right-click (or use the note button, or Suggesting mode) to add a note, suggest an edit or suggest deleting, as in a paragraph. In the file the code stays as it was, with each one as a quote after the block.
 - **Ctrl+A opens a menu:** Copy everything and Delete everything, there at once however long the document is, where selecting everything in a very long document took a second or more. Ctrl+C, Ctrl+X and Delete after Ctrl+A do what they always did, and Ctrl+A a second time selects everything.
 - **Calendar notes come early:** the note for a meeting or class is on the home page from five minutes before it starts (it said nothing until the start), and the calendar is read every minute instead of every 15, so a meeting made or moved a few minutes ago has its note too.
+- **Agents you can see, and no surprise copies:** an agent started from a document's agent button now opens in a terminal window, so you can watch it work. And when **Address suggestions** goes back to the session that wrote the document and that session is busy, your request waits for it to finish instead of starting a copy of it; the button's menu can start the copy at once, or cancel.
 - **Screen readers:** the buttons on a table's handles (align, delete, add a row or column) and the diagram window's From and To lists are now named, instead of read out as "button" or "list".
 
 ## 0.3.0 (2026-12-09)

@@ -108,7 +108,7 @@ pub(crate) fn start(library: &str, prompt: &str, path: Option<String>) -> Result
     }
     let id = format!("{:x}", child.id());
     running().lock().unwrap().insert(id.clone(), child);
-    Ok(Started { id, copy: false, resumed: false })
+    Ok(Started { id, copy: false, resumed: false, shown: false })
 }
 
 pub(crate) fn state(id: &str) -> Option<AgentState> {
