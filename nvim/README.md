@@ -17,6 +17,10 @@ the app about them.
 
 ## What it does
 
+- **Learn it in ten minutes:** `:Simplesaurus tutor` opens a practice copy
+  of a tutorial, as Neovim's own `:Tutor` does. Each lesson is done in the
+  file itself: follow a link, add a comment, accept a suggested edit,
+  change a diagram. The copy is thrown away afterwards.
 - **Start from the home page:** `:Simplesaurus` alone (or `:sps`) shows the
   library in one buffer: the documents with open notes, suggestions or
   decisions ("Waiting on you"), the recent documents, and the folders.

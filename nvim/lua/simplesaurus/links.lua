@@ -196,6 +196,30 @@ local function go_to_heading(heading)
   end
 end
 
+--- The Markdown file in `dir` whose title (its first heading) is `title`,
+--- letter case aside; nil when none or more than one has it.
+function M.beside_titled(dir, title)
+  local found
+  for name, kind in vim.fs.dir(dir) do
+    if kind == "file" and name:lower():match("%.md$") then
+      local ok, lines = pcall(vim.fn.readfile, vim.fs.joinpath(dir, name), "", 40)
+      for _, line in ipairs(ok and lines or {}) do
+        local heading = line:match("^#%s+(.-)%s*$")
+        if heading then
+          if heading:lower() == title:lower() then
+            if found then
+              return nil
+            end
+            found = vim.fs.joinpath(dir, name)
+          end
+          break
+        end
+      end
+    end
+  end
+  return found
+end
+
 --- Follows the link under the cursor. Returns false when there is none
 --- (so gf can do what it usually does).
 function M.follow()
@@ -253,6 +277,13 @@ function M.follow()
     end
     if not link.wiki then
       return false
+    end
+    -- [[A title]]: a Markdown file beside this one with that title.
+    local titled = M.beside_titled(vim.fs.dirname(here), target)
+    if titled then
+      vim.cmd.edit(vim.fn.fnameescape(titled))
+      go_to_heading(link.heading)
+      return true
     end
   end
   local folder = outside and "" or folder_of(here)

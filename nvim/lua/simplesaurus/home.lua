@@ -21,6 +21,7 @@ M.keys = {
   { "s", "search", "Simplesaurus search" },
   { "a", "in the app", nil },
   { "r", "refresh", nil },
+  { "T", "tutorial", "Simplesaurus tutor" },
   { "?", "every command", "Simplesaurus help" },
   { "q", "close", nil },
 }

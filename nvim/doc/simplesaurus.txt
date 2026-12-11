@@ -15,6 +15,11 @@ Settings → Agents → Connect). Run `:checkhealth simplesaurus` to check.
 COMMANDS                                                 *simplesaurus-commands*
 
                                                                  *:Simplesaurus*
+:Simplesaurus tutor     A ten-minute tutorial in a practice copy you can
+                        change freely (as |:Tutor|): each lesson is done in
+                        the file. The copy is in Neovim's temporary folder.
+                        `T` on the home page opens it too.
+
 :Simplesaurus           The home page: the documents with open notes,
                         suggestions or decisions, the recent documents and
                         the folders. Enter opens the line under the cursor

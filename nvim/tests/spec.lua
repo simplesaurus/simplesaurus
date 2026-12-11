@@ -123,6 +123,23 @@ local function run()
   eq("where a new document goes in the library itself", vim.b.simplesaurus_folder, "")
   vim.api.nvim_feedkeys("q", "x", false)
   check("q leaves the home page", vim.bo.filetype ~= "simplesaurus-home")
+
+  -- The tutorial: a practice copy each time, with the page its link goes to.
+  local tutor = require("simplesaurus.tutor")
+  vim.cmd("Simplesaurus tutor")
+  local copy = vim.api.nvim_buf_get_name(0)
+  check("tutor opens a copy of the tutorial, not the plugin's own file", copy:match("tutor%.md$") and vim.fs.dirname(copy) ~= tutor.source(), copy)
+  check("which gets the plugin's features", vim.b.simplesaurus_doc ~= nil)
+  for _, command in ipairs({ "help", "comment", "review", "accept", "resolve", "suggest", "diagram", "search", "open", "tutor" }) do
+    check("the tutorial names a real command: " .. command, vim.fn.search(":sps " .. command, "wn") > 0 and vim.tbl_contains(vim.tbl_map(function(c) return c[1] end, require("simplesaurus.commands").list), command), command)
+  end
+  eq("its review marks are numbered as the lessons say", #require("simplesaurus.review").items(vim.api.nvim_buf_get_lines(0, 0, -1, false)), 2)
+  vim.fn.search("\\[\\[Second page\\]\\]", "w")
+  vim.cmd("normal! ll")
+  vim.cmd("Simplesaurus follow")
+  check("a title link reaches the file beside it", vim.api.nvim_buf_get_name(0):match("second%-page%.md$"), vim.api.nvim_buf_get_name(0))
+  vim.cmd("Simplesaurus tutor")
+  check("each tutor is a fresh copy", vim.api.nvim_buf_get_name(0) ~= copy)
   vim.cmd("Simplesaurus help")
   check("help lists the commands", vim.fn.search(":Simplesaurus export", "w") > 0)
   vim.cmd("close")

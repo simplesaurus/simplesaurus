@@ -634,6 +634,9 @@ M.list = {
   { "home", "The library's documents, newest first (as :Simplesaurus alone)", function()
     require("simplesaurus.home").open()
   end },
+  { "tutor", "A ten-minute tutorial, in a practice copy you can change freely", function()
+    require("simplesaurus.tutor").open()
+  end },
   { "help", "This list", function()
     M.help()
   end },
