@@ -61,7 +61,8 @@ import { embeds } from "./embeds";
 import { archivePlugin } from "./archive-store";
 import { pageClick } from "./page-click";
 import { tableTools } from "./table-tools";
-import { contextMenu } from "./context-menu";
+import { codeContextMenu, contextMenu } from "./context-menu";
+import { codeReview, codeReviewExtension } from "./review/code";
 import { highlightMark } from "./highlight";
 import { selectionInk } from "./selection-ink";
 import { dragAcrossCode } from "./drag-across-code";
@@ -1043,7 +1044,8 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     },
     // Our own code colours, readable in both themes (code-theme.ts).
     // A block in an add-on's language is drawn by the add-on (addons/app.ts).
-    codeMirror: { theme: codeTheme },
+    // Notes and suggestions on code, and its right-click menu (review/code.ts).
+    codeMirror: { theme: codeTheme, extensions: [codeReviewExtension(codeContextMenu)] },
     placeholder: { text: "Start with a title. Type / for blocks, : for emoji, [^ to cite.", mode: "doc" },
     blockEdit: {
       buildMenu: (builder) => {
@@ -1123,7 +1125,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   crepe.editor.config((ctx) => ctx.update(remarkStringifyOptionsCtx, (o) => ({ ...o, bullet: "-" as const })));
   // Wikilinks, embeds and callouts are written as they were (obsidian.ts).
   crepe.editor.config(obsidianStringify);
-  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(refPlaceholders).use(citePreview).use(diagrams(openDiagramEditor)).use(addonDiagramsPlugin).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(linkPopup).use(bareLinks).use(docLinks)
+  crepe.editor.config(imageUploads).use(localImages).use(collab).use(emoji).use(references).use(refPlaceholders).use(citePreview).use(diagrams(openDiagramEditor)).use(addonDiagramsPlugin).use(reviewSchema).use(reviewPlugin()).use(reviewMargin).use(codeReview).use(linkPopup).use(bareLinks).use(docLinks)
     .use(underlineHeading).use(embeds).use(archivePlugin((url) => void openExternal(url))).use(pageClick).use(tableTools).use(contextMenu).use(markExit).use(pagination).use(highlightMark).use(selectionInk).use(dragAcrossCode).use(dragMove).use(figurePlugin).use(numberedPlugin).use(headingsPlugin).use(figurePreview).use(decisionsPlugin).use(staleReviewPlugin).use(maths).use(firstBlock)
     .use(grammar(() => ({ enabled: settings.grammar && !readOnly, dialect: settings.dialect, dictionary: settings.dictionary, packs: settings.wordPacks ?? [] }), (w) => void addToDictionary(w)))
     .use(claimsCheck((v) => openCiteDialog(v)))

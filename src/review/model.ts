@@ -19,6 +19,7 @@
 import { WORDS, kindOfId } from "../numbered";
 import { descend, markedText, perBlock } from "../per-block";
 import { $markSchema } from "@milkdown/kit/utils";
+import { codeBlockSchema } from "@milkdown/kit/preset/commonmark";
 import { Fragment, type Mark, type Node as PMNode, type Schema } from "@milkdown/kit/prose/model";
 
 export const ADD = "suggest_add";
@@ -81,12 +82,29 @@ export const figureRefMark = $markSchema(FIGREF, () => ({
   ...ignoreInMarkdown(FIGREF),
 }));
 
-export const reviewSchema = [addMark, delMark, noteMark, narrativeMark, figureRefMark].flat();
+/** Code blocks take suggestions and notes too (and no other mark, as
+ *  before). They are drawn there by review/code.ts: a code block is a
+ *  CodeMirror editor, which shows its text and knows nothing of marks.
+ *  (Milkdown's own code block wrote out its first piece of text only, which
+ *  was all of it while no mark could split it.) */
+export const codeWithReview = codeBlockSchema.extendSchema((prev) => (ctx) => {
+  const spec = prev(ctx);
+  return {
+    ...spec,
+    marks: `${ADD} ${DEL} ${NOTE}`,
+    toMarkdown: {
+      match: spec.toMarkdown.match,
+      runner: (state, node) => void state.addNode("code", undefined, node.textContent, { lang: node.attrs.language }),
+    },
+  };
+});
+
+export const reviewSchema = [addMark, delMark, noteMark, narrativeMark, figureRefMark, codeWithReview].flat();
 
 let counter = 0;
 export const newNoteId = () => `n${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-import { NARRATIVE_MARKER, RE_ADD, RE_ANY, RE_NOTE, ZWSP, dec, enc, stripReview } from "./format";
+import { NARRATIVE_MARKER, RE_ADD, RE_ANY, RE_NOTE, WJ, ZWSP, dec, enc, stripReview } from "./format";
 export { dec, enc, stripReview };
 
 // ---------------------------------------------------- doc <-> file shape
@@ -134,6 +152,83 @@ function addedMarkdown(run: PMNode[], schema: Schema, inlineMd: (nodes: PMNode[]
   return lead + (nodes.length ? inlineMd(nodes) : "") + trail;
 }
 
+const has = (n: PMNode, name: string) => n.marks.some((m) => m.type.name === name);
+
+/** A code block's text with its review marks as markers in the text, each
+ *  with U+2060 before it (format.ts): what `codeFromFile` reads back. */
+function codeToFile(block: PMNode): string {
+  const kids: PMNode[] = [];
+  block.forEach((c) => kids.push(c));
+  let text = "";
+  let openNote: string | null = null;
+  let openDel = false;
+  const marker = (value: string) => (text += WJ + value);
+  const closeDel = () => {
+    if (openDel) marker("<!--/del-->");
+    openDel = false;
+  };
+  for (let i = 0; i < kids.length; i++) {
+    const c = kids[i]!;
+    const note = c.marks.find((m) => m.type.name === NOTE) ?? null;
+    const noteId = note ? (note.attrs.id as string) : null;
+    if (noteId !== openNote) {
+      closeDel();
+      if (openNote) marker("<!--/note-->");
+      if (note) marker(`<!--note: ${enc(note.attrs.text as string)}-->`);
+      openNote = noteId;
+    }
+    if (has(c, ADD)) {
+      // The whole run of added text (in the same note) is one marker.
+      let run = "";
+      for (; i < kids.length && has(kids[i]!, ADD) && (kids[i]!.marks.find((m) => m.type.name === NOTE)?.attrs.id ?? null) === openNote; i++) run += kids[i]!.text ?? "";
+      i--;
+      closeDel();
+      marker(`<!--add: ${enc(run, true)}-->`);
+      continue;
+    }
+    if (has(c, DEL) !== openDel) {
+      marker(openDel ? "<!--/del-->" : "<!--del-->");
+      openDel = !openDel;
+    }
+    text += c.text ?? "";
+  }
+  closeDel();
+  if (openNote) marker("<!--/note-->");
+  return text;
+}
+
+const CODE_MARKER = new RegExp(`${WJ}<!--(add: ?[\\s\\S]*?|del|/del|note: ?[\\s\\S]*?|/note)-->`, "g");
+
+/** The reverse: a code block's text with markers in it, as marked text.
+ *  Null when it holds none. */
+function codeFromFile(text: string, schema: Schema): PMNode[] | null {
+  if (!text.includes(`${WJ}<!--`)) return null;
+  const out: PMNode[] = [];
+  let del = false;
+  let note: Mark | null = null;
+  let at = 0;
+  let any = false;
+  const push = (s: string, add = false) => {
+    if (!s) return;
+    const marks = [...(add ? [schema.marks[ADD]!.create()] : del ? [schema.marks[DEL]!.create()] : []), ...(note ? [note] : [])];
+    out.push(schema.text(s, marks.reduce<readonly Mark[]>((acc, mk) => mk.addToSet(acc), [])));
+  };
+  for (const m of text.matchAll(CODE_MARKER)) {
+    any = true;
+    push(text.slice(at, m.index));
+    at = m.index! + m[0].length;
+    const v = m[1]!;
+    if (v === "del") del = true;
+    else if (v === "/del") del = false;
+    else if (v === "/note") note = null;
+    else if (v.startsWith("add:")) push(dec(v.replace(/^add: ?/, "")), true);
+    else note = schema.marks[NOTE]!.create({ id: newNoteId(), text: dec(v.replace(/^note: ?/, "")) });
+  }
+  if (!any) return null;
+  push(text.slice(at));
+  return out;
+}
+
 /** A copy of `doc` with review marks turned into comment markers, ready for
  *  Milkdown's serializer. `inlineMd` serializes inline nodes to Markdown. */
 export function toFileDoc(doc: PMNode, schema: Schema, inlineMd: (nodes: PMNode[]) => string): PMNode {
@@ -142,6 +237,10 @@ export function toFileDoc(doc: PMNode, schema: Schema, inlineMd: (nodes: PMNode[
     let any = false;
     block.forEach((c) => (any ||= c.marks.some((m) => REVIEW.has(m.type.name))));
     if (!any) return null;
+    if (block.type.spec.code) {
+      const text = codeToFile(block);
+      return text ? [schema.text(text)] : [];
+    }
     let openMark = false;
     const setHighlight = (on: boolean) => {
       if (on !== openMark) out.push(html(on ? "<mark>" : "</mark>"));
@@ -226,6 +325,11 @@ function figureLink(c: PMNode): { id: string; mark: Mark } | null {
 export function fromFileDoc(doc: PMNode, schema: Schema, parseInline: (md: string) => PMNode[]): PMNode | null {
   let changed = false;
   const result = mapTextblocks(doc, (block) => {
+    if (block.type.spec.code) {
+      const code = codeFromFile(block.textContent, schema);
+      if (code) changed = true;
+      return code;
+    }
     let kids: PMNode[] = [];
     block.forEach((c) => kids.push(c));
     // A line that began with a marker (written by hand, without the U+200B)

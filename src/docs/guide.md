@@ -430,9 +430,9 @@ Diagrams are drawn with Unicode box-drawing characters in a fenced code block na
 
 ## 10. Notes and suggested edits
 
-The mode switch in the top bar selects **Editing** or **Suggesting**. In Editing, changes apply directly. In Suggesting, each insertion and deletion is recorded as a suggestion. In either mode, select text and use the note button in the top bar, or right-click for **Add note** (**Ctrl+Alt+M**), **Suggest an edit…** and **Suggest deleting**.
+The mode switch in the top bar selects **Editing** or **Suggesting**. In Editing, changes apply directly. In Suggesting, each insertion and deletion is recorded as a suggestion. In either mode, select text and use the note button in the top bar, or right-click for **Add note** (**Ctrl+Alt+M**), **Suggest an edit…** and **Suggest deleting**. Code blocks take notes and suggestions in the same ways.
 
-In the file, the text stays as it was, and each suggestion or note is a short quote after the paragraph (or list, or table) it is about, saying in words what to change, so anyone can read and act on it in any editor:
+In the file, the text stays as it was, and each suggestion or note is a short quote after the paragraph (or list, table or code block) it is about, saying in words what to change, so anyone can read and act on it in any editor:
 
 | In the editor | In the file |
 | --- | --- |
