@@ -17,6 +17,14 @@ M.config = {
   -- Code in a fenced block is coloured as a file of that language is here:
   -- by your own syntax files and colours, not ones of the plugin's.
   highlight_code = true,
+  -- Language servers inside code blocks (errors, completion, K), through
+  -- otter.nvim when you have it installed: the plugin only switches it on
+  -- for a document's block languages. false: never. `code_lsp_skip`: the
+  -- languages left out. Rust is, because rust-analyzer says nothing about
+  -- code that isn't in a Cargo project, and is a large program to start
+  -- for that.
+  code_lsp = true,
+  code_lsp_skip = { "rust" },
   -- Notes and suggested edits are marked as such: their line coloured and
   -- numbered, and the words they are about marked in the paragraph.
   render_review = true,

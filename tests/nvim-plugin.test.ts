@@ -41,7 +41,7 @@ describe.skipIf(!neovim())("the Neovim plugin", () => {
     fs.writeFileSync(path.join(home, "elsewhere.md"), "# Elsewhere\n\nSee [beside](beside.md#second-part) and [[notes]].\n\n## More\n\nText.\n");
     fs.writeFileSync(path.join(home, "beside.md"), "# Beside\n\nOne.\n\n## Second part\n\nTwo.\n");
     fs.writeFileSync(path.join(home, "plain.txt"), "plain\n");
-    fs.writeFileSync(path.join(home, "code.md"), "# Code\n\n```lua\nlocal function hello() return 1 end\n```\n\n```py\ndef hello():\n    return 1\n```\n\n```flow\nnot code\n```\n\n```nosuchlanguage\nx\n```\n");
+    fs.writeFileSync(path.join(home, "code.md"), "# Code\n\n```lua\nlocal function hello() return 1 end\n```\n\n```py\ndef hello():\n    return 1\n```\n\n```flow\nnot code\n```\n\n```nosuchlanguage\nx\n```\n\n```rust\nfn main() {}\n```\n");
     // A diagram as the command writes it: its drawing, then its source.
     fs.writeFileSync(path.join(lib, "drawn.md"), "# Drawn\n\nHow an idea moves.\n");
     const drew = spawnSync(process.execPath, [bundle, "diagram", "flow", "--into", "drawn"], { env, encoding: "utf8", input: "Idea -> Draft\n" });

@@ -290,13 +290,22 @@ local function run()
   -- language: the languages in use are added to what Markdown's syntax includes.
   vim.cmd("syntax enable")
   vim.g.markdown_fenced_languages = { "vim" }
+  -- (otter.nvim, if installed, is asked to serve the blocks' languages:
+  -- here a stand-in that notes what it was asked.)
+  local served = {}
+  package.loaded.otter = { activate = function(languages) served[#served + 1] = languages end }
   vim.cmd.edit(vim.fs.dirname(lib) .. "/code.md")
   local function group(pattern)
     local l = vim.fn.search(pattern, "w")
     local c = vim.fn.col(".")
     return vim.fn.synIDattr(vim.fn.synID(l, c, true), "name")
   end
-  wait("the languages in use are added", function() return vim.deep_equal(vim.g.markdown_fenced_languages, { "vim", "lua", "py=python" }) end)
+  wait("the languages in use are added", function() return vim.deep_equal(vim.g.markdown_fenced_languages, { "vim", "lua", "py=python", "rust" }) end)
+  eq("the blocks' languages, as filetypes, without the diagrams", require("simplesaurus.buffer").code_languages(0), { "lua", "nosuchlanguage", "python", "rust" })
+  wait("language servers are asked for in the code blocks, once, but not for Rust", function() return vim.deep_equal(served, { { "lua", "nosuchlanguage", "python" } }) end)
+  vim.cmd("doautocmd BufWritePost")
+  eq("and not again on a save", #served, 1)
+  package.loaded.otter = nil
   check("a Lua block is coloured as Lua", group("local function"):match("^lua"), group("local function"))
   check("a py block as Python", group("def hello"):match("^python"), group("def hello"))
   check("a diagram is not code", not group("not code"):match("^flow"))

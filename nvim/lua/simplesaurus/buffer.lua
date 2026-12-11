@@ -111,6 +111,49 @@ function M.highlight_code(buf)
   end
 end
 
+--- The languages of the buffer's code blocks, as filetypes ("python" for
+--- a ```py block), without the diagrams' kinds: sorted, each once.
+function M.code_languages(buf)
+  local diagram = require("simplesaurus.diagram")
+  local seen, out = {}, {}
+  for _, f in ipairs(diagram.fences(vim.api.nvim_buf_get_lines(buf, 0, -1, false))) do
+    if f.lang ~= "" and not diagram.is_kind(f.lang) then
+      local ft = vim.filetype.match({ filename = "block." .. f.lang }) or f.lang:lower()
+      if not seen[ft] and ft ~= "markdown" and ft ~= "text" then
+        seen[ft] = true
+        out[#out + 1] = ft
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+--- Language servers in the buffer's code blocks: otter.nvim's work, if it
+--- is installed. Switched on once per buffer, for the languages its blocks
+--- use now (but for `code_lsp_skip`), so no server starts for a document
+--- with no code in it.
+function M.code_lsp(buf)
+  local config = require("simplesaurus").config
+  local ok, otter = pcall(require, "otter")
+  if not ok or vim.b[buf].simplesaurus_code_lsp or not vim.treesitter.language.get_lang(vim.bo[buf].filetype) then
+    return
+  end
+  local languages = vim.tbl_filter(function(ft)
+    return not vim.tbl_contains(config.code_lsp_skip or {}, ft)
+  end, M.code_languages(buf))
+  if #languages == 0 then
+    return
+  end
+  vim.b[buf].simplesaurus_code_lsp = true
+  vim.api.nvim_buf_call(buf, function()
+    local worked, why = pcall(otter.activate, languages)
+    if not worked then
+      cli.notify("otter.nvim couldn't start for this document's code blocks: " .. tostring(why), vim.log.levels.WARN)
+    end
+  end)
+end
+
 --- Lines of a diagram that are wrapped are no diagram. Wrapping is the
 --- window's, not a line's, so: while the cursor is in a diagram wider than
 --- the window, the window doesn't wrap; outside it, it wraps as it did.
@@ -202,6 +245,18 @@ function M.attach(buf)
     end)
     vim.api.nvim_create_autocmd({ "BufWritePost", "InsertLeave" }, { group = group, buffer = buf, callback = function()
       M.highlight_code(buf)
+    end })
+  end
+
+  if config.code_lsp then
+    vim.schedule(function()
+      if vim.api.nvim_buf_is_valid(buf) then
+        M.code_lsp(buf)
+      end
+    end)
+    -- (A first code block, written later.)
+    vim.api.nvim_create_autocmd("BufWritePost", { group = group, buffer = buf, callback = function()
+      M.code_lsp(buf)
     end })
   end
 

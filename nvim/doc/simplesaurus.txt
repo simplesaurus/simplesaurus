@@ -178,6 +178,9 @@ then (for a [[name]]) to the library's document of that name:
   SimplesaurusNoted, SimplesaurusSuggestion, SimplesaurusDelete,
   SimplesaurusAdd, SimplesaurusReviewHint (linked to your colour scheme's
   diagnostic and diff groups).
+- Language servers in code blocks, when otter.nvim is installed: it is
+  switched on for the block languages the file uses, but for those in
+  `code_lsp_skip` (Rust: rust-analyzer needs a Cargo project).
 - Code in fenced blocks coloured by your own syntax files: the languages
   the file uses are added to |g:markdown_fenced_languages| (yours stay).
   Left to tree-sitter when it is highlighting the buffer.

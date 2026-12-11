@@ -50,6 +50,12 @@ the app about them.
   uses to `g:markdown_fenced_languages`, which Markdown's own syntax reads.
   With tree-sitter highlighting Markdown, its injections do this already
   and the plugin leaves it alone.
+- **Errors and completion in code blocks:** if you have
+  [otter.nvim](https://github.com/jmbuhr/otter.nvim), the plugin switches
+  it on for a document's code blocks, so a `python` or `typescript` block
+  gets its language server's errors, completion and documentation. Rust
+  blocks are left out (`code_lsp_skip`): rust-analyzer says nothing about
+  code outside a Cargo project.
 - **Links:** `gf` follows `[[Name]]` and `[text](other.md)` links, to the
   heading if the link names one. After `[[`, Ctrl-X Ctrl-O completes
   document names.
@@ -141,6 +147,8 @@ require("simplesaurus").setup({
   mappings = true,          -- gf and link completion in Markdown files
   unwrap_diagrams = true,   -- no wrapping while the cursor is in a wide diagram
   highlight_code = true,    -- colour code blocks with your own syntax files
+  code_lsp = true,          -- language servers in code blocks, through otter.nvim if installed
+  code_lsp_skip = { "rust" }, -- languages otter isn't asked to serve
   render_review = true,     -- mark notes, suggestions and the words they are about
   alias = "Sps",            -- a short name for :Simplesaurus; false for none
 })
