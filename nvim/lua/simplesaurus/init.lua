@@ -14,6 +14,9 @@ M.config = {
   -- A diagram wider than its window isn't wrapped while the cursor is in
   -- it: the window scrolls sideways there, and wraps again outside it.
   unwrap_diagrams = true,
+  -- Code in a fenced block is coloured as a file of that language is here:
+  -- by your own syntax files and colours, not ones of the plugin's.
+  highlight_code = true,
   -- A short name for :Simplesaurus (":Sps docs"), which can be typed in
   -- small letters too (":sps docs"). false for none. A command of that
   -- name defined by something else is left alone.

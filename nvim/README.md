@@ -40,6 +40,12 @@ the app about them.
   A diagram wider than its window isn't wrapped while the cursor is in it
   (Neovim wraps a whole window or none of it, so the window stops wrapping
   there and wraps again when the cursor leaves).
+- **Code blocks:** code in a fenced block is coloured as a file of that
+  language is in your Neovim, with your own syntax files and colours. The
+  plugin highlights nothing itself: it adds the languages your document
+  uses to `g:markdown_fenced_languages`, which Markdown's own syntax reads.
+  With tree-sitter highlighting Markdown, its injections do this already
+  and the plugin leaves it alone.
 - **Links:** `gf` follows `[[Name]]` and `[text](other.md)` links, to the
   heading if the link names one. After `[[`, Ctrl-X Ctrl-O completes
   document names.
@@ -57,7 +63,8 @@ the app about them.
   `:'<,'>Simplesaurus cite` cites a source for the selected claim (below).
 - **Share and sync:** `:Simplesaurus share` opens the document's Share
   window in the app, and `:Simplesaurus sync now` syncs the library.
-- **Review:** select text and run `:'<,'>Simplesaurus note <the note>` or
+- **Review:** select text and run `:'<,'>Simplesaurus comment` (or `note`;
+  it asks for the words, or take them after the command) or
   `:'<,'>Simplesaurus suggest <new text>`; they show as margin cards in the
   app. `:Simplesaurus review` lists them, and `accept <n>`, `reject <n>` and
   `resolve <n>` settle them. `:Simplesaurus decide <id> <option>` chooses a
@@ -123,6 +130,7 @@ require("simplesaurus").setup({
   fold_hidden = true,       -- fold the app's hidden blocks
   mappings = true,          -- gf and link completion in Markdown files
   unwrap_diagrams = true,   -- no wrapping while the cursor is in a wide diagram
+  highlight_code = true,    -- colour code blocks with your own syntax files
   alias = "Sps",            -- a short name for :Simplesaurus; false for none
 })
 ```

@@ -243,6 +243,21 @@ local function run()
   check("outline lists the title", vim.api.nvim_get_current_line():find("# Drawn", 1, true), vim.api.nvim_get_current_line())
   vim.cmd("close")
 
+  -- Code in a fenced block is coloured by the editor's own syntax for its
+  -- language: the languages in use are added to what Markdown's syntax includes.
+  vim.cmd("syntax enable")
+  vim.g.markdown_fenced_languages = { "vim" }
+  vim.cmd.edit(vim.fs.dirname(lib) .. "/code.md")
+  local function group(pattern)
+    local l = vim.fn.search(pattern, "w")
+    local c = vim.fn.col(".")
+    return vim.fn.synIDattr(vim.fn.synID(l, c, true), "name")
+  end
+  wait("the languages in use are added", function() return vim.deep_equal(vim.g.markdown_fenced_languages, { "vim", "lua", "py=python" }) end)
+  check("a Lua block is coloured as Lua", group("local function"):match("^lua"), group("local function"))
+  check("a py block as Python", group("def hello"):match("^python"), group("def hello"))
+  check("a diagram is not code", not group("not code"):match("^flow"))
+
   -- Outside the library: the same commands, on the file where it is.
   vim.cmd.edit(outside)
   vim.cmd("Simplesaurus outline")
@@ -260,6 +275,19 @@ local function run()
   vim.fn.search("\\[\\[notes", "w")
   vim.cmd("normal gf")
   eq("and a [[name]] to the library's document", here(), "Sub/notes.md")
+
+  -- A comment on a line: asked for when no words follow the command.
+  local alpha = vim.fn.search("^alpha beta$", "w")
+  answers = { "Say which comes first" }
+  vim.cmd(("%d,%dSimplesaurus comment"):format(alpha, alpha))
+  wait("a comment on the line, its words asked for", function()
+    local f = io.open(lib .. "/Sub/notes.md")
+    local all = f:read("*a")
+    f:close()
+    return all:find("Say which comes first", 1, true) ~= nil
+  end)
+  vim.cmd("silent! checktime")
+
 
   -- A new document goes beside the current one.
   vim.cmd.edit(lib .. "/Sub/notes.md")

@@ -346,6 +346,29 @@ local function numbered(action)
     return { "review", "$doc", action, a[1] }
   end
 end
+--- A note (a comment) on the selected text. With no words after the
+--- command, it asks for them.
+local function note(a, o)
+  local on = selection(o)
+  if not on then
+    return nil, "Select the text to comment on first: :'<,'>Simplesaurus note"
+  end
+  local function args(text)
+    return { "note", "$doc", "--on=" .. on, "--text=" .. text }
+  end
+  if #a > 0 then
+    return args(table.concat(a, " "))
+  end
+  return function(run)
+    local shown = #on > 40 and vim.fn.strcharpart(on, 0, 40) .. "…" or on
+    vim.ui.input({ prompt = "Note on “" .. shown:gsub("\n", " ") .. "”: " }, function(text)
+      if text and vim.trim(text) ~= "" then
+        run(args(vim.trim(text)))
+      end
+    end)
+  end
+end
+
 local ACTIONS = {
   {
     "sync",
@@ -368,17 +391,8 @@ local ACTIONS = {
     end,
     { "remove" },
   },
-  {
-    "note",
-    "A note on the selected text, shown in the app's margin: note <the note>",
-    function(a, o)
-      local on = selection(o)
-      if not on or #a == 0 then
-        return nil, "Select the text first: :'<,'>Simplesaurus note <the note>"
-      end
-      return { "note", "$doc", "--on=" .. on, "--text=" .. table.concat(a, " ") }
-    end,
-  },
+  { "note", "A note on the selected text, shown in the app's margin: note [the note] (asked for if not given)", note },
+  { "comment", "The same as note", note },
   {
     "suggest",
     "Suggest replacing the selected text: suggest <new text> (none: suggest deleting it)",
@@ -422,22 +436,29 @@ local function action(row)
     if not args then
       return cli.error(why)
     end
-    saved()
-    args = vim.tbl_map(function(a)
-      return a == "$doc" and id or a
-    end, vim.tbl_filter(function(a)
-      return a ~= nil
-    end, args))
-    cli.run(args, nil, function(r)
-      if cli.failed(r) then
-        return
-      end
-      reload()
-      -- A change prints the document's id (nothing worth showing); asking
-      -- how it is set, or settling a review item, prints the answer.
-      local out, err = cli.trimmed(r.stdout), cli.trimmed(r.stderr)
-      cli.notify(out == id and (err ~= "" and err or row[1] .. ": done") or (err ~= "" and err .. "\n" .. out or row[1] .. ": " .. out))
-    end)
+    local function run(with)
+      saved()
+      with = vim.tbl_map(function(a)
+        return a == "$doc" and id or a
+      end, vim.tbl_filter(function(a)
+        return a ~= nil
+      end, with))
+      cli.run(with, nil, function(r)
+        if cli.failed(r) then
+          return
+        end
+        reload()
+        -- A change prints the document's id (nothing worth showing); asking
+        -- how it is set, or settling a review item, prints the answer.
+        local out, err = cli.trimmed(r.stdout), cli.trimmed(r.stderr)
+        cli.notify(out == id and (err ~= "" and err or row[1] .. ": done") or (err ~= "" and err .. "\n" .. out or row[1] .. ": " .. out))
+      end)
+    end
+    -- (A function: the command has something to ask first.)
+    if type(args) == "function" then
+      return args(run)
+    end
+    run(args)
   end
 end
 

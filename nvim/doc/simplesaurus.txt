@@ -119,7 +119,9 @@ COMMANDS                                                 *simplesaurus-commands*
 :Simplesaurus sync now  Sync the library with its remote, through the
                         running app, and say what it did.
 
-:[range]Simplesaurus note {text}
+:[range]Simplesaurus note [{text}]
+:[range]Simplesaurus comment [{text}]
+                        (With no {text}, it is asked for.)
                         A note on the selected text, shown in the app's
                         margin.
 :[range]Simplesaurus suggest [{text}]
@@ -164,6 +166,9 @@ hidden block, and a link is followed to the file it names beside this one,
 then (for a [[name]]) to the library's document of that name:
 
 - 'autoread', and a check for the app's saves when you return to Neovim.
+- Code in fenced blocks coloured by your own syntax files: the languages
+  the file uses are added to |g:markdown_fenced_languages| (yours stay).
+  Left to tree-sitter when it is highlighting the buffer.
 - Folds over the hidden blocks (`<!-- simplesaurus:… -->`) the app keeps.
 - |gf| follows `[[Name]]`, `[[Folder/Name#Heading]]` and `[text](other.md)`.
   On a citation (`[^key]`) it opens the source beside the document, or

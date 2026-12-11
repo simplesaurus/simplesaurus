@@ -78,6 +78,39 @@ local function diagrams_in(buf)
   return blocks
 end
 
+--- Colours the code in fenced blocks as the editor colours a file of that
+--- language. Nothing is highlighted here: Markdown's own syntax file
+--- includes the syntax of each language named in g:markdown_fenced_languages,
+--- so the languages this buffer's blocks use are added to that list (what
+--- you put there yourself stays) and the buffer's syntax is read again.
+--- With tree-sitter highlighting the buffer, its injections do this already.
+function M.highlight_code(buf)
+  if vim.treesitter.highlighter.active[buf] or vim.bo[buf].syntax == "" then
+    return
+  end
+  local diagram = require("simplesaurus.diagram")
+  local list, known, added = vim.g.markdown_fenced_languages or {}, {}, false
+  for _, entry in ipairs(list) do
+    known[entry:match("^[^=]*")] = true
+  end
+  for _, f in ipairs(diagram.fences(vim.api.nvim_buf_get_lines(buf, 0, -1, false))) do
+    local lang = f.lang
+    if lang ~= "" and not known[lang] and not diagram.is_kind(lang) then
+      known[lang] = true
+      -- "py" is Python and "ts" TypeScript: as the editor names a file so ended.
+      local ft = vim.filetype.match({ filename = "block." .. lang }) or lang:lower()
+      if ft ~= "markdown" and #vim.api.nvim_get_runtime_file("syntax/" .. ft .. ".vim", false) > 0 then
+        list[#list + 1] = ft == lang and lang or (lang .. "=" .. ft)
+        added = true
+      end
+    end
+  end
+  if added then
+    vim.g.markdown_fenced_languages = list
+    vim.bo[buf].syntax = vim.bo[buf].syntax
+  end
+end
+
 --- Lines of a diagram that are wrapped are no diagram. Wrapping is the
 --- window's, not a line's, so: while the cursor is in a diagram wider than
 --- the window, the window doesn't wrap; outside it, it wraps as it did.
@@ -157,6 +190,19 @@ function M.attach(buf)
         fold(vim.api.nvim_get_current_win())
       end,
     })
+  end
+
+  if config.highlight_code then
+    -- Now (after the buffer's own settings are in), and when a block of
+    -- another language has been written.
+    vim.schedule(function()
+      if vim.api.nvim_buf_is_valid(buf) then
+        M.highlight_code(buf)
+      end
+    end)
+    vim.api.nvim_create_autocmd({ "BufWritePost", "InsertLeave" }, { group = group, buffer = buf, callback = function()
+      M.highlight_code(buf)
+    end })
   end
 
   if config.unwrap_diagrams then
