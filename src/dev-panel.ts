@@ -56,6 +56,7 @@ const CONTROLS: [string, string, string][] = [
   [".trash-bin", "showTrash", ""],
   ['.doc-bar button[title="Back to documents"]', "back", ""],
   [".word-count", "openWindow", "wordCount"],
+  ["button.doc-name", "openMenu", "documentName"],
   [".claude-button", "openMenu", "claude"],
   ['.doc-bar button[title^="Add a citation"]', "openWindow", "cite"],
   ['.doc-bar button[title^="Insert a box-drawing"]', "openWindow", "diagram"],

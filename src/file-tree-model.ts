@@ -50,6 +50,17 @@ export function workspaceIn(wanted: string, folders: readonly string[]): string 
   return at;
 }
 
+/** The workspace once document `id` is on screen: the folder it is in, the
+ *  smallest that holds it, so the tree starts at what is beside it.
+ *  "browsed": opened from the tree itself, made beside the open document,
+ *  or the open document renamed or moved. The workspace then stays as it is
+ *  (the tree mustn't shrink under the person looking through it), unless
+ *  the document is no longer in it. */
+export function workspaceFor(id: string, workspace: string, how: "opened" | "browsed"): string {
+  const folder = folderOfDoc(id);
+  return how === "browsed" && within(folder, workspace) ? workspace : folder;
+}
+
 /** The rows for `workspace`, with the folders in `open` open. `shared` is
  *  the organisation's folder, marked as such. */
 export function rows(o: { folders: readonly string[]; docs: readonly TreeDoc[]; workspace: string; open: ReadonlySet<string>; shared?: string | null }): [Row, ...Row[]] {

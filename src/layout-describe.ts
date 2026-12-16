@@ -89,7 +89,7 @@ const WINDOWS: Openable[] = [
   { kind: "confirm", about: "emptyTrash" },
   ...(["licences", "report", "admin", "memberKey", "syncLocation", "templates", "welcome", "export", "share", "cite", "wordCount", "figure", "diagram", "image", "conflicts", "decision", "attachmentName"] as const).map((kind) => ({ kind })),
 ];
-const MENUS: Menu[] = [...(["sort", "import", "more", "mode", "pageLayout", "claude", "attachment", "context", "member"] as const).map((kind) => ({ kind })), { kind: "documentCard", doc: DOC }];
+const MENUS: Menu[] = [...(["sort", "import", "more", "mode", "pageLayout", "claude", "attachment", "documentName", "context", "member"] as const).map((kind) => ({ kind })), { kind: "documentCard", doc: DOC }];
 
 /** One of each kind of event, and of each variant of a kind that the
  *  machine tells apart: [the variant's name, the event]. */

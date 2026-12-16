@@ -6,7 +6,8 @@
 // It is rooted at a workspace: the whole library, or a folder. "Set as
 // workspace" on a folder roots it there; on the workspace's own row,
 // "Widen workspace" roots it at the folder holding it. Opening and closing
-// folders never changes the workspace. The organisation's folder is a
+// folders never changes the workspace; opening a document from anywhere but
+// the tree sets it to the document's folder. The organisation's folder is a
 // folder of the library, so it shows in the library's root, marked.
 //
 // Only documents show (the list the home page has): never attachments,
@@ -26,7 +27,7 @@ import { el, errorText, placeholder, scrolling, showMenu, toast, type MenuItem }
 import { ICON } from "./icons";
 import { settings } from "./settings";
 import { createFolder, deleteFolder, holdsShared, moveDocument, moveFolder, renameDocument, renameFolder, trashDocument } from "./library-actions";
-import { dropFolder, folderMayGo, folderName, folderOfDoc, movedOpen, parentFolder, rowKey, rows, toReveal, within, workspaceIn, type Row, type TreeDoc } from "./file-tree-model";
+import { dropFolder, folderMayGo, folderName, folderOfDoc, movedOpen, parentFolder, rowKey, rows, toReveal, within, workspaceFor, workspaceIn, type Row, type TreeDoc } from "./file-tree-model";
 
 /** What the tree asks of the open document's screen (app.ts). */
 export interface TreeHost {
@@ -41,6 +42,8 @@ export interface TreeHost {
   trashOpen: () => void;
   /** The open document moved to `folder`, with its saves; its new id. */
   moveOpen: (folder: string) => Promise<string | null>;
+  /** The open document's changes written to its file. */
+  saveOpen: () => Promise<unknown>;
 }
 let host: TreeHost | null = null;
 export const setTreeHost = (h: TreeHost) => void (host = h);
@@ -213,6 +216,12 @@ export function openFiles(focus = false) {
     return row;
   };
 
+  /** Open a document from its row: the workspace stays as it is. */
+  const openRow = (id: string) => {
+    fromTree = id;
+    host?.open(id);
+  };
+
   const rowOf = (key: string | null) => shown.find((r) => rowKey(r) === key) ?? null;
   const elOf = (key: string | null) => (key ? tree.querySelector<HTMLElement>(`.ft-row[data-key="${CSS.escape(key)}"]`) : null);
 
@@ -271,7 +280,7 @@ export function openFiles(focus = false) {
     library: () => ({ folders: lists?.folders ?? [], kept: menuData.kept, places: menuData.places }),
     submenu: { kind: "fileTree" },
     changed: () => refreshFiles(),
-    open: (id) => host?.open(id),
+    open: openRow,
     newDocument: (folder) => host?.newDocument(folder),
     newFolder: (parent) => newFolderIn(parent),
     openId: () => host?.openId() ?? null,
@@ -282,7 +291,12 @@ export function openFiles(focus = false) {
     const openId = host?.openId() ?? null;
     let items: MenuItem[];
     if (r.kind === "doc") {
-      items = documentMenu({ id: r.id, title: r.title, kept: menuData.keptDocs.has(r.id) }, at, place, { rename: () => startRename(r), trash: () => void trash(r) });
+      items = documentMenu({ id: r.id, title: r.title, kept: menuData.keptDocs.has(r.id) }, at, place, {
+        rename: () => startRename(r),
+        trash: () => void trash(r),
+        // The open document moves and is copied with what was just typed in it.
+        ...(host && r.id === openId ? { move: host.moveOpen, saved: host.saveOpen } : {}),
+      });
     } else {
       const hasOpen = !!openId && r.path !== "" && within(folderOfDoc(openId), r.path);
       items = folderMenu(r.path, at, place, {
@@ -443,7 +457,7 @@ export function openFiles(focus = false) {
     if (!r || renaming) return;
     focusRow(rowKey(r), false);
     if (r.kind === "doc") {
-      if (r.id !== host?.openId()) host?.open(r.id);
+      if (r.id !== host?.openId()) openRow(r.id);
     } else toggle(r);
   });
   // However a row got the focus (Tab, a click, a screen reader), the keys
@@ -499,7 +513,7 @@ export function openFiles(focus = false) {
         break;
       case "Enter":
       case " ":
-        if (r.kind === "doc") host?.open(r.id);
+        if (r.kind === "doc") openRow(r.id);
         else toggle(r);
         break;
       case "F2":
@@ -635,21 +649,30 @@ export function openFiles(focus = false) {
   });
 }
 
-// Another document came on screen (or the open one took a new name): its
-// row is marked, and shown.
+/** The document last opened from a row of the tree, on its way to the screen. */
+let fromTree: string | null = null;
+
+// Another document came on screen (or the open one took a new name): the
+// workspace is the folder it is in (workspaceFor has when it stays as it
+// was), and its row is marked, and shown. However it was opened: from the
+// home page, a file manager, a link or the command.
 let shownDoc: string | null = null;
-onLayout((now, was) => {
-  // A document opened from the home page: the workspace is the folder
-  // whose tab it was opened from (the whole library from All, New or
-  // Other). Moving between documents keeps whatever was set since.
-  if (was.screen.kind === "home" && now.screen.kind === "document") {
-    const tab = was.screen.tab;
-    const to = tab.kind === "folder" ? String(tab.path) : "";
-    if (to !== workspace) setWorkspace(to);
-  }
-  const doc = now.screen.kind === "document" ? now.screen.doc : null;
+onLayout((now, was, by) => {
+  const screen = now.screen.kind === "document" ? now.screen : null;
+  const doc = screen ? String(screen.doc) : null;
   if (doc === shownDoc) return;
   shownDoc = doc;
+  if (screen?.place === "library" && doc) {
+    const browsed = doc === fromTree || by.kind === "documentRenamed" || (by.kind === "documentCreated" && was.screen.kind === "document");
+    const to = workspaceFor(doc, workspace, browsed ? "browsed" : "opened");
+    if (to !== workspace) {
+      // A folder made since the library was last read is there all the same:
+      // without it the tree would start from the folder above.
+      if (lists) for (let f = to; f; f = parentFolder(f)) if (!lists.folders.includes(f)) lists.folders.push(f);
+      setWorkspace(to);
+    }
+  }
+  if (doc) fromTree = null;
   if (current) {
     current.reveal();
     refreshFiles();

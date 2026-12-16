@@ -104,6 +104,7 @@ const MENUS: Menu[] = [
   { kind: "claude" },
   { kind: "attachment" },
   { kind: "fileTree" },
+  { kind: "documentName" },
   { kind: "context" },
   { kind: "member" },
 ];
@@ -310,7 +311,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(33583);
+    expect(layouts.length).toBe(33907);
   });
 
   it("never makes step throw, whatever the event", () => {
@@ -745,6 +746,12 @@ describe("the flows, one at a time", () => {
     const plain = after(homePage, open);
     expect(step(plain, { kind: "openWindow", which: { kind: "confirm", about: "deleteFolder" } })).toBe(plain);
     expect(step(plain, { kind: "openMenu", menu: { kind: "fileTree" } })).toBe(plain);
+  });
+
+  it("opens the menu of the document's name with the files tree closed, but not a template's or on another screen", () => {
+    const menu: LayoutEvent = { kind: "openMenu", menu: { kind: "documentName" } };
+    for (const place of ["library", "outside"] as const) expect(after(homePage, { kind: "openDocument", doc: B, place }, menu).menu).toEqual({ kind: "documentName" });
+    for (const l of [homePage, after(homePage, { kind: "openGuide" }), after(homePage, { kind: "openDocument", doc: B, place: "template" })]) expect(step(l, menu)).toBe(l);
   });
 
   it("gives a file outside the library no history, attachments or sharing", () => {

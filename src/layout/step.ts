@@ -338,6 +338,7 @@ function menuFits(screen: LibraryScreen, top: Window | null, menu: Menu): boolea
     case "context":
       return screen.kind === "document";
     case "claude":
+    case "documentName":
       return screen.kind === "document" && screen.place !== "template";
     case "attachment":
       return attachmentsOpen(screen);
@@ -570,6 +571,7 @@ function guestMenu(menu: Menu): GuestMenu | null {
     case "claude":
     case "attachment":
     case "fileTree":
+    case "documentName":
     case "member":
       return null;
     default: {

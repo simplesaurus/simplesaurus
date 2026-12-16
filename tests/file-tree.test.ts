@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropFolder, folderMayGo, movedOpen, rowKey, rows, toReveal, workspaceIn, type Row } from "../src/file-tree-model";
+import { dropFolder, folderMayGo, movedOpen, rowKey, rows, toReveal, workspaceFor, workspaceIn, type Row } from "../src/file-tree-model";
 
 const folders = ["Work", "Work/2026", "Work/2026/jan", "Acme", "Home"];
 const docs = [
@@ -35,6 +35,19 @@ describe("the files tree", () => {
     expect(workspaceIn("Work/2026/feb", folders)).toBe("Work/2026");
     expect(workspaceIn("Gone/deep", folders)).toBe("");
     expect(workspaceIn("Work", folders)).toBe("Work");
+  });
+
+  it("starts at the folder of a document opened from outside the tree", () => {
+    expect(workspaceFor("Work/2026/goals.md", "", "opened")).toBe("Work/2026");
+    expect(workspaceFor("Work/plan.md", "Work/2026", "opened")).toBe("Work");
+    expect(workspaceFor("notes.md", "Work", "opened")).toBe("");
+  });
+
+  it("stays where it is while documents are opened from it, unless one isn't in it", () => {
+    expect(workspaceFor("Work/2026/goals.md", "", "browsed")).toBe("");
+    expect(workspaceFor("Work/2026/goals.md", "Work", "browsed")).toBe("Work");
+    expect(workspaceFor("Home/a.md", "Work", "browsed")).toBe("Home");
+    expect(workspaceFor("Workshop/a.md", "Work", "browsed")).toBe("Workshop");
   });
 
   it("opens the folders down to a document, if it is in the workspace", () => {

@@ -8,6 +8,9 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **The document's name has its menu:** click the name at the top of an open document to rename it, move it, duplicate it, copy its path, show it in the file manager or trash it: the same menu as a right-click on it in the files tree, without opening the tree.
+- **The files tree starts at your document's folder:** opening a document from the home page, your computer's file manager or a link sets the workspace to the folder it is in. Opening one from the tree keeps the workspace.
+- Moving or duplicating the open document from its menu in the files tree includes what you have just typed.
 - **Links work in a downloaded PDF:** web addresses, reference numbers and links to a section can be clicked, where on Linux they were plain text. And in a PDF or web page with author-date citations, a citation such as (Smith, 2024) is a link to its entry in the references.
 
 ## 0.3.2 (2026-12-11)

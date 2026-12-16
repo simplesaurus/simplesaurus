@@ -204,6 +204,8 @@ export type Menu =
   | { kind: "attachment" }
   /** A document's or a folder's menu in the files tree. */
   | { kind: "fileTree" }
+  /** The same menu, from the open document's name in its bar. */
+  | { kind: "documentName" }
   | { kind: "context" }
   | { kind: "member" };
 

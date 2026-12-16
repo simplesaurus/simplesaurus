@@ -106,7 +106,8 @@ import { openHistoryPanel } from "./history-panel";
 import { forgetAhead, loadAhead, takeAhead } from "./ahead";
 import { adoptPanels, drawnSide, onPanelsChange, type Side } from "./side-panel";
 import { closeTools, isToolsOpen, openTools, panelAddons } from "./addons/panel";
-import { filesWanted, isFilesOpen, openFiles, refreshFiles, setTreeHost, toggleFiles } from "./file-tree";
+import { filesWanted, isFilesOpen, openFiles, refreshFiles, setTreeHost, toggleFiles, type TreeHost } from "./file-tree";
+import { documentName } from "./document-name";
 import { moveDocument } from "./library-actions";
 
 import { markExit } from "./mark-exit";
@@ -517,15 +518,18 @@ function retitleOpen(title: string) {
   view.dispatch(tr);
 }
 
-// What the files tree asks of the open document (file-tree.ts).
-setTreeHost({
+// What the files tree (file-tree.ts) and the document's name
+// (document-name.ts) ask of the open document.
+const treeHost: TreeHost = {
   open: (id) => void openEditor(id),
   openId: () => (crepe && !guest && saves.id && !isOutside(saves.id) ? saves.id : null),
   newDocument: (folder) => void newDocument(null, false, folder),
   renameOpen: retitleOpen,
   trashOpen: () => void trashOpen(!!saves.id?.startsWith("Templates/")),
   moveOpen: (folder) => saves.relocate((id) => moveDocument(id, folder, titleEl?.textContent || "this document")),
-});
+  saveOpen: () => flush(),
+};
+setTreeHost(treeHost);
 
 /** Zen mode on or off (the ⋮ menu, Ctrl+Alt+Z): a document with almost
  *  nothing around it. What it keeps is chosen in Settings → Zen mode. */
@@ -653,15 +657,28 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   const back = iconButton(ICON.back, "Back to documents", () => void showHome());
   const home = h("button", { class: "doc-home", title: "Back to documents", html: ICON.logo });
   home.addEventListener("click", () => void showHome());
-  const titleEl = h("div", { class: "doc-name", textContent: o.title });
+  // Its own menu, but for what isn't one of the person's documents.
+  const titleEl =
+    builtIn || guest || isTemplate
+      ? h("div", { class: "doc-name", textContent: o.title })
+      : documentName({
+          title: o.title,
+          host: treeHost,
+          outside: outside ? id : null,
+          renameBlocked: role === "view" || role === "suggest" ? "Only someone who can edit it can rename it" : false,
+          changed: () => showKept(),
+        });
   const statusEl = h("span", { class: "status", textContent: builtIn ? "Read only" : isTemplate ? "Editing a template" : "" });
   const wordsBtn = h("button", { class: "word-count", title: "Word count: what it includes (Ctrl+Shift+C)" });
   // Kept on this computer (itself, or by its folder): said beside the title
   // for as long as the document is open, so it's never a surprise that it
   // isn't on another computer.
-  const keptEl = h("span", { class: "doc-kept-mark", html: "<span>Not synced</span>", title: "Cloud sync is disabled: this document stays on this computer. Change it from the document's menu on the home page." });
+  const keptEl = h("span", { class: "doc-kept-mark", html: "<span>Not synced</span>", title: "Cloud sync is disabled: this document stays on this computer. Change it from the menu of the document's name." });
   keptEl.hidden = true;
-  if (!builtIn && !outside) void invoke<boolean>("doc_kept", { id }).then((kept) => (keptEl.hidden = !kept)).catch(() => {});
+  const showKept = (doc = saves.id) => {
+    if (doc && !builtIn && !outside) void invoke<boolean>("doc_kept", { id: doc }).then((kept) => (keptEl.hidden = !kept)).catch(() => {});
+  };
+  showKept(id);
 
   // Who else is in the document (shared documents).
   // An agent editing the document shows there too (agent-edits.ts).

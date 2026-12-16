@@ -1,5 +1,6 @@
 // The menu of a document and of a folder: one list, wherever it is opened
-// from (a row of the files tree, a card or a folder tab on the home page),
+// from (a row of the files tree, the open document's name, a card or a folder
+// tab on the home page),
 // so the same things can be done to a document or a folder from either.
 // What differs by place (how a name is edited, what is redrawn after, the
 // layout's kind of menu) comes in a MenuPlace; the actions themselves are
@@ -73,20 +74,24 @@ function folderChoices(folders: readonly string[], allowed: (folder: string) => 
 }
 
 /** A document's menu. `rename` edits its name where it is shown; `trash`
- *  moves it to the trash (the open document by its own way). */
-export function documentMenu(d: { id: string; title: string; kept: boolean }, at: HTMLElement | { x: number; y: number }, place: MenuPlace, own: { rename: () => void; trash: () => void }): MenuItem[] {
+ *  moves it to the trash (the open document by its own way), and so does
+ *  `move`, if it is open; `saved` writes its changes to its file, before
+ *  the file is copied. */
+export function documentMenu(d: { id: string; title: string; kept: boolean }, at: HTMLElement | { x: number; y: number }, place: MenuPlace, own: { rename: () => void; renameBlocked?: string | false; trash: () => void; move?: (folder: string) => Promise<string | null>; saved?: () => Promise<unknown> }): MenuItem[] {
   const lib = place.library();
   const here = folderOfDoc(d.id);
   const isOpen = place.openId?.() === d.id;
   const inKept = keptIn(lib.kept, d.id);
+  const move = own.move ?? ((folder: string) => moveDocument(d.id, folder, d.title));
+  const saved = own.saved ?? (() => Promise.resolve());
   return [
     { label: "Open", disabled: isOpen ? "It's open" : false, run: () => place.open(d.id) },
-    { label: "Rename", ...(place.keys ? { hint: "F2" } : {}), run: own.rename },
-    { label: "Duplicate", run: () => void duplicateDocument(d.id).then((made) => made && place.changed()) },
+    { label: "Rename", ...(place.keys ? { hint: "F2" } : {}), disabled: own.renameBlocked || false, run: own.rename },
+    { label: "Duplicate", run: () => void saved().then(() => duplicateDocument(d.id)).then((made) => made && place.changed()) },
     {
       label: "Move to…",
       run: () =>
-        showMenu(place.submenu, at, folderChoices(lib.folders, (f) => f !== here || "It's here", (f) => void moveDocument(d.id, f, d.title).then((to) => to && place.changed()))),
+        showMenu(place.submenu, at, folderChoices(lib.folders, (f) => f !== here || "It's here", (f) => void move(f).then((to) => to && place.changed()))),
     },
     { label: "New document here", run: () => place.newDocument(here) },
     "sep",
@@ -98,7 +103,7 @@ export function documentMenu(d: { id: string; title: string; kept: boolean }, at
     d.kept
       ? { label: UNKEEP, disabled: inKept ? `Cloud sync is disabled for its folder “${inKept.slice(0, -1)}”` : false, run: () => void keepHere(d.id, false, false).then((ok) => ok && place.changed()) }
       : { label: KEEP, hint: KEEP_HINT, run: () => void keepHere(d.id, false, true).then((ok) => ok && place.changed()) },
-    { label: "Save as template", run: () => void saveAsTemplate(d.id).then((ok) => ok && place.changed()) },
+    { label: "Save as template", run: () => void saved().then(() => saveAsTemplate(d.id)).then((ok) => ok && place.changed()) },
     "sep",
     { label: "Move to trash", ...(place.keys ? { hint: "Delete" } : {}), danger: true, run: own.trash },
   ];
