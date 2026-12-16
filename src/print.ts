@@ -87,6 +87,7 @@ const BASE = `
   li { margin: 0.2em 0; }
   li > p { margin: 0; }
   a { color: var(--link); text-decoration-thickness: 0.06em; text-underline-offset: 0.15em; }
+  a.cite { text-decoration: none; }
   img { display: block; max-width: 100%; max-height: var(--max-figure, 100%); width: auto; height: auto; margin: 0.6em auto 0.3em; }
   /* A picture in a line of text stays in its line. */
   img.inline { display: inline; margin: 0; vertical-align: middle; max-height: 2.2em; }
@@ -419,6 +420,35 @@ export function withHeadingIds(html: string): string {
   });
 }
 
+/** Author-date styles: the footnote number after an in-text citation goes,
+ *  and the citation itself, "(Smith, 2024)", links to its entry instead. Of
+ *  "Smith (2024)" it is the year in brackets; a citation with no brackets
+ *  (MLA's "Smith") has no link, as nothing says where it starts. */
+export function linkCitations(html: string): string {
+  let out = "";
+  let at = 0;
+  for (const m of html.matchAll(/<sup><a href="(#user-content-fn-[^"]*)" id="(user-content-fnref-[^"]*)" data-footnote-ref="" aria-describedby="footnote-label">\d+<\/a><\/sup>/g)) {
+    out += html.slice(at, m.index);
+    at = m.index + m[0].length;
+    const from = openingBracket(out);
+    if (from < 0) continue;
+    out = `${out.slice(0, from)}<a class="cite" href="${m[1]}" id="${m[2]}">${out.slice(from)}</a>`;
+  }
+  return out + html.slice(at);
+}
+
+/** Where the bracket that closes at the end of `html` opens, or -1: none
+ *  closes there, or there is a tag inside it. */
+function openingBracket(html: string): number {
+  if (!html.endsWith(")")) return -1;
+  let depth = 0;
+  for (let i = html.length - 1; i >= 0 && !/[<>]/.test(html.charAt(i)); i--) {
+    if (html[i] === ")") depth++;
+    else if (html[i] === "(" && --depth === 0) return i;
+  }
+  return -1;
+}
+
 /** Markdown to the document: references and figure captions marked up for
  *  the style, then either a web page or a document that lays out its pages. */
 export function buildDocument(md: string, o: PrintOptions): string {
@@ -432,8 +462,7 @@ export function buildDocument(md: string, o: PrintOptions): string {
     .replace(/<p><em>(Table \d+\.)<\/em>/g, '<p class="figure-caption table-caption"><em>$1</em>')
     .replace(/<section data-footnotes="" class="footnotes"><h2 id="footnote-label" class="sr-only">Footnotes<\/h2>/, `<section data-footnotes="" class="footnotes ${o.authorDate ? "author-date" : "numbered"}"><h2 id="footnote-label">References</h2>`);
   body = withHeadingIds(body);
-  // Author-date styles: the footnote number after the in-text citation goes.
-  if (o.authorDate) body = body.replace(/<sup><a href="#user-content-fn-[^"]*" id="user-content-fnref-[^"]*" data-footnote-ref="" aria-describedby="footnote-label">\d+<\/a><\/sup>/g, "");
+  if (o.authorDate) body = linkCitations(body);
   const date = new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
   const paged = !!o.paper;
   const margins = o.text?.margin ? [o.text.margin, o.text.margin, o.text.margin, o.text.margin] : preset.margins;
@@ -470,7 +499,7 @@ export function buildDocument(md: string, o: PrintOptions): string {
 <main class="doc" id="pl-src">
 ${body}
 </main>
-${paged ? `<script type="application/json" id="pl-cfg">${cfg.replace(/</g, "\\u003c")}</script>\n<script nonce="${n}">${PAGINATE}</script>` : `<script nonce="${n}">${SORT_REFERENCES}${WEB_OPENING}${WEB_FIT}</script>`}
+${paged ? `<script type="application/json" id="pl-cfg">${cfg.replace(/</g, "\\u003c")}</script>\n<script nonce="${n}">${PAGINATE}\n${LINKS}</script>` : `<script nonce="${n}">${SORT_REFERENCES}${WEB_OPENING}${WEB_FIT}</script>`}
 ${paged && o.preview ? `<script nonce="${n}" id="pl-preview">${PREVIEW}</script>\n` : ""}</body>
 </html>
 `;
@@ -761,6 +790,49 @@ function pageCss(margins: number[], paper: PaperSpec, preview: boolean): string 
   ${preview ? `@media screen { html { background: #e8eaed; } .page { margin: 16px auto; box-shadow: 0 1px 4px rgba(0,0,0,.18); } }` : ""}
 `;
 }
+
+/** Where each link is on the laid-out pages, as JSON. WebKitGTK prints links
+ *  as plain text, so the app asks for this before it prints and writes the
+ *  links into the PDF (src-tauri/src/pdf_links.rs, which has the same shape).
+ *  Places are fractions of the page from its top left; a link over several
+ *  lines has an area for each. */
+const LINKS = String.raw`function plLinks() {
+  const pages = [...document.querySelectorAll(".page")];
+  const out = [];
+  pages.forEach((page, n) => {
+    const box = page.getBoundingClientRect();
+    for (const a of page.querySelectorAll("a[href]")) {
+      const link = {};
+      const href = a.getAttribute("href");
+      if (href.startsWith("#")) {
+        let id = href.slice(1);
+        try { id = decodeURIComponent(id); } catch { /* as written */ }
+        const target = document.getElementById(id) || document.getElementById(href.slice(1));
+        const on = target && target.closest(".page");
+        if (!on) continue;
+        const top = on.getBoundingClientRect();
+        link.to = { page: pages.indexOf(on), y: (target.getBoundingClientRect().top - top.top) / top.height };
+      } else if (/^(https?|mailto|tel):/i.test(a.href)) link.url = a.href;
+      else continue; // beside the document: nowhere from a PDF
+      const range = document.createRange();
+      range.selectNodeContents(a);
+      const lines = [];
+      for (const r of range.getClientRects()) {
+        if (!r.width || !r.height) continue;
+        const last = lines[lines.length - 1];
+        const middle = (r.top + r.bottom) / 2;
+        if (last && ((middle > last.top && middle < last.bottom) || (r.top <= last.top && r.bottom >= last.bottom))) {
+          last.left = Math.min(last.left, r.left);
+          last.right = Math.max(last.right, r.right);
+          last.top = Math.min(last.top, r.top);
+          last.bottom = Math.max(last.bottom, r.bottom);
+        } else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+      }
+      for (const l of lines) out.push({ page: n, x: (l.left - box.left) / box.width, y: (l.top - box.top) / box.height, w: (l.right - l.left) / box.width, h: (l.bottom - l.top) / box.height, ...link });
+    }
+  });
+  return JSON.stringify(out);
+}`;
 
 /** For the web page: references in author-date styles in alphabetical order. */
 const SORT_REFERENCES = `(() => {

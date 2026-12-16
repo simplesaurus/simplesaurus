@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Links work in a downloaded PDF:** web addresses, reference numbers and links to a section can be clicked, where on Linux they were plain text. And in a PDF or web page with author-date citations, a citation such as (Smith, 2024) is a link to its entry in the references.
+
 ## 0.3.2 (2026-12-11)
 
 - The home page draws its document thumbnails in the background, so a long library no longer makes the window stutter while it fills in.

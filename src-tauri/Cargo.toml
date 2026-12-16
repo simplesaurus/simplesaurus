@@ -57,7 +57,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 
 # Printing an export straight to a PDF file (WebKitGTK, as Tauri uses on Linux).
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = "2.0"
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+# Writes the links into it, which WebKitGTK leaves out (pdf_links.rs).
+lopdf = { version = "0.48", default-features = false }
 gtk = "0.18"
 
 [target."cfg(unix)".dependencies]

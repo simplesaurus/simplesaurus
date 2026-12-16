@@ -35,6 +35,8 @@ mod outside;
 mod synced_folders;
 mod problems;
 mod pdf;
+#[cfg(target_os = "linux")]
+mod pdf_links;
 mod sync;
 mod source_view;
 mod figures;

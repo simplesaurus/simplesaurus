@@ -2,7 +2,8 @@
 //! print dialog. The export (print.ts) is loaded into a hidden window, given
 //! a moment to lay out its pages, and printed by the window's own browser
 //! engine to the chosen file, at the document's paper size with no margins
-//! (the export draws its own).
+//! (the export draws its own). WebKitGTK prints links as plain text, so the
+//! page says where they are and pdf_links.rs writes them into the file.
 //!
 //! Linux (WebKitGTK) for now; elsewhere the app falls back to Print.
 
@@ -31,7 +32,7 @@ pub async fn export_pdf(app: AppHandle, html: String, name: String, width_mm: f6
         .inner_size(900.0, 1200.0)
         .build()
         .map_err(|e| e.to_string())?;
-    let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<String, String>>();
     let tx = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
     let uri = file_uri(&path);
     window
@@ -62,10 +63,12 @@ pub async fn export_pdf(app: AppHandle, html: String, name: String, width_mm: f6
                     let op = webkit2gtk::PrintOperation::new(&view);
                     op.set_print_settings(&settings);
                     op.set_page_setup(&setup);
+                    let links = std::rc::Rc::new(std::cell::RefCell::new(String::from("[]")));
                     let ok = done.clone();
+                    let found = links.clone();
                     op.connect_finished(move |_| {
                         if let Some(tx) = crate::lock(&ok).take() {
-                            let _ = tx.send(Ok(()));
+                            let _ = tx.send(Ok(found.take()));
                         }
                     });
                     let failed = done.clone();
@@ -74,7 +77,14 @@ pub async fn export_pdf(app: AppHandle, html: String, name: String, width_mm: f6
                             let _ = tx.send(Err(err.to_string()));
                         }
                     });
-                    op.print();
+                    // Where the links are (LINKS in print.ts), then print.
+                    view.evaluate_javascript("plLinks()", None, None, gtk::gio::Cancellable::NONE, move |json| {
+                        match json {
+                            Ok(json) => *links.borrow_mut() = json.to_string(),
+                            Err(e) => eprintln!("The PDF's links weren't found: {e}"),
+                        }
+                        op.print();
+                    });
                 });
             });
             view.load_html(&html, None);
@@ -83,7 +93,15 @@ pub async fn export_pdf(app: AppHandle, html: String, name: String, width_mm: f6
     let result = tokio::time::timeout(std::time::Duration::from_secs(90), rx).await;
     let _ = app.get_webview_window(&label).map(|w| w.destroy());
     match result {
-        Ok(Ok(r)) => r.map(|()| Some(path)),
+        Ok(Ok(Ok(links))) => {
+            let file = path.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::pdf_links::add_links(std::path::Path::new(&file), &links))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| format!("The PDF was saved, but its links can't be clicked: {e}"))?;
+            Ok(Some(path))
+        }
+        Ok(Ok(Err(e))) => Err(e),
         Ok(Err(_)) => Err("The PDF wasn't made.".into()),
         Err(_) => Err("Making the PDF took too long.".into()),
     }

@@ -11,6 +11,18 @@ describe("export documents", () => {
     expect(html).toContain('class="footnotes author-date"><h2 id="footnote-label">References</h2>');
     expect(html).toContain('<p class="figure-caption"><em>Figure 1.</em>');
   });
+  it("author-date styles: a citation is a link to its entry", () => {
+    const of = (text: string) => buildDocument(`# T\n\n${text}\n\n[^s]: Smith, J. (2024). *Zeta*.\n`, { title: "T", preset: "academic", paper: null, authorDate: true });
+    const link = (text: string) => `<a class="cite" href="#user-content-fn-s" id="user-content-fnref-s">${text}</a>`;
+    expect(of("Fast (Smith, 2024)[^s].")).toContain(`<p>Fast ${link("(Smith, 2024)")}.</p>`);
+    expect(of("Fast (Smith, 2024)[^s].")).toContain('<li id="user-content-fn-s">');
+    // Brackets in the name, and the year alone where the name is in the sentence.
+    expect(of("Fast (Health Organization (WHO) & Co, 2024)[^s].")).toContain(link("(Health Organization (WHO) &amp; Co, 2024)"));
+    expect(of("Smith (2024)[^s] says so.")).toContain(`<p>Smith ${link("(2024)")} says so.</p>`);
+    // Nothing in brackets, and one already in a link.
+    expect(of("So says Smith[^s].")).toContain("<p>So says Smith.</p>");
+    expect(of('<a href="https://example.com">see (Smith, 2024)[^s]</a>')).not.toContain('class="cite"');
+  });
   it("numbered styles keep the numbers", () => {
     const html = buildDocument(md, { title: "Title", preset: "compact", paper: null, authorDate: false });
     expect(html).toMatch(/data-footnote-ref/);
