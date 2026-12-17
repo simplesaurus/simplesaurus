@@ -1,6 +1,6 @@
 //! The commands the window calls through generated code (src/bindings.ts)
 //! instead of by name as text: a renamed command, or a changed argument or
-//! result, then fails the window's type check. A trial with three commands;
+//! result, then fails the window's type check. A trial with four commands;
 //! every other command is still in `generate_handler!` (lib.rs).
 //!
 //! A command here needs `#[specta::specta]` under `#[tauri::command]`, and
@@ -17,7 +17,7 @@ macro_rules! typed {
 }
 
 fn commands() -> (tauri_specta::Commands<tauri::Wry>, Vec<&'static str>) {
-    let (commands, paths) = typed![crate::cite::cite_url, crate::library::list_trash, crate::problems::problem_report];
+    let (commands, paths) = typed![crate::cite::cite_url, crate::library::list_trash, crate::problems::problem_report, crate::search::search_docs];
     (commands, paths.iter().map(|p| p.rsplit("::").next().unwrap_or(p).trim()).collect())
 }
 
@@ -82,6 +82,6 @@ mod tests {
 
     #[test]
     fn the_names_are_the_commands_own() {
-        assert_eq!(commands().1, ["cite_url", "list_trash", "problem_report"]);
+        assert_eq!(commands().1, ["cite_url", "list_trash", "problem_report", "search_docs"]);
     }
 }

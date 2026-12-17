@@ -82,7 +82,17 @@ pub fn list_other_docs() -> Vec<DocSummary> {
 }
 
 fn list_in(list: &Path) -> Vec<DocSummary> {
-    load(list).iter().filter(|id| Path::new(id).is_file()).map(|id| summary_of(id, Path::new(id))).collect()
+    files_in(list).iter().map(|(id, path)| summary_of(id, path)).collect()
+}
+
+/// Each listed file that is still there: its id and where it is.
+fn files_in(list: &Path) -> Vec<(String, PathBuf)> {
+    load(list).into_iter().map(|id| (id.clone(), PathBuf::from(id))).filter(|(_, p)| p.is_file()).collect()
+}
+
+/// The same, for searching them (search.rs).
+pub(crate) fn files() -> Vec<(String, PathBuf)> {
+    list_file().map(|f| files_in(&f)).unwrap_or_default()
 }
 
 /// Take a file off the list (the file itself is left alone).

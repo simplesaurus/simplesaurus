@@ -25,6 +25,9 @@ import { loadFor, orElse } from "./content-driver";
 import { docId, folderPath } from "./layout/kinds";
 import { documentMenu, folderMenu, type MenuPlace } from "./library-menus";
 import type { Menu } from "./layout/layout";
+import { searchBar } from "./search-bar";
+import { described, isFiltered, isSearching, look, looksInside, matching, type Answer } from "./library-search";
+import type { Excerpt, Found } from "./bindings";
 import { createFolder, deleteFolder as deleteFolderNow, moveDocument, moveFolder as moveFolderNow, renameDocument, renameFolder as renameFolderTo, trashDocument } from "./library-actions";
 
 export interface DocSummary {
@@ -47,6 +50,8 @@ interface Nav {
   prepare?: (id: string, title: string, builtIn?: boolean) => void;
   /** Show a new document's screen while its file is made (app.ts). */
   opening?: (title: string, template?: boolean) => void;
+  /** Open a document at the `nth` place it has `words` (app.ts). */
+  openAt?: (id: string, words: string, nth: number) => Promise<void>;
 }
 let nav: Nav;
 export const setNav = (n: Nav) => void (nav = n);
@@ -129,7 +134,79 @@ export function settingsButton() {
 
 // --------------------------------------------------------------------- home
 
-let search = "";
+/** The search bar, with the settings under it: one for every home page drawn. */
+const searcher = searchBar(() => searchAgain(), () => document.querySelector<HTMLElement>(".home:not(.parked) .doc-grid .doc-card")?.focus());
+/** What was found inside the documents for the search as it is, or as it
+ *  was until a newer answer comes; null when that isn't asked. */
+let answer: Answer | null = null;
+let looking = 0;
+/** Draw the list of documents again (set by renderHome). */
+let redrawList = () => {};
+
+/** The search, its settings or the library changed: ask again. What is on
+ *  screen stays until the answer is here. */
+function searchAgain() {
+  const mine = ++looking;
+  const s = searcher.now();
+  // (The trash is showing: a search is of the documents.)
+  if (showingTrash()) {
+    send({ kind: "showDocuments" });
+    void nav.home();
+    return;
+  }
+  if (!looksInside(s)) {
+    answer = null;
+    return redrawList();
+  }
+  // Without words typed there is nothing on screen to keep.
+  if (!answer) redrawList();
+  void look(s, currentFolder() === OTHER).then((a) => {
+    if (mine !== looking) return;
+    answer = a;
+    redrawList();
+  });
+}
+
+/** Put the cursor in the search bar (Ctrl+F on the home page). */
+document.addEventListener("keydown", (e) => {
+  const now = layoutNow();
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f" || now.kind !== "library" || now.screen.kind !== "home" || now.windows.length) return;
+  e.preventDefault();
+  searcher.focus();
+});
+
+/** A search's order: the best match first, unless another was chosen from
+ *  the list's own menu since the search began. */
+let bestFirst = true;
+
+/** The pieces of a document's text with the words in them, in place of its
+ *  picture: pressing one opens the document there. */
+function foundIn(d: DocSummary, f: Found): HTMLElement {
+  const piece = (e: Excerpt) => {
+    const b = h("button", { class: "found-piece", type: "button", title: "Open the document here" }, e.before, h("mark", { textContent: e.found }), e.after);
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      searcher.used();
+      void (nav.openAt ? nav.openAt(d.id, e.found, e.nth) : nav.open(d.id));
+    });
+    return b;
+  };
+  const more = f.count - f.excerpts.length;
+  return h(
+    "div",
+    { class: "doc-found" },
+    ...(f.excerpts.length ? f.excerpts.map(piece) : [h("p", { class: "found-start", textContent: d.preview })]),
+    more > 0 ? h("span", { class: "found-more", textContent: `${more} more in this document` }) : null,
+  );
+}
+/** A card as a search result, or as it was. */
+function asFound(card: HTMLElement, d: DocSummary): HTMLElement {
+  card.querySelector(".doc-found")?.remove();
+  const f = searcher.now().words.trim() ? answer?.found.get(d.id) : undefined;
+  card.classList.toggle("is-found", !!f);
+  if (f) card.prepend(foundIn(d, f));
+  return card;
+}
 
 /** Documents made here and not opened yet (`newDocument`): one left
  *  without ever being changed is removed (app.ts `closeEditor`). Taken out
@@ -233,22 +310,32 @@ function templateCard(t: DocSummary | null): HTMLElement {
 
 const SORTS = { edited: "Last edited", opened: "Last opened", created: "Created" } as const;
 
+const BEST = "Best match";
+
 /** "Last edited ▾": how the documents are ordered. */
 function sortMenu(): HTMLElement {
   const b = h("button", { class: "sort-button", title: "Order documents by" });
-  b.innerHTML = `${SORTS[settings.sortBy]} <svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+  // Searching for words has an order of its own.
+  const words = !!searcher.now().words.trim();
+  const best = words && bestFirst;
+  b.innerHTML = `${best ? BEST : SORTS[settings.sortBy]} <svg viewBox="0 0 24 24" width="16" height="16"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     showMenu(
       { kind: "sort" },
       b,
-      (Object.keys(SORTS) as (keyof typeof SORTS)[]).map((k) => ({
-        label: `${k === settings.sortBy ? "✓ " : "\u2003"}${SORTS[k]}`,
-        run: async () => {
-          await setSortBy(k);
-          void nav.home();
-        },
-      })),
+      [
+        ...(words ? [{ label: `${best ? "✓ " : "\u2003"}${BEST}`, run: () => ((bestFirst = true), redrawList()) }] : []),
+        ...(Object.keys(SORTS) as (keyof typeof SORTS)[]).map((k) => ({
+          label: `${!best && k === settings.sortBy ? "✓ " : "\u2003"}${SORTS[k]}`,
+          run: async () => {
+            if (words) bestFirst = false;
+            await setSortBy(k);
+            redrawList();
+            void nav.home();
+          },
+        })),
+      ],
     );
   });
   return b;
@@ -390,9 +477,10 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
       ),
     ),
   );
-  card.addEventListener("click", () => nav.open(d.id));
+  const open = () => (searcher.used(), nav.open(d.id));
+  card.addEventListener("click", open);
   readyOnHover(card, d.id, d.title);
-  card.addEventListener("keydown", (e) => e.key === "Enter" && e.target === card && nav.open(d.id));
+  card.addEventListener("keydown", (e) => e.key === "Enter" && e.target === card && open());
   return card;
 }
 
@@ -488,32 +576,52 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   homeFolders = folders;
   keepCards(docs);
   // Nothing changed since it was drawn, and it's what's on screen: kept as it is.
-  const shown = JSON.stringify([docs, others, templates, folders, inTrash, currentFolder(), settings.sortBy, settings.sortBy === "opened" ? settings.opened : 0, search, onNow()]);
+  const shown = JSON.stringify([docs, others, templates, folders, inTrash, currentFolder(), settings.sortBy, settings.sortBy === "opened" ? settings.opened : 0, onNow()]);
   if (shown === lastShown && lastHome?.parentElement === app && !lastHome.inert && app.children.length === 1) return;
   lastShown = shown;
 
-  const searchBox = h("input", { type: "search", placeholder: "Search", value: search });
-  searchBox.setAttribute("aria-label", "Search documents");
-  const searchWrap = h("label", { class: "search", html: ICON.search }, searchBox);
-
+  const home = h("div", { class: "home" });
   const grid = h("div", { class: "doc-grid" });
+  /** The documents that answer the search; null when nothing is searched for. */
+  let found: DocSummary[] | null = null;
   const renderGrid = () => {
-    const q = search.trim().toLowerCase();
+    const s = searcher.now();
+    const words = s.words.trim();
+    const searching = isSearching(s);
+    if (!words) bestFirst = true;
     const when = (d: DocSummary) =>
       settings.sortBy === "created" ? d.created : settings.sortBy === "opened" ? (settings.opened[d.id] ?? 0) : d.modified;
+    const score = (d: DocSummary) => (words && bestFirst ? (answer?.found.get(d.id)?.score ?? 0) : 0);
     const folder = currentFolder();
-    const shown = (folder === OTHER ? others : docs)
+    found = searching ? matching(folder === OTHER ? others : docs, s, answer, settings.opened) : null;
+    const shown = (found ?? (folder === OTHER ? others : docs))
       .filter((d) => inFolder(d.id, folder))
-      .filter((d) => !q || d.title.toLowerCase().includes(q) || d.preview.toLowerCase().includes(q))
-      .sort((a, b) => when(b) - when(a) || b.modified - a.modified);
+      .sort((a, b) => score(b) - score(a) || when(b) - when(a) || b.modified - a.modified);
     // The built-in documentation, always last (it isn't a file in the folder).
-    const guideShown = !folder && (!q || guide.toLowerCase().includes(q));
-    grid.replaceChildren(...shown.map((d) => (folder === OTHER ? otherCard(d) : cardFor(d, folder))), ...(guideShown ? [guideCard()] : []));
-    if (!shown.length) {
-      const empty = q ? `No documents match “${search}”.` : folder === OTHER ? "No other files. Markdown files you open with Simplesaurus from outside your library are listed here." : folder === NEW ? "Nothing unsorted: every document is in a folder. New documents start here." : folder ? "No documents in this folder yet. Start one above: it will be made here." : docs.length ? "" : "No documents of your own yet. Start one above.";
-      if (empty) grid.append(h("div", { class: "empty", textContent: empty }));
+    const guideShown = !folder && (!searching || (!!words && !isFiltered(s) && s.how !== "pattern" && s.place !== "title" && guide.toLowerCase().includes(words.toLowerCase())));
+    grid.replaceChildren(...shown.map((d) => asFound(folder === OTHER ? otherCard(d) : cardFor(d, folder), d)), ...(guideShown ? [guideCard()] : []));
+    // Results are to be read, so the start of a new document makes way.
+    home.classList.toggle("searching", searching);
+    const elsewhere = folder && folder !== OTHER ? (found?.length ?? 0) : 0;
+    const problem = answer?.problem ?? "";
+    if (!shown.length && !(searching && looksInside(s) && !answer)) {
+      const empty = problem ? `${problem}.` : searching ? `No documents ${folder ? "here " : ""}match${words ? ` “${words}”` : ""}${words && described(s) ? ", " : " "}${described(s)}`.trimEnd() + "." : folder === OTHER ? "No other files. Markdown files you open with Simplesaurus from outside your library are listed here." : folder === NEW ? "Nothing unsorted: every document is in a folder. New documents start here." : folder ? "No documents in this folder yet. Start one above: it will be made here." : docs.length ? "" : "No documents of your own yet. Start one above.";
+      if (empty && !guideShown) {
+        const box = h("div", { class: "empty", textContent: empty });
+        if (elsewhere && !problem) {
+          const all = h("button", { class: "text-button", type: "button", textContent: `Show ${elsewhere} in all files` });
+          all.addEventListener("click", () => (setCurrentFolder(""), renderGrid()));
+          box.append(h("div", {}, all));
+        }
+        grid.append(box);
+      }
     }
-    heading.textContent = search ? "Search results" : folder === NEW ? "New" : folder === OTHER ? "Other files" : folder ? folder.split("/").join(" › ") : "Documents";
+    heading.textContent = searching ? "Search results" : folder === NEW ? "New" : folder === OTHER ? "Other files" : folder ? folder.split("/").join(" › ") : "Documents";
+    // What was searched for, and how many have it, said aloud too.
+    const count = `${shown.length} document${shown.length === 1 ? "" : "s"}`;
+    const about = !searching || problem ? "" : looksInside(s) && !answer ? "Searching…" : [answer?.near && words ? `Nothing is spelled “${words}”: close matches` : "", count, described(s)].filter(Boolean).join(" · ");
+    if (note.textContent !== about) note.textContent = about;
+    sorter.replaceChildren(sortMenu());
     drawTabs();
   };
   const drawTabs = () => {
@@ -535,10 +643,20 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
           : undefined,
         kept: (f) => !!keptIn(f),
         place: (f) => ((at) => (at ? shortAddress(at.url) || "its own location (no address yet)" : undefined))(locationOf(places, f)),
-        counts: (f) => (f === OTHER ? others.length : docs.filter((d) => inFolder(d.id, f)).length),
+        // While searching, how many of each folder's match. (Other files are
+        // searched on their own tab.)
+        counts: (f) => {
+          const list = f === OTHER ? (folder === OTHER && found ? found : others) : folder !== OTHER && found ? found : docs;
+          return list.filter((d) => inFolder(d.id, f)).length;
+        },
         choose: (f) => {
+          // The library and the files outside it are searched apart.
+          const other = (f === OTHER) !== (currentFolder() === OTHER);
           setCurrentFolder(f);
-          renderGrid();
+          if (other && looksInside(searcher.now())) {
+            answer = null;
+            searchAgain();
+          } else renderGrid();
         },
         drop: (item, to) => {
           if (item.kind === "folder") return void moveFolder(item.path, to);
@@ -568,6 +686,8 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   };
   redrawTabs = drawTabs;
   const heading = h("h2", { textContent: "Documents" });
+  const note = h("span", { class: "search-note", role: "status" });
+  const sorter = h("div");
   const recent = h("section", { class: "recent" });
   // The trash: out of the way at the bottom, not one of the folders.
   const bin = h("button", { class: "trash-bin", title: inTrash ? `Trash: ${inTrash} item${inTrash === 1 ? "" : "s"}` : "Trash (empty)", html: `${BIN_ICON}<span>Trash</span>${inTrash ? `<span class="trash-count">${inTrash}</span>` : ""}` });
@@ -586,12 +706,11 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     if (showingTrash()) void drawTrash().then(() => recent.scrollIntoView({ behavior: scrolling(), block: "start" }));
   });
   const tabsSlot = h("div", { class: "folder-tabs-slot" });
-  searchBox.addEventListener("input", () => {
-    search = searchBox.value;
-    renderGrid();
-  });
+  redrawList = renderGrid;
   renderGrid();
-  recent.append(h("div", { class: "recent-head" }, heading, sortMenu()), tabsSlot, grid);
+  recent.append(h("div", { class: "recent-head" }, h("div", { class: "recent-title" }, heading, note), sorter), tabsSlot, grid);
+  // The documents may have changed: look in them again.
+  if (looksInside(searcher.now())) searchAgain();
 
   const happening = onNow();
   const quickNote = happening ? [quickNoteCard(happening)] : [];
@@ -607,16 +726,17 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     ]);
   });
 
-  lastHome = h(
-      "div",
-      { class: "home" },
+  lastHome = home;
+  const fill = () =>
+    home.append(
       h(
         "header",
         { class: "app-bar", dataset: { tauriDragRegion: "" } },
         h("div", { class: "brand", html: `${ICON.logo}<span>Simplesaurus</span>`, dataset: { tauriDragRegion: "" } }),
-        searchWrap,
+        searcher.bar,
         h("div", { class: "app-bar-end", dataset: { tauriDragRegion: "" } }, guideButton(), settingsButton(), windowControls()),
       ),
+      searcher.panel,
       // Everything below the bar scrolls; the bar and the trash stay put
       // because they're outside it (sticky or fixed over a scrolling area
       // flickered in WebKitGTK while scrolling).
@@ -638,7 +758,6 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
       bin,
     );
   // Files dropped on the home page from outside the app are imported.
-  const home = lastHome;
   const outside = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
   home.addEventListener("dragover", (e) => {
     if (!outside(e)) return;
@@ -654,7 +773,10 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     home.classList.remove("import-drop");
     void droppedForImport(e.dataTransfer!.files).then((files) => (files.length ? bringIn(files) : toast("Only Markdown, text and Word (.docx) files can be imported.")));
   });
-  app.replaceChildren(lastHome);
+  searcher.keepFocus(() => {
+    fill();
+    app.replaceChildren(home);
+  });
 }
 
 /** Is the home page showing the trash in place of the documents? */

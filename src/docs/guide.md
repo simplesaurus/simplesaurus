@@ -105,7 +105,14 @@ Simplesaurus has 33 built-in templates in four groups:
 - **Trash.** Deleted documents, templates and folders go to the trash. Open it from the bin at the bottom left of the home page, which shows a count. Each item shows where it came from and when it was deleted.
 - **Restore** puts an item back in its folder, and makes the folder again if it has gone. The item is renamed if its name is taken. **Delete for good** and **Empty trash** ask, then delete permanently.
 - On disk the trash is the library's `.trash` folder. `.trash/.index.json` records where each item came from. `simplesaurus delete` also writes it.
-- **Search** matches titles and an excerpt of each document's text, case-insensitively.
+- **Search** (press the bar at the top of the home page, or **Ctrl+F** there) looks in the titles and the whole text of every document, whatever the capitals and accents. Each result shows up to three places the words were found: press one to open the document there, with the find bar on it, or the card to open it as usual. The folder tabs count what matches in each folder, and choosing one narrows the results to it. Results are ordered by **Best match**; the menu at the top right of the list has the other orders. Link addresses, properties and hidden comments aren't searched. Files under **Other files** are searched on that tab.
+- **In the search bar:** every word has to be in the document, in any order. `"words in quotes"` are found together, and `-word` leaves out documents with that word. When nothing has the words as you typed them, words spelled nearly the same are shown, and the heading says so. Enter or the down arrow goes to the first result; Escape closes the settings, then empties the bar.
+- **Search settings** open under the bar when you press it; the button at its right end shows or hides them, and is coloured while any is changed.
+  - **Match:** all of the words, any of them, the exact phrase or a regular expression; in titles, text or both. **Allow typos** also finds words with a few letters wrong, missing, added or swapped: one mistake in a word of four to seven letters, two up to eleven, three in a longer one. **Match case** and **Whole words** are stricter.
+  - **Date:** when a document was last edited, created or last opened: today, in the last few hours, days, weeks, months or years, or between two dates. Leave one of the two empty for everything since, or up to, the other.
+  - **Contains:** only documents with notes and suggestions, unfinished tasks, citations, images, tables, diagrams or code in them. Choose several for documents with all of them.
+  - Dates and **Contains** work without any words: everything edited today, or every document with unfinished tasks.
+  - **Recent** has the last six searches you used, kept on this computer, until you press **Forget**.
 - The list refreshes 250 ms after the library folder changes.
 - **Import…** brings files from outside the library in as documents: Markdown and text files as they are, Word files (`.docx`) turned into Markdown with their images and footnotes, or a whole folder of them, which keeps its folders. The files you chose stay where they were.
 - **Other files.** Opening a Markdown file (`.md` or `.markdown`) with Simplesaurus from the file manager, by double-clicking it or with **Open with**, opens it where it is; it isn't copied into the library. One already in the library opens as that document. Each one opened from outside is added to the top of the **Other files** tab, at the end of the first row of tabs, which appears once there is one. Saving writes to the file itself and never renames it to match its title. Other files have no version history, attachments, sharing, templates or trash, which belong to the library. Pasted images go in an `images` folder beside the file. Their cards show the file's folder. **Show in folder** opens it in the file manager, and **Remove from Other files** takes it off the list without touching the file. The list is kept on this computer only, in `other-files.json` beside the settings.
@@ -871,7 +878,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | Ctrl+Shift+E | Export |
 | Ctrl+Shift+C | Word count |
 | F1 | This documentation |
-| Ctrl+F | Find |
+| Ctrl+F | Find (on the home page: search your documents) |
 | Ctrl+H (or Ctrl+Alt+F) | Find and replace |
 | Tab | Take the suggested end of a word |
 | Ctrl+B / Ctrl+I | Bold / italic |

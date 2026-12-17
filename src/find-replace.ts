@@ -226,10 +226,18 @@ export function findMatches(state: EditorState): Match[] {
 export const findQueryOf = (state: EditorState) => getState(state);
 
 let openBar: ((replace: boolean) => void) | null = null;
+let openAt: ((words: string, nth: number) => void) | null = null;
 
 /** Open the bar on the current editor: Ctrl+F (find) or Ctrl+H (replace). */
 export function openFind(replace: boolean) {
   openBar?.(replace);
+}
+
+/** Open the bar on the `nth` place the document has `words` (a result of
+ *  the home page's search), or the last when it has fewer. The bar stays
+ *  shut if they aren't there. */
+export function openFindAt(words: string, nth: number) {
+  openAt?.(words, nth);
 }
 
 export const findReplace = $prose(() => {
@@ -381,8 +389,23 @@ export const findReplace = $prose(() => {
         };
         const hide = () => {
           bar.hidden = true;
-          set({ query: "", current: 0 });
+          set({ query: "", current: 0, options: savedOptions() });
           view.focus();
+        };
+        openAt = (words, nth) => {
+          if (view.isDestroyed) return;
+          // As they were written: not by the options last used here, which
+          // are back the next time the bar is opened.
+          const options = { caseSensitive: false, wholeWord: false, regex: false, fuzzy: false };
+          const n = findAll(view.state.doc, words, options).length;
+          if (!n) return;
+          input.value = words;
+          bar.hidden = false;
+          showReplace(replaceWanted());
+          set({ query: words, options, current: 0 });
+          reveal(Math.min(nth, n - 1));
+          draw();
+          input.focus();
         };
         openBar = (replace) => (view.isDestroyed ? null : show(replace));
 
@@ -494,6 +517,7 @@ export const findReplace = $prose(() => {
             cancelAnimationFrame(asked);
             scroller?.removeEventListener("scroll", remark);
             if (openBar) openBar = null;
+            openAt = null;
             document.removeEventListener("keydown", onDocKey);
             bar.remove();
           },

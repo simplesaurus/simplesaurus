@@ -292,9 +292,9 @@ fn folder_of(id: &str) -> String {
     id.rsplit_once('/').map(|(f, _)| format!("{f}/")).unwrap_or_default()
 }
 
-/// Every document under `dir` (an id prefix `prefix`), in subfolders too,
-/// leaving out hidden folders and, at the top, Templates.
-fn collect_docs(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DocSummary>) {
+/// Every document's file under `dir` (an id prefix `prefix`), in subfolders
+/// too, leaving out hidden folders and, at the top, Templates.
+fn each_doc(dir: &Path, prefix: &str, depth: usize, found: &mut impl FnMut(String, PathBuf)) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -304,26 +304,43 @@ fn collect_docs(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DocSummary
         }
         if path.is_dir() {
             if depth < 8 && !(prefix.is_empty() && name == TEMPLATES) && valid_folder(&format!("{prefix}{name}")) {
-                collect_docs(&path, &format!("{prefix}{name}/"), depth + 1, out);
+                each_doc(&path, &format!("{prefix}{name}/"), depth + 1, found);
             }
             continue;
         }
         if !name.ends_with(".md") {
             continue;
         }
-        out.push(summary_of(&format!("{prefix}{name}"), &path));
+        found(format!("{prefix}{name}"), path);
     }
+}
+
+fn collect_docs(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DocSummary>) {
+    each_doc(dir, prefix, depth, &mut |id, path| out.push(summary_of(&id, &path)));
+}
+
+/// Every document's id and file, as the home page lists them (search.rs).
+pub(crate) fn doc_files(root: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    each_doc(root, "", 0, &mut |id, path| out.push((id, path)));
+    out
+}
+
+/// A document's title as the app shows it: its file's name without one.
+pub(crate) fn shown_title(text: &str, path: &Path) -> String {
+    title_of(text).unwrap_or_else(|| {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        name.strip_suffix(".md").or_else(|| name.strip_suffix(".markdown")).unwrap_or(&name).to_owned()
+    })
 }
 
 /// A document's card on the home page: its title (its file's name without
 /// one), the start of its text, and its times.
 pub(crate) fn summary_of(id: &str, path: &Path) -> DocSummary {
     let text = read_text(path).unwrap_or_default();
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let stem = name.strip_suffix(".md").or_else(|| name.strip_suffix(".markdown")).unwrap_or(&name).to_owned();
     DocSummary {
         id: id.to_owned(),
-        title: title_of(&text).unwrap_or(stem),
+        title: shown_title(&text, path),
         preview: preview_of(&text),
         head: without_front_matter(&text).chars().take(1500).collect(),
         modified: modified_ms(path),

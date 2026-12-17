@@ -9,6 +9,11 @@ export const commands = {
 	listTrash: (options?: InvokeOptions) => __TAURI_INVOKE<TrashItem[]>("list_trash", undefined, options),
 	/**  The report, as it will be sent. */
 	problemReport: (options?: InvokeOptions) => __TAURI_INVOKE<string>("problem_report", undefined, options),
+	/**
+	 *  The documents that match, in no particular order. An error is a regular
+	 *  expression that can't be read, in words.
+	 */
+	searchDocs: (query: SearchQuery, options?: InvokeOptions) => __TAURI_INVOKE<Found[]>("search_docs", { query }, options),
 };
 
 /* Types */
@@ -26,6 +31,55 @@ export type Citation = {
 	/**  "citoid", "page" or "none" — which source produced this. */
 	source: string,
 };
+
+/**  A piece of a document's text with what was found in it. */
+export type Excerpt = {
+	before: string,
+	found: string,
+	after: string,
+	/**  How many times the same words are in the document before this. */
+	nth: number,
+};
+
+export type Found = {
+	id: string,
+	/**  How good a match it is: more is better. */
+	score: number | null,
+	/**  How many places in the text match. */
+	count: number,
+	excerpts: Excerpt[],
+};
+
+export type How = 
+/**  Every word, anywhere in the document. */
+"all" | "any" | 
+/**  The words as written, next to each other. */
+"phrase" | 
+/**  A regular expression. */
+"pattern";
+
+export type Place = "everywhere" | "title" | "text";
+
+export type SearchQuery = {
+	words: string,
+	how: How,
+	place: Place,
+	/**  Words spelled nearly the same count too. */
+	typos: boolean,
+	matchCase: boolean,
+	wholeWords: boolean,
+	/**  Only documents with all of these in them. */
+	contains: Thing[],
+	/**  Search the files outside the library instead (outside.rs). */
+	outside: boolean,
+};
+
+/**  Something a document has in it. */
+export type Thing = 
+/**  Notes and suggested edits. */
+"notes" | 
+/**  Tasks not ticked yet. */
+"tasks" | "citations" | "images" | "tables" | "diagrams" | "code";
 
 export type TrashItem = {
 	/**  Its name in the trash (what restore and delete take). */

@@ -248,6 +248,7 @@ src/
 ├── agent-edits.ts: an outside change as small edits
 ├── open-in-pieces.ts: a long document, a piece per frame
 ├── home.ts: the home page
+├── search-bar.ts: the home page's search and its settings (which documents match: library-search.ts)
 ├── folder-tabs.ts: folders as tabs
 ├── settings.ts: preferences and the Settings window
 ├── side-panel.ts: the panels beside a document, each on its chosen side
@@ -591,6 +592,7 @@ src-tauri/
 └── src/
     ├── lib.rs: start-up, the background loop, every command
     ├── library.rs: the library folder, ids, saving, trash
+    ├── search.rs: searching the text of every document
     ├── watch.rs: the folder watcher
     ├── history.rs: version history, beside the library
     ├── sync.rs: sync with a git remote

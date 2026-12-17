@@ -26,6 +26,8 @@ base64 = "0.22"
 simplesaurus-ai = { path = "../ai", default-features = false }
 serde_json = "1"
 regex = "1"
+# Search finds "café" for "cafe" (search.rs).
+unicode-normalization = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "stream"] }
 # TLS with aws-lc-rs, installed as the default in tls.rs: it has ML-KEM, so
 # connections agree their keys post-quantum (X25519MLKEM768). ring has no

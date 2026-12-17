@@ -43,6 +43,7 @@ mod figures;
 mod table_import;
 mod public_check;
 mod quiet;
+mod search;
 mod tree;
 mod updates;
 mod watch;

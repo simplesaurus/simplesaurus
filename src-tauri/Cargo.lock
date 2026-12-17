@@ -4633,6 +4633,7 @@ dependencies = [
  "tauri-specta",
  "tempfile",
  "tokio",
+ "unicode-normalization",
  "urlencoding",
  "webkit2gtk",
  "zip",

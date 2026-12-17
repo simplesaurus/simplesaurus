@@ -27,7 +27,7 @@ import { references, citeUrlAtCursor, isUrl, withInTextCitations } from "./refer
 import { openCiteDialog, setCitingDoc } from "./cite-dialog";
 import { wordCompletion } from "./word-completion";
 import { claimsCheck, isChecking, setChecking } from "./claims-check";
-import { findReplace, openFind } from "./find-replace";
+import { findReplace, openFind, openFindAt } from "./find-replace";
 import { minimap } from "./minimap";
 import { handCitations } from "./hand-citations";
 import { typedFences } from "./typed-fences";
@@ -165,7 +165,12 @@ export const openEditor = queued(
   (id: string, builtIn?: { markdown: string }, _joined?: GuestSession) => request(builtIn ? { kind: "openGuide" } : { kind: "openDocument", doc: docId(id), place: placeOf(id) }),
   openEditorNow,
 );
-setNav({ open: (id) => openEditor(id), home: () => showHome(), guide: () => openGuide(), prepare, opening: showOpening });
+/** Open a document where a search of the library found something in it. */
+async function openWhere(id: string, words: string, nth: number) {
+  await openEditor(id);
+  if (crepe && saves.id === id) openFindAt(words, nth);
+}
+setNav({ open: (id) => openEditor(id), openAt: openWhere, home: () => showHome(), guide: () => openGuide(), prepare, opening: showOpening });
 /** Follow a link written in the open document to the document (and the
  *  heading in it) that it finds: links.rs `find`. */
 async function followLink(link: string, wiki: boolean) {
