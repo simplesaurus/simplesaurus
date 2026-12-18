@@ -63,7 +63,7 @@ const STROKES: Record<string, Stroke> = {
 };
 
 /** An arrowhead: the side its point is on. */
-const HEADS: Record<string, number> = { "▲": U, "▼": D, "◀": L, "▶": R };
+const HEADS: Record<string, number> = { "▲": U, "▼": D, "◀": L, "▶": R, "►": R, "◄": L };
 /** A block: how much of the cell's width it fills, from the left, and how solid it is. */
 const BLOCKS: Record<string, [number, number]> = {
   "█": [1, 1], "▉": [7 / 8, 1], "▊": [6 / 8, 1], "▋": [5 / 8, 1], "▌": [4 / 8, 1], "▍": [3 / 8, 1], "▎": [2 / 8, 1], "▏": [1 / 8, 1],
@@ -194,7 +194,7 @@ export function drawingSvg(text: string, theme: DiagramTheme): string {
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const ch = at(r, c);
-      const st = STROKES[ch] ?? (MARKERS.has(ch) || ch in HEADS ? s(facing(r, c), weightBy(r, c)) : undefined);
+      const st = STROKES[ch] ?? (MARKERS.has(ch) ? s(facing(r, c), weightBy(r, c)) : undefined);
       if (!st?.sides) continue;
       const x = cx(c);
       const y = cy(r);
@@ -231,7 +231,8 @@ export function drawingSvg(text: string, theme: DiagramTheme): string {
   for (const [c, list] of down) for (const g of list) lines.push(`<line x1="${n(cx(c))}" y1="${n(g.a)}" x2="${n(cx(c))}" y2="${n(g.b)}" stroke-width="${n(width(g.w))}"${dash(g.w)}/>`);
   if (lines.length || corners.length) out.push(`<g fill="none" stroke="${theme.ink}" stroke-linecap="square" stroke-linejoin="round">${lines.join("")}${corners.join("")}</g>`);
 
-  // ---- arrowheads and markers.
+  // ---- arrowheads and markers. (In a filled box they are the colour of its words.)
+  const inBox = (r: number, c: number) => (boxOf(r, c)?.leaf && theme.fill !== "none" ? theme.boxInk : theme.ink);
   const marks: string[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -240,23 +241,28 @@ export function drawingSvg(text: string, theme: DiagramTheme): string {
       const y = cy(r);
       const head = HEADS[ch];
       if (head) {
-        // The point reaches the line it points at, where there is one.
-        const long = 7;
-        const half = 3.3;
+        // The point reaches the line it points at, where there is one, and
+        // its line runs into its base.
+        const long = 8;
+        const half = 3.7;
+        const ink = inBox(r, c);
         if (head === R || head === L) {
           const dir = head === R ? 1 : -1;
           const meets = sides(r, c + dir) & (U | D);
           const tip = x + dir * (meets ? CW : CW / 2);
-          marks.push(`<path d="M${n(tip)} ${n(y)}L${n(tip - dir * long)} ${n(y - half)}L${n(tip - dir * long)} ${n(y + half)}Z" fill="${theme.ink}"/>`);
+          if (sides(r, c - dir) & (L | R)) marks.push(`<path d="M${n(x - (dir * CW) / 2)} ${n(y)}L${n(tip - dir * long)} ${n(y)}" stroke="${ink}" stroke-width="${n(theme.line)}"/>`);
+          marks.push(`<path d="M${n(tip)} ${n(y)}L${n(tip - dir * long)} ${n(y - half)}L${n(tip - dir * long)} ${n(y + half)}Z" fill="${ink}"/>`);
         } else {
           const dir = head === D ? 1 : -1;
           const meets = sides(r + dir, c) & (L | R);
-          const tip = y + dir * (meets ? CH : CH / 2 - 2);
-          marks.push(`<path d="M${n(x)} ${n(tip)}L${n(x - half)} ${n(tip - dir * long)}L${n(x + half)} ${n(tip - dir * long)}Z" fill="${theme.ink}"/>`);
+          const tip = y + dir * (meets ? CH : CH / 2 - 1);
+          if (sides(r - dir, c) & (U | D)) marks.push(`<path d="M${n(x)} ${n(y - (dir * CH) / 2)}L${n(x)} ${n(tip - dir * long)}" stroke="${ink}" stroke-width="${n(theme.line)}"/>`);
+          marks.push(`<path d="M${n(x)} ${n(tip)}L${n(x - half)} ${n(tip - dir * long)}L${n(x + half)} ${n(tip - dir * long)}Z" fill="${ink}"/>`);
         }
       } else if (MARKERS.has(ch)) {
-        const open = `fill="#fff" stroke="${theme.ink}" stroke-width="${n(theme.line)}"`;
-        const solid = `fill="${theme.ink}"`;
+        const ink = inBox(r, c);
+        const open = `fill="#fff" stroke="${ink}" stroke-width="${n(theme.line)}"`;
+        const solid = `fill="${ink}"`;
         const diamond = `M${n(x)} ${n(y - 4)}L${n(x + 3.6)} ${n(y)}L${n(x)} ${n(y + 4)}L${n(x - 3.6)} ${n(y)}Z`;
         if (ch === "●") marks.push(`<circle cx="${n(x)}" cy="${n(y)}" r="3.2" ${solid}/>`);
         else if (ch === "○") marks.push(`<circle cx="${n(x)}" cy="${n(y)}" r="3" ${open}/>`);
@@ -290,6 +296,19 @@ export function drawingSvg(text: string, theme: DiagramTheme): string {
         run += here;
         end = k;
         if (TWO_CELLS.test(here)) end = k + 1;
+      }
+      // Marks with no letter or digit among them (ticks, underlines, a row
+      // of dots) are part of the drawing: each stays in its own cell.
+      if (!/[\p{L}\p{N}]/u.test(run)) {
+        const colour = boxOf(r, c)?.leaf && theme.fill !== "none" ? ` fill="${theme.boxInk}"` : "";
+        let k = c;
+        for (const one of run) {
+          while ((row[k] ?? " ") === "") k++;
+          if (!blank(one)) words.push(`<text x="${n(cx(k))}" y="${n(cy(r))}" dy="0.35em" text-anchor="middle"${colour}>${esc(one)}</text>`);
+          k++;
+        }
+        c = end;
+        continue;
       }
       // Between two walls with the same room each side, it is centred between them.
       let left = c - 1;

@@ -10,6 +10,8 @@ now, in the app's words (STYLE.md: Words).
 
 - **Exports look the same on every computer:** a PDF or web page now carries its fonts with it (Inter, Source Serif 4 and Cascadia Mono, with stand-ins for Arial and Times New Roman where those are missing). Before, a page was set in whatever the computer had.
 - **Diagrams drawn in the document's look:** in a PDF or web page, a diagram is drawn as shapes in the export style: filled blue shapes in Like Word, pale blue ones in Like Google Docs, thin black lines in Like LaTeX, and each other style's own colours and font. Bars have no seams. The document itself still holds the diagram as text.
+- **Fuller pages:** a diagram that doesn't fit waits for the next page while the text after it fills this one, one that nearly fits is drawn a little smaller, and one taller than a page is fitted to the page where it was cut off. A caption, and a line that introduces a diagram, stay with it. Like LaTeX has narrower margins and 11 pt type.
+- **Tables:** a short word of code in a narrow column no longer breaks in the middle, and a table never leaves one row alone on a page.
 - **The Academic style is gone:** Like LaTeX is the style for a paper. For "12 pt Times New Roman, double-spaced", choose School and set Text.
 - **Look like everyone else's:** three new export styles, Like Word, Like Google Docs and Like LaTeX, make a PDF or web page that looks like a new document from that program.
 - **A document remembers its export style:** the style you pick in the Export window is kept in the document, so it is exported the same way on another computer.

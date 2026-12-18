@@ -40,9 +40,10 @@ describe("a drawing in box characters, redrawn as shapes", () => {
 
   it("draws an arrowhead up to the line it points at, with its line under it", () => {
     const svg = drawingSvg("├──▶┤\n", theme);
-    // The point is at the middle of the last cell, where that line stands.
+    // The point is at the middle of the last cell, where that line stands,
+    // and the arrow's line runs on into the base of its head.
     expect(svg).toContain(`<path d="M${4.5 * CW} ${CH / 2}L`);
-    expect(svg).toContain(`<line x1="${CW / 2}" y1="${CH / 2}" x2="${4.5 * CW}" y2="${CH / 2}"`);
+    expect(svg).toContain(`<path d="M${3 * CW} ${CH / 2}L${4.5 * CW - 8} ${CH / 2}"`);
   });
 
   it("keeps words that are columns apart, and left where they were", () => {
@@ -55,6 +56,17 @@ describe("a drawing in box characters, redrawn as shapes", () => {
   it("sets a character it doesn't know as text, and escapes what it sets", () => {
     const svg = drawingSvg("a <b> ⇒ c\n", theme);
     expect(svg).toContain(">a &lt;b&gt; ⇒ c</text>");
+  });
+
+  it("draws marks in a filled box in the colour of its words", () => {
+    const svg = drawingSvg("┌───┐\n│ ● │\n└───┘\n", theme);
+    expect(svg).toContain('r="3.2" fill="#222"');
+  });
+
+  it("keeps a row of marks with no letters in their own cells", () => {
+    const svg = drawingSvg("ab  ~~\n", theme);
+    expect(svg).toContain(`<text x="${4.5 * CW}" y="${CH / 2}" dy="0.35em" text-anchor="middle">~</text>`);
+    expect(svg).toContain(`<text x="${5.5 * CW}" y="${CH / 2}" dy="0.35em" text-anchor="middle">~</text>`);
   });
 
   it("draws markers and dashed lines", () => {

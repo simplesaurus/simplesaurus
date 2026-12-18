@@ -111,7 +111,10 @@ const BASE = `
   code { font-family: var(--mono, ${MONO}); font-size: 0.88em; }
   pre code { font-size: 1em; }
   :not(pre) > code { background: var(--code-bg); padding: 0.05em 0.3em; border-radius: 3px; }
-  td code, th code { overflow-wrap: anywhere; }
+  /* (break-word, not anywhere: a column is as wide as its longest word
+     of code while the table has the room, and the word breaks only when
+     it hasn't.) */
+  td code, th code { overflow-wrap: break-word; }
   /* Nothing wider than the text: a long link or word breaks rather than run off the page. */
   body { overflow-wrap: break-word; }
   /* A cell's long word breaks only when the table has been made as small
@@ -131,7 +134,9 @@ const BASE = `
   pre.diagram { line-height: 1.2; }
   /* One redrawn as shapes (diagrams/vector.ts): a picture, in the text's font. */
   pre.diagram.drawn { background: none; padding: 0; border: 0; line-height: 0; font-family: var(--font); font-size: 0.9em; }
-  pre.diagram.drawn svg { display: block; max-width: 100%; height: auto; }
+  pre.diagram.drawn svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+  pre.diagram.drawn { margin: 0.9em 0 1.1em; }
+  .figure > pre.diagram.drawn { margin-bottom: 0.5em; }
   /* A task list: a box in place of the bullet. */
   li.task-list-item { list-style: none; }
   /* Drawn, not a character: the box characters come out of whatever font
@@ -139,7 +144,7 @@ const BASE = `
   .task-box { display: inline-block; position: relative; width: 0.82em; height: 0.82em; margin: 0 0.58em 0 -1.4em; vertical-align: -0.07em; border: 0.09em solid currentColor; border-radius: 0.14em; opacity: 0.85; }
   .task-box.done::after { content: ""; position: absolute; left: 0.2em; top: 0; width: 0.22em; height: 0.46em; border: solid currentColor; border-width: 0 0.12em 0.12em 0; transform: rotate(45deg); }
   /* A figure's caption ("Figure 2. …"), right under its picture. */
-  p.figure-caption { font-size: 0.88em; color: var(--muted); margin-top: -0.2em; }
+  p.figure-caption { font-size: 0.88em; color: var(--muted); margin-top: -0.2em; margin-bottom: 1.2em; }
   p.figure-caption > em:first-child { font-style: normal; font-weight: 600; color: var(--text); }
   /* (The list is smaller, not its heading: References is a section like
      any other, and like Notes above it.) */
@@ -291,6 +296,11 @@ export const PRESETS: Preset[] = [
   :is(.opening-page, .blank-page) + .page > .page-body > p:first-child { text-indent: 0; }
   h2 + p::first-letter, .web-opening + p::first-letter, :is(.opening-page, .blank-page) + .page > .page-body > p:first-child::first-letter { float: left; font-size: 2.8em; line-height: 0.8; padding: 0.07em 0.06em 0 0; }
   h2 + p::first-line, .web-opening + p::first-line, :is(.opening-page, .blank-page) + .page > .page-body > p:first-child::first-line { font-variant: small-caps; letter-spacing: 0.04em; }
+  /* Not on a paragraph that isn't the start of prose (polish marks them):
+     one that starts with code, a number or a label, or is a line long. */
+  p.no-drop::first-letter { float: none !important; font-size: inherit !important; line-height: inherit !important; padding: 0 !important; }
+  p.no-drop::first-line { font-variant: normal !important; letter-spacing: 0 !important; }
+  .opening, .opening * { hyphens: manual; text-align: center; }
   h3 { font-size: 11pt; font-weight: 400; font-style: italic; text-align: center; margin: 1.6em 0 0.6em; }
   h4 { font-size: 11pt; font-weight: 400; font-style: italic; margin: 1em 0 0.2em; }
   /* Paragraphs: indented, no space between; not at the start of a chapter or scene. */
@@ -412,8 +422,8 @@ export const PRESETS: Preset[] = [
   p, li { text-align: justify; }
   p { text-indent: 15pt; }
   h1 + p, h2 + p, h3 + p, h4 + p, li p, td p, th p, blockquote p, .footnotes p, ol.notes p, p.figure-caption, p.detail, pre + p, table + p, ul + p, ol + p, blockquote + p { text-indent: 0; }
-  td, th, p.figure-caption, h1, h2, h3, h4 { hyphens: manual; }
-  td:not([align]), th:not([align]), h2, h3, h4 { text-align: left; }
+  td, th, p.figure-caption, h1, h2, h3, h4, code, a, .footnotes, ol.notes { hyphens: manual; }
+  td:not([align]), th:not([align]), h2, h3, h4, .footnotes li, .footnotes p, ol.notes li { text-align: left; }
   h1 { font-size: 20.74pt; font-weight: 400; line-height: 1.25; text-align: center; margin: 6mm 0 1.2em; }
   p.detail { text-align: center; font-size: 12pt; line-height: 1.2; margin: 0; }
   p.detail + p.detail { margin-top: 0.9em; }
@@ -462,7 +472,7 @@ export const DIAGRAM_THEMES: Record<PresetId, DiagramTheme> = {
   report: { ink: "#0d2c54", line: 1.1, radius: 0, fill: "#e6edf7", boxInk: "#0d2c54", frame: "none", text: "#1b2430", bar: "#2a6ac1" },
   book: { ink: "#222", line: 0.8, radius: 0, fill: "none", boxInk: "#111", frame: "none", text: "#111", bar: "#555" },
   compact: { ink: "#4c5560", line: 1, radius: 2, fill: "#f0f3f7", boxInk: "#16191d", frame: "none", text: "#16191d", bar: "#0b5cad" },
-  word: { ink: "#156082", line: 1.2, radius: 0, fill: "#156082", boxInk: "#fff", frame: "none", text: "#000", bar: "#156082" },
+  word: { ink: "#0b3f58", line: 1.2, radius: 0, fill: "#156082", boxInk: "#fff", frame: "none", text: "#000", bar: "#156082" },
   docs: { ink: "#000", line: 1, radius: 0, fill: "#cfe2f3", boxInk: "#000", frame: "none", text: "#000", bar: "#4285f4" },
   latex: { ink: "#000", line: 0.6, radius: 0, fill: "none", boxInk: "#000", frame: "none", text: "#000", bar: "#b3b3ff" },
 };
@@ -618,7 +628,7 @@ function openingBracket(html: string): number {
 export function buildDocument(md: string, o: PrintOptions): string {
   const preset = PRESETS.find((p) => p.id === o.preset) ?? PRESETS[0];
   // Front matter (Properties) has no place on the page.
-  let body = polish(sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm(), mathSyntax()], htmlExtensions: [gfmHtml(), mathHtml(o.maths ? (tex, display) => o.maths!.render(tex, display) : null)] })), DIAGRAM_THEMES[preset.id])
+  let body = polish(sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm(), mathSyntax()], htmlExtensions: [gfmHtml(), mathHtml(o.maths ? (tex, display) => o.maths!.render(tex, display) : null)] })), DIAGRAM_THEMES[preset.id], preset.opening === "book")
     .replace(/<p>(?:&nbsp;|\u00a0)<\/p>/g, '<div class="page-break"></div>')
     // A figure's caption: the paragraph that starts "*Figure N.*".
     .replace(/<p(?: class="([^"]*)")?><em>(Figure \d+\.)<\/em>/g, (_m, cls: string | undefined, label: string) => `<p class="${cls ? `${cls} ` : ""}figure-caption"><em>${label}</em>`)
@@ -750,7 +760,7 @@ function titleBlock(root: DocumentFragment): void {
  *  scaled whole, never wrapped); `==text==` is a highlight, as Obsidian
  *  shows it; and Obsidian's `%%comments%%`, which are the writer's own, are
  *  left out. Text in code is never touched. */
-export function polish(html: string, drawn?: DiagramTheme): string {
+export function polish(html: string, drawn?: DiagramTheme, dropCaps = false): string {
   const t = document.createElement("template");
   t.innerHTML = html;
   for (const pre of t.content.querySelectorAll("pre")) {
@@ -763,6 +773,14 @@ export function polish(html: string, drawn?: DiagramTheme): string {
     }
   }
   titleBlock(t.content);
+  // A paragraph that opens a section but isn't the start of prose: it
+  // starts with code or a number, is a label ("Goals:"), or is too short
+  // to hold a dropped letter. (For a style that drops the first letter.)
+  for (const p of dropCaps ? t.content.querySelectorAll("h2 + p, p:first-child") : []) {
+    const text = p.textContent ?? "";
+    const first = p.firstChild;
+    if (!(first instanceof Text) || !/^["'“‘(]?\p{Lu}/u.test(text) || text.length < 140 || /:\s*$/.test(text)) p.classList.add("no-drop");
+  }
   // A picture with words beside it is part of its line, not a figure.
   for (const img of t.content.querySelectorAll("p > img, li > img, td > img, th > img, a > img")) {
     const line = img.closest("p, li, td, th");
@@ -812,7 +830,7 @@ export function polish(html: string, drawn?: DiagramTheme): string {
 }
 
 /** Box-drawing characters: a block of code that has them is a drawing. */
-const DIAGRAM = /[┌┐└┘│─╭╮╰╯├┤┬┴┼]/;
+const DIAGRAM = /[┌┐└┘│─╭╮╰╯├┤┬┴┼█▓▒░]/;
 
 const ADDRESSES = new Set(["href", "src", "xlink:href", "action", "poster", "background", "cite", "data"]);
 
@@ -1135,6 +1153,13 @@ const PAGINATE = String.raw`function plLayout() {
     return false;
   }
   const isHeading = (el) => /^H[1-6]$/.test(el.tagName);
+  // A short paragraph that ends in a colon introduces what comes next (a
+  // drawing, code, a table), and stays with it as a heading does.
+  const introduces = (el) => el.tagName === "P" && /:\s*$/.test(el.textContent) && el.textContent.length < 400;
+  // So does a short paragraph alone under its heading: with the picture
+  // gone to the next page the two would be all there is of the section.
+  const opens = (el) => el.tagName === "P" && el.textContent.length < 320 && !!el.previousElementSibling && isHeading(el.previousElementSibling);
+  const leadsIn = (el) => isHeading(el) || introduces(el) || opens(el);
   // Pictures float: one that doesn't fit waits for the top of the next page
   // while the text after it fills this one, as in typeset documents.
   function isPicture(el) {
@@ -1172,6 +1197,9 @@ const PAGINATE = String.raw`function plLayout() {
       body.append(head);
       let k = 0;
       while (k < rows.length) { tb.append(rows[k]); if (over()) { rows[k].remove(); break; } k++; }
+      // (Not one row alone at the foot of a page, nor at the top of the next.)
+      if (k === rows.length - 1 && k > 2) { rows[k - 1].remove(); k--; }
+      if (k < 2 && rows.length > 3) { head.remove(); for (const r of rows) el.tBodies[0].append(r); return el; }
       if (k === 0) { head.remove(); for (const r of rows) el.tBodies[0].append(r); return el; }
       const rest = el.cloneNode(false);
       if (el.tHead) rest.append(el.tHead.cloneNode(true));
@@ -1307,7 +1335,7 @@ const PAGINATE = String.raw`function plLayout() {
     // (Not one straight under its heading: text would not follow it up
     // the page, and the heading would be left alone at the foot. Both go
     // to the next page, below.)
-    if (floats(el) && body.children.length && !isHeading(body.lastElementChild)) { waiting.push(el); continue; }
+    if (floats(el) && body.children.length && !leadsIn(body.lastElementChild)) { waiting.push(el); continue; }
     const rest = split(el);
     if (rest !== el) { if (rest) queue.unshift(rest); newPage(); continue; }
     if (!body.children.length) { body.append(el); newPage(); continue; } // taller than a page and can't split
@@ -1316,6 +1344,7 @@ const PAGINATE = String.raw`function plLayout() {
     const carry = [];
     const take = () => { const last = body.lastElementChild; carry.unshift(last); last.remove(); };
     if (isCaption(el) && body.children.length > 1) take();
+    if (body.children.length > 1 && (introduces(body.lastElementChild) || opens(body.lastElementChild))) take();
     while (body.children.length > 1 && isHeading(body.lastElementChild)) take();
     newPage();
     for (const c of carry) body.append(c);
