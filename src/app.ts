@@ -32,11 +32,11 @@ import { minimap } from "./minimap";
 import { handCitations } from "./hand-citations";
 import { typedFences } from "./typed-fences";
 import { attachmentsMeta, onAttachmentsChange, readAttachments } from "./attachments";
-import { metaHide, markInternal } from "./meta-blocks";
+import { lastMeta, metaHide, markInternal, replaceMeta } from "./meta-blocks";
 import { closeAttachments, isAttachmentsOpen, openAttachments, warmAttachments, wasOpen } from "./attachments-panel";
 import { closeCitations, docWatch, isCitationsOpen, onDocChange, openCitations } from "./citations-panel";
 import { diagrams } from "./diagrams/plugin";
-import { cleanMarkdown, forEditor, metaToEnd, withoutFrontMatter } from "./format/meta";
+import { cleanMarkdown, exportStyleBlock, forEditor, metaToEnd, parseExportStyle, withoutFrontMatter } from "./format/meta";
 import { obsidianStringify } from "./obsidian";
 import { splitForOpening } from "./format/opening";
 import { fillIn, setPartlyOpen } from "./open-in-pieces";
@@ -810,6 +810,11 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         title: titleEl?.textContent || "Document",
         paged: isPaged(),
         layout: layoutOf(editorView().state.doc).layout,
+        style: parseExportStyle(lastMeta(editorView().state.doc, "export")),
+        setStyle: (preset) => {
+          const view = editorView();
+          if (parseExportStyle(lastMeta(view.state.doc, "export")) !== preset) view.dispatch(replaceMeta(view.state.tr, "export", exportStyleBlock(preset)));
+        },
         markdown: exportMarkdown,
         file: currentText,
         doc: saves.id ?? undefined,

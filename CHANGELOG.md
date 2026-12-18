@@ -9,6 +9,9 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - **Exports look the same on every computer:** a PDF or web page now carries its fonts with it (Inter, Source Serif 4 and Cascadia Mono, with stand-ins for Arial and Times New Roman where those are missing). Before, a page was set in whatever the computer had.
+- **Look like everyone else's:** three new export styles, Like Word, Like Google Docs and Like LaTeX, make a PDF or web page that looks like a new document from that program.
+- **A document remembers its export style:** the style you pick in the Export window is kept in the document, so it is exported the same way on another computer.
+- **A title block:** the lines under a title that start with a name in bold (**Author:**, **Date:**) are laid out with it as a title block, and a first section headed Abstract or Summary is set as one in the styles that have one.
 - **Lines of a readable length:** the Simplesaurus, Report and Compact styles have wider side margins, so a line holds about 70 characters and no longer runs to over a hundred.
 - **Your own notes stay footnotes:** a footnote that is a remark and not a source ("See the appendix.") keeps its number in the author-date citation styles and is listed under Notes; it used to be shown as a citation.
 - **Word files in an author-date style** cite each source once, in the text, and list the sources under References; a source no longer gets a footnote every time it is cited. Drawings in a Word file fit the page and their lines join.

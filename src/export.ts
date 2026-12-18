@@ -85,6 +85,11 @@ export interface ExportSource {
   paged: boolean;
   /** The document's page layout. */
   layout: DocLayout;
+  /** The style the document stores for its exports (format/meta.ts
+   *  "export"), if one was chosen for it; and how to store the one chosen
+   *  now. A document that stores none uses this computer's last choice. */
+  style?: string | null;
+  setStyle?: (preset: PresetId) => void;
   /** Clean Markdown under these options. */
   markdown(o: ExportOptions): string;
   /** The file as Simplesaurus saves it. */
@@ -240,6 +245,8 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   if ((remembered.format as string) === "pandoc") remembered = { ...remembered, format: "markdown", pandoc: true };
   const o: ExportOptions = { format: "markdown", suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...compatFor("standard"), ...remembered, style: citations.style, text: typeof remembered.text === "object" && remembered.text ? { ...remembered.text } : {}, paper: "document" };
   if (!FORMATS.some((f) => f.id === o.format)) o.format = "markdown";
+  // The document's own style comes before the one last used here.
+  if (PRESETS.some((p) => p.id === src.style)) o.preset = src.style as PresetId;
   if (!PRESETS.some((p) => p.id === o.preset)) o.preset = "simplesaurus";
   if (!src.paged) o.pageBreaks = false;
 
@@ -486,6 +493,8 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   dialog.querySelectorAll<HTMLElement>(".export-preset").forEach((b) =>
     b.addEventListener("click", () => {
       o.preset = b.dataset.preset as PresetId;
+      // The writer's choice for this document, kept in it.
+      src.setStyle?.(o.preset);
       refresh();
     }),
   );

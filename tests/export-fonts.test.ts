@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EXPORT_FAMILIES, EXPORT_MONO, faceParts, familiesIn, partNeeded, type FacePart } from "../src/export-fonts";
 import { PRESETS, fontsWanted, presetText } from "../src/print";
 import { TEXT_FONTS } from "../src/text-settings";
+import { exportStyleBlock, metaBlocks, parseExportStyle, parseMeta } from "../src/format/meta";
 
 const css = `/* inter-latin-ext-400-normal */
 @font-face {
@@ -51,5 +52,18 @@ describe("the fonts an exported page carries", () => {
   });
   it("names only families it has", () => {
     for (const f of TEXT_FONTS) for (const name of familiesIn(f.stack)) expect(name in EXPORT_FAMILIES).toBe(true);
+  });
+});
+
+describe("a document's own export style", () => {
+  it("is one hidden line, read back as the style's name", () => {
+    const line = exportStyleBlock("report");
+    expect(line).toBe("<!-- simplesaurus:export report -->");
+    const found = metaBlocks(`# T\n\nText.\n\n${line}\n`).map((b) => parseMeta(b)).find((m) => m?.kind === "export");
+    expect(parseExportStyle(found ?? undefined)).toBe("report");
+  });
+  it("is none for a document that stores none, or something that isn't a name", () => {
+    expect(parseExportStyle(undefined)).toBeNull();
+    expect(parseExportStyle({ kind: "export", head: "two words", body: "" })).toBeNull();
   });
 });
