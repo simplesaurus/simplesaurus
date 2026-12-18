@@ -33,6 +33,12 @@ export const mathsDoc = (n) =>
  *  (macOS, and WebKitGTK on Linux). */
 export const ENGINES = { chromium, webkit };
 
+/** The backend commands a stood-in backend answers with an empty list.
+ *  The home page reads each of them as a list while it starts, so one
+ *  left out (answered `null`) stops it loading. One list for every script
+ *  that stands in for the backend: add a new command here. */
+export const EMPTY_LISTS = ["list_folders", "list_trash", "library_words", "ai_models", "kept_folders", "list_other_docs", "sync_locations", "runnable_agents", "addons_list"];
+
 /** A page of the app with the backend stood in for: `docs` on the home
  *  page, `open` the text of any document opened, `settings` as saved.
  *  `cpu`: slow the processor this many times (Chromium only); `init`: a
@@ -43,7 +49,7 @@ export async function appPage(browser, url, { docs = [], open = "", settings = {
   if (init) await context.addInitScript(init);
   const errors = [];
   await context.addInitScript(
-    ({ docs, open, settings, answers }) => {
+    ({ docs, open, settings, answers, emptyLists }) => {
       let cb = 0;
       const answer = (cmd, args) =>
         cmd in answers ? answers[cmd]
@@ -53,7 +59,7 @@ export async function appPage(browser, url, { docs = [], open = "", settings = {
         : cmd === "save_doc" ? { id: args.id, found: null }
         // The system's folders (the home page asks for the home folder).
         : cmd.startsWith("plugin:path|") ? "/home/you"
-        : ["list_folders", "list_trash", "library_words", "ai_models", "kept_folders", "list_other_docs", "sync_locations", "runnable_agents"].includes(cmd) ? []
+        : emptyLists.includes(cmd) ? []
         : null;
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
@@ -61,7 +67,7 @@ export async function appPage(browser, url, { docs = [], open = "", settings = {
         invoke: async (cmd, args) => answer(cmd, args ?? {}),
       };
     },
-    { docs, open, settings, answers },
+    { docs, open, settings, answers, emptyLists: EMPTY_LISTS },
   );
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
