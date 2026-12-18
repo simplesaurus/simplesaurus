@@ -627,6 +627,7 @@ function openingBracket(html: string): number {
  *  the style, then either a web page or a document that lays out its pages. */
 export function buildDocument(md: string, o: PrintOptions): string {
   const preset = PRESETS.find((p) => p.id === o.preset) ?? PRESETS[0];
+  if (!preset) throw new Error("No export styles");
   // Front matter (Properties) has no place on the page.
   let body = polish(sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm(), mathSyntax()], htmlExtensions: [gfmHtml(), mathHtml(o.maths ? (tex, display) => o.maths!.render(tex, display) : null)] })), DIAGRAM_THEMES[preset.id], preset.opening === "book")
     .replace(/<p>(?:&nbsp;|\u00a0)<\/p>/g, '<div class="page-break"></div>')

@@ -68,7 +68,7 @@
 1 src/org-live.ts
 2 src/page-click.ts
 35 src/pagination.ts
-25 src/print.ts
+13 src/print.ts
 12 src/references.ts
 40 src/review/file-form.ts
 12 src/review/margin.ts
