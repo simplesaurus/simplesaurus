@@ -258,7 +258,6 @@ export const PRESETS: Preset[] = [
   h2::before { content: ""; display: block; width: 14mm; height: 3px; background: var(--accent-2); margin-bottom: 3mm; }
   h3 { font-size: 11.5pt; font-weight: 700; color: var(--accent); margin: 1.2em 0 0.35em; }
   h4 { font-size: 10pt; font-weight: 700; margin: 1em 0 0.3em; }
-  h2 + p { font-size: 11pt; }
   th { background: var(--accent); color: #fff; font-weight: 600; }
   td { border-bottom: 1px solid var(--rule); }
   tr:nth-child(even) td { background: #f5f7fa; }

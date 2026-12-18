@@ -37,6 +37,7 @@ import {
   TableLayoutType,
   TableCell,
   TableRow,
+  LineRuleType,
   TextRun,
   WidthType,
   type IRunOptions,
@@ -216,19 +217,36 @@ function imageRun(img: ImageFile & NonNullable<ReturnType<typeof imageInfo>>, al
 }
 
 /** A block of code or a diagram: one paragraph, lines kept together. */
-function codeBlock(text: string, o: { font: string; italics?: boolean; center?: boolean } = { font: MONO }): Paragraph {
+function codeBlock(text: string, o: { font: string; italics?: boolean; center?: boolean; textWidth?: number } = { font: MONO }): Paragraph {
   const lines = text.replace(/\n+$/, "").split("\n");
+  const drawing = DIAGRAM.test(text);
+  // A drawing is never wrapped (a wrapped line breaks its boxes): its type
+  // is made as small as its longest line needs, down to MIN_DRAWING_PT.
+  // (A character of the code font is 0.6 of its size wide.)
+  const longest = Math.max(1, ...lines.map((l) => [...l].length));
+  const fits = o.textWidth ? ((o.textWidth / PX_PER_MM) * (72 / 25.4)) / (longest * 0.6) : CODE_PT;
+  const pt = drawing ? Math.max(MIN_DRAWING_PT, Math.min(CODE_PT, Math.floor(fits * 2) / 2)) : CODE_PT;
   return new Paragraph({
     // A drawing, or a short piece of code, stays on one page; a long
     // listing carries on over the page (kept whole, it left most of a page
     // blank before it).
-    keepLines: DIAGRAM.test(text) || lines.length < 12,
+    keepLines: drawing || lines.length < 12,
     alignment: o.center ? AlignmentType.CENTER : undefined,
     shading: o.center ? undefined : codeShade,
-    spacing: { before: 120, after: 120, line: 240 },
-    children: lines.map((line, i) => new TextRun({ text: line, font: o.font, size: 18, italics: o.italics, break: i ? 1 : 0 })),
+    // A drawing's lines are exactly the font's own height apart, so its
+    // upright strokes join from one line to the next ("single" spacing
+    // leaves a gap between them).
+    spacing: drawing ? { before: 120, after: 120, line: Math.round(pt * DRAWING_LINE * 20), lineRule: LineRuleType.EXACT } : { before: 120, after: 120, line: 240 },
+    children: lines.map((line, i) => new TextRun({ text: line, font: o.font, size: pt * 2, italics: o.italics, break: i ? 1 : 0 })),
   });
 }
+
+/** Code's size in points; the smallest a drawing is set to fit its lines;
+ *  and a drawing's line height, in sizes (Courier New's own: its box
+ *  characters are drawn that tall). */
+const CODE_PT = 9;
+const MIN_DRAWING_PT = 5;
+const DRAWING_LINE = 1.133;
 
 /** Box-drawing characters: a block of code that has them is a drawing. */
 const DIAGRAM = /[┌┐└┘│─╭╮╰╯├┤┬┴┼]/;
@@ -267,7 +285,7 @@ function blocks(nodes: RootContent[], ctx: Ctx, quote = 0): (Paragraph | WordTab
         break;
       }
       case "code":
-        out.push(codeBlock(n.value));
+        out.push(codeBlock(n.value, { font: MONO, textWidth: ctx.textWidth }));
         break;
       case "math": {
         const drawn = wordMaths(n.value);
