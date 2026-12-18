@@ -8,6 +8,11 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Exports look the same on every computer:** a PDF or web page now carries its fonts with it (Inter, Source Serif 4 and Cascadia Mono, with stand-ins for Arial and Times New Roman where those are missing). Before, a page was set in whatever the computer had.
+- **Lines of a readable length:** the Simplesaurus, Report and Compact styles have wider side margins, so a line holds about 70 characters and no longer runs to over a hundred.
+- **Your own notes stay footnotes:** a footnote that is a remark and not a source ("See the appendix.") keeps its number in the author-date citation styles and is listed under Notes; it used to be shown as a citation.
+- **Word files in an author-date style** cite each source once, in the text, and list the sources under References; a source no longer gets a footnote every time it is cited. Drawings in a Word file fit the page and their lines join.
+- **Tables in the editor** have columns as wide as what they hold, and words are no longer cut in two.
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
 - **Search settings:** press the search bar (or Ctrl+F on the home page) and they open under it: allow typos, an exact phrase, any of the words or a regular expression, titles or text only, whole words and capitals; documents edited, created or opened today, in the last days, weeks or months, or between two dates; and documents with unfinished tasks, notes, citations, images, tables, diagrams or code in them. `"Quotes"` find a phrase and `-word` leaves documents out.
 - **The document's name has its menu:** click the name at the top of an open document to rename it, move it, duplicate it, copy its path, show it in the file manager or trash it: the same menu as a right-click on it in the files tree, without opening the tree.
