@@ -181,14 +181,15 @@ describe("a note of the writer's (author-date styles)", () => {
 describe("a line of text on paper", () => {
   // (print.ts MEASURE. An average character is 0.53 of the size wide in
   // Inter and about half of it in Arial, Times and Source Serif.)
-  it.each(PRESETS.map((p) => [p.name, p] as const))("%s: 45 to 90 characters on its paper", (_name, p) => {
+  it.each(PRESETS.map((p) => [p.name, p] as const))("%s: 45 to 90 characters on its paper (Compact: to 105)", (_name, p) => {
     const t = presetText(p.id);
     const paper = p.id === "book" ? 152.4 : 210;
     const [, , inner = 0, outer = 0] = t.margins;
     const width = ((paper - inner - outer) / 25.4) * 72;
     const characters = width / (t.size * (/^Inter/.test(t.stack) ? 0.53 : 0.5));
     expect(characters).toBeGreaterThanOrEqual(45);
-    expect(characters).toBeLessThanOrEqual(90);
+    // (Compact is dense on purpose: narrow margins, and a longer line for them.)
+    expect(characters).toBeLessThanOrEqual(p.id === "compact" ? 105 : 90);
   });
 });
 

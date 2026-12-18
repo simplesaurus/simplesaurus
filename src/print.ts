@@ -139,6 +139,8 @@ const BASE = `
   .figure > pre.diagram.drawn { margin-bottom: 0.5em; }
   /* A task list: a box in place of the bullet. */
   li.task-list-item { list-style: none; }
+  /* The rest of an item that began on the page before. */
+  li.continued { list-style: none; }
   /* Drawn, not a character: the box characters come out of whatever font
      the reader's computer has for them, and look like it. */
   .task-box { display: inline-block; position: relative; width: 0.82em; height: 0.82em; margin: 0 0.58em 0 -1.4em; vertical-align: -0.07em; border: 0.09em solid currentColor; border-radius: 0.14em; opacity: 0.85; }
@@ -177,7 +179,8 @@ const BASE = `
    paper the side margins set it (text width / (size × 0.53) for Inter,
    × 0.5 for Arial and Times): the styles below give about 71 (Simplesaurus),
    72 (Report), 75 (School)
-   and 89 (Compact, dense on purpose) on A4; the three look-alikes have
+   and 103 (Compact: dense on purpose, with narrow margins, so past the
+   90 the others keep to) on A4; the three look-alikes have
    their programs' own, or near them (69 to 85). On a web page --measure does,
    in ems for the same reason. Change a style's size and its margins
    together; tests/print.test.ts holds every style to the range. */
@@ -329,7 +332,7 @@ export const PRESETS: Preset[] = [
     id: "compact",
     name: "Compact",
     hint: "Dense technical reference: small type, a header and footer on every page.",
-    margins: [17, 15, 30, 30],
+    margins: [14, 13, 18, 18],
     opening: "inline",
     head: "{title}||{date}",
     foot: "{section}||{page} of {pages}",
@@ -1187,6 +1190,48 @@ const PAGINATE = String.raw`function plLayout() {
 
   // Split a block so that its first part fits on this page: returns the rest
   // (or the block unchanged when nothing fits).
+  // A list carries on over the page between its items; and where the item
+  // that doesn't fit holds a list of its own, inside that list, however
+  // deep. (A checklist is often one item with every step under it: moved
+  // whole, it left the page before it empty and ran off the foot of its
+  // own.) The first part goes into the host given; the rest is returned, or
+  // the list itself, as it was, when not even its first item fits.
+  function splitList(list, host) {
+    const items = [...list.children];
+    const head = list.cloneNode(false);
+    host.append(head);
+    let k = 0, carried = null;
+    for (; k < items.length; k++) {
+      const item = items[k];
+      head.append(item);
+      if (!over()) continue;
+      item.remove();
+      const inner = item.lastElementChild;
+      if (inner && (inner.tagName === "UL" || inner.tagName === "OL")) {
+        // The item's own line stays, with as much of its list as fits.
+        const part = item.cloneNode(false);
+        while (item.firstChild !== inner) part.append(item.firstChild);
+        head.append(part);
+        const rest = over() ? inner : splitList(inner, part);
+        if (rest === inner) {
+          while (part.lastChild) item.prepend(part.lastChild);
+          part.remove();
+        } else {
+          // What is left of the item carries on without a second bullet.
+          inner.remove();
+          item.classList.add("continued");
+          item.append(rest);
+          carried = item;
+        }
+      }
+      break;
+    }
+    if (k === 0 && !carried) { head.remove(); for (const i of items) list.append(i); return list; }
+    const rest = list.cloneNode(false);
+    if (list.tagName === "OL") rest.start = (list.start || 1) + k;
+    for (const i of items.slice(k)) rest.append(i);
+    return rest;
+  }
   function split(el) {
     if (el.tagName === "TABLE") {
       const rows = [...el.tBodies[0]?.rows ?? []];
@@ -1209,19 +1254,7 @@ const PAGINATE = String.raw`function plLayout() {
       rest.append(rb);
       return k === rows.length ? null : rest;
     }
-    if (el.tagName === "UL" || el.tagName === "OL") {
-      const items = [...el.children];
-      if (items.length < 2) return el;
-      const head = el.cloneNode(false);
-      body.append(head);
-      let k = 0;
-      while (k < items.length) { head.append(items[k]); if (over()) { items[k].remove(); break; } k++; }
-      if (k === 0) { head.remove(); for (const i of items) el.append(i); return el; }
-      const rest = el.cloneNode(false);
-      if (el.tagName === "OL") rest.start = (el.start || 1) + k;
-      for (const i of items.slice(k)) rest.append(i);
-      return rest;
-    }
+    if (el.tagName === "UL" || el.tagName === "OL") return splitList(el, body);
     if (el.matches("section.footnotes")) {
       const ol = el.querySelector("ol");
       const items = ol ? [...ol.children] : [];
