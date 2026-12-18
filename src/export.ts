@@ -397,8 +397,11 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     // the same document, so what is printed is what was shown. Word: the
     // page as a guide (Word uses its own fonts and spacing).
     const preset = o.format === "word" ? "simplesaurus" : o.preset;
-    const text = o.format === "word" ? { ...wordText(), margin: undefined } : o.text;
-    const page = buildDocument(md, { title: src.title, preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths, text, fonts: pageFonts(md, preset, text) });
+    // (Word's margins are the file's, not the guide page's.)
+    const { margin: _wordMargin, ...wordsText } = wordText();
+    const text: TextSettings = o.format === "word" ? wordsText : o.text;
+    const fonts = pageFonts(md, preset, text);
+    const page = buildDocument(md, { title: src.title, preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths, text, ...(fonts ? { fonts } : {}) });
     // HTML and PDF have their images in them: there's nowhere else to find them.
     return images ? embedImagesInHtml(page, images.data) : page;
   };
@@ -528,7 +531,8 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     if (o.format === "pdf") {
       const paper = paperFor(o.paper, src.layout, o.preset);
       const md = src.markdown(effective());
-      const built = buildDocument(md, { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false, maths, text: o.text, fonts: pageFonts(md, o.preset, o.text) });
+      const fonts = pageFonts(md, o.preset, o.text);
+      const built = buildDocument(md, { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false, maths, text: o.text, ...(fonts ? { fonts } : {}) });
       const html = images ? embedImagesInHtml(built, images.data) : built;
       go.disabled = true;
       go.textContent = "Making the PDF…";

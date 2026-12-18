@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPORT_FAMILIES, EXPORT_MONO, faceParts, familiesIn, partNeeded } from "../src/export-fonts";
+import { EXPORT_FAMILIES, EXPORT_MONO, faceParts, familiesIn, partNeeded, type FacePart } from "../src/export-fonts";
 import { PRESETS, fontsWanted, presetText } from "../src/print";
 import { TEXT_FONTS } from "../src/text-settings";
 
@@ -27,10 +27,10 @@ describe("the fonts an exported page carries", () => {
     const parts = faceParts(css);
     expect(parts.map((p) => p.file)).toEqual(["inter-latin-ext-400-normal.woff2", "inter-latin-400-normal.woff2"]);
     expect(parts[0]).toMatchObject({ family: "Inter", style: "normal", weight: "400" });
-    expect(parts[0].ranges).toEqual([[0x100, 0x2ba], [0x2020, 0x2020], [0x20a0, 0x20ab]]);
+    expect(parts[0]!.ranges).toEqual([[0x100, 0x2ba], [0x2020, 0x2020], [0x20a0, 0x20ab]]);
   });
   it("carries only the parts the text has characters in", () => {
-    const [ext, latin] = faceParts(css);
+    const [ext, latin] = faceParts(css) as [FacePart, FacePart];
     expect(partNeeded(latin, chars("Plain English text."))).toBe(true);
     expect(partNeeded(ext, chars("Plain English text."))).toBe(false);
     expect(partNeeded(ext, chars("Dvořák"))).toBe(true);

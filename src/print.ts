@@ -463,7 +463,7 @@ export function linkCitations(html: string, notes: ReadonlySet<string> = new Set
     out += html.slice(at, m.index);
     at = m.index + m[0].length;
     // A note of the writer's keeps its number (isNote).
-    const note = decodeURIComponent(m[2]);
+    const note = decodeURIComponent(m[2] ?? "");
     if (notes.has(note)) {
       if (!numbers.has(note)) numbers.set(note, numbers.size + 1);
       out += `<sup><a href="${m[1]}" id="${m[3]}" class="note-ref">${numbers.get(note)}</a></sup>`;

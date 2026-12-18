@@ -52,12 +52,13 @@ export interface FacePart {
 export function faceParts(css: string): FacePart[] {
   const out: FacePart[] = [];
   for (const [, block] of css.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
-    const get = (name: string) => new RegExp(`${name}:\\s*([^;]+)`).exec(block)?.[1].trim() ?? "";
-    const file = /url\(\.\/files\/([^)]+\.woff2)\)/.exec(block)?.[1];
+    const get = (name: string) => new RegExp(`${name}:\\s*([^;]+)`).exec(block ?? "")?.[1]?.trim() ?? "";
+    const file = /url\(\.\/files\/([^)]+\.woff2)\)/.exec(block ?? "")?.[1];
     if (!file) continue;
     const ranges = get("unicode-range").split(",").flatMap((r): [number, number][] => {
       const m = /U\+([0-9A-F]+)(?:-([0-9A-F]+))?/i.exec(r);
-      return m ? [[parseInt(m[1], 16), parseInt(m[2] ?? m[1], 16)]] : [];
+      const from = m?.[1];
+      return from ? [[parseInt(from, 16), parseInt(m[2] ?? from, 16)]] : [];
     });
     out.push({ family: get("font-family").replace(/^['"]|['"]$/g, ""), style: get("font-style"), weight: get("font-weight"), file, ranges });
   }

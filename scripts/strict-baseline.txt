@@ -35,7 +35,7 @@
 38 src/diagrams/read-art.ts
 242 src/diagrams/render.ts
 2 src/emoji.ts
-7 src/export.ts
+6 src/export.ts
 4 src/extract.ts
 14 src/figure-dialog.ts
 5 src/figure-plugin.ts

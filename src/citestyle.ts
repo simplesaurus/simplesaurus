@@ -116,7 +116,7 @@ export function sourceInfo(entry: string): SourceInfo {
   // No author and no year: the entry starts with its title in italics,
   // "*Google AI search tells users to eat rocks*. https://…".
   const titled = /^\*([^*]+)\*\.?\s*(?!\s*\()/.exec(text);
-  if (titled && !/\(\s*(\d{4}[a-z]?|n\.d\.)[^)]*\)/.test(text)) return { names: [], etAl: false, year: /\b(1[5-9]\d\d|20\d\d)\b/.exec(text.slice(titled[0].length).replace(/<?https?:\S+/g, ""))?.[1] ?? null, title: titled[1].trim() };
+  if (titled && !/\(\s*(\d{4}[a-z]?|n\.d\.)[^)]*\)/.test(text)) return { names: [], etAl: false, year: /\b(1[5-9]\d\d|20\d\d)\b/.exec(text.slice(titled[0].length).replace(/<?https?:\S+/g, ""))?.[1] ?? null, title: (titled[1] ?? "").trim() };
   // No author: the entry starts with its year, "(2026). *Geophagia*. …"
   // (as Simplesaurus once wrote them).
   const lead = /^\((\d{4}[a-z]?|n\.d\.)[^)]*\)\.?\s*(.*)$/s.exec(text);
@@ -164,7 +164,7 @@ export const isNote = (entry: string): boolean =>
 /** The names of the footnotes in `md` that are notes (isNote). */
 export function noteKeys(md: string): Set<string> {
   const out = new Set<string>();
-  for (const m of md.matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)) if (isNote(m[2])) out.add(m[1]);
+  for (const m of md.matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)) if (isNote(m[2] ?? "")) out.add(m[1] ?? "");
   return out;
 }
 

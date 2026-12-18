@@ -184,7 +184,8 @@ describe("a line of text on paper", () => {
   it.each(PRESETS.map((p) => [p.name, p] as const))("%s: 45 to 90 characters on its paper", (_name, p) => {
     const t = presetText(p.id);
     const paper = p.id === "book" ? 152.4 : 210;
-    const width = ((paper - t.margins[2] - t.margins[3]) / 25.4) * 72;
+    const [, , inner = 0, outer = 0] = t.margins;
+    const width = ((paper - inner - outer) / 25.4) * 72;
     const characters = width / (t.size * (/^Inter/.test(t.stack) ? 0.53 : 0.5));
     expect(characters).toBeGreaterThanOrEqual(45);
     expect(characters).toBeLessThanOrEqual(90);
