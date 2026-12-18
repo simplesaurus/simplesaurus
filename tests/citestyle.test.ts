@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { inText, referenceAuthors, repositoryOwner, sourceInfo, surname } from "../src/citestyle";
+import { inText, isNote, noteKeys, referenceAuthors, repositoryOwner, sourceInfo, sourceInfos, surname } from "../src/citestyle";
+import { exportMarkdown } from "../cli/core";
 
 describe("reading authors and year from an entry", () => {
   it.each([
@@ -107,5 +108,37 @@ describe("works with no author", () => {
   it("keep organisations and people as authors", () => {
     expect(sourceInfo("Redis Ltd. (2024). *Valkey*. <https://redis.io>").names).toEqual(["Redis Ltd."]);
     expect(inText("apa", sourceInfo("Lovelace, A. (1843). *Notes*. <https://x.org>"), false, "x")).toBe("(Lovelace, 1843)");
+  });
+});
+
+describe("a note of the writer's is not a source", () => {
+  it.each([
+    ["By Danie Els in the absence of the author.", true],
+    ["See the appendix for the full table.", true],
+    ["Lovelace, A. (1843). *Notes*. <https://x.org>", false],
+    ["*Google AI search tells users to eat rocks*. https://bbc.com/x (accessed 17 Nov 2026)", false],
+    ["https://example.com/page", false],
+    ["Knuth, D. *The TeXbook*. Addison-Wesley.", false],
+    ["", false],
+  ])("%s", (entry, note) => expect(isNote(entry)).toBe(note));
+
+  const md = "# T\n\nA claim.[^src] An aside.[^aside]\n\n[^src]: Lovelace, A. (1843). *Notes*. <https://x.org>\n[^aside]: By the editor, not the author.\n";
+  it("is found by its name", () => expect([...noteKeys(md)]).toEqual(["aside"]));
+  it("has no in-text form", () => {
+    const infos = sourceInfos(new Map([["aside", "By the editor, not the author."]]), ["aside"]);
+    expect(inText("apa", infos.get("aside")!, false, "aside")).toBeNull();
+  });
+  it("keeps its marker in exported Markdown, where a source is cited in the text", () => {
+    const out = exportMarkdown(md, "apa");
+    expect(out).toContain("A claim. (Lovelace, 1843)[^src]");
+    expect(out).toContain("An aside.[^aside]");
+  });
+});
+
+describe("a source with only a title", () => {
+  it("is cited by its title, never by its name in the file", () => {
+    const info = sourceInfo("*Google AI search tells users to glue pizza and eat rocks*. https://www.bbc.com/news/articles/cd11gzejgz4o (accessed 17 Nov 2026)");
+    expect(info.title).toBe("Google AI search tells users to glue pizza and eat rocks");
+    expect(inText("apa", info, false, "“bbc-cd11gzejgz4o”")).not.toContain("bbc-");
   });
 });

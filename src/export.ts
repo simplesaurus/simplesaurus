@@ -538,6 +538,7 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
           paper: paperFor(o.paper, src.layout, o.preset),
           text: wordText(),
           margins: presetText(o.preset).margins,
+          authorDate: isAuthorDate(o.style),
           image: async (url) => (images?.data.has(url) ? { bytes: dataBytes(images.data.get(url)!) } : null),
         });
         const path = await invoke<string | null>("save_export", { name: `${base}.docx`, filter: "Word document", extension: "docx", contents: base64(bytes), base64: true });

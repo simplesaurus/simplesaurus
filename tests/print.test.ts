@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { PRESETS, buildDocument, polish } from "../src/print";
+import { exportMarkdown } from "../cli/core";
 
 const md = "# Title\n\n**Date:** 2026-11-17\n\nText (Smith, 2024)[^s] and more[^a].\n\n```text\n┌───┐\n│ A │\n└───┘\n```\n\n*Figure 1.* A box.\n\n[^s]: Smith, J. (2024). *Zeta*.\n\n[^a]: Adams, B. (2020). *Alpha*.\n";
 
@@ -162,5 +163,17 @@ describe("the page's own policy", () => {
     const n = (h: string) => /'nonce-([^']+)'/.exec(h)?.[1];
     const o = { title: "T", preset: "simplesaurus" as const, paper: null, authorDate: true };
     expect(n(buildDocument("a", o))).not.toBe(n(buildDocument("a", o)));
+  });
+});
+
+describe("a note of the writer's (author-date styles)", () => {
+  const md = "# T\n\nA claim.[^src] An aside.[^aside]\n\n[^src]: Lovelace, A. (1843). *Notes*. <https://x.org>\n[^aside]: By the editor, not the author.\n";
+  it("keeps its number on the page and is listed under Notes, apart from the References", () => {
+    const html = buildDocument(exportMarkdown(md, "apa"), { title: "T", preset: "simplesaurus", paper: null, authorDate: true, preview: false });
+    expect(html).toMatch(/An aside\.<sup><a [^>]*class="note-ref">1<\/a><\/sup>/);
+    expect(html).toMatch(/<ol class="notes">\s*<li id="user-content-fn-aside">/);
+    const refs = html.slice(html.indexOf("<section data-footnotes"));
+    expect(refs).toContain("Lovelace");
+    expect(refs).not.toContain("By the editor");
   });
 });

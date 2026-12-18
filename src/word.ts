@@ -44,6 +44,7 @@ import {
 } from "docx";
 import { fontById, type TextSettings } from "./text-settings";
 import { mathSyntax } from "./format/maths";
+import { noteKeys } from "./citestyle";
 import { wordMaths } from "./word-maths";
 
 /** An image's file, for embedding. */
@@ -62,6 +63,11 @@ export interface WordOptions {
   /** Margins in mm (top, bottom, left, right) when `text` sets none: the
    *  export's style's. */
   margins?: number[];
+  /** The citation style is author-date: a source is cited in the text
+   *  ("(Smith, 2024)", already written there) and listed under References
+   *  at the end, with no footnote; only the writer's own notes (isNote)
+   *  are footnotes. Otherwise every footnote is a Word footnote. */
+  authorDate?: boolean;
 }
 
 /** What a Word file has when nothing else is asked for: Word's own
@@ -74,6 +80,8 @@ const MONO = "Courier New";
 const MATHS = "Cambria Math";
 const TWIPS_PER_MM = 1440 / 25.4;
 const PX_PER_MM = 96 / 25.4;
+/** An entry of the References: its later lines indented (half an inch). */
+const REFERENCE = { indent: { left: 720, hanging: 720 } };
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
 
 // ------------------------------------------------------------- images
@@ -112,7 +120,13 @@ interface Ctx {
    *  the same words: a Word footnote belongs to one place, and a second
    *  reference to it came out as a further, empty note.) */
   notes: string[];
+  /** Author-date: the footnotes that are sources (no footnote is made for
+   *  one), and those referred to, in order (the References). */
+  sources: Set<string> | null;
+  cited: Set<string>;
   definitions: Map<string, RootContent[]>;
+  /** The paragraphs being made are entries of the References. */
+  reference?: boolean;
   images: Map<string, ImageFile & ReturnType<typeof imageInfo>>;
   /** The width text can take, in pixels (for images). */
   textWidth: number;
@@ -170,7 +184,9 @@ function runs(nodes: PhrasingContent[], ctx: Ctx, style: Style = {}): ParagraphC
         break;
       }
       case "footnoteReference": {
-        if (ctx.definitions.has(n.identifier)) out.push(new FootnoteReferenceRun(ctx.notes.push(n.identifier)));
+        if (!ctx.definitions.has(n.identifier)) break;
+        if (ctx.sources?.has(n.identifier)) ctx.cited.add(n.identifier);
+        else out.push(new FootnoteReferenceRun(ctx.notes.push(n.identifier)));
         break;
       }
       case "inlineMath":
@@ -230,7 +246,7 @@ function blocks(nodes: RootContent[], ctx: Ctx, quote = 0): (Paragraph | WordTab
       case "paragraph": {
         // An image on its own: centred, as a figure.
         const alone = n.children.length === 1 && n.children[0].type === "image";
-        out.push(new Paragraph({ ...inQuote, alignment: alone ? AlignmentType.CENTER : undefined, keepNext: alone, children: runs(n.children, ctx) }));
+        out.push(new Paragraph({ ...inQuote, ...(ctx.reference ? REFERENCE : {}), alignment: alone ? AlignmentType.CENTER : undefined, keepNext: alone, children: runs(n.children, ctx) }));
         break;
       }
       case "blockquote": {
@@ -409,7 +425,10 @@ export async function markdownToWord(markdown: string, o: WordOptions): Promise<
   const [top, bottom, left, right] = (o.text?.margin ? [o.text.margin, o.text.margin, o.text.margin, o.text.margin] : (o.margins ?? [WORD_TEXT.margin, WORD_TEXT.margin, WORD_TEXT.margin, WORD_TEXT.margin])).map((mm) => Math.round(mm * TWIPS_PER_MM));
   // Headings keep their size beside the text: 18, 15, 13 and 11 pt at 11 pt.
   const heading = (pt: number) => Math.round(pt * (size / WORD_TEXT.size) * 2);
-  const ctx: Ctx = { notes: [], definitions, images, textWidth: (o.paper.width * TWIPS_PER_MM - left - right) / TWIPS_PER_MM * PX_PER_MM, lists: 0, size, textHeight: ((o.paper.height * TWIPS_PER_MM - top - bottom) / TWIPS_PER_MM) * PX_PER_MM };
+  // (Names as the Markdown reader gives them: in small letters.)
+  const noted = new Set([...noteKeys(markdown)].map((k) => k.toLowerCase()));
+  const sources = o.authorDate ? new Set([...definitions.keys()].filter((k) => !noted.has(k))) : null;
+  const ctx: Ctx = { notes: [], sources, cited: new Set(), definitions, images, textWidth: (o.paper.width * TWIPS_PER_MM - left - right) / TWIPS_PER_MM * PX_PER_MM, lists: 0, size, textHeight: ((o.paper.height * TWIPS_PER_MM - top - bottom) / TWIPS_PER_MM) * PX_PER_MM };
   const body = blocks(root.children, ctx);
   const notes: Record<number, { children: Paragraph[] }> = {};
   // (A note's own text may cite too: the list grows as it is read.)
@@ -417,6 +436,12 @@ export async function markdownToWord(markdown: string, o: WordOptions): Promise<
     const content = definitions.get(ctx.notes[n]) ?? [];
     const paras = blocks(content, ctx).filter((p): p is Paragraph => p instanceof Paragraph);
     notes[n + 1] = { children: paras.length ? paras : [new Paragraph("")] };
+  }
+  // Author-date: the sources cited, in alphabetical order of their entries.
+  if (ctx.cited.size) {
+    const text = (k: string) => [...walk({ type: "root", children: definitions.get(k) ?? [] } as Root)].map((n) => ("value" in n && typeof n.value === "string" ? n.value : "")).join("");
+    body.push(new Paragraph({ heading: HeadingLevel.HEADING_2, keepNext: true, children: [new TextRun("References")] }));
+    for (const k of [...ctx.cited].sort((a, b) => text(a).localeCompare(text(b)))) body.push(...blocks(definitions.get(k) ?? [], { ...ctx, reference: true }));
   }
   const doc = new Document({
     title: o.title,

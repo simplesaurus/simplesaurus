@@ -30,6 +30,7 @@ import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { withoutFrontMatter } from "./format/meta";
 import { mathHtml, mathSyntax } from "./format/maths";
 import { cssLeading, fontById, type FontId, type TextSettings } from "./text-settings";
+import { noteKeys } from "./citestyle";
 
 export type PresetId = "simplesaurus" | "academic" | "school" | "report" | "book" | "compact";
 
@@ -136,6 +137,11 @@ const BASE = `
   .footnotes li { margin: 0 0 0.55em; }
   .footnotes li p { margin: 0; }
   [data-footnote-backref] { display: none; }
+  /* The writer's own notes, apart from the sources (author-date styles). */
+  ol.notes { font-size: var(--ref-size, 0.9em); padding-left: 2.2em; }
+  ol.notes li { margin: 0 0 0.4em; }
+  ol.notes li p { margin: 0; text-indent: 0; }
+  a.note-ref { text-decoration: none; }
   /* The rest of a paragraph split across pages: not a new paragraph. */
   p.continued { text-indent: 0 !important; }
   .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -424,17 +430,49 @@ export function withHeadingIds(html: string): string {
  *  and the citation itself, "(Smith, 2024)", links to its entry instead. Of
  *  "Smith (2024)" it is the year in brackets; a citation with no brackets
  *  (MLA's "Smith") has no link, as nothing says where it starts. */
-export function linkCitations(html: string): string {
+export function linkCitations(html: string, notes: ReadonlySet<string> = new Set()): string {
   let out = "";
   let at = 0;
-  for (const m of html.matchAll(/<sup><a href="(#user-content-fn-[^"]*)" id="(user-content-fnref-[^"]*)" data-footnote-ref="" aria-describedby="footnote-label">\d+<\/a><\/sup>/g)) {
+  // The notes, numbered among themselves in the order they are referred to.
+  const numbers = new Map<string, number>();
+  for (const m of html.matchAll(/<sup><a href="(#user-content-fn-([^"]*))" id="(user-content-fnref-[^"]*)" data-footnote-ref="" aria-describedby="footnote-label">\d+<\/a><\/sup>/g)) {
     out += html.slice(at, m.index);
     at = m.index + m[0].length;
+    // A note of the writer's keeps its number (isNote).
+    const note = decodeURIComponent(m[2]);
+    if (notes.has(note)) {
+      if (!numbers.has(note)) numbers.set(note, numbers.size + 1);
+      out += `<sup><a href="${m[1]}" id="${m[3]}" class="note-ref">${numbers.get(note)}</a></sup>`;
+      continue;
+    }
     const from = openingBracket(out);
     if (from < 0) continue;
-    out = `${out.slice(0, from)}<a class="cite" href="${m[1]}" id="${m[2]}">${out.slice(from)}</a>`;
+    out = `${out.slice(0, from)}<a class="cite" href="${m[1]}" id="${m[3]}">${out.slice(from)}</a>`;
   }
-  return out + html.slice(at);
+  return notesApart(out + html.slice(at), numbers);
+}
+
+/** The notes taken out of the references and listed before them under
+ *  Notes, in the order of their numbers. */
+function notesApart(html: string, numbers: ReadonlyMap<string, number>): string {
+  if (!numbers.size) return html;
+  const items: string[] = [];
+  let out = html;
+  for (const [key] of numbers) {
+    const id = `user-content-fn-${encodeURIComponent(key)}`;
+    const from = out.indexOf(`<li id="${id}">`);
+    const to = from < 0 ? -1 : out.indexOf("</li>", from);
+    if (to < 0) continue;
+    items.push(out.slice(from, to + 5));
+    out = out.slice(0, from) + out.slice(to + 5).replace(/^\n/, "");
+  }
+  if (!items.length) return html;
+  const list = `<h2 id="notes-label" class="notes-head">Notes</h2>\n<ol class="notes">\n${items.join("\n")}\n</ol>\n`;
+  // References with nothing left in them go.
+  const refs = /<section data-footnotes=""[^>]*>\s*<h2[^>]*>[^<]*<\/h2>\s*<ol>\s*<\/ol>\s*<\/section>/.exec(out);
+  if (refs) return out.slice(0, refs.index) + list + out.slice(refs.index + refs[0].length);
+  const at = out.indexOf('<section data-footnotes=""');
+  return at < 0 ? out + list : out.slice(0, at) + list + out.slice(at);
 }
 
 /** Where the bracket that closes at the end of `html` opens, or -1: none
@@ -462,7 +500,7 @@ export function buildDocument(md: string, o: PrintOptions): string {
     .replace(/<p><em>(Table \d+\.)<\/em>/g, '<p class="figure-caption table-caption"><em>$1</em>')
     .replace(/<section data-footnotes="" class="footnotes"><h2 id="footnote-label" class="sr-only">Footnotes<\/h2>/, `<section data-footnotes="" class="footnotes ${o.authorDate ? "author-date" : "numbered"}"><h2 id="footnote-label">References</h2>`);
   body = withHeadingIds(body);
-  if (o.authorDate) body = linkCitations(body);
+  if (o.authorDate) body = linkCitations(body, noteKeys(md));
   const date = new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
   const paged = !!o.paper;
   const margins = o.text?.margin ? [o.text.margin, o.text.margin, o.text.margin, o.text.margin] : preset.margins;

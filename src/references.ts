@@ -631,7 +631,9 @@ export function withInTextCitations(doc: PMNode, style: CitationStyle): PMNode {
     block.forEach((c) => {
       if (c.type.name !== REF) return void out.push(c);
       const narrative = c.marks.some((m) => m.type.name === NARRATIVE);
-      const text = citationText(style, c.attrs.label, infos.get(c.attrs.label), narrative)!;
+      const text = citationText(style, c.attrs.label, infos.get(c.attrs.label), narrative);
+      // A note of the writer's keeps its number.
+      if (text === null) return void out.push(c);
       const prev = out[out.length - 1];
       const space = prev?.isText && !/\s$/.test(prev.text!) ? " " : "";
       out.push(schema.text(space + text), c.mark(c.marks.filter((m) => m.type.name !== NARRATIVE)));
