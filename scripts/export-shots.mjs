@@ -42,7 +42,7 @@ const out = get("out");
 if (!mdFile || !out) throw new Error("--md <file.md> and --out <folder> are needed");
 const md = fs.readFileSync(mdFile, "utf8");
 const formats = get("formats", "html,pdf,word").split(",");
-const ALL = ["simplesaurus", "academic", "school", "report", "book", "compact"];
+const ALL = ["simplesaurus", "academic", "school", "report", "book", "compact", "word", "docs", "latex"];
 const presets = get("presets", ALL.join(",")).split(",");
 // Its local images, as the backend would hand them over.
 const images = {};

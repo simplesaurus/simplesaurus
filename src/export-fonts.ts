@@ -1,7 +1,7 @@
 // The fonts an exported page carries with it, so it looks the same on
 // every computer: without them the page is set in whatever the reader's
 // computer has for "Inter" or "Arial" (on a computer with neither, four of
-// the six styles came out in the same stand-in font).
+// six styles came out in the same stand-in font).
 //
 // They are static files (one weight each), not the variable fonts the
 // editor uses (main.ts): a browser printing a variable font to PDF writes
@@ -11,6 +11,8 @@
 // Cyrillic, …; the box-drawing characters of the code font are a part of
 // their own). A page gets only the parts its text has characters in, so a
 // page in English carries about 25 kB for each of four faces.
+//
+// (A font with no package is kept in the app instead: KEPT.)
 //
 // To add a family: install its @fontsource package, add its folder to the
 // two lists of files below and a row to EXPORT_FAMILIES, and name it in a
@@ -25,17 +27,35 @@ export const EXPORT_FAMILIES = {
   Tinos: "tinos",
   "Source Serif 4": "source-serif-4",
   "Cascadia Mono": "cascadia-mono",
+  // Calibri's widths; the nearest free font to Aptos, Word's own.
+  Carlito: "carlito",
 } as const;
 
-export type ExportFamily = keyof typeof EXPORT_FAMILIES;
+/** Families whose files are kept in the app (src/fonts), for fonts with no
+ *  @fontsource package: each face's file. Latin Modern is Computer Modern,
+ *  the font of a LaTeX document, as its makers publish it (the GUST Font
+ *  License, beside the files; they are carried as they come, unchanged). */
+const KEPT = {
+  "Latin Modern Roman": [
+    { style: "normal", weight: "400", file: () => import("./fonts/latin-modern/lmroman10-regular.otf?url") },
+    { style: "italic", weight: "400", file: () => import("./fonts/latin-modern/lmroman10-italic.otf?url") },
+    { style: "normal", weight: "700", file: () => import("./fonts/latin-modern/lmroman10-bold.otf?url") },
+    { style: "italic", weight: "700", file: () => import("./fonts/latin-modern/lmroman10-bolditalic.otf?url") },
+  ],
+  "Latin Modern Mono": [{ style: "normal", weight: "400", file: () => import("./fonts/latin-modern/lmmono10-regular.otf?url") }],
+} as const;
+
+export type ExportFamily = keyof typeof EXPORT_FAMILIES | keyof typeof KEPT;
+
+const isKept = (f: ExportFamily): f is keyof typeof KEPT => f in KEPT;
 
 /** The code font: only its upright regular face is carried. */
 export const EXPORT_MONO: ExportFamily = "Cascadia Mono";
 
 // Each face's parts and the characters each holds (the packages' own
 // stylesheets, as text), and where the app keeps each file.
-const sheets = import.meta.glob<string>("/node_modules/@fontsource/{inter,arimo,tinos,source-serif-4,cascadia-mono}/{400,400-italic,700,700-italic}.css", { query: "?raw", import: "default" });
-const files = import.meta.glob<string>("/node_modules/@fontsource/{inter,arimo,tinos,source-serif-4,cascadia-mono}/files/*-{400,700}-{normal,italic}.woff2", { query: "?url", import: "default" });
+const sheets = import.meta.glob<string>("/node_modules/@fontsource/{inter,arimo,tinos,source-serif-4,cascadia-mono,carlito}/{400,400-italic,700,700-italic}.css", { query: "?raw", import: "default" });
+const files = import.meta.glob<string>("/node_modules/@fontsource/{inter,arimo,tinos,source-serif-4,cascadia-mono,carlito}/files/*-{400,700}-{normal,italic}.woff2", { query: "?url", import: "default" });
 
 /** One part of one face: a file and the characters it holds. */
 export interface FacePart {
@@ -76,12 +96,12 @@ export function partNeeded(part: FacePart, chars: ReadonlySet<number>): boolean 
 /** The families a font list names, in its order ("Arial, Arimo, sans-serif": Arimo). */
 export function familiesIn(stack: string): ExportFamily[] {
   const names = stack.split(",").map((s) => s.trim().replace(/^['"]|['"]$/g, ""));
-  return names.filter((n): n is ExportFamily => n in EXPORT_FAMILIES);
+  return names.filter((n): n is ExportFamily => n in EXPORT_FAMILIES || n in KEPT);
 }
 
 const asData = new Map<string, Promise<string>>();
 /** A font file as a data address. */
-function dataOf(url: string): Promise<string> {
+function dataOf(url: string, type = "font/woff2"): Promise<string> {
   let p = asData.get(url);
   if (!p) {
     p = (async () => {
@@ -89,7 +109,7 @@ function dataOf(url: string): Promise<string> {
       const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
       let bin = "";
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      return `data:font/woff2;base64,${btoa(bin)}`;
+      return `data:${type};base64,${btoa(bin)}`;
     })();
     asData.set(url, p);
   }
@@ -105,6 +125,13 @@ export async function exportFontsCss(families: readonly ExportFamily[], text: st
   for (const ch of text) chars.add(ch.codePointAt(0)!);
   const rules = await Promise.all(
     [...new Set(families)].map(async (family) => {
+      if (isKept(family)) {
+        try {
+          return await Promise.all(KEPT[family].map(async (f) => `@font-face { font-family: "${family}"; font-style: ${f.style}; font-weight: ${f.weight}; src: url(${await dataOf((await f.file()).default, "font/otf")}) format("opentype"); }`));
+        } catch {
+          return [];
+        }
+      }
       const folder = `/node_modules/@fontsource/${EXPORT_FAMILIES[family]}`;
       const faces = family === EXPORT_MONO ? ["400"] : ["400", "400-italic", "700", "700-italic"];
       try {

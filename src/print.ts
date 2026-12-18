@@ -1,4 +1,4 @@
-// HTML and PDF documents for export, in six styles modelled on the
+// HTML and PDF documents for export, in styles modelled on the
 // documents they imitate:
 //
 //   Simplesaurus  a modern technical document (AWS whitepapers, GOV.UK guidance)
@@ -14,6 +14,10 @@
 //              hyphenated text, indented paragraphs, italic running heads
 //   Compact    a dense technical reference: small type, tinted table heads,
 //              a header and footer on every page
+//
+// and three that look like a new document in the program a reader expects
+// (for a writer who would rather not stand out): Like Word, Like Google
+// Docs and Like LaTeX. Their numbers are those programs' own defaults.
 //
 // For PDF, the document lays out its own pages (the script at the end): every
 // page is an element of the paper's exact size with its header and footer,
@@ -33,7 +37,7 @@ import { cssLeading, fontById, type FontId, type TextSettings } from "./text-set
 import { noteKeys } from "./citestyle";
 import { EXPORT_MONO, familiesIn, type ExportFamily } from "./export-fonts";
 
-export type PresetId = "simplesaurus" | "academic" | "school" | "report" | "book" | "compact";
+export type PresetId = "simplesaurus" | "academic" | "school" | "report" | "book" | "compact" | "word" | "docs" | "latex";
 
 export interface PaperSpec {
   /** In millimetres. */
@@ -107,7 +111,7 @@ const BASE = `
   p.callout-title { font-weight: 700; margin: 0 0 0.25em; }
   .callout-warning, .callout-caution, .callout-attention, .callout-danger, .callout-error, .callout-failure, .callout-bug { border-left-color: #b45309; }
   pre { margin: 0 0 var(--para-gap); padding: 0.75em 0.9em; overflow: hidden; white-space: pre; line-height: 1.3; font-size: 0.8em; background: var(--code-bg); border-radius: var(--code-radius, 3px); }
-  code { font-family: ${MONO}; font-size: 0.88em; }
+  code { font-family: var(--mono, ${MONO}); font-size: 0.88em; }
   pre code { font-size: 1em; }
   :not(pre) > code { background: var(--code-bg); padding: 0.05em 0.3em; border-radius: 3px; }
   td code, th code { overflow-wrap: anywhere; }
@@ -147,6 +151,9 @@ const BASE = `
   ol.notes li { margin: 0 0 0.4em; }
   ol.notes li p { margin: 0; text-indent: 0; }
   a.note-ref { text-decoration: none; }
+  /* The lines of details under the title (author, date): close together. */
+  p.detail { text-indent: 0; margin-bottom: 0.15em; }
+  p.detail + p:not(.detail) { margin-top: 1em; }
   /* The rest of a paragraph split across pages: not a new paragraph. */
   p.continued { text-indent: 0 !important; }
   .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -161,7 +168,8 @@ const BASE = `
    paper the side margins set it (text width / (size × 0.53) for Inter,
    × 0.5 for Arial and Times): the styles below give about 71 (Simplesaurus),
    72 (Report), 75 (School), 78 (Academic, whose 1 inch margins APA fixes)
-   and 89 (Compact, dense on purpose) on A4. On a web page --measure does,
+   and 89 (Compact, dense on purpose) on A4; the three look-alikes have
+   their programs' own (69 to 82). On a web page --measure does,
    in ems for the same reason. Change a style's size and its margins
    together; tests/print.test.ts holds every style to the range. */
 export const PRESETS: Preset[] = [
@@ -179,7 +187,7 @@ export const PRESETS: Preset[] = [
     css: `
   :root { --font: ${SANS}; --size: 10.5pt; --leading: 1.55; --text: #1f2328; --muted: #59636e; --link: #0b5cad; --rule: #d6dbe1; --code-bg: #f3f5f7; --para-gap: 0.7em; --measure: 38em; }
   h1 { font-size: 24pt; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 0.35em; }
-  h1 + p { color: var(--muted); }
+  h1 + p, p.detail { color: var(--muted); }
   h2 { font-size: 15pt; font-weight: 700; margin: 1.5em 0 0.45em; padding-bottom: 0.2em; border-bottom: 1px solid var(--rule); }
   h3 { font-size: 12pt; font-weight: 700; margin: 1.2em 0 0.35em; }
   h4 { font-size: 10.5pt; font-weight: 700; margin: 1em 0 0.3em; }
@@ -364,6 +372,111 @@ export const PRESETS: Preset[] = [
   .page-foot { border-top: 0.5pt solid var(--rule); padding-top: 1mm; }
 `,
   },
+  {
+    id: "word",
+    name: "Like Word",
+    hint: "A new Microsoft Word document: Aptos 12 pt, blue headings, 1 inch margins.",
+    // Word's Normal template since 2023: Aptos 12 pt, lines 1.16 of single
+    // (17 pt apart), 8 pt after a paragraph; Title 28 pt, Heading 1 to 3 at
+    // 20, 16 and 14 pt in #0F4761, not bold; links #467886; a table with a
+    // rule round every cell. (Read from a document Word made, not from
+    // Microsoft's own description: there is none.)
+    margins: [25.4, 25.4, 25.4, 25.4],
+    opening: "inline",
+    word: "aptos",
+    css: `
+  :root { --font: Aptos, Carlito, Calibri, sans-serif; --size: 12pt; --leading: 1.414; --text: #000; --muted: #000; --link: #467886; --rule: #000; --code-bg: #f2f2f2; --para-gap: 8pt; --measure: 6.27in; --table-size: 1em; }
+  h1 { font-size: 28pt; font-weight: 400; line-height: 1.1; letter-spacing: -0.01em; margin: 0 0 4pt; }
+  h2 { font-size: 20pt; font-weight: 400; line-height: 1.2; color: #0f4761; margin: 18pt 0 4pt; }
+  h3 { font-size: 16pt; font-weight: 400; line-height: 1.2; color: #0f4761; margin: 8pt 0 4pt; }
+  h4 { font-size: 14pt; font-weight: 400; line-height: 1.2; color: #0f4761; margin: 8pt 0 4pt; }
+  p.detail { margin-bottom: 8pt; }
+  ul, ol { padding-left: 0.5in; }
+  th, td { border: 0.5pt solid #000; padding: 0 5.4pt; }
+  th { font-weight: 700; }
+  blockquote { margin-left: 0.5in; margin-right: 0.5in; font-style: italic; color: #404040; text-align: center; }
+  p.figure-caption { font-size: 9pt; font-style: italic; color: #0e2841; }
+`,
+  },
+  {
+    id: "docs",
+    name: "Like Google Docs",
+    hint: "A new Google Doc: Arial 11 pt, light headings, 1 inch margins.",
+    // Google Docs' named styles: Arial 11 pt at 1.15 lines (14.6 pt apart),
+    // no space between paragraphs but the blank line a writer leaves (here
+    // one line's worth); Title 26 pt, Heading 1 to 3 at 20, 16 and 14 pt,
+    // not bold, Heading 3 in #434343; links #1155cc; a table with a 1 pt
+    // black rule round every cell and 5 pt of padding.
+    margins: [25.4, 25.4, 25.4, 25.4],
+    opening: "inline",
+    word: "arial",
+    css: `
+  :root { --font: ${ARIAL}; --size: 11pt; --leading: 1.322; --text: #000; --muted: #000; --link: #1155cc; --rule: #000; --code-bg: #f3f3f3; --para-gap: 11pt; --measure: 6.27in; --table-size: 1em; --mono: "Roboto Mono", ${MONO}; }
+  h1 { font-size: 26pt; font-weight: 400; line-height: 1.15; margin: 0 0 3pt; }
+  h2 { font-size: 20pt; font-weight: 400; line-height: 1.15; margin: 20pt 0 6pt; }
+  h3 { font-size: 16pt; font-weight: 400; line-height: 1.15; margin: 18pt 0 6pt; }
+  h4 { font-size: 14pt; font-weight: 400; line-height: 1.15; color: #434343; margin: 16pt 0 4pt; }
+  ul, ol { padding-left: 36pt; }
+  th, td { border: 1pt solid #000; padding: 5pt; }
+  th { font-weight: 700; }
+`,
+  },
+  {
+    id: "latex",
+    name: "Like LaTeX",
+    hint: "A LaTeX article: Computer Modern 10 pt, justified, numbered at the foot.",
+    // LaTeX's article class at 10 pt: a text 345 pt wide (44.4 mm margins
+    // on A4), lines 12 pt apart, paragraphs indented 15 pt with no space
+    // between, justified and hyphenated; the title 17.28 pt and centred
+    // with the author and date under it; the abstract smaller and set in;
+    // \section 14.4 pt and \subsection 12 pt, bold; tables with rules above
+    // and below and under the heading row only (booktabs); the page number
+    // centred at the foot.
+    margins: [41, 43, 44.4, 44.4],
+    opening: "inline",
+    foot: "|{page}|",
+    word: "times",
+    css: `
+  :root { --font: "Latin Modern Roman", "CMU Serif", "Computer Modern", ${SERIF_TIMES}; --mono: "Latin Modern Mono", ${MONO}; --size: 10pt; --leading: 1.2; --text: #000; --muted: #000; --link: #000; --rule: #000; --code-bg: transparent; --para-gap: 0; --measure: 345pt; --table-size: 1em; --ref-size: 1em; }
+  body { hyphens: auto; -webkit-hyphens: auto; }
+  p, li { text-align: justify; }
+  p { text-indent: 15pt; }
+  h1 + p, h2 + p, h3 + p, h4 + p, li p, td p, th p, blockquote p, .footnotes p, ol.notes p, p.figure-caption, p.detail, pre + p, table + p, ul + p, ol + p, blockquote + p { text-indent: 0; }
+  td, th, p.figure-caption, h1, h2, h3, h4 { hyphens: manual; }
+  td:not([align]), th:not([align]), h2, h3, h4 { text-align: left; }
+  h1 { font-size: 17.28pt; font-weight: 400; line-height: 1.25; text-align: center; margin: 14mm 0 1.4em; }
+  p.detail { text-align: center; font-size: 12pt; line-height: 1.2; margin: 0; }
+  p.detail + p.detail { margin-top: 0.9em; }
+  p.detail + :not(.detail) { margin-top: 2.6em; }
+  /* The author and the date stand without their names; other details keep them. */
+  .detail-author .detail-label, .detail-date .detail-label, .detail-authors .detail-label { display: none; }
+  h2 { font-size: 14.4pt; font-weight: 700; line-height: 1.25; margin: 3.5ex 0 2.3ex; }
+  h3 { font-size: 12pt; font-weight: 700; line-height: 1.2; margin: 3.25ex 0 1.5ex; }
+  h4 { font-size: 10pt; font-weight: 700; margin: 3.25ex 0 1.5ex; }
+  h2.abstract-head, h3.abstract-head { font-size: 9pt; text-align: center; margin: 0 0 0.6em; }
+  .abstract { font-size: 9pt; line-height: 1.22; margin-left: 9.5mm; margin-right: 9.5mm; }
+  p.abstract { text-indent: 1.5em; }
+  .abstract-head + p.abstract { text-indent: 1.5em; }
+  a { text-decoration: none; }
+  ul, ol { margin: 0.5em 0; padding-left: 2.2em; }
+  li { margin: 0.33em 0; }
+  pre { font-size: 9pt; padding: 0.4em 0; margin: 0.8em 0; text-align: left; }
+  :not(pre) > code { background: none; padding: 0; font-size: 1em; }
+  table { width: auto; margin: 1em auto; border-top: 0.08em solid #000; border-bottom: 0.08em solid #000; }
+  th { font-weight: 400; border-bottom: 0.05em solid #000; padding: 0.35em 0.6em 0.25em; }
+  td { padding: 0.12em 0.6em; }
+  tbody tr:first-child td { padding-top: 0.3em; }
+  tbody tr:last-child td { padding-bottom: 0.3em; }
+  th:first-child, td:first-child { padding-left: 0; }
+  th:last-child, td:last-child { padding-right: 0; }
+  blockquote { margin: 0.8em 1.5em; }
+  p.figure-caption { text-align: center; font-size: 10pt; }
+  p.figure-caption > em:first-child { font-weight: 400; }
+  .footnotes h2 { font-size: 14.4pt; }
+  ol.notes, .footnotes { font-size: 9pt; }
+  .page-foot { font-size: 10pt; }
+`,
+  },
 ];
 
 /** Maths on the page: displayed maths too wide for the text scrolls on a
@@ -399,7 +512,8 @@ export interface PrintOptions {
  *  list names, and the code font when it has code or a drawing. */
 export function fontsWanted(md: string, preset: PresetId, text?: TextSettings): ExportFamily[] {
   const stack = fontById(text?.font)?.stack ?? presetText(preset).stack;
-  return [...familiesIn(stack), ...(/`/.test(md) || /^(?: {4}|\t)/m.test(md) ? [EXPORT_MONO] : [])];
+  const mono = familiesIn(presetText(preset).mono)[0] ?? EXPORT_MONO;
+  return [...familiesIn(stack), ...(/`/.test(md) || /^(?: {4}|\t)/m.test(md) ? [mono] : [])];
 }
 
 export interface PrintMaths {
@@ -411,11 +525,11 @@ export interface PrintMaths {
 
 /** A style's own text: its font list, size in points, line height (CSS)
  *  and margins (mm), as its CSS sets them. */
-export function presetText(id: PresetId): { stack: string; size: number; leading: number; margins: number[]; word: FontId } {
+export function presetText(id: PresetId): { stack: string; mono: string; size: number; leading: number; margins: number[]; word: FontId } {
   const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
   const root = /:root \{([^}]*)\}/.exec(p.css)?.[1] ?? "";
   const get = (name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(root)?.[1]?.trim() ?? "";
-  return { stack: get("font"), size: parseFloat(get("size")) || 11, leading: parseFloat(get("leading")) || 1.5, margins: p.margins, word: p.word };
+  return { stack: get("font"), mono: get("mono") || MONO, size: parseFloat(get("size")) || 11, leading: parseFloat(get("leading")) || 1.5, margins: p.margins, word: p.word };
 }
 
 /** CSS that sets the text asked for over the style's: the font, the body
@@ -603,6 +717,34 @@ export function sanitize(html: string): string {
   return t.innerHTML;
 }
 
+/** The words a section that sums the document up is headed with. */
+const ABSTRACT = /^(abstract|summary|executive summary)$/i;
+
+/** The title block, marked so a style can lay it out: the title
+ *  (`h1.doc-title`); the lines of details under it, each a paragraph that
+ *  starts with its name in bold and a colon ("**Author:** Ada Lovelace",
+ *  "**Date:** 17 November 2026": `p.detail.detail-author`, its name in
+ *  `.detail-label`); and, when the first section after them is headed
+ *  Abstract or Summary, that heading (`.abstract-head`) and its text
+ *  (`.abstract`). Nothing is written in the Markdown for it: these are the
+ *  lines a document already opens with. */
+function titleBlock(root: DocumentFragment): void {
+  const h1 = root.firstElementChild;
+  if (h1?.tagName !== "H1") return;
+  h1.classList.add("doc-title");
+  let el = h1.nextElementSibling;
+  for (; el?.tagName === "P"; el = el.nextElementSibling) {
+    const label = el.firstChild;
+    const name = label instanceof Element && label.tagName === "STRONG" ? /^(\p{L}[\p{L} ]{0,24}):$/u.exec(label.textContent ?? "")?.[1] : undefined;
+    if (!(label instanceof Element) || !name) break;
+    el.classList.add("detail", `detail-${name.trim().toLowerCase().replace(/\s+/g, "-")}`);
+    label.classList.add("detail-label");
+  }
+  if (!el || !/^H[23]$/.test(el.tagName) || !ABSTRACT.test((el.textContent ?? "").trim())) return;
+  el.classList.add("abstract-head");
+  for (let part = el.nextElementSibling; part && !/^H[1-6]$/.test(part.tagName); part = part.nextElementSibling) part.classList.add("abstract");
+}
+
 /** What Markdown's HTML doesn't say, for a page that reads well: a drawing
  *  in box characters is marked as one (its lines are set to join, and it is
  *  scaled whole, never wrapped); `==text==` is a highlight, as Obsidian
@@ -612,6 +754,7 @@ export function polish(html: string): string {
   const t = document.createElement("template");
   t.innerHTML = html;
   for (const pre of t.content.querySelectorAll("pre")) if (DIAGRAM.test(pre.textContent ?? "")) pre.classList.add("diagram");
+  titleBlock(t.content);
   // A picture with words beside it is part of its line, not a figure.
   for (const img of t.content.querySelectorAll("p > img, li > img, td > img, th > img, a > img")) {
     const line = img.closest("p, li, td, th");
@@ -791,7 +934,9 @@ const WEB_OPENING = String.raw`
   head.className = "web-opening";
   h1.before(head);
   head.append(h1);
-  while (head.nextElementSibling && head.nextElementSibling.tagName === "P" && head.nextElementSibling.textContent.length < 320 && head.children.length < 4) head.append(head.nextElementSibling);
+  // (Every line of details, and otherwise the short lines: a subtitle.)
+  const opens = (p) => p && p.tagName === "P" && (p.classList.contains("detail") ? head.children.length < 12 : p.textContent.length < 320 && head.children.length < 4);
+  while (opens(head.nextElementSibling)) head.append(head.nextElementSibling);
 })();`;
 
 /** The web page (HTML export): the preset's opening, made for a screen
@@ -983,7 +1128,8 @@ const PAGINATE = String.raw`function plLayout() {
     body.append(queue.shift());
     // A book's title page takes a subtitle and an author, not the first lines of the story.
     const short = cfg.opening === "book" ? 160 : 320;
-    while (queue[0] && queue[0].tagName === "P" && queue[0].textContent.length < short && body.children.length < (cfg.opening === "book" ? 3 : 4)) body.append(queue.shift());
+    // (Every line of details, and otherwise the short lines: a subtitle.)
+    while (queue[0] && queue[0].tagName === "P" && (queue[0].classList.contains("detail") ? body.children.length < 12 : queue[0].textContent.length < short && body.children.length < (cfg.opening === "book" ? 3 : 4))) body.append(queue.shift());
     // An APA paper repeats its title at the top of the first page of text.
     if (cfg.opening === "title-page") queue.unshift(body.firstElementChild.cloneNode(true));
     // A book: the title page's back is blank, so the text starts on a right-hand page.
