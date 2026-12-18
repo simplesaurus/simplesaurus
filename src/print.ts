@@ -173,7 +173,7 @@ const BASE = `
    × 0.5 for Arial and Times): the styles below give about 71 (Simplesaurus),
    72 (Report), 75 (School)
    and 89 (Compact, dense on purpose) on A4; the three look-alikes have
-   their programs' own (69 to 82). On a web page --measure does,
+   their programs' own, or near them (69 to 85). On a web page --measure does,
    in ems for the same reason. Change a style's size and its margins
    together; tests/print.test.ts holds every style to the range. */
 export const PRESETS: Preset[] = [
@@ -392,37 +392,39 @@ export const PRESETS: Preset[] = [
   {
     id: "latex",
     name: "Like LaTeX",
-    hint: "A LaTeX article: Computer Modern 10 pt, justified, numbered at the foot.",
-    // LaTeX's article class at 10 pt: a text 345 pt wide (44.4 mm margins
-    // on A4), lines 12 pt apart, paragraphs indented 15 pt with no space
-    // between, justified and hyphenated; the title 17.28 pt and centred
+    hint: "A LaTeX article: Computer Modern 11 pt, justified, numbered at the foot.",
+    // LaTeX's article class at 11 pt, with the margins most papers set
+    // with the geometry package (about 3 cm) in place of the class's own
+    // 44 mm, which left a third of the paper empty and scaled wide diagrams
+    // too small to read: lines 13.6 pt apart, paragraphs indented with no space
+    // between, justified and hyphenated; the title 20.74 pt and centred
     // with the author and date under it; the abstract smaller and set in;
-    // \section 14.4 pt and \subsection 12 pt, bold; tables with rules above
+    // \section 17.28 pt and \subsection 14.4 pt, bold; tables with rules above
     // and below and under the heading row only (booktabs); the page number
     // centred at the foot.
-    margins: [41, 43, 44.4, 44.4],
+    margins: [28, 30, 31, 31],
     opening: "inline",
     foot: "|{page}|",
     word: "times",
     css: `
-  :root { --font: "Latin Modern Roman", "CMU Serif", "Computer Modern", ${SERIF_TIMES}; --mono: "Latin Modern Mono", ${MONO}; --size: 10pt; --leading: 1.2; --text: #000; --muted: #000; --link: #000; --rule: #000; --code-bg: transparent; --para-gap: 0; --measure: 345pt; --table-size: 1em; --ref-size: 1em; }
+  :root { --font: "Latin Modern Roman", "CMU Serif", "Computer Modern", ${SERIF_TIMES}; --mono: "Latin Modern Mono", ${MONO}; --size: 11pt; --leading: 1.2; --text: #000; --muted: #000; --link: #000; --rule: #000; --code-bg: transparent; --para-gap: 0; --measure: 36em; --table-size: 1em; --ref-size: 1em; }
   body { hyphens: auto; -webkit-hyphens: auto; }
   p, li { text-align: justify; }
   p { text-indent: 15pt; }
   h1 + p, h2 + p, h3 + p, h4 + p, li p, td p, th p, blockquote p, .footnotes p, ol.notes p, p.figure-caption, p.detail, pre + p, table + p, ul + p, ol + p, blockquote + p { text-indent: 0; }
   td, th, p.figure-caption, h1, h2, h3, h4 { hyphens: manual; }
   td:not([align]), th:not([align]), h2, h3, h4 { text-align: left; }
-  h1 { font-size: 17.28pt; font-weight: 400; line-height: 1.25; text-align: center; margin: 14mm 0 1.4em; }
+  h1 { font-size: 20.74pt; font-weight: 400; line-height: 1.25; text-align: center; margin: 6mm 0 1.2em; }
   p.detail { text-align: center; font-size: 12pt; line-height: 1.2; margin: 0; }
   p.detail + p.detail { margin-top: 0.9em; }
   p.detail + :not(.detail) { margin-top: 2.6em; }
   /* The author and the date stand without their names; other details keep them. */
   .detail-author .detail-label, .detail-date .detail-label, .detail-authors .detail-label { display: none; }
-  h2 { font-size: 14.4pt; font-weight: 700; line-height: 1.25; margin: 3.5ex 0 2.3ex; }
-  h3 { font-size: 12pt; font-weight: 700; line-height: 1.2; margin: 3.25ex 0 1.5ex; }
-  h4 { font-size: 10pt; font-weight: 700; margin: 3.25ex 0 1.5ex; }
-  h2.abstract-head, h3.abstract-head { font-size: 9pt; text-align: center; margin: 0 0 0.6em; }
-  .abstract { font-size: 9pt; line-height: 1.22; margin-left: 9.5mm; margin-right: 9.5mm; }
+  h2 { font-size: 17.28pt; font-weight: 700; line-height: 1.25; margin: 3.5ex 0 2.3ex; }
+  h3 { font-size: 14.4pt; font-weight: 700; line-height: 1.2; margin: 3.25ex 0 1.5ex; }
+  h4 { font-size: 12pt; font-weight: 700; margin: 3.25ex 0 1.5ex; }
+  h2.abstract-head, h3.abstract-head { font-size: 10pt; text-align: center; margin: 0 0 0.6em; }
+  .abstract { font-size: 10pt; line-height: 1.2; margin-left: 12mm; margin-right: 12mm; }
   p.abstract { text-indent: 1.5em; }
   .abstract-head + p.abstract { text-indent: 1.5em; }
   a { text-decoration: none; }
@@ -439,11 +441,11 @@ export const PRESETS: Preset[] = [
   th:first-child, td:first-child { padding-left: 0; }
   th:last-child, td:last-child { padding-right: 0; }
   blockquote { margin: 0.8em 1.5em; }
-  p.figure-caption { text-align: center; font-size: 10pt; margin-bottom: 1em; }
+  p.figure-caption { text-align: center; font-size: 11pt; margin-bottom: 1em; }
   p.figure-caption > em:first-child { font-weight: 400; }
-  .footnotes h2 { font-size: 14.4pt; }
-  ol.notes, .footnotes { font-size: 9pt; }
-  .page-foot { font-size: 10pt; }
+  .footnotes h2 { font-size: 17.28pt; }
+  ol.notes, .footnotes { font-size: 10pt; }
+  .page-foot { font-size: 11pt; }
 `,
   },
 ];
@@ -1106,16 +1108,37 @@ const PAGINATE = String.raw`function plLayout() {
     if (kind !== "opening-page") {
       const w = waiting;
       waiting = [];
-      for (const f of w) { body.append(f); if (over() && body.children.length > 1) { f.remove(); waiting.push(f); } }
+      for (const f of w) { body.append(f); if (over() && !fitDrawing(f) && body.children.length > 1) { f.remove(); waiting.push(f); } }
     }
     return b;
   }
   const over = () => body.scrollHeight > body.clientHeight + 1;
+  // A drawing (diagrams/vector.ts) that is a little too tall for what is
+  // left of the page is drawn smaller, so the page isn't left part empty
+  // and the drawing sent on; and one taller than a whole page is fitted to
+  // the page, where it was cut off at the foot. Not below SMALLEST of its
+  // size beside other things: smaller than that it goes to the next page.
+  const SMALLEST = 0.7;
+  function fitDrawing(el) {
+    const svg = el.matches("pre.drawn") ? el.firstElementChild : el.classList.contains("figure") ? el.querySelector(":scope > pre.drawn > svg") : null;
+    const box = svg && svg.viewBox && svg.viewBox.baseVal;
+    if (!box || !box.height) return false;
+    const pre = svg.parentElement;
+    const tall = pre.clientHeight;
+    const want = tall - (body.scrollHeight - body.clientHeight) - 2;
+    const alone = body.children.length === 1;
+    if (want < 40 || (!alone && want < tall * SMALLEST)) return false;
+    svg.style.height = want + "px";
+    svg.style.width = (want * box.width) / box.height + "px";
+    if (!over()) return true;
+    svg.style.height = svg.style.width = "";
+    return false;
+  }
   const isHeading = (el) => /^H[1-6]$/.test(el.tagName);
   // Pictures float: one that doesn't fit waits for the top of the next page
   // while the text after it fills this one, as in typeset documents.
   function isPicture(el) {
-    return (el.tagName === "P" && el.children.length === 1 && el.firstElementChild.tagName === "IMG" && !el.textContent.trim()) || (el.tagName === "PRE" && /[┌┐└┘│─]/.test(el.textContent));
+    return (el.tagName === "P" && el.children.length === 1 && el.firstElementChild.tagName === "IMG" && !el.textContent.trim()) || (el.tagName === "PRE" && (el.classList.contains("diagram") || /[┌┐└┘│─]/.test(el.textContent)));
   }
   const floats = (el) => el.classList.contains("figure") || isPicture(el);
   let waiting = [];
@@ -1279,7 +1302,7 @@ const PAGINATE = String.raw`function plLayout() {
     // middle of that section's text or table. The page ends here instead.
     while (waiting.length && (el.tagName === "H1" || el.tagName === "H2")) newPage();
     body.append(el);
-    if (!over()) continue;
+    if (!over() || fitDrawing(el)) continue;
     el.remove();
     // (Not one straight under its heading: text would not follow it up
     // the page, and the heading would be left alone at the foot. Both go
