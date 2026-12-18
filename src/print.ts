@@ -31,6 +31,7 @@ import { withoutFrontMatter } from "./format/meta";
 import { mathHtml, mathSyntax } from "./format/maths";
 import { cssLeading, fontById, type FontId, type TextSettings } from "./text-settings";
 import { noteKeys } from "./citestyle";
+import { EXPORT_MONO, familiesIn, type ExportFamily } from "./export-fonts";
 
 export type PresetId = "simplesaurus" | "academic" | "school" | "report" | "book" | "compact";
 
@@ -70,11 +71,15 @@ interface Preset {
   css: string;
 }
 
-const MONO = `"DejaVu Sans Mono", "SF Mono", Menlo, Consolas, monospace`;
+// Each list names a font the page carries with it (export-fonts.ts), so the
+// page is the same on every computer: Inter, Arimo (Arial's widths), Tinos
+// (Times New Roman's), Source Serif 4 and, for code and drawings, Cascadia
+// Mono (every box-drawing character, joined at a drawing's line height).
+const MONO = `"Cascadia Mono", "DejaVu Sans Mono", "SF Mono", Menlo, Consolas, monospace`;
 const SANS = `Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Liberation Sans", sans-serif`;
-const SERIF_TIMES = `"Times New Roman", "Liberation Serif", "Nimbus Roman", "TeX Gyre Termes", Times, serif`;
+const SERIF_TIMES = `"Times New Roman", "Liberation Serif", Tinos, "Nimbus Roman", "TeX Gyre Termes", Times, serif`;
 const ARIAL = `Arial, "Liberation Sans", Arimo, Helvetica, sans-serif`;
-const SERIF_BOOK = `"ETBembo", "Palatino Linotype", Palatino, "TeX Gyre Pagella", "URW Palladio L", "Book Antiqua", Georgia, serif`;
+const SERIF_BOOK = `"Source Serif 4", "ETBembo", "Palatino Linotype", Palatino, "TeX Gyre Pagella", "URW Palladio L", "Book Antiqua", Georgia, serif`;
 
 /** What every style shares: structure, code, tables, figures, references. */
 const BASE = `
@@ -151,19 +156,28 @@ const BASE = `
   .footnotes.numbered ol { padding-left: 2.2em; }
 `;
 
+/* MEASURE. A line of text holds 45 to 90 characters, about 70 at best:
+   longer, and the eye loses its place coming back to the next line. On
+   paper the side margins set it (text width / (size × 0.53) for Inter,
+   × 0.5 for Arial and Times): the styles below give about 71 (Simplesaurus),
+   72 (Report), 75 (School), 78 (Academic, whose 1 inch margins APA fixes)
+   and 89 (Compact, dense on purpose) on A4. On a web page --measure does,
+   in ems for the same reason. Change a style's size and its margins
+   together; tests/print.test.ts holds every style to the range. */
 export const PRESETS: Preset[] = [
   {
     id: "simplesaurus",
     name: "Simplesaurus",
     hint: "Modern technical document: clean sans-serif, tinted table heads.",
-    margins: [25, 22, 22, 22],
+    // (The side margins set the line's length: MEASURE below.)
+    margins: [25, 24, 35, 35],
     opening: "inline",
     head: "{title}||",
     foot: "{section}||{page}",
     plainFirst: true,
     word: "arial",
     css: `
-  :root { --font: ${SANS}; --size: 10.5pt; --leading: 1.55; --text: #1f2328; --muted: #59636e; --link: #0b5cad; --rule: #d6dbe1; --code-bg: #f3f5f7; --para-gap: 0.7em; --measure: 720px; }
+  :root { --font: ${SANS}; --size: 10.5pt; --leading: 1.55; --text: #1f2328; --muted: #59636e; --link: #0b5cad; --rule: #d6dbe1; --code-bg: #f3f5f7; --para-gap: 0.7em; --measure: 38em; }
   h1 { font-size: 24pt; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 0.35em; }
   h1 + p { color: var(--muted); }
   h2 { font-size: 15pt; font-weight: 700; margin: 1.5em 0 0.45em; padding-bottom: 0.2em; border-bottom: 1px solid var(--rule); }
@@ -238,13 +252,13 @@ export const PRESETS: Preset[] = [
     id: "report",
     name: "Report",
     hint: "Consulting-style report: a cover, coloured section heads, title and page in the footer.",
-    margins: [22, 24, 24, 24],
+    margins: [22, 24, 34, 34],
     opening: "cover",
     foot: "||{title}   {page}",
     plainFirst: true,
     word: "arial",
     css: `
-  :root { --font: ${SANS}; --size: 10pt; --leading: 1.55; --text: #1b2430; --muted: #5b6573; --link: #1f4e8c; --rule: #d3d9e0; --code-bg: #f2f4f7; --para-gap: 0.75em; --measure: 760px; --accent: #0d2c54; --accent-2: #2a6ac1; }
+  :root { --font: ${SANS}; --size: 10.5pt; --leading: 1.55; --text: #1b2430; --muted: #5b6573; --link: #1f4e8c; --rule: #d3d9e0; --code-bg: #f2f4f7; --para-gap: 0.75em; --measure: 39em; --accent: #0d2c54; --accent-2: #2a6ac1; }
   /* The cover (full bleed): a colour field with the title at its foot, the
      details under it, as on McKinsey and BIT covers. */
   .opening { display: flex; flex-direction: column; }
@@ -329,13 +343,13 @@ export const PRESETS: Preset[] = [
     id: "compact",
     name: "Compact",
     hint: "Dense technical reference: small type, a header and footer on every page.",
-    margins: [17, 15, 15, 15],
+    margins: [17, 15, 30, 30],
     opening: "inline",
     head: "{title}||{date}",
     foot: "{section}||{page} of {pages}",
     word: "arial",
     css: `
-  :root { --font: ${SANS}; --size: 9pt; --leading: 1.4; --text: #16191d; --muted: #646b74; --link: #0b5cad; --rule: #dfe3e8; --code-bg: #f4f5f7; --para-gap: 0.5em; --measure: 880px; --table-size: 0.95em; }
+  :root { --font: ${SANS}; --size: 9pt; --leading: 1.4; --text: #16191d; --muted: #646b74; --link: #0b5cad; --rule: #dfe3e8; --code-bg: #f4f5f7; --para-gap: 0.5em; --measure: 46em; --table-size: 0.95em; }
   h1 { font-size: 17pt; font-weight: 700; line-height: 1.15; margin: 0 0 0.3em; }
   h2 { font-size: 12pt; font-weight: 700; margin: 1.1em 0 0.35em; }
   h3 { font-size: 10pt; font-weight: 700; margin: 0.9em 0 0.25em; }
@@ -375,6 +389,17 @@ export interface PrintOptions {
   maths?: PrintMaths | null;
   /** Font, size, line spacing and margins asked for, over the style's. */
   text?: TextSettings;
+  /** `@font-face` rules for the fonts the page carries (export-fonts.ts:
+   *  those `fontsWanted` names), loaded by the caller. Without them the
+   *  page uses what the reader's computer has. */
+  fonts?: string;
+}
+
+/** The fonts a page in this style and text carries with it: those its font
+ *  list names, and the code font when it has code or a drawing. */
+export function fontsWanted(md: string, preset: PresetId, text?: TextSettings): ExportFamily[] {
+  const stack = fontById(text?.font)?.stack ?? presetText(preset).stack;
+  return [...familiesIn(stack), ...(/`/.test(md) || /^(?: {4}|\t)/m.test(md) ? [EXPORT_MONO] : [])];
 }
 
 export interface PrintMaths {
@@ -530,7 +555,7 @@ export function buildDocument(md: string, o: PrintOptions): string {
 <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${n}'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(o.title)}</title>
-<style>${css}${o.maths ? MATHS_CSS + o.maths.css : ""}</style>
+<style>${o.fonts ? o.fonts + "\n" : ""}${css}${o.maths ? MATHS_CSS + o.maths.css : ""}</style>
 </head>
 <body>
 <main class="doc" id="pl-src">
@@ -1160,8 +1185,10 @@ const PAGINATE = String.raw`function plLayout() {
   src.remove();
   document.documentElement.dataset.pages = String(total);
 }
-// Maths is measured once its fonts are in (they load as it is first drawn).
+// The page is measured once its fonts are in: those it carries (text set in
+// a stand-in font takes a different number of lines) and maths' (they load
+// as it is first drawn).
 window.addEventListener("load", () => {
-  if (document.querySelector("#pl-src .katex") && document.fonts) document.fonts.ready.then(() => { plLayout(); window.dispatchEvent(new Event("pl-paged")); });
+  if (document.fonts && (document.fonts.size || document.querySelector("#pl-src .katex"))) document.fonts.ready.then(() => { plLayout(); window.dispatchEvent(new Event("pl-paged")); });
   else plLayout();
 });`;

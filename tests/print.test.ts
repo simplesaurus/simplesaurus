@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { PRESETS, buildDocument, polish } from "../src/print";
+import { PRESETS, buildDocument, polish, presetText } from "../src/print";
 import { exportMarkdown } from "../cli/core";
 
 const md = "# Title\n\n**Date:** 2026-11-17\n\nText (Smith, 2024)[^s] and more[^a].\n\n```text\n┌───┐\n│ A │\n└───┘\n```\n\n*Figure 1.* A box.\n\n[^s]: Smith, J. (2024). *Zeta*.\n\n[^a]: Adams, B. (2020). *Alpha*.\n";
@@ -175,5 +175,18 @@ describe("a note of the writer's (author-date styles)", () => {
     const refs = html.slice(html.indexOf("<section data-footnotes"));
     expect(refs).toContain("Lovelace");
     expect(refs).not.toContain("By the editor");
+  });
+});
+
+describe("a line of text on paper", () => {
+  // (print.ts MEASURE. An average character is 0.53 of the size wide in
+  // Inter and about half of it in Arial, Times and Source Serif.)
+  it.each(PRESETS.map((p) => [p.name, p] as const))("%s: 45 to 90 characters on its paper", (_name, p) => {
+    const t = presetText(p.id);
+    const paper = p.id === "book" ? 152.4 : 210;
+    const width = ((paper - t.margins[2] - t.margins[3]) / 25.4) * 72;
+    const characters = width / (t.size * (/^Inter/.test(t.stack) ? 0.53 : 0.5));
+    expect(characters).toBeGreaterThanOrEqual(45);
+    expect(characters).toBeLessThanOrEqual(90);
   });
 });
