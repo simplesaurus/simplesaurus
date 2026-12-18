@@ -3,7 +3,7 @@
 // rendered to pictures to look at.
 //
 //   node scripts/export-shots.mjs --md doc.md --out DIR [--formats html,pdf,word]
-//        [--presets simplesaurus,academic,…] [--engine chromium|webkit] [--no-build]
+//        [--presets simplesaurus,latex,…] [--engine chromium|webkit] [--no-build]
 //
 // The document's own images (links such as images/chart.png) are read from
 // beside the .md file, as the app reads them from beside the document.
@@ -42,7 +42,7 @@ const out = get("out");
 if (!mdFile || !out) throw new Error("--md <file.md> and --out <folder> are needed");
 const md = fs.readFileSync(mdFile, "utf8");
 const formats = get("formats", "html,pdf,word").split(",");
-const ALL = ["simplesaurus", "academic", "school", "report", "book", "compact", "word", "docs", "latex"];
+const ALL = ["simplesaurus", "school", "report", "book", "compact", "word", "docs", "latex"];
 const presets = get("presets", ALL.join(",")).split(",");
 // Its local images, as the backend would hand them over.
 const images = {};

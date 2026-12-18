@@ -2,8 +2,6 @@
 // documents they imitate:
 //
 //   Simplesaurus  a modern technical document (AWS whitepapers, GOV.UK guidance)
-//   Academic   an APA 7 paper: title page, Times 12 pt, double spacing,
-//              centred level-1 headings, a References page with hanging indents
 //   School     a school assignment: Arial 12 pt, 1.5 line spacing, 1 inch
 //              margins, the title in the header and page numbers
 //   Report     a consulting or agency report (McKinsey Global Institute,
@@ -36,8 +34,9 @@ import { mathHtml, mathSyntax } from "./format/maths";
 import { cssLeading, fontById, type FontId, type TextSettings } from "./text-settings";
 import { noteKeys } from "./citestyle";
 import { EXPORT_MONO, familiesIn, type ExportFamily } from "./export-fonts";
+import { drawingSvg, type DiagramTheme } from "./diagrams/vector";
 
-export type PresetId = "simplesaurus" | "academic" | "school" | "report" | "book" | "compact" | "word" | "docs" | "latex";
+export type PresetId = "simplesaurus" | "school" | "report" | "book" | "compact" | "word" | "docs" | "latex";
 
 export interface PaperSpec {
   /** In millimetres. */
@@ -55,7 +54,7 @@ interface Preset {
   /** Margins in mm: top, bottom, inner (left on right-hand pages), outer. */
   margins: [number, number, number, number];
   /** "cover": the title (and the details under it) on a page of its own. */
-  opening: "cover" | "title-page" | "inline" | "book";
+  opening: "cover" | "inline" | "book";
   /** Header and footer, with {title} {section} {page} {pages} {date};
    *  "|" separates left, centre and right. Book pages use verso/recto. */
   head?: string;
@@ -64,8 +63,6 @@ interface Preset {
   rectoHead?: string;
   /** Running heads and feet are left off the opening page. */
   plainFirst?: boolean;
-  /** References start on a new page. */
-  referencesOnNewPage?: boolean;
   /** Each level-2 heading starts a new page, as a chapter does, with no
    *  running head on its first page. */
   chapters?: boolean;
@@ -132,6 +129,9 @@ const BASE = `
   mark { background: #fff1a8; color: inherit; padding: 0 0.1em; }
   /* A drawing in box characters: its lines close up so they join. */
   pre.diagram { line-height: 1.2; }
+  /* One redrawn as shapes (diagrams/vector.ts): a picture, in the text's font. */
+  pre.diagram.drawn { background: none; padding: 0; border: 0; line-height: 0; font-family: var(--font); font-size: 0.9em; }
+  pre.diagram.drawn svg { display: block; max-width: 100%; height: auto; }
   /* A task list: a box in place of the bullet. */
   li.task-list-item { list-style: none; }
   /* Drawn, not a character: the box characters come out of whatever font
@@ -141,8 +141,12 @@ const BASE = `
   /* A figure's caption ("Figure 2. …"), right under its picture. */
   p.figure-caption { font-size: 0.88em; color: var(--muted); margin-top: -0.2em; }
   p.figure-caption > em:first-child { font-style: normal; font-weight: 600; color: var(--text); }
-  .footnotes { margin-top: 2em; font-size: var(--ref-size, 0.9em); }
-  .footnotes h2 { font-size: 1.15em; }
+  /* (The list is smaller, not its heading: References is a section like
+     any other, and like Notes above it.) */
+  .footnotes { margin-top: 2em; }
+  .footnotes ol { font-size: var(--ref-size, 0.9em); }
+  /* A note's number doesn't push its line away from the one above. */
+  sup, sub { line-height: 0; }
   .footnotes li { margin: 0 0 0.55em; }
   .footnotes li p { margin: 0; }
   [data-footnote-backref] { display: none; }
@@ -167,7 +171,7 @@ const BASE = `
    longer, and the eye loses its place coming back to the next line. On
    paper the side margins set it (text width / (size × 0.53) for Inter,
    × 0.5 for Arial and Times): the styles below give about 71 (Simplesaurus),
-   72 (Report), 75 (School), 78 (Academic, whose 1 inch margins APA fixes)
+   72 (Report), 75 (School)
    and 89 (Compact, dense on purpose) on A4; the three look-alikes have
    their programs' own (69 to 82). On a web page --measure does,
    in ems for the same reason. Change a style's size and its margins
@@ -196,42 +200,6 @@ export const PRESETS: Preset[] = [
   blockquote { padding: 0.5em 0.9em; border-left: 3px solid #0b5cad; background: #f3f7fb; color: #33404d; }
   .page-head, .page-foot { font-size: 8pt; color: var(--muted); }
   .page-head { border-bottom: 0.5pt solid var(--rule); padding-bottom: 1.5mm; }
-`,
-  },
-  {
-    id: "academic",
-    name: "Academic",
-    hint: "APA 7 paper: title page, Times 12 pt, double-spaced, References page.",
-    margins: [25.4, 25.4, 25.4, 25.4],
-    opening: "title-page",
-    head: "||{page}",
-    referencesOnNewPage: true,
-    word: "times",
-    css: `
-  :root { --font: ${SERIF_TIMES}; --size: 12pt; --leading: 2.3; --text: #000; --muted: #000; --link: #000; --rule: #000; --code-bg: transparent; --para-gap: 0; --measure: 6.5in; --table-size: 12pt; --ref-size: 12pt; }
-  .opening { text-align: center; padding-top: 30%; }
-  .opening h1 { margin-bottom: 1em; }
-  .opening p { text-indent: 0; }
-  h1 { font-size: 12pt; font-weight: 700; text-align: center; margin: 0; }
-  h2 { font-size: 12pt; font-weight: 700; text-align: center; margin: 0; }
-  h3 { font-size: 12pt; font-weight: 700; margin: 0; }
-  h4 { font-size: 12pt; font-weight: 700; font-style: italic; margin: 0; }
-  p { text-indent: 0.5in; }
-  li p, td p, th p, blockquote p, .footnotes p, p.figure-caption { text-indent: 0; }
-  ul, ol { padding-left: 0.5in; }
-  li { margin: 0; }
-  a { text-decoration: none; }
-  pre { font-size: 9.5pt; line-height: 1.25; border: 0; padding: 0.4em 0; }
-  blockquote { margin: 0 0 0 0.5in; }
-  table { line-height: 1.5; border-top: 1px solid #000; border-bottom: 1px solid #000; }
-  th { border-bottom: 1px solid #000; font-weight: 700; }
-  th, td { padding: 0.25em 0.5em; }
-  p.figure-caption { font-size: 12pt; color: #000; margin-top: 0; }
-  p.figure-caption > em:first-child { font-weight: 700; font-style: normal; }
-  .footnotes { margin-top: 0; }
-  .footnotes h2 { font-size: 12pt; text-align: center; margin: 0; }
-  .footnotes.author-date li { padding-left: 0.5in; text-indent: -0.5in; margin: 0; }
-  .page-head { font-size: 12pt; }
 `,
   },
   {
@@ -461,6 +429,7 @@ export const PRESETS: Preset[] = [
   ul, ol { margin: 0.5em 0; padding-left: 2.2em; }
   li { margin: 0.33em 0; }
   pre { font-size: 9pt; padding: 0.4em 0; margin: 0.8em 0; text-align: left; }
+  pre.diagram.drawn svg { margin: 0 auto; }
   :not(pre) > code { background: none; padding: 0; font-size: 1em; }
   table { width: auto; margin: 1em auto; border-top: 0.08em solid #000; border-bottom: 0.08em solid #000; }
   th { font-weight: 400; border-bottom: 0.05em solid #000; padding: 0.35em 0.6em 0.25em; }
@@ -470,7 +439,7 @@ export const PRESETS: Preset[] = [
   th:first-child, td:first-child { padding-left: 0; }
   th:last-child, td:last-child { padding-right: 0; }
   blockquote { margin: 0.8em 1.5em; }
-  p.figure-caption { text-align: center; font-size: 10pt; }
+  p.figure-caption { text-align: center; font-size: 10pt; margin-bottom: 1em; }
   p.figure-caption > em:first-child { font-weight: 400; }
   .footnotes h2 { font-size: 14.4pt; }
   ol.notes, .footnotes { font-size: 9pt; }
@@ -478,6 +447,23 @@ export const PRESETS: Preset[] = [
 `,
   },
 ];
+
+/** How each style draws a diagram (diagrams/vector.ts): its lines, boxes
+ *  and bars in the style's own colours, and its words in the style's font.
+ *  The look-alikes copy what their program's own drawing tool makes: Word's
+ *  shapes (filled with the theme's first accent, white words), a Google
+ *  drawing's (pale blue with a black outline), and a TikZ picture's (thin
+ *  black lines, nothing filled; bars in pgfplots' first colour). */
+export const DIAGRAM_THEMES: Record<PresetId, DiagramTheme> = {
+  simplesaurus: { ink: "#55606d", line: 1, radius: 3, fill: "#eef3f9", boxInk: "#1f2328", frame: "none", text: "#1f2328", bar: "#0b5cad" },
+  school: { ink: "#000", line: 1, radius: 0, fill: "none", boxInk: "#000", frame: "none", text: "#000", bar: "#595959" },
+  report: { ink: "#0d2c54", line: 1.1, radius: 0, fill: "#e6edf7", boxInk: "#0d2c54", frame: "none", text: "#1b2430", bar: "#2a6ac1" },
+  book: { ink: "#222", line: 0.8, radius: 0, fill: "none", boxInk: "#111", frame: "none", text: "#111", bar: "#555" },
+  compact: { ink: "#4c5560", line: 1, radius: 2, fill: "#f0f3f7", boxInk: "#16191d", frame: "none", text: "#16191d", bar: "#0b5cad" },
+  word: { ink: "#156082", line: 1.2, radius: 0, fill: "#156082", boxInk: "#fff", frame: "none", text: "#000", bar: "#156082" },
+  docs: { ink: "#000", line: 1, radius: 0, fill: "#cfe2f3", boxInk: "#000", frame: "none", text: "#000", bar: "#4285f4" },
+  latex: { ink: "#000", line: 0.6, radius: 0, fill: "none", boxInk: "#000", frame: "none", text: "#000", bar: "#b3b3ff" },
+};
 
 /** Maths on the page: displayed maths too wide for the text scrolls on a
  *  web page and is never split across pages. */
@@ -544,7 +530,7 @@ function textCss(preset: Preset, t: TextSettings): string {
     const ratio = t.size / presetText(preset.id).size;
     const scaled = (pt: string) => `${+(parseFloat(pt) * ratio).toFixed(2)}pt`;
     for (const [, h, pt] of preset.css.matchAll(/^\s*(h[1-4]) \{ font-size: ([\d.]+)pt/gm)) css += `  ${h} { font-size: ${scaled(pt)}; }\n`;
-    // Tables and references set in points (Academic: 12 pt, as the text).
+    // Tables and references set in points.
     for (const [, name, pt] of preset.css.matchAll(/--((?:table|ref)-size):\s*([\d.]+)pt/g)) css += `  :root { --${name}: ${scaled(pt)}; }\n`;
     css += `  h2 + p, blockquote { font-size: 1em; }\n`;
   }
@@ -630,10 +616,10 @@ function openingBracket(html: string): number {
 export function buildDocument(md: string, o: PrintOptions): string {
   const preset = PRESETS.find((p) => p.id === o.preset) ?? PRESETS[0];
   // Front matter (Properties) has no place on the page.
-  let body = polish(sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm(), mathSyntax()], htmlExtensions: [gfmHtml(), mathHtml(o.maths ? (tex, display) => o.maths!.render(tex, display) : null)] })))
+  let body = polish(sanitize(micromark(withoutFrontMatter(md), { allowDangerousHtml: true, extensions: [gfm(), mathSyntax()], htmlExtensions: [gfmHtml(), mathHtml(o.maths ? (tex, display) => o.maths!.render(tex, display) : null)] })), DIAGRAM_THEMES[preset.id])
     .replace(/<p>(?:&nbsp;|\u00a0)<\/p>/g, '<div class="page-break"></div>')
     // A figure's caption: the paragraph that starts "*Figure N.*".
-    .replace(/<p><em>(Figure \d+\.)<\/em>/g, '<p class="figure-caption"><em>$1</em>')
+    .replace(/<p(?: class="([^"]*)")?><em>(Figure \d+\.)<\/em>/g, (_m, cls: string | undefined, label: string) => `<p class="${cls ? `${cls} ` : ""}figure-caption"><em>${label}</em>`)
     // A table's, over it.
     .replace(/<p><em>(Table \d+\.)<\/em>/g, '<p class="figure-caption table-caption"><em>$1</em>')
     .replace(/<section data-footnotes="" class="footnotes"><h2 id="footnote-label" class="sr-only">Footnotes<\/h2>/, `<section data-footnotes="" class="footnotes ${o.authorDate ? "author-date" : "numbered"}"><h2 id="footnote-label">References</h2>`);
@@ -656,7 +642,6 @@ export function buildDocument(md: string, o: PrintOptions): string {
         versoHead: preset.versoHead ?? "",
         rectoHead: preset.rectoHead ?? "",
         plainFirst: !!preset.plainFirst,
-        refsNewPage: !!preset.referencesOnNewPage,
         chapters: !!preset.chapters,
         authorDate: o.authorDate,
       })
@@ -734,6 +719,19 @@ function titleBlock(root: DocumentFragment): void {
   h1.classList.add("doc-title");
   let el = h1.nextElementSibling;
   for (; el?.tagName === "P"; el = el.nextElementSibling) {
+    // Details written on lines one after another are one paragraph in
+    // Markdown: each line that starts with a name is given its own.
+    for (const strong of [...el.querySelectorAll(":scope > strong")].slice(1)) {
+      const before = strong.previousSibling;
+      if (!(before instanceof Text) || !before.data.endsWith("\n") || !/^\p{L}[\p{L} ]{0,24}:$/u.test(strong.textContent ?? "")) continue;
+      before.data = before.data.trimEnd();
+      // (Each later name is still in this line: it is moved out in its turn.)
+      const line = document.createElement("p");
+      const from: Element = strong.parentElement ?? el;
+      while (strong.nextSibling) line.append(strong.nextSibling);
+      line.prepend(strong);
+      from.after(line);
+    }
     const label = el.firstChild;
     const name = label instanceof Element && label.tagName === "STRONG" ? /^(\p{L}[\p{L} ]{0,24}):$/u.exec(label.textContent ?? "")?.[1] : undefined;
     if (!(label instanceof Element) || !name) break;
@@ -750,10 +748,18 @@ function titleBlock(root: DocumentFragment): void {
  *  scaled whole, never wrapped); `==text==` is a highlight, as Obsidian
  *  shows it; and Obsidian's `%%comments%%`, which are the writer's own, are
  *  left out. Text in code is never touched. */
-export function polish(html: string): string {
+export function polish(html: string, drawn?: DiagramTheme): string {
   const t = document.createElement("template");
   t.innerHTML = html;
-  for (const pre of t.content.querySelectorAll("pre")) if (DIAGRAM.test(pre.textContent ?? "")) pre.classList.add("diagram");
+  for (const pre of t.content.querySelectorAll("pre")) {
+    if (!DIAGRAM.test(pre.textContent ?? "")) continue;
+    pre.classList.add("diagram");
+    // For a style, the drawing is redrawn as shapes in the style's look.
+    if (drawn) {
+      pre.classList.add("drawn");
+      pre.innerHTML = drawingSvg(pre.textContent ?? "", drawn);
+    }
+  }
   titleBlock(t.content);
   // A picture with words beside it is part of its line, not a figure.
   for (const img of t.content.querySelectorAll("p > img, li > img, td > img, th > img, a > img")) {
@@ -947,10 +953,6 @@ function webCss(p: Preset): string {
   .web-opening h1 { margin: 0 0 0.4em; }
   .web-opening p { text-indent: 0; margin: 0.2em 0; color: var(--muted); }
 `;
-  if (p.opening === "title-page")
-    return common + `
-  .web-opening { text-align: center; padding: 1.2em 0 1.6em; border-bottom: 1px solid var(--rule); }
-`;
   if (p.opening === "book")
     return common + `
   .web-opening { text-align: center; padding: 2.4em 0 1em; }
@@ -1071,7 +1073,6 @@ const PAGINATE = String.raw`function plLayout() {
     fig.append(pic, cap);
   }
   const blocks = [...src.children];
-  const refsFirst = src.querySelector(".footnotes");
 
   const pages = [];
   let body = null, section = "";
@@ -1130,8 +1131,6 @@ const PAGINATE = String.raw`function plLayout() {
     const short = cfg.opening === "book" ? 160 : 320;
     // (Every line of details, and otherwise the short lines: a subtitle.)
     while (queue[0] && queue[0].tagName === "P" && (queue[0].classList.contains("detail") ? body.children.length < 12 : queue[0].textContent.length < short && body.children.length < (cfg.opening === "book" ? 3 : 4))) body.append(queue.shift());
-    // An APA paper repeats its title at the top of the first page of text.
-    if (cfg.opening === "title-page") queue.unshift(body.firstElementChild.cloneNode(true));
     // A book: the title page's back is blank, so the text starts on a right-hand page.
     if (cfg.opening === "book" && cfg.paper.mirrored) newPage("blank-page");
     newPage();
@@ -1279,12 +1278,13 @@ const PAGINATE = String.raw`function plLayout() {
     // the next section: it would turn up under another heading, in the
     // middle of that section's text or table. The page ends here instead.
     while (waiting.length && (el.tagName === "H1" || el.tagName === "H2")) newPage();
-    // The references start a new page in styles that want it.
-    if (cfg.refsNewPage && el === refsFirst && body.children.length) newPage();
     body.append(el);
     if (!over()) continue;
     el.remove();
-    if (floats(el) && body.children.length) { waiting.push(el); continue; }
+    // (Not one straight under its heading: text would not follow it up
+    // the page, and the heading would be left alone at the foot. Both go
+    // to the next page, below.)
+    if (floats(el) && body.children.length && !isHeading(body.lastElementChild)) { waiting.push(el); continue; }
     const rest = split(el);
     if (rest !== el) { if (rest) queue.unshift(rest); newPage(); continue; }
     if (!body.children.length) { body.append(el); newPage(); continue; } // taller than a page and can't split

@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { PRESETS, buildDocument, polish, presetText } from "../src/print";
+import { DIAGRAM_THEMES, PRESETS, buildDocument, polish, presetText } from "../src/print";
 import { exportMarkdown } from "../cli/core";
 
 const md = "# Title\n\n**Date:** 2026-11-17\n\nText (Smith, 2024)[^s] and more[^a].\n\n```text\n┌───┐\n│ A │\n└───┘\n```\n\n*Figure 1.* A box.\n\n[^s]: Smith, J. (2024). *Zeta*.\n\n[^a]: Adams, B. (2020). *Alpha*.\n";
 
 describe("export documents", () => {
   it("author-date styles: references without footnote numbers, headed References", () => {
-    const html = buildDocument(md, { title: "Title", preset: "academic", paper: null, authorDate: true });
+    const html = buildDocument(md, { title: "Title", preset: "school", paper: null, authorDate: true });
     expect(html).not.toMatch(/data-footnote-ref/);
     expect(html).toContain('class="footnotes author-date"><h2 id="footnote-label">References</h2>');
     expect(html).toContain('<p class="figure-caption"><em>Figure 1.</em>');
   });
   it("author-date styles: a citation is a link to its entry", () => {
-    const of = (text: string) => buildDocument(`# T\n\n${text}\n\n[^s]: Smith, J. (2024). *Zeta*.\n`, { title: "T", preset: "academic", paper: null, authorDate: true });
+    const of = (text: string) => buildDocument(`# T\n\n${text}\n\n[^s]: Smith, J. (2024). *Zeta*.\n`, { title: "T", preset: "school", paper: null, authorDate: true });
     const link = (text: string) => `<a class="cite" href="#user-content-fn-s" id="user-content-fnref-s">${text}</a>`;
     expect(of("Fast (Smith, 2024)[^s].")).toContain(`<p>Fast ${link("(Smith, 2024)")}.</p>`);
     expect(of("Fast (Smith, 2024)[^s].")).toContain('<li id="user-content-fn-s">');
@@ -189,5 +189,39 @@ describe("a line of text on paper", () => {
     const characters = width / (t.size * (/^Inter/.test(t.stack) ? 0.53 : 0.5));
     expect(characters).toBeGreaterThanOrEqual(45);
     expect(characters).toBeLessThanOrEqual(90);
+  });
+});
+
+describe("the title block and drawings on an exported page", () => {
+  const page = (md: string, preset: "simplesaurus" | "latex" = "simplesaurus") => buildDocument(md, { title: "T", preset, paper: null, authorDate: true });
+
+  it("details written on lines one after another are a line each, in their order", () => {
+    const html = page("# T\n\n**Author:** Ada\n**Date:** 18 December\n**Status:** Draft\n\nText.\n");
+    const lines = [...html.matchAll(/<p class="detail detail-([a-z]+)"><strong class="detail-label">/g)].map((m) => m[1]);
+    expect(lines).toEqual(["author", "date", "status"]);
+    expect(html).toContain('<p class="detail detail-date"><strong class="detail-label">Date:</strong> 18 December</p>');
+  });
+
+  it("a first section headed Summary is marked as the abstract, a caption in it still a caption", () => {
+    const html = page("# T\n\n## Summary\n\nShort.\n\n*Figure 1.* A box.\n\n## Next\n\nMore.\n");
+    expect(html).toContain('class="abstract-head"');
+    expect(html).toContain('<p class="abstract">Short.</p>');
+    expect(html).toContain('<p class="abstract figure-caption"><em>Figure 1.</em>');
+  });
+
+  it("a drawing in box characters is redrawn as shapes in the style's look", () => {
+    const md = "# T\n\n```text\n┌───┐\n│ A │\n└───┘\n```\n";
+    const html = page(md);
+    expect(html).toMatch(/<pre class="diagram drawn"><svg class="drawing"/);
+    expect(html).toContain(`fill="${DIAGRAM_THEMES.simplesaurus.fill}"`);
+    expect(page(md, "latex")).not.toContain("<rect");
+  });
+
+  it("code that is no drawing stays code", () => {
+    expect(page("# T\n\n```ts\nconst a = 1;\n```\n")).toContain("<pre><code");
+  });
+
+  it("every style has a look for drawings", () => {
+    expect(Object.keys(DIAGRAM_THEMES).sort()).toEqual(PRESETS.map((p) => p.id).sort());
   });
 });

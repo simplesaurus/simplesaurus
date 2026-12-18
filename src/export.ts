@@ -470,7 +470,8 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     else pre.textContent = text;
     $(".export-preview-title").textContent = o.format === "word" ? "Preview: the content (Word lays out its own pages)" : rendered ? `Preview: the ${f.name === "PDF" ? "page to print" : "web page"}` : "Preview: the file's text";
     // Discord: a message holds 2,000 characters (4,000 with Nitro).
-    size.textContent = o.format === "word" ? "" : `${text.length.toLocaleString()} characters${o.format === "markdown" && target === "discord" && text.length > 2000 ? ": more than one Discord message" : ""}`;
+    // (A page's length is mostly the fonts it carries, which says nothing of the document.)
+    size.textContent = o.format === "word" || rendered ? "" : `${text.length.toLocaleString()} characters${o.format === "markdown" && target === "discord" && text.length > 2000 ? ": more than one Discord message" : ""}`;
     copyBtn.hidden = o.format === "pdf" || o.format === "word";
     copyBtn.textContent = o.format === "html" ? "Copy HTML" : "Copy";
     // PDF: Download PDF (straight to a file) or Print… (the print dialog).
