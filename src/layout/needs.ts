@@ -171,6 +171,7 @@ function windowNeeds(w: Window): ContentKey[] {
     case "share":
     case "cite":
     case "wordCount":
+    case "wholeDocument":
     case "figure":
     case "diagram":
     case "image":

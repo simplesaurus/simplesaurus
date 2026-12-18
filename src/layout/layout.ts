@@ -170,6 +170,8 @@ export type Window =
   | { kind: "share" }
   | { kind: "cite" }
   | { kind: "wordCount" }
+  /** Ctrl+A in a document: copy, delete or select all of it. */
+  | { kind: "wholeDocument" }
   | { kind: "figure" }
   | { kind: "diagram" }
   | { kind: "image" }
@@ -184,7 +186,7 @@ export type Window =
 
 /** The windows a guest can have. A guest has no Settings and no library,
  *  and is never asked about leaving. */
-export type GuestWindow = Extract<Window, { kind: "export" | "cite" | "wordCount" | "figure" | "diagram" | "image" | "decision" | "confirm" }>;
+export type GuestWindow = Extract<Window, { kind: "export" | "cite" | "wordCount" | "wholeDocument" | "figure" | "diagram" | "image" | "decision" | "confirm" }>;
 
 // ------------------------------------------------------------------- menus
 

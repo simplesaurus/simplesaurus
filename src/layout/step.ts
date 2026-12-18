@@ -297,6 +297,7 @@ function mayOpen(screen: LibraryScreen, top: Window | null, w: Openable): boolea
       return top === null && screen.kind === "home";
     case "export":
     case "wordCount":
+    case "wholeDocument":
       return top === null && (screen.kind === "document" || screen.kind === "guide");
     case "share":
       return top === null && screen.kind === "document" && screen.place === "library";
@@ -529,6 +530,7 @@ function guestWindow(w: Openable): GuestWindow | null {
     case "export":
     case "cite":
     case "wordCount":
+    case "wholeDocument":
     case "figure":
     case "diagram":
     case "image":
@@ -592,6 +594,7 @@ function guestMayOpen(screen: GuestScreen, top: GuestWindow | null, w: GuestWind
   switch (w.kind) {
     case "export":
     case "wordCount":
+    case "wholeDocument":
       return true;
     case "cite":
     case "figure":

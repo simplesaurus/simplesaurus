@@ -80,6 +80,7 @@ const OPENABLE: Openable[] = [
   { kind: "share" },
   { kind: "cite" },
   { kind: "wordCount" },
+  { kind: "wholeDocument" },
   { kind: "figure" },
   { kind: "diagram" },
   { kind: "image" },
@@ -311,7 +312,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(33907);
+    expect(layouts.length).toBe(34370);
   });
 
   it("never makes step throw, whatever the event", () => {
@@ -471,7 +472,7 @@ describe("every layout the machine can reach", () => {
   });
 
   it("has each window only on a screen that has a way to open it", () => {
-    const document: Window["kind"][] = ["export", "wordCount", "cite", "figure", "diagram", "image", "conflicts", "decision", "share", "attachmentName", "peoplePresent", "unsaved"];
+    const document: Window["kind"][] = ["export", "wordCount", "wholeDocument", "cite", "figure", "diagram", "image", "conflicts", "decision", "share", "attachmentName", "peoplePresent", "unsaved"];
     const homeOnly: Window["kind"][] = ["templates", "welcome"];
     const underSettings: Window["kind"][] = ["licences"];
     // The administration is a window of its own: nothing under it.
@@ -488,7 +489,7 @@ describe("every layout the machine can reach", () => {
           if (w.kind === "share") return layout.screen.kind === "document" && layout.screen.place === "library";
           if (w.kind === "attachmentName") return layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.left !== null;
           if (w.kind === "unsaved" && w.then.kind === "closeApp") return true;
-          if (document.includes(w.kind)) return screen === "document" || screen === "guestDocument" || (screen === "guide" && (w.kind === "export" || w.kind === "wordCount"));
+          if (document.includes(w.kind)) return screen === "document" || screen === "guestDocument" || (screen === "guide" && (w.kind === "export" || w.kind === "wordCount" || w.kind === "wholeDocument"));
           return true;
         }),
       ),

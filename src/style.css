@@ -2016,6 +2016,13 @@ html.guest .window-controls { display: none; }
 .share-admit-result.bad { color: var(--danger); }
 .join-code { font: 600 56px/1 var(--font-mono); letter-spacing: 0.15em; text-align: center; padding: 8px 0; color: var(--text); }
 .confirm-dialog { width: min(440px, 100%); }
+/* Ctrl+A's window (whole-document.ts): a row for each thing it does, its key at the right. */
+.whole-document-dialog { width: min(380px, 100%); }
+.whole-document-rows { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+.confirm-dialog button.whole-document-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; padding: 9px 10px; border-radius: 8px; text-align: left; }
+.whole-document-row.danger-text { color: var(--danger); }
+.whole-document-row kbd { font: 12px var(--font-mono); padding: 2px 6px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); }
+.whole-document-row:disabled { opacity: 0.45; }
 .confirm-dialog h2 { font-size: 17px; line-height: 1.35; }
 
 /* ------------------------------------------------- a source beside the doc */

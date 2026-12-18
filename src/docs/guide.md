@@ -884,7 +884,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | Ctrl+B / Ctrl+I | Bold / italic |
 | Ctrl+Alt+M | Add a note |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
-| Ctrl+A | Copy everything or delete everything (a menu); Ctrl+A again selects everything |
+| Ctrl+A | A window to copy, select or delete everything; Ctrl+A again selects everything |
 | / | Block menu |
 | : | Emoji |
 | [^ | Cite |

@@ -87,7 +87,7 @@ const DOC = docId("example.md");
 const WINDOWS: Openable[] = [
   { kind: "settings", section: settingsSection("general") },
   { kind: "confirm", about: "emptyTrash" },
-  ...(["licences", "report", "admin", "memberKey", "syncLocation", "templates", "welcome", "export", "share", "cite", "wordCount", "figure", "diagram", "image", "conflicts", "decision", "attachmentName"] as const).map((kind) => ({ kind })),
+  ...(["licences", "report", "admin", "memberKey", "syncLocation", "templates", "welcome", "export", "share", "cite", "wordCount", "wholeDocument", "figure", "diagram", "image", "conflicts", "decision", "attachmentName"] as const).map((kind) => ({ kind })),
 ];
 const MENUS: Menu[] = [...(["sort", "import", "more", "mode", "pageLayout", "claude", "attachment", "documentName", "context", "member"] as const).map((kind) => ({ kind })), { kind: "documentCard", doc: DOC }];
 

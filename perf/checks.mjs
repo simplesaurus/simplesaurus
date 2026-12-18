@@ -88,9 +88,9 @@ const CHECKS = {
   // which looked for the selected text from the top of the document and
   // gave up after 4,000 pieces of it.)
   "select all in the middle of 60,000 words: no highlight on screen (0 or 1)": { budget: [0, 0], run: (u, s) => culled(u, s, "ink") },
-  // Ctrl+A opens a menu (whole-document.ts) where it used to select
+  // Ctrl+A opens a window (whole-document.ts) where it used to select
   // everything, which took 1.6 s here in Chromium and 0.3 s in WebKit. Also
-  // that the menu works: Ctrl+C copies, Delete empties the document, and
+  // that the window works: Ctrl+C copies, Delete empties the document, and
   // one Ctrl+Z brings it back.
   "Ctrl+A, 60,000 words: key to menu on screen": { budget: [{ chromium: 80, webkit: 120 }, 250], run: wholeDocument },
   "wide sourced flowchart: bottom row on cold open": { budget: [0, 0], run: wideFlowchart },
@@ -251,7 +251,7 @@ async function culled(url, s, what) {
     value = Math.abs(all.height - some.height);
   }
   if (what === "ink") {
-    // Twice: the first opens the Copy everything / Delete everything menu
+    // Twice: the first opens the Copy everything / Delete everything window
     // (whole-document.ts), the second selects everything.
     await page.keyboard.press("Control+a");
     await page.keyboard.press("Control+a");
@@ -422,7 +422,7 @@ async function wholeDocument(url, s) {
         if (e.key !== "a" || window.__menu !== null) return;
         const t0 = e.timeStamp;
         const mo = new MutationObserver(() => {
-          if (!document.querySelector(".menu.whole-document")) return;
+          if (!document.querySelector(".whole-document-dialog")) return;
           mo.disconnect();
           requestAnimationFrame(() => setTimeout(() => (window.__menu = performance.now() - t0)));
         });
