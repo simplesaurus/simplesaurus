@@ -600,7 +600,7 @@ The layout button in the top bar sets the document's layout. The file stores it 
 
 ## 14. Exporting
 
-**Export** in the top bar, **⋮ → Export…** or **Ctrl+Shift+E** opens the Export window. It has three panels: **Format** on the left, **Settings** for that format in the middle, and a **Preview** on the right. The format's own settings come first in Settings, above Citations, Suggestions and Page breaks. The preview shows the file's text for Markdown, with long lines wrapped, or the page for HTML, PDF and Word (Word lays out its own pages). Your last choices are remembered. Images from this computer are in HTML and PDF exports, and linked or embedded in Markdown (section 4.6).
+**Export** in the top bar, **⋮ → Export…** or **Ctrl+Shift+E** opens the Export window; **Ctrl+P** opens it on PDF. It has three panels: **Format** on the left, **Settings** for that format in the middle, and a **Preview** on the right. The format's own settings come first in Settings, above Citations, Suggestions and Page breaks. The preview shows the file's text for Markdown, with long lines wrapped, or the page for HTML, PDF and Word (Word lays out its own pages). Your last choices are remembered. Images from this computer are in HTML and PDF exports, and linked or embedded in Markdown (section 4.6).
 
 | Format | What you get |
 | --- | --- |
@@ -879,6 +879,7 @@ Text you type in Simplesaurus that looks like a wikilink (`[[…]]`) is saved as
 | Ctrl+W | Back to the home page |
 | Ctrl+, | Settings |
 | Ctrl+Shift+E | Export |
+| Ctrl+P | Export, on PDF (to print or save one) |
 | Ctrl+Shift+C | Word count |
 | F1 | This documentation |
 | Ctrl+F | Find (on the home page: search your documents) |

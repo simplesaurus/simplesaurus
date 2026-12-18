@@ -234,7 +234,9 @@ const firstInstalled = (stack: string) => fontNames(stack).find(hasFont) ?? null
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export function openExportDialog(src: ExportSource, citations: { style: CitationStyle; setStyle: (style: CitationStyle) => void }) {
+/** `start`: the format to open on, where the user asked for one (Ctrl+P asks
+ *  for a PDF); otherwise the one last used. */
+export function openExportDialog(src: ExportSource, citations: { style: CitationStyle; setStyle: (style: CitationStyle) => void }, start?: ExportFormat) {
   let remembered: Partial<ExportOptions> = {};
   try {
     remembered = JSON.parse(localStorage.getItem("simplesaurus:export") ?? "{}");
@@ -244,6 +246,7 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   // Pandoc or Quarto was a format of its own: a choice remembered from then is Markdown with the option on.
   if ((remembered.format as string) === "pandoc") remembered = { ...remembered, format: "markdown", pandoc: true };
   const o: ExportOptions = { format: "markdown", suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...compatFor("standard"), ...remembered, style: citations.style, text: typeof remembered.text === "object" && remembered.text ? { ...remembered.text } : {}, paper: "document" };
+  if (start) o.format = start;
   if (!FORMATS.some((f) => f.id === o.format)) o.format = "markdown";
   // The document's own style comes before the one last used here.
   if (PRESETS.some((p) => p.id === src.style)) o.preset = src.style as PresetId;
