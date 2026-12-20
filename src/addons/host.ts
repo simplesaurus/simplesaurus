@@ -194,6 +194,7 @@ export class AddonHost {
     return documentHandlers(
       { name: () => this.doc?.name ?? null, read: () => this.doc!.read(), write: (t) => this.doc!.write(t) },
       (m) => this.hooks.notify(`${addon.manifest.name}: ${m}`),
+      addon.manifest.blocks.map((b) => b.language),
     );
   }
 

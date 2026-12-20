@@ -77,7 +77,7 @@ export async function startAddon(addon: Found, answers: Answers, node = process.
   let log = "";
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (d: string) => (log = (log + d).slice(-20_000)));
-  const handlers = allowed(addon.manifest.permissions, documentHandlers({ name: () => answers.document, read: answers.read, write: answers.write }, answers.notify));
+  const handlers = allowed(addon.manifest.permissions, documentHandlers({ name: () => answers.document, read: answers.read, write: answers.write }, answers.notify, addon.manifest.blocks.map((b) => b.language)));
   const connection = new Connection((line) => child.stdin.write(line + "\n"), handlers, (method, params) => {
     if (method === "panel/post") answers.post?.((params as { data?: unknown }).data);
   });

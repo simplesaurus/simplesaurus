@@ -79,6 +79,25 @@ describe("inserting diagrams and figures", () => {
     expect(normalise(r.text)).toContain("[Figure 2](#fig-the-steps)");
   });
 
+  it("puts in the add-on's own blocks as source, numbered and cited when captioned", async () => {
+    const { insertMarkdown } = await import("../src/format/insert");
+    const { figuresIn } = await import("../src/figures");
+    const r = insertMarkdown("# Results\n\nText.\n", "[[diagram:g]]\n\nAs [[fig:g]] shows.", {
+      sources: { d: { url: "https://example.org/yield" } },
+      diagrams: { g: { kind: "quickchart", source: "type: line\n\nWeek,A\n1,2\n\n", caption: "Yield by week. Data from [^d]" } },
+      ownKinds: ["quickchart"],
+    });
+    expect(r.figures).toEqual({ g: "fig-yield-week-data" });
+    expect(r.text).toContain("```quickchart\ntype: line\n\nWeek,A\n1,2\n```\n\n*Figure 1.* Yield by week. Data from [^example-yield].");
+    expect(r.text).toContain("As [Figure 1](#fig-yield-week-data) shows.");
+    const saved = normalise(r.text);
+    expect(figuresIn(saved).map((f) => f.number)).toEqual([1]);
+    expect(normalise(saved)).toBe(saved);
+    // Another add-on's language, or a source that would end the block, is refused.
+    expect(() => insertMarkdown("# T\n", "[[diagram:g]]", { diagrams: { g: { kind: "quickchart", source: "x" } } })).toThrow(/kind must be one of/);
+    expect(() => insertMarkdown("# T\n", "[[diagram:g]]", { diagrams: { g: { kind: "quickchart", source: "a\n```\nb" } }, ownKinds: ["quickchart"] })).toThrow(/end the code block/);
+  });
+
   it("refuses diagrams and references it can't make", async () => {
     const { insertMarkdown } = await import("../src/format/insert");
     const go = (md: string, diagrams: Record<string, unknown>) => () => insertMarkdown("# T\n\nText.\n", md, { diagrams });

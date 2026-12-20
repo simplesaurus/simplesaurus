@@ -24,7 +24,8 @@
 //                   markdown citing [^ref] for each sources.ref, placing
 //                   [[diagram:name]] for each diagrams.name, referring to
 //                   figures as [[fig:name]]: put in as a block with proper
-//                   citations, diagrams and figures (format/insert.ts)
+//                   citations, diagrams and figures (format/insert.ts); a
+//                   diagram's kind may be one of the add-on's own blocks
 //     notify        { message }                      -> {}                       (notify)
 //
 //   The add-on tells Simplesaurus
@@ -311,7 +312,12 @@ export function allowed(permissions: readonly Permission[], handlers: Record<str
 
 /** The document side of an add-on's requests, over a text that can be read
  *  and replaced: the open document in the app, a file in the command. */
-export function documentHandlers(doc: { name: () => string | null; read: () => string; write: (text: string) => void }, notify: (message: string) => void): Record<string, Handler> {
+export function documentHandlers(
+  doc: { name: () => string | null; read: () => string; write: (text: string) => void },
+  notify: (message: string) => void,
+  /** The add-on's own block languages, which it may insert as diagrams. */
+  ownKinds: readonly string[] = [],
+): Record<string, Handler> {
   const open = () => {
     const name = doc.name();
     if (name === null) throw new RpcError(ERRORS.NO_DOCUMENT, "no document is open");
@@ -345,6 +351,7 @@ export function documentHandlers(doc: { name: () => string | null; read: () => s
           section: typeof p.section === "string" ? p.section : undefined,
           after: typeof p.after === "string" ? p.after : undefined,
           nth: typeof p.nth === "number" ? p.nth : undefined,
+          ownKinds,
         });
         doc.write(r.text);
         return { version: versionOf(r.text), keys: r.keys, figures: r.figures, warnings: r.warnings };

@@ -36,7 +36,10 @@
 //                       A line [[diagram:name]] is Simplesaurus's diagram
 //                       diagrams[name] = { kind: "flow" | "tree" | "bar" |
 //                       …, source, caption }: with a caption, a numbered
-//                       figure. [[fig:name]] refers to it ("Figure 2"), or
+//                       figure. The kind may also be one of your own block
+//                       languages (contributes.blocks): source only, drawn
+//                       when shown, and numbered when captioned.
+//                       [[fig:name]] refers to it ("Figure 2"), or
 //                       [[fig:<id>]] to a figure already in the document.
 //                       Gives { version, keys: { ref: key }, figures:
 //                       { name: id }, warnings }.
