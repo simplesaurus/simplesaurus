@@ -37,6 +37,17 @@ has a dark-mode value, so a token-only rule works in both themes.
 Accent-coloured text means "selected" or "this is a link". Don't use it to make an
 ordinary button stand out.
 
+## Skins
+
+Settings → General → Skin draws the window another way (`src/skins.ts`, a
+stylesheet each in `src/skins/`). A skin paints and never lays out: colours,
+`--corner`, `box-shadow` and `outline`, never a border, padding, size, weight
+or letter spacing, so a screen right in one is right in all
+(`node scripts/skin-check.mjs` compares every box). Its own rules take their
+colours from tokens, so that a colour scheme works over it. The rest of this
+file is the Simplesaurus skin. Write `border-radius: min(8px, var(--corner))`,
+not `8px`.
+
 ## Buttons
 
 Five kinds. Pick one; don't invent a sixth.
