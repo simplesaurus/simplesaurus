@@ -15,7 +15,10 @@
 // Node.js keeps a program off the network from version 25 (with
 // --permission, unless --allow-net is given). An older one can't, and
 // doesn't know the flag: there an add-on that may connect is started
-// without it, and one that may not isn't started at all (`networkArgs`). Its environment holds only what
+// without it. One that may not isn't started by the app, which ships a
+// Node.js new enough, so only a broken install meets this; the command
+// starts it anyway and warns, since run on a developer's own older Node.js
+// it would otherwise start no add-on at all (`networkArgs`). Its environment holds only what
 // it needs (no tokens or keys from the person's shell), with its data
 // folder as its home and its temporary folder inside it.
 //
@@ -42,12 +45,15 @@ export function sandboxArgs(dir: string, data: string, program: string, network:
 export const blocksNetwork = (version: string) => Number(/^v?(\d+)/.exec(version.trim())?.[1] ?? 0) >= 25;
 
 /** The network's part of the arguments: --allow-net if it may connect and
- *  Node.js `version` knows the flag. Throws if it may not connect and this
- *  Node.js can't stop it. */
-export function networkArgs(network: boolean, version: string): string[] {
+ *  Node.js `version` knows the flag. If it may not connect and this Node.js
+ *  can't stop it, `strict` throws; otherwise `warn` is told and it goes on. */
+export function networkArgs(network: boolean, version: string, strict = true, warn: (message: string) => void = () => {}): string[] {
   if (blocksNetwork(version)) return network ? ["--allow-net"] : [];
   if (network) return [];
-  throw new Error(`it isn't allowed the internet, and the Node.js it would run with (${version.trim()}) can't keep it off: that needs Node.js 25 or newer`);
+  const why = `it isn't allowed the internet, and the Node.js it would run with (${version.trim()}) can't keep it off: that needs Node.js 25 or newer`;
+  if (strict) throw new Error(why);
+  warn(why);
+  return [];
 }
 
 /** Whether the add-on `id`, whose addon.json gives `permissions`, may

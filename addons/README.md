@@ -110,8 +110,9 @@ with esbuild, say), and download or keep anything else in its data folder.
 
 Without the network, a connection fails with `ERR_ACCESS_DENIED`: to the
 internet, and to this computer's own services (`localhost`). That needs
-Node.js 25 or newer, which Simplesaurus ships; with an older one, an add-on
-that may not connect isn't started.
+Node.js 25 or newer, which Simplesaurus ships. With an older one, the app
+doesn't start an add-on that may not connect, and the command starts it
+with a warning that it can reach the network.
 
 Two limits to know: with the network, an add-on can also reach this
 computer's services and your local network; and Node.js's permission model is a

@@ -149,6 +149,10 @@ describe("an add-on's sandbox", () => {
     expect(networkArgs(false, "v26.15.1")).toEqual([]);
     expect(networkArgs(true, "v24.18.0")).toEqual([]);
     expect(() => networkArgs(false, "v24.18.0")).toThrow(/Node.js 25 or newer/);
+    // The command goes on there, and says so.
+    const said: string[] = [];
+    expect(networkArgs(false, "v24.18.0", false, (w) => said.push(w))).toEqual([]);
+    expect(said).toEqual([expect.stringMatching(/can't keep it off/)]);
   });
 
   it("is given only its folders and an environment of its own", () => {

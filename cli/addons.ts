@@ -76,7 +76,10 @@ const nodeVersion = (node: string) =>
  *  its sandbox (sandbox.ts). */
 export async function startAddon(addon: Found, answers: Answers, node = process.execPath, appVersion = "0.0.0", theme: Theme = "light"): Promise<Running> {
   // The settings' folder: the add-on's data folder is <config>/addon-data/<id>.
-  const network = networkArgs(mayConnect(path.dirname(path.dirname(addon.data)), addon.manifest.id, addon.manifest.permissions), nodeVersion(node));
+  // Not strict: see cli/sandbox.ts. The app is.
+  const network = networkArgs(mayConnect(path.dirname(path.dirname(addon.data)), addon.manifest.id, addon.manifest.permissions), nodeVersion(node), false, (why) =>
+    process.stderr.write(`warning: ${addon.manifest.name}: ${why}, so it can reach the network.\n`),
+  );
   const real = prepareSandbox(addon.dir, addon.data);
   const program = path.join(real.dir, addon.manifest.main);
   const child = spawn(node, sandboxArgs(real.dir, real.data, program, network), { cwd: real.dir, env: sandboxEnv(real.data), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
