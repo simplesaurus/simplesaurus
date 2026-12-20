@@ -30,7 +30,7 @@ import { pinOrgVersion } from "./org-source";
 import { isPdf, pdfText, pdfWords } from "./pdf";
 import { ORG_KIND, orgCitation, orgText } from "../src/org-cite";
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
-import { STYLES, type CitationStyle } from "../src/citestyle";
+import { STYLES, isAuthorDate, type CitationStyle } from "../src/citestyle";
 import { TARGETS, compatFor, type Target } from "../src/format/targets";
 import { plainArt } from "../src/diagrams/ascii";
 import { compareArt, compareWarnings } from "../src/diagrams/compare";
@@ -1418,6 +1418,7 @@ async function main() {
       const bytes = await markdownToWord(exportMarkdown(md, citationStyle(), compat), {
         title: titleOf(md) ?? path.basename(doc.file, ".md"),
         paper: landscape ? { width: 297, height: 210 } : { width: 210, height: 297 },
+        authorDate: isAuthorDate(citationStyle()),
         image: async (src) => {
           if (/^[a-z]+:/i.test(src) || src.startsWith("/")) return null;
           const file = path.resolve(dir, decodeURIComponent(src.split(/[?#]/)[0]));

@@ -22,7 +22,7 @@ import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, pars
 import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { LINE_MARKUP, addCodeNote, staleReviews } from "../src/review/file-form";
-import { entryAddresses, sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
+import { entryAddresses, sourceIdentity, inText, isAuthorDate, isNote, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
 
 // ------------------------------------------------------------- naming
 
@@ -568,6 +568,8 @@ export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Comp
     for (const [a, b] of ranges) {
       result += out.slice(at, a);
       result += out.slice(a, b).replace(/(\s?)\[\^([^\]\s]+)\](<!--cite: narrative-->)?(?!:)/g, (_m, sp: string, key: string, narr?: string) => {
+        // A note of the writer's isn't a source: its number stays.
+        if (isNote(defs.get(key) ?? "")) return _m;
         const text = inText(style, infos.get(key) ?? { names: [], etAl: false, year: null }, !!narr, `“${key}”`);
         return `${sp || " "}${text}[^${key}]`;
       });

@@ -42,7 +42,7 @@ import { reviewIn } from "../review/file-form";
 import { applyArchiveBlock } from "./archive";
 import { citedAgain, definitionsToEnd } from "./definitions";
 
-export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "table", "equation", "theorem", "ai", "sync"] as const;
+export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "table", "equation", "theorem", "ai", "sync", "export"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
 
 export interface Meta {
@@ -258,6 +258,13 @@ export const LAYOUTS: { id: Layout; name: string; hint: string }[] = [
 ];
 
 export const isLayout = (s: string | undefined): s is Layout => LAYOUTS.some((l) => l.id === s);
+
+/** export: one line, `<!-- simplesaurus:export report -->`: the style the
+ *  writer chose for this document in the Export window (print.ts PRESETS),
+ *  so it is exported the same way on every computer. None: the style last
+ *  used on this computer. Written only when the writer picks a style. */
+export const parseExportStyle = (m: Meta | undefined): string | null => (m && /^[a-z][a-z0-9-]*$/.test(m.head) ? m.head : null);
+export const exportStyleBlock = (style: string) => writeMeta("export", style);
 
 /** The layout of a document that stores none: the person's own choice
  *  (Settings → Editor → Pages; the app and the command each set it from

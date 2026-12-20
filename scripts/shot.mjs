@@ -3,7 +3,7 @@
 // without starting the app, and to capture screens for the website.
 //
 //   node scripts/shot.mjs --out home.png [--docs 8 | --docs-dir DIR] [--open doc.md]
-//        [--click ".selector"]… [--press Control+a]… [--hover ".selector"] [--wait ".selector"] [--width 1300 --height 900]
+//        [--click ".selector"]… [--press Control+a]… [--hover ".selector"] [--wait ".selector"] [--pause ms] [--width 1300 --height 900]
 //        [--scale 2] [--dark] [--engine webkit] [--no-build] [--answer cmd=json]… [--eval js]…
 //
 // --docs: that many documents on the home page (--docs-dir: the .md files
@@ -70,7 +70,7 @@ try {
   }
   const wait = get("wait");
   if (wait) await until(page, wait);
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(300 + Number(get("pause", "0")));
   for (const js of all("eval")) console.log(JSON.stringify(await page.evaluate(js), null, 1));
   await page.screenshot({ path: out, scale: Number(get("scale", "1")) > 1 ? "device" : "css" });
   if (errors.length) console.error(`page errors:\n  ${errors.join("\n  ")}`);

@@ -3,7 +3,7 @@
 // rendered to pictures to look at.
 //
 //   node scripts/export-shots.mjs --md doc.md --out DIR [--formats html,pdf,word]
-//        [--presets simplesaurus,academic,…] [--engine chromium|webkit] [--no-build]
+//        [--presets simplesaurus,latex,…] [--engine chromium|webkit] [--no-build]
 //
 // The document's own images (links such as images/chart.png) are read from
 // beside the .md file, as the app reads them from beside the document.
@@ -29,7 +29,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ENGINES, until } from "../perf/lib.mjs";
+import { EMPTY_LISTS, ENGINES, until } from "../perf/lib.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -42,7 +42,7 @@ const out = get("out");
 if (!mdFile || !out) throw new Error("--md <file.md> and --out <folder> are needed");
 const md = fs.readFileSync(mdFile, "utf8");
 const formats = get("formats", "html,pdf,word").split(",");
-const ALL = ["simplesaurus", "academic", "school", "report", "book", "compact"];
+const ALL = ["simplesaurus", "school", "report", "book", "compact", "word", "docs", "latex"];
 const presets = get("presets", ALL.join(",")).split(",");
 // Its local images, as the backend would hand them over.
 const images = {};
@@ -70,7 +70,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
   // The backend, stood in for; what the app hands it to save or print is kept.
   await context.addInitScript(
-    ({ md, images }) => {
+    ({ md, images, emptyLists }) => {
       let cb = 0;
       window.__kept = {};
       const doc = { id: "doc.md", title: "Document", preview: "", head: md.slice(0, 1500), modified: 1.7e12, created: 1.7e12 };
@@ -90,12 +90,14 @@ try {
           // Export window stays open for the next one.)
           if (cmd === "export_pdf") return (window.__kept.pdf = a), null;
           if (cmd === "save_export") return (window.__kept.saved = a), null;
-          if (["list_folders", "list_trash", "library_words", "ai_models"].includes(cmd)) return [];
+          // The system's folders (the home page asks for the home folder).
+          if (cmd.startsWith("plugin:path|")) return "/home/you";
+          if (emptyLists.includes(cmd)) return [];
           return null;
         },
       };
     },
-    { md, images },
+    { md, images, emptyLists: EMPTY_LISTS },
   );
   const page = await context.newPage();
   const errors = [];

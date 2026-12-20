@@ -32,11 +32,11 @@ import { minimap } from "./minimap";
 import { handCitations } from "./hand-citations";
 import { typedFences } from "./typed-fences";
 import { attachmentsMeta, onAttachmentsChange, readAttachments } from "./attachments";
-import { metaHide, markInternal } from "./meta-blocks";
+import { lastMeta, metaHide, markInternal, replaceMeta } from "./meta-blocks";
 import { closeAttachments, isAttachmentsOpen, openAttachments, warmAttachments, wasOpen } from "./attachments-panel";
 import { closeCitations, docWatch, isCitationsOpen, onDocChange, openCitations } from "./citations-panel";
 import { diagrams } from "./diagrams/plugin";
-import { cleanMarkdown, forEditor, metaToEnd, withoutFrontMatter } from "./format/meta";
+import { cleanMarkdown, exportStyleBlock, forEditor, metaToEnd, parseExportStyle, withoutFrontMatter } from "./format/meta";
 import { obsidianStringify } from "./obsidian";
 import { splitForOpening } from "./format/opening";
 import { fillIn, setPartlyOpen } from "./open-in-pieces";
@@ -94,7 +94,7 @@ import { figuresToEnd, pandocFigures } from "./figures";
 import { pandocNumbered, tieNumbered } from "./numbered";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
-import { openExportDialog } from "./export";
+import { openExportDialog, type ExportFormat } from "./export";
 import { onBeforeRestart } from "./updates";
 import { layoutNow, onLayout, putLayout, send } from "./layout-driver";
 import { loadFor } from "./content-driver";
@@ -200,7 +200,7 @@ setLinkPreview(async (link, wiki) => {
 });
 onLibraryMoved(() => void showHome());
 /** The open document's Export window (Ctrl+Shift+E). */
-let openExportNow: (() => void) | null = null;
+let openExportNow: ((start?: ExportFormat) => void) | null = null;
 /** The open document's word count breakdown (Ctrl+Shift+C). */
 let openWordCount: (() => void) | null = null;
 
@@ -804,19 +804,25 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     toast("Markdown copied");
   };
   // The Export window: options, a preview, then copy, save or print.
-  const openExport = () =>
+  const openExport = (start?: ExportFormat) =>
     openExportDialog(
       {
         title: titleEl?.textContent || "Document",
         paged: isPaged(),
         layout: layoutOf(editorView().state.doc).layout,
+        style: parseExportStyle(lastMeta(editorView().state.doc, "export")),
+        setStyle: (preset) => {
+          const view = editorView();
+          if (parseExportStyle(lastMeta(view.state.doc, "export")) !== preset) view.dispatch(replaceMeta(view.state.tr, "export", exportStyleBlock(preset)));
+        },
         markdown: exportMarkdown,
         file: currentText,
         doc: saves.id ?? undefined,
       },
       { style: settings.citationStyle, setStyle: (citationStyle) => void updateSettings({ citationStyle }) },
+      start,
     );
-  const exportBtn = toolButton(ICON.export, "Export", "Export as Markdown, HTML, PDF or Word (Ctrl+Shift+E)", openExport);
+  const exportBtn = toolButton(ICON.export, "Export", "Export as Markdown, HTML, PDF or Word (Ctrl+Shift+E; Ctrl+P for a PDF)", () => openExport());
 
   // Version history: earlier versions of this document, and Restore.
   const showHistory = async () => {
@@ -860,7 +866,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     const edits = !readOnly && role !== "suggest";
     const owns = edits && !guest;
     const items: (MenuItem | false)[] = [
-      { label: "Export…", run: openExport },
+      { label: "Export…", run: () => openExport() },
       { label: "Copy as Markdown", run: copyMarkdown },
       // A view of the document, for everyone; remembered (Settings → Editor → Minimap).
       // (Not offered while Zen mode has the minimap off: it wouldn't show.)
@@ -1713,9 +1719,11 @@ document.addEventListener(
 document.addEventListener(
   "keydown",
   (e) => {
-    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || !crepe || settingsOpen()) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || !crepe || settingsOpen()) return;
     const k = e.key.toLowerCase();
-    const run = k === "e" ? openExportNow : k === "c" ? openWordCount : null;
+    // Ctrl+P, the key for printing everywhere else: Export, on PDF.
+    const print = () => openExportNow?.("pdf");
+    const run = e.shiftKey ? (k === "e" ? () => openExportNow?.() : k === "c" ? openWordCount : null) : k === "p" ? print : null;
     if (!run) return;
     e.preventDefault();
     e.stopPropagation();

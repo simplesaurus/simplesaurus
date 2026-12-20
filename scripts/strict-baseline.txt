@@ -35,7 +35,7 @@
 38 src/diagrams/read-art.ts
 242 src/diagrams/render.ts
 2 src/emoji.ts
-7 src/export.ts
+6 src/export.ts
 4 src/extract.ts
 14 src/figure-dialog.ts
 5 src/figure-plugin.ts
@@ -68,7 +68,7 @@
 1 src/org-live.ts
 2 src/page-click.ts
 35 src/pagination.ts
-25 src/print.ts
+13 src/print.ts
 12 src/references.ts
 40 src/review/file-form.ts
 12 src/review/margin.ts

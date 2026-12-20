@@ -32,6 +32,8 @@ export function headOf(kind: MetaKind): fc.Arbitrary<string> {
       return fc.nat({ max: 3 }).map(String);
     case "figure":
       return fc.tuple(fc.constantFrom("fig-latency", "fig-x", "fig-cache-flow-2"), hex8, fc.constantFrom("", " diagram", " source=valkey adapted")).map(([id, h, rest]) => `${id} ${h}${rest}`);
+    case "export":
+      return fc.constantFrom("simplesaurus", "report", "latex");
     case "sync":
       return fc.constant("off");
     default:

@@ -24,6 +24,8 @@ export interface SourceInfo {
   year: string | null;
   /** A work with no author is cited by its title, as APA does: (Geophagia, 2026). */
   title?: string;
+  /** A note of the writer's, not a source (isNote): it has no in-text form. */
+  note?: true;
 }
 
 /** A site's name from its address, for works with no author or site name. */
@@ -119,6 +121,10 @@ export function referenceAuthors(names: string[]): string {
  *  for most hand-written ones ("Linux Foundation, 2024. Valkey…"). */
 export function sourceInfo(entry: string): SourceInfo {
   const text = entry.trim();
+  // No author and no year: the entry starts with its title in italics,
+  // "*Google AI search tells users to eat rocks*. https://…".
+  const titled = /^\*([^*]+)\*\.?\s*(?!\s*\()/.exec(text);
+  if (titled && !/\(\s*(\d{4}[a-z]?|n\.d\.)[^)]*\)/.test(text)) return { names: [], etAl: false, year: /\b(1[5-9]\d\d|20\d\d)\b/.exec(text.slice(titled[0].length).replace(/<?https?:\S+/g, ""))?.[1] ?? null, title: (titled[1] ?? "").trim() };
   // No author: the entry starts with its year, "(2026). *Geophagia*. …"
   // (as Simplesaurus once wrote them).
   const lead = /^\((\d{4}[a-z]?|n\.d\.)[^)]*\)\.?\s*(.*)$/s.exec(text);
@@ -158,13 +164,31 @@ export function sourceInfo(entry: string): SourceInfo {
   return { names, etAl, year };
 }
 
+/** A footnote that is a remark of the writer's and not a source: its text
+ *  has no year, no address and no title in italics ("By Danie Els in the
+ *  absence of the author."). Author-date styles keep its number in the
+ *  text, where a source's becomes "(Smith, 2024)", and list it under Notes,
+ *  not References. */
+export const isNote = (entry: string): boolean =>
+  !!entry.trim() && sourceInfo(entry).year === null && !/https?:\/\/|\bdoi\b|\b10\.\d{4,}\/|\*[^*]+\*/i.test(entry);
+
+/** The names of the footnotes in `md` that are notes (isNote). */
+export function noteKeys(md: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of md.matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)) if (isNote(m[2] ?? "")) out.add(m[1] ?? "");
+  return out;
+}
+
 /** Read every entry, then tell apart works by the same author(s) in the
  *  same year with letters (2026a, 2026b), as APA, Harvard and Chicago do,
  *  in order of first citation. `order` lists keys by first citation. */
 export function sourceInfos(entries: Map<string, string>, order: string[]): Map<string, SourceInfo> {
   const infos = new Map<string, SourceInfo>();
   const keys = [...order.filter((k) => entries.has(k)), ...[...entries.keys()].filter((k) => !order.includes(k))];
-  for (const k of keys) infos.set(k, sourceInfo(entries.get(k) ?? ""));
+  for (const k of keys) {
+    const entry = entries.get(k) ?? "";
+    infos.set(k, isNote(entry) ? { ...sourceInfo(entry), note: true } : sourceInfo(entry));
+  }
   const groups = new Map<string, string[]>();
   for (const k of keys) {
     const i = infos.get(k)!;
@@ -191,10 +215,11 @@ function joinNames(names: string[], etAl: boolean, and: string, max: number): st
   return `${names.slice(0, -1).join(", ")}, ${and} ${names[names.length - 1]}`;
 }
 
-/** The in-text form of a citation, or null for numbered styles (which keep
- *  showing the footnote number). `fallback` names a source with no author. */
+/** The in-text form of a citation, or null for numbered styles and for a
+ *  note of the writer's (which keep showing the footnote number).
+ *  `fallback` names a source with no author. */
 export function inText(style: CitationStyle, info: SourceInfo, narrative: boolean, fallback: string): string | null {
-  if (!isAuthorDate(style)) return null;
+  if (!isAuthorDate(style) || info.note) return null;
   const year = info.year ?? "n.d.";
   const max = style === "apa" ? 2 : style === "mla" ? 2 : 3;
   const amp = style === "apa" ? "&" : "and";

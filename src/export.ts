@@ -21,10 +21,11 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { STYLES, isAuthorDate, type CitationStyle } from "./citestyle";
-import { PRESETS, buildDocument, presetText, type PaperSpec, type PresetId, type PrintMaths } from "./print";
+import { PRESETS, buildDocument, fontsWanted, presetText, type PaperSpec, type PresetId, type PrintMaths } from "./print";
 import { LINE_SPACINGS, MARGINS, TEXT_FONTS, TEXT_SIZES, fontById, marginsText, spacingText, wordSpacing, type TextSettings } from "./text-settings";
 import { mayHaveMaths } from "./format/maths";
 import { exportMaths } from "./maths-render";
+import { exportFontsCss } from "./export-fonts";
 import { toast, openOverlay, fromHtml, onPress } from "./ui";
 import { isLocal } from "./local-images";
 import { COMPAT_KEYS, TARGETS, applies, compatFor, forTarget, targetOf, type Compat, type Target } from "./format/targets";
@@ -84,6 +85,11 @@ export interface ExportSource {
   paged: boolean;
   /** The document's page layout. */
   layout: DocLayout;
+  /** The style the document stores for its exports (format/meta.ts
+   *  "export"), if one was chosen for it; and how to store the one chosen
+   *  now. A document that stores none uses this computer's last choice. */
+  style?: string | null;
+  setStyle?: (preset: PresetId) => void;
   /** Clean Markdown under these options. */
   markdown(o: ExportOptions): string;
   /** The file as Simplesaurus saves it. */
@@ -228,7 +234,9 @@ const firstInstalled = (stack: string) => fontNames(stack).find(hasFont) ?? null
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export function openExportDialog(src: ExportSource, citations: { style: CitationStyle; setStyle: (style: CitationStyle) => void }) {
+/** `start`: the format to open on, where the user asked for one (Ctrl+P asks
+ *  for a PDF); otherwise the one last used. */
+export function openExportDialog(src: ExportSource, citations: { style: CitationStyle; setStyle: (style: CitationStyle) => void }, start?: ExportFormat) {
   let remembered: Partial<ExportOptions> = {};
   try {
     remembered = JSON.parse(localStorage.getItem("simplesaurus:export") ?? "{}");
@@ -238,7 +246,10 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   // Pandoc or Quarto was a format of its own: a choice remembered from then is Markdown with the option on.
   if ((remembered.format as string) === "pandoc") remembered = { ...remembered, format: "markdown", pandoc: true };
   const o: ExportOptions = { format: "markdown", suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...compatFor("standard"), ...remembered, style: citations.style, text: typeof remembered.text === "object" && remembered.text ? { ...remembered.text } : {}, paper: "document" };
+  if (start) o.format = start;
   if (!FORMATS.some((f) => f.id === o.format)) o.format = "markdown";
+  // The document's own style comes before the one last used here.
+  if (PRESETS.some((p) => p.id === src.style)) o.preset = src.style as PresetId;
   if (!PRESETS.some((p) => p.id === o.preset)) o.preset = "simplesaurus";
   if (!src.paged) o.pageBreaks = false;
 
@@ -336,6 +347,25 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   let maths: PrintMaths | null = null;
   // Saving and copying wait for them.
   let reading: Promise<void> = Promise.resolve();
+  // The fonts a page carries with it (export-fonts.ts), by the families a
+  // style and text ask for: read the first time each set is shown (till
+  // then the preview is in the computer's own fonts), and waited for
+  // before a file is made.
+  const fontsRead = new Map<string, string>();
+  const pageFonts = (md: string, preset: PresetId, text: TextSettings | undefined): string | undefined => {
+    const wanted = fontsWanted(md, preset, text);
+    const key = wanted.join("|");
+    if (!wanted.length || fontsRead.has(key)) return fontsRead.get(key) || undefined;
+    fontsRead.set(key, "");
+    const read = exportFontsCss(wanted, md)
+      .then((css) => {
+        fontsRead.set(key, css);
+        if (css && dialog.isConnected) refresh();
+      })
+      .catch(() => {});
+    reading = Promise.all([reading, read]).then(() => {});
+    return undefined;
+  };
   /** The text a Word file has: the style's, in the nearest font Word has,
    *  under what Text sets. */
   const wordText = (): TextSettings => {
@@ -376,7 +406,12 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown. Word: the
     // page as a guide (Word uses its own fonts and spacing).
-    const page = buildDocument(md, { title: src.title, preset: o.format === "word" ? "simplesaurus" : o.preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths, text: o.format === "word" ? { ...wordText(), margin: undefined } : o.text });
+    const preset = o.format === "word" ? "simplesaurus" : o.preset;
+    // (Word's margins are the file's, not the guide page's.)
+    const { margin: _wordMargin, ...wordsText } = wordText();
+    const text: TextSettings = o.format === "word" ? wordsText : o.text;
+    const fonts = pageFonts(md, preset, text);
+    const page = buildDocument(md, { title: src.title, preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths, text, ...(fonts ? { fonts } : {}) });
     // HTML and PDF have their images in them: there's nowhere else to find them.
     return images ? embedImagesInHtml(page, images.data) : page;
   };
@@ -438,7 +473,8 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     else pre.textContent = text;
     $(".export-preview-title").textContent = o.format === "word" ? "Preview: the content (Word lays out its own pages)" : rendered ? `Preview: the ${f.name === "PDF" ? "page to print" : "web page"}` : "Preview: the file's text";
     // Discord: a message holds 2,000 characters (4,000 with Nitro).
-    size.textContent = o.format === "word" ? "" : `${text.length.toLocaleString()} characters${o.format === "markdown" && target === "discord" && text.length > 2000 ? ": more than one Discord message" : ""}`;
+    // (A page's length is mostly the fonts it carries, which says nothing of the document.)
+    size.textContent = o.format === "word" || rendered ? "" : `${text.length.toLocaleString()} characters${o.format === "markdown" && target === "discord" && text.length > 2000 ? ": more than one Discord message" : ""}`;
     copyBtn.hidden = o.format === "pdf" || o.format === "word";
     copyBtn.textContent = o.format === "html" ? "Copy HTML" : "Copy";
     // PDF: Download PDF (straight to a file) or Print… (the print dialog).
@@ -461,6 +497,8 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   dialog.querySelectorAll<HTMLElement>(".export-preset").forEach((b) =>
     b.addEventListener("click", () => {
       o.preset = b.dataset.preset as PresetId;
+      // The writer's choice for this document, kept in it.
+      src.setStyle?.(o.preset);
       refresh();
     }),
   );
@@ -505,7 +543,9 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
     if (o.format === "pdf") {
       const paper = paperFor(o.paper, src.layout, o.preset);
-      const built = buildDocument(src.markdown(effective()), { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false, maths, text: o.text });
+      const md = src.markdown(effective());
+      const fonts = pageFonts(md, o.preset, o.text);
+      const built = buildDocument(md, { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false, maths, text: o.text, ...(fonts ? { fonts } : {}) });
       const html = images ? embedImagesInHtml(built, images.data) : built;
       go.disabled = true;
       go.textContent = "Making the PDF…";
@@ -538,6 +578,7 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
           paper: paperFor(o.paper, src.layout, o.preset),
           text: wordText(),
           margins: presetText(o.preset).margins,
+          authorDate: isAuthorDate(o.style),
           image: async (url) => (images?.data.has(url) ? { bytes: dataBytes(images.data.get(url)!) } : null),
         });
         const path = await invoke<string | null>("save_export", { name: `${base}.docx`, filter: "Word document", extension: "docx", contents: base64(bytes), base64: true });

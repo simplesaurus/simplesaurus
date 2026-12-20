@@ -40,19 +40,15 @@ describe("text settings in PDF and HTML", () => {
   });
 
   it("change nothing when none is set", () => {
-    const o = { title: "T", preset: "academic" as const, paper: null, authorDate: true };
+    const o = { title: "T", preset: "school" as const, paper: null, authorDate: true };
     const strip = (s: string) => s.replace(/nonce-[^']+'|nonce="[^"]+"/g, "");
     expect(strip(buildDocument(MD, { ...o, text: {} }))).toBe(strip(buildDocument(MD, o)));
   });
 });
 
 describe("the styles", () => {
-  it("include Academic, School and a technical report", () => {
-    expect(PRESETS.map((p) => p.id)).toEqual(expect.arrayContaining(["academic", "school", "simplesaurus", "report"]));
-  });
-
-  it("Academic is double-spaced as Word double-spaces (twice the font's own line)", () => {
-    expect(presetText("academic").leading).toBe(cssLeading(2));
+  it("include School, a technical report and the look-alikes", () => {
+    expect(PRESETS.map((p) => p.id)).toEqual(expect.arrayContaining(["school", "simplesaurus", "report", "word", "docs", "latex"]));
   });
 });
 
@@ -112,8 +108,8 @@ describe("the Export window's Text settings", () => {
   });
 
   it("say what the export will have, in an assignment's words", () => {
-    const { q } = open({ format: "pdf", preset: "academic" });
-    expect(q(".export-text-summary").textContent).toBe("Times New Roman, 12 pt, double-spaced, 1 inch (2.54 cm) margins.");
+    const { q } = open({ format: "pdf", preset: "school" });
+    expect(q(".export-text-summary").textContent).toBe("Arial, 12 pt, 1.5 line spacing, 1 inch (2.54 cm) margins.");
   });
 
   it("follow what is chosen, and the preview with it", () => {

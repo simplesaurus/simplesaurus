@@ -5,7 +5,7 @@
 // No browser-only API here: the Word export (word.ts) uses this in the
 // command-line tool too.
 
-export type FontId = "times" | "arial" | "calibri" | "cambria" | "georgia";
+export type FontId = "times" | "arial" | "calibri" | "cambria" | "georgia" | "aptos";
 
 export interface TextFont {
   id: FontId;
@@ -24,6 +24,9 @@ export const TEXT_FONTS: TextFont[] = [
   { id: "calibri", name: "Calibri", stack: `Calibri, Carlito, sans-serif`, generic: "sans-serif" },
   { id: "cambria", name: "Cambria", stack: `Cambria, Caladea, serif`, generic: "serif" },
   { id: "georgia", name: "Georgia", stack: `Georgia, Gelasio, serif`, generic: "serif" },
+  // Word's own font since 2023. It comes with Microsoft 365 and may not be
+  // passed on, so where it is missing the page is set in Carlito.
+  { id: "aptos", name: "Aptos", stack: `Aptos, Carlito, Calibri, sans-serif`, generic: "sans-serif" },
 ];
 
 export const TEXT_SIZES = [10, 11, 12, 14];

@@ -1896,6 +1896,18 @@ body::before {
 .milkdown .split-block .cm-split-line { background: var(--crepe-color-inline-area); }
 .milkdown .cm-page-spacer { background: transparent; }
 
+/* A table's columns are as wide as what they hold, and a small table is
+   as wide as it needs (the editor library's own rule gives every column the
+   same width across the whole text, which cut words in a narrow column in
+   two and stretched a table of three short columns). A word is broken only
+   when the table would otherwise be wider than the text. Its look is the
+   exports' (print.ts): rules between rows, none between columns, a tinted
+   heading row, figures that line up. (The upright rules are made
+   transparent, not removed: the book layout sets their widths.) */
+.milkdown .ProseMirror .milkdown-table-block table { table-layout: auto; width: auto; max-width: 100%; font-size: 0.94em; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.milkdown .ProseMirror .milkdown-table-block :is(th, td) { padding: 6px 12px; vertical-align: top; overflow-wrap: break-word; border-left-color: transparent; border-right-color: transparent; }
+.milkdown .ProseMirror .milkdown-table-block th { font-weight: 600; background: color-mix(in srgb, var(--crepe-color-outline), transparent 92%); border-bottom-color: color-mix(in srgb, var(--crepe-color-outline), transparent 55%); }
+.milkdown .ProseMirror .milkdown-table-block :is(th, td) > p { margin: 0; }
 /* Inline code in table cells breaks where it must (long paths, lint names)
    instead of running into the next column; its tint continues on each line. */
 .milkdown td code, .milkdown th code { overflow-wrap: anywhere; white-space: normal; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
