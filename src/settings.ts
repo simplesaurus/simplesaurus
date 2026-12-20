@@ -7,7 +7,9 @@ import { applyTheme, onSystemTheme, type ThemeChoice } from "./theme/appearance"
 import { THEME_FORMATS, paletteOf, schemeFromFile, type StoredScheme } from "./theme/formats";
 import { locationsBox } from "./sync-locations";
 import { SKINS, applySkin, skinId, type SkinId } from "./skins";
-import { UI_FONTS, applyUiFont, uiFont, type UiFontId } from "./ui-fonts";
+import { UI_FONTS, uiFont, type UiFontId } from "./ui-fonts";
+import { DOC_FONTS, docFont, type DocFontId } from "./doc-fonts";
+import { applyDocFont, applyUiFont } from "./font-switch";
 import { UI_SCALES, applyUiScale, canScaleUi, uiScale, type UiScale } from "./ui-scale";
 import { inOrder } from "./in-order";
 import { moveAttachmentFlags, movedKeys } from "./doc-moves";
@@ -38,7 +40,8 @@ export interface Settings {
    *  the one in use (null: Simplesaurus's own colours, by `theme`). */
   schemes: StoredScheme[];
   scheme: string | null;
-  docFont: "sans" | "serif";
+  /** The documents' font (doc-fonts.ts). */
+  docFont: DocFontId;
   /** Text size in documents, as a multiple of the default. */
   fontScale: number;
   /** Spelling, grammar and style checking (Harper, on this machine). */
@@ -166,7 +169,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", uiScale: 100, skin: "simplesaurus", uiFont: "inter", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
+const DEFAULTS: Settings = { theme: "system", uiScale: 100, skin: "simplesaurus", uiFont: "inter", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "arimo", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -240,7 +243,7 @@ export async function loadSettings() {
   watchOrgSync();
   try {
     const [saved, supported] = await Promise.all([invoke<Partial<Settings>>("get_settings"), invoke<boolean>("ai_supported").catch(() => false)]);
-    chosen = { ...DEFAULTS, ...saved, uiScale: uiScale(saved?.uiScale), uiFont: uiFont(saved?.uiFont), skin: skinId(saved?.skin) };
+    chosen = { ...DEFAULTS, ...saved, uiScale: uiScale(saved?.uiScale), uiFont: uiFont(saved?.uiFont), docFont: docFont(saved?.docFont), skin: skinId(saved?.skin) };
     if (!chosen.minimapOnce) {
       chosen.minimap = true;
       chosen.minimapOnce = true;
@@ -256,8 +259,8 @@ export async function loadSettings() {
     settings = chosen;
   }
   await scaleWindow();
-  // Before the first frame, if its files are in soon enough.
-  await Promise.race([applyUiFont(settings.uiFont), new Promise((done) => setTimeout(done, 300))]);
+  // Before the first frame, if their files are in soon enough.
+  await Promise.race([Promise.all([applyUiFont(settings.uiFont), applyDocFont(settings.docFont)]), new Promise((done) => setTimeout(done, 300))]);
   applySettings();
   window.dispatchEvent(new Event("simplesaurus:dev"));
 }
@@ -380,7 +383,8 @@ function applySettings(tell = true) {
   // its own light or dark).
   const scheme = schemeNamed(settings, settings.scheme);
   applyPalette(root, scheme ? paletteOf(scheme) : null);
-  root.dataset.docFont = settings.docFont;
+  // An open document is measured again once it is drawn in the new font.
+  void applyDocFont(settings.docFont).then((changed) => changed && window.dispatchEvent(new CustomEvent("simplesaurus:settings")));
   // The minimap draws its titles itself, so it is told.
   void applyUiFont(settings.uiFont).then((changed) => changed && window.dispatchEvent(new Event("simplesaurus:minimap")));
   root.dataset.lineSpacing = settings.lineSpacing;
@@ -646,7 +650,24 @@ function uiFontRow(): HTMLElement {
   pick.replaceChildren(...UI_FONTS.map((f) => new Option(f.id === "inter" ? `${f.name} (default)` : f.name, f.id)));
   pick.value = chosen.uiFont;
   pick.addEventListener("change", () => void update({ uiFont: uiFont(pick.value) }));
-  return row("Interface font", "For menus, buttons and panels. A document's own font is under Editor → Text.", pick);
+  return row("Interface font", "For menus, buttons and panels.", pick);
+}
+
+/** The documents' font: a list of those that come with the app, the sans
+ *  fonts then the serif ones. */
+function docFontRow(): HTMLElement {
+  const pick = document.createElement("select");
+  pick.className = "settings-select";
+  const group = (kind: "sans" | "serif", label: string) => {
+    const g = document.createElement("optgroup");
+    g.label = label;
+    g.append(...DOC_FONTS.filter((f) => f.kind === kind).map((f) => new Option(f.id === "arimo" ? `${f.name} (default)` : f.name, f.id)));
+    return g;
+  };
+  pick.replaceChildren(group("sans", "Sans serif"), group("serif", "Serif"));
+  pick.value = chosen.docFont;
+  pick.addEventListener("change", () => void update({ docFont: docFont(pick.value) }));
+  return row("Document font", "For the text of every document while you write. An export uses its style's fonts.", pick);
 }
 
 /** The default page layout: a list of the layouts. */
@@ -1192,18 +1213,41 @@ function buildSettings(section?: string) {
     {
       id: "general",
       name: "General",
-      intro: "Where your documents are kept, and how Simplesaurus looks.",
+      intro: "Where your documents are kept, and whether Simplesaurus uses AI.",
       groups: [
         only(() => [
           aiRow(),
           row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
-          uiScaleRow(),
-          uiFontRow(),
-          row("Skin", "How the window around your documents is drawn. Workbench looks like laboratory software: square corners, edged buttons, grey title bars.", choice("skin", SKINS.map((s) => [s.id, s.name]))),
-          row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
-          row("Colour scheme", `Other colours for Simplesaurus: one of the schemes that come with it, or your own from a ${THEME_FORMATS.map((f) => f.name).join(" or ")} scheme file (Add…). A scheme is light or dark itself, so it is used whatever Theme says. Colours too faint to read on the scheme's background are made stronger.`, schemePicker()),
-          row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
         ]),
+      ],
+    },
+    {
+      id: "appearance",
+      name: "Appearance",
+      intro: "How Simplesaurus and your documents look on this computer. None of it changes a file or an export.",
+      groups: [
+        {
+          id: "colours",
+          name: "Colours",
+          rows: () => [
+            row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
+            row("Colour scheme", `Other colours for Simplesaurus: one of the schemes that come with it, or your own from a ${THEME_FORMATS.map((f) => f.name).join(" or ")} scheme file (Add…). A scheme is light or dark itself, so it is used whatever Theme says. Colours too faint to read on the scheme's background are made stronger.`, schemePicker()),
+          ],
+        },
+        {
+          id: "fonts",
+          name: "Fonts",
+          rows: () => [uiFontRow(), docFontRow()],
+        },
+        {
+          id: "window",
+          name: "Window",
+          rows: () => [
+            uiScaleRow(),
+            row("Skin", "How the window around your documents is drawn. Workbench looks like laboratory software: square corners, edged buttons, grey title bars.", choice("skin", SKINS.map((s) => [s.id, s.name]))),
+            row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
+          ],
+        },
       ],
     },
     {
@@ -1215,8 +1259,7 @@ function buildSettings(section?: string) {
           id: "text",
           name: "Text",
           rows: () => [
-            row("Document font", null, choice("docFont", [["sans", "Sans"], ["serif", "Serif"]])),
-            row("Text size", "For every document. Page layout is set per document, from its top bar.", choice("fontScale", [[0.875, "Small"], [1, "Default"], [1.125, "Large"], [1.25, "Larger"]])),
+            row("Text size", "For every document, in any font (Settings → Appearance → Document font). Page layout is set per document, from its top bar.", choice("fontScale", [[0.875, "Small"], [1, "Default"], [1.125, "Large"], [1.25, "Larger"]])),
             row("Line spacing", "The room between lines of text. On A4 pages, fewer or more lines fit a page than will print: an export has its own line spacing.", choice("lineSpacing", [["compact", "Compact"], ["normal", "Default"], ["relaxed", "Relaxed"]])),
             row("Line width", "How far a line of text runs in the full-width layout. Pages keep their own width.", choice("textWidth", [["narrow", "Narrow"], ["normal", "Default"], ["wide", "Wide"]])),
           ],

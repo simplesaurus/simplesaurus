@@ -39,7 +39,7 @@ ordinary button stand out.
 
 ## Skins
 
-Settings → General → Skin draws the window another way (`src/skins.ts`, a
+Settings → Appearance → Skin draws the window another way (`src/skins.ts`, a
 stylesheet each in `src/skins/`). A skin paints and never lays out: colours,
 `--corner`, `box-shadow` and `outline`, never a border, padding, size, weight
 or letter spacing, so a screen right in one is right in all
@@ -102,7 +102,7 @@ Rules:
   slowed the first frame. So each list is the shipped font, then only a
   generic family (`sans-serif`, `serif`) for characters it hasn't got. A
   new font: ship it too.
-- **Interface fonts:** lay out for Inter. The others in Settings → General →
+- **Interface fonts:** lay out for Inter. The others in Settings → Appearance →
   Interface font (`src/ui-fonts.ts`) are scaled so that the interface's words
   take no more room than in Inter. After changing the list, run
   `node scripts/ui-fonts.mjs`, then `node scripts/ui-font-check.mjs`. A font
@@ -111,8 +111,12 @@ Rules:
 - **UI:** `--font-ui` (Inter), 14px. Panels 13–13.5px, captions 12–12.5px.
 - **Section labels in panels:** 12px, uppercase, `letter-spacing: 0.04em`,
   `--muted`.
-- **Document fonts** (`--font-serif`, `--font-sans`) are for the page only,
-  never for UI.
+- **Document fonts** (`--font-doc`, `--font-serif`, `--font-sans`) are for the
+  page only, never for UI. The editor's text is in `--font-doc` at
+  `--doc-size`, which Settings → Appearance → Document font sets
+  (`src/doc-fonts.ts`, at their own widths, each sized so its small letters
+  stand as tall as Arimo's at 15px). After changing the list, run
+  `node scripts/ui-fonts.mjs`.
 - Weight 500 for buttons and selected items. Never bold UI text for emphasis.
 
 ## Surfaces
@@ -147,7 +151,7 @@ Tables and code in a document are not bars: the page keeps scrolling there.
 
 ## The sea theme
 
-Settings → General → Sea theme (`src/sea.ts`, `src/sea.css`) is the one
+Settings → Appearance → Sea theme (`src/sea.ts`, `src/sea.css`) is the one
 place the app is allowed to be loud, and only when asked: at Off, the
 default, none of its code or styles is loaded and everything above holds.
 Its rules:

@@ -33,6 +33,10 @@
   --font-ui: "Inter Variable", system-ui, sans-serif;
   --font-sans: "Arimo Variable", sans-serif;
   --font-serif: "Source Serif 4 Variable", serif;
+  /* The document's font and its text size at Default: Settings → Appearance
+     → Document font sets both (doc-fonts.css). */
+  --font-doc: var(--font-sans);
+  --doc-size: 15px;
   --font-mono: "DejaVu Sans Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
   /* Feature colours: review marks, highlights, code, grammar, the window. */
   --window-edge: rgb(0 0 0 / 0.18);
@@ -323,10 +327,9 @@ input { font: inherit; color: inherit; }
   padding: 44px 52px;
   transform: scale(0.25);
   transform-origin: 0 0;
-  font: 15px/1.5 var(--font-sans);
+  font: var(--doc-size)/1.5 var(--font-doc);
   color: var(--text);
 }
-:root[data-doc-font="serif"] .thumb-inner { font-family: var(--font-serif); }
 .template-open .thumb-inner { width: 500%; transform: scale(0.2); }
 .thumb-inner h1 { font-size: 28px; margin: 0 0 14px; font-weight: 500; }
 .thumb-inner h2 { font-size: 20px; margin: 22px 0 8px; font-weight: 500; }
@@ -496,18 +499,13 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
   /* Inline code in the text's own colour (Crepe's is a dark red in every
      theme, unreadable on a dark page): the font and tint mark it as code. */
   --crepe-color-inline-code: var(--text);
-  --crepe-font-title: var(--font-sans);
-  --crepe-font-default: var(--font-sans);
+  --crepe-font-title: var(--font-doc);
+  --crepe-font-default: var(--font-doc);
   --crepe-font-code: var(--font-mono);
   --crepe-base-font-size: 16px;
   --crepe-shadow-1: var(--shadow-pop);
   --crepe-shadow-2: var(--shadow-pop);
   background: transparent;
-}
-:root[data-doc-font="serif"] .milkdown {
-  --crepe-font-title: var(--font-serif);
-  --crepe-font-default: var(--font-serif);
-  --crepe-base-font-size: 17px;
 }
 
 /* The fixed formatting bar sits above the page, across the full width. */
@@ -1393,8 +1391,7 @@ body::before {
 :root[data-text-width="narrow"] { --text-width: 680px; }
 :root[data-text-width="wide"] { --text-width: 1040px; }
 
-:root .milkdown { --crepe-base-font-size: calc(15px * var(--font-scale, 1)); }
-:root[data-doc-font="serif"] .milkdown { --crepe-base-font-size: calc(16px * var(--font-scale, 1)); }
+:root .milkdown { --crepe-base-font-size: calc(var(--doc-size) * var(--font-scale, 1)); }
 
 /* Heading sizes in proportion to the text, closer to a word processor than
    Crepe's defaults (whose title is nearly three times the body text). */
@@ -2782,7 +2779,7 @@ body.has-overlay .trash-bin { display: none; }
 .milkdown .ProseMirror ul.contents-box a { cursor: pointer; text-decoration: none; }
 .milkdown .ProseMirror ul.contents-box a:hover { text-decoration: underline; }
 
-/* Settings → General → Colour scheme (settings.ts schemePicker). */
+/* Settings → Appearance → Colour scheme (settings.ts schemePicker). */
 .scheme-picker { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .scheme-picker .settings-select { max-width: 200px; }
 .scheme-said { flex-basis: 100%; text-align: right; color: var(--danger); font-size: 12.5px; }

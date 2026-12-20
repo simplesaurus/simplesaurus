@@ -1,4 +1,4 @@
-// The sea theme (Settings → General → Sea theme): the plesiosaur's sea
+// The sea theme (Settings → Appearance → Sea theme): the plesiosaur's sea
 // around the documents, from none (0: the app as it always was) to far too
 // much (5). settings.ts loads this file and its styles (sea.css) only once
 // the level is above 0, so at 0 none of it is in the window.

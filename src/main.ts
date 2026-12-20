@@ -30,6 +30,7 @@ import "@milkdown/crepe/theme/common/top-bar.css";
 import "@milkdown/crepe/theme/common/diff.css";
 import "@milkdown/crepe/theme/frame.css";
 import "./ui-fonts.css";
+import "./doc-fonts.css";
 import "./style.css";
 import "./skins/workbench.css";
 import { invoke } from "@tauri-apps/api/core";

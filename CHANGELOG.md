@@ -8,6 +8,9 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Choose the documents' font:** Settings → Appearance → **Document font** has twelve, all shipped with Simplesaurus. Sans serif: Arimo (as before), Inter, Onest, Roboto, Figtree, IBM Plex Sans, Source Sans 3, Atkinson Hyperlegible Next and Carlito. Serif: Source Serif 4 (as before), Tinos and Latin Modern Roman, the font of LaTeX. Each is sized so a page holds about as much text in any of them. Exports keep their style's fonts.
+- **Settings → Appearance** holds the theme, colour scheme, fonts, UI scale, skin and sea theme, which were in General.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
