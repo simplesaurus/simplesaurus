@@ -264,14 +264,16 @@ export function folderTabs(opts: {
         input.addEventListener("blur", () => void finish(true));
       });
       row.append(add);
-      if (!parent) {
-        const cloud = el("button", "folder-tab folder-add", "+ Cloud");
-        cloud.title = "Add cloud location";
-        cloud.setAttribute("aria-label", cloud.title);
-        cloud.setAttribute("aria-haspopup", "menu");
-        cloud.addEventListener("click", () => opts.addCloud(cloud));
-        row.append(cloud);
-      }
+    }
+    // A cloud location is the library's, whichever folder is open: always at
+    // the end of the first row.
+    if (level === 0) {
+      const cloud = el("button", "folder-tab folder-add", "+ Cloud");
+      cloud.title = "Add cloud location";
+      cloud.setAttribute("aria-label", cloud.title);
+      cloud.setAttribute("aria-haspopup", "menu");
+      cloud.addEventListener("click", () => opts.addCloud(cloud));
+      row.append(cloud);
     }
     box.append(row);
   });

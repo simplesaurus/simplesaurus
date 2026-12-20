@@ -2,7 +2,7 @@
 import { expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-import { folderTabs } from "../src/folder-tabs";
+import { folderTabs, NEW, OTHER } from "../src/folder-tabs";
 import { cloudLocationsMenu } from "../src/cloud-locations-menu";
 import { openSettings } from "../src/settings";
 import { openLocationDialog } from "../src/sync-locations";
@@ -14,7 +14,7 @@ it("puts cloud setup beside the root plus and opens the chosen connection flow",
   vi.mocked(invoke).mockResolvedValue({ vaults: [], providers: [{ name: "Dropbox", path: "/Dropbox" }], folders: [{ path: "/missing", available: false }] });
   onHome();
   const change = { pressed: vi.fn(), settled: vi.fn() };
-  const tabs = (current: string) => folderTabs({ folders: ["Work"], current, counts: () => 0, choose: vi.fn(), create: vi.fn(), drop: vi.fn(), peek: vi.fn(), menu: vi.fn(), addCloud: (b) => cloudLocationsMenu(b, change, vi.fn()) });
+  const tabs = (current: string) => folderTabs({ folders: ["Work", "Work/2026"], current, counts: () => 0, choose: vi.fn(), create: vi.fn(), drop: vi.fn(), peek: vi.fn(), menu: vi.fn(), addCloud: (b) => cloudLocationsMenu(b, change, vi.fn()) });
   document.body.append(tabs(""));
   const cloud = document.querySelector<HTMLButtonElement>('[aria-label="New folder"] + [aria-label="Add cloud location"]')!;
   const choose = async (text: string) => {
@@ -34,7 +34,12 @@ it("puts cloud setup beside the root plus and opens the chosen connection flow",
   expect(missing.disabled).toBe(false);
   missing.click();
   expect(invoke).toHaveBeenCalledWith("forget_synced_folder", { folder: "/missing" });
-  expect(tabs("Work").querySelector('[aria-label="New folder in Work"] + [aria-haspopup="menu"]')).toBeNull();
+  // It is the library's: once, at the end of the first row, whichever tab is open.
+  for (const current of ["", "Work", "Work/2026", NEW, OTHER]) {
+    const box = tabs(current);
+    expect(box.querySelectorAll('[aria-label="Add cloud location"]'), current).toHaveLength(1);
+    expect(box.firstElementChild!.lastElementChild!.getAttribute("aria-label"), current).toBe("Add cloud location");
+  }
 });
 
 it("opens a detected vault as inert source, without sending its notes to the editor", async () => {
