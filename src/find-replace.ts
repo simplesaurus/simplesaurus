@@ -8,6 +8,7 @@ import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { drawnOf } from "./culling";
+import { syncCodeFind } from "./code-find";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
 
 export interface FindOptions {
@@ -285,11 +286,18 @@ export const findReplace = $prose(() => {
           asked = requestAnimationFrame(() => {
             asked = 0;
             if (view.isDestroyed) return;
+            // Code blocks whose editors were made as the page scrolled.
+            markCode();
             const now = signature();
             if (now === marked) return;
             // (The same state: only the marks are made again.)
             view.dispatch(view.state.tr.setMeta(key, getState(view.state)));
           });
+        };
+        /** The matches in code blocks, given to their editors (code-find.ts). */
+        const markCode = () => {
+          const s = getState(view.state);
+          syncCodeFind(view, s?.query ? findAll(view.state.doc, s.query, s.options) : [], s?.current ?? -1);
         };
         const scroller = view.dom.closest(".editor-root");
         scroller?.addEventListener("scroll", remark, { passive: true });
@@ -510,6 +518,7 @@ export const findReplace = $prose(() => {
         return {
           update(v, prev) {
             if (!bar.hidden && (v.state.doc !== prev.doc || getState(v.state) !== getState(prev))) draw();
+            if (v.state.doc !== prev.doc || getState(v.state) !== getState(prev)) markCode();
             remark();
           },
           destroy() {

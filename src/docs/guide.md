@@ -280,7 +280,7 @@ To refer to a section, type `[^` and some of its heading's words, and choose it:
 
 **Ctrl+F**, **Ctrl+H** or **Ctrl+Alt+F** opens the find bar over the document, with its replace field. **⇄** hides the replace field until you show it again. Selected text is searched for at once.
 
-- **Results:** matches are highlighted and counted ("2 of 7"). **Enter** goes to the next match, **Shift+Enter** to the previous one, and **Esc** closes the bar.
+- **Results:** matches are highlighted and counted ("2 of 7"), in code blocks and diagrams' sources as well as the text. **Enter** goes to the next match, **Shift+Enter** to the previous one, and **Esc** closes the bar.
 - **Options**, remembered between documents:
   - **Aa** matches case.
   - **ab** matches whole words only.

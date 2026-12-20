@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Find marks matches inside code blocks:** the find bar counted them but didn't show them, and going to one showed nothing. They are highlighted like the rest, and going to one scrolls to it.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
