@@ -14,7 +14,7 @@
 //
 // No editor and no Node here: the window and the command both use it.
 
-import { citesAddress, entryMarkdown, freeKeyAmong, keyForUrl, type Citation } from "../citestyle";
+import { citesAddress, entryAddresses, entryMarkdown, freeKeyAmong, keyForUrl, type Citation } from "../citestyle";
 import { metaBlocks } from "./meta";
 import { diagramMarkdown } from "../diagrams/chart-file";
 import { KINDS, diagramWarnings, type DiagramKind } from "../diagrams/render";
@@ -70,8 +70,6 @@ function entriesIn(body: string): Map<string, string> {
   for (const m of body.matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)) out.set(m[1]!, m[2]!);
   return out;
 }
-
-const linksIn = (entry: string) => [...entry.matchAll(/<([^>]+)>|\]\(([^)\s]+)\)|(https?:\/\/\S+|10\.\d{4,}\/\S+)/g)].map((m) => (m[1] ?? m[2] ?? m[3]!).replace(/[).,;]+$/, ""));
 
 /** What goes in besides the Markdown. */
 export interface InsertParts {
@@ -269,7 +267,7 @@ export function insertWithCitations(text: string, markdown: string, sources: Rec
   const added: string[] = [];
   for (const ref of cited) {
     const c = checkedSource(ref, given[ref]);
-    const same = [...existing].find(([, e]) => citesAddress(linksIn(e), c.url))?.[0];
+    const same = [...existing].find(([, e]) => citesAddress(entryAddresses(e), c.url))?.[0];
     if (same) {
       keys[ref] = same;
       continue;

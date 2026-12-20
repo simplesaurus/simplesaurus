@@ -35,6 +35,14 @@ export function siteName(url: string | undefined): string {
   }
 }
 
+/** A name that is only a site's address ("www.example.org", as some lookups
+ *  give a page's site), as a name: "example.org". Left as it is, Markdown
+ *  makes a link of "www.…", and the entry seems to cite the home page. */
+export function plainName(name: string): string {
+  const m = /^(?:https?:\/\/(?:www\.)?|www\.)([^\s/]+\.[^\s/]+)\/?$/i.exec(name.trim());
+  return m?.[1] ?? name;
+}
+
 /** A title as it reads in the text: up to the subtitle, at most four words. */
 export function shortTitle(title: string): string {
   const main = title.split(/:\s/)[0].trim();
@@ -136,8 +144,11 @@ export function sourceInfo(entry: string): SourceInfo {
   // …or with its title in italics, as APA lays it out: "*Geophagia*. (2026). …"
   const italic = /^\*([^*]+)\*$/.exec(head);
   if (italic) return { names: [], etAl: false, year, title: italic[1].trim() };
-  head = head.replace(/\*/g, "");
+  // A site's name that Markdown made a link of: its words (see plainName).
+  head = head.replace(/\*/g, "").replace(/\[([^\]]+)\]\([^)\s]*\)/g, "$1");
   if (!head || /^<?https?:/.test(head) || head.length > 120) return { names: [], etAl: false, year };
+
+  head = plainName(head);
 
   const etAl = /\bet al\.?$/i.test(head);
   head = head.replace(/,?\s*et al\.?$/i, "");
@@ -257,7 +268,13 @@ export const monthName = (m: number) => MONTHS[m];
 /** An entry's pieces in order: plain text, the title (italic) and the link. */
 export type EntryPart = { text: string; title?: true; href?: string };
 
-export function entryParts(c: Citation): EntryPart[] {
+export function entryParts(given: Citation): EntryPart[] {
+  const c = {
+    ...given,
+    authors: given.authors.map(plainName),
+    publisher: given.publisher && plainName(given.publisher),
+    container: given.container && plainName(given.container),
+  };
   const out: EntryPart[] = [];
   const add = (text: string, extra: Omit<EntryPart, "text"> = {}) => text && out.push({ text, ...extra });
   const year = c.date?.match(/\d{4}/)?.[0];
@@ -294,6 +311,29 @@ export const entryMarkdown = (c: Citation) =>
       : p.text,
     )
     .join("");
+
+/** A link in an entry: its words and where it goes. */
+export interface EntryLink {
+  text: string;
+  href: string;
+}
+
+/** The links that are an entry's source, without a site's name that Markdown
+ *  made a link of ("www.example.org", before the page's own address). Such a
+ *  link counts only when the entry has no other. */
+export function sourceLinks<T extends EntryLink>(links: T[]): T[] {
+  const own = links.filter((l) => !/^www\.[^\s/]+\/?$/i.test(l.text.trim()));
+  return own.length ? own : links;
+}
+
+/** The addresses an entry written in Markdown cites, its own first. */
+export function entryAddresses(entry: string): string[] {
+  const links = [...entry.matchAll(/\[((?:\\.|[^\]\\])*)\]\(((?:[^\s()]|\([^\s()]*\))+)\)|<([^>]+)>|(https?:\/\/\S+|10\.\d{4,}\/\S+)/g)].map((m) => {
+    const href = (m[2] ?? m[3] ?? m[4]!).replace(/[).,;]+$/, "");
+    return { text: m[1] ?? href, href };
+  });
+  return sourceLinks(links).map((l) => l.href);
+}
 
 /** Does an entry that links `urls` cite `address`? Archived copies don't count. */
 export const citesAddress = (urls: string[], address: string) =>
