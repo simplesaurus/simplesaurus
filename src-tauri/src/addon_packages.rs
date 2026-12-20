@@ -274,12 +274,19 @@ pub fn addon_inspect_file(path: String) -> Result<Inspected, String> {
     Ok(described(&files, sha))
 }
 
+/// Whether installing `path` would copy a folder over itself: one in the
+/// add-ons folder, or around it. A .zip may be anywhere, as it is read whole
+/// first: the add-on list's are downloaded to the add-ons folder's .downloads.
+fn over_itself(root: &Path, path: &Path) -> bool {
+    path.is_dir() && (root.starts_with(path) || path.starts_with(root))
+}
+
 /// Install the package at `path` (a .zip, or an add-on's folder, copied).
 #[tauri::command(async)]
 pub fn addon_install_file(running: State<'_, Running>, path: String, id: Option<String>) -> Result<String, String> {
     let (files, _) = read_package(&path)?;
     let root = folder().ok_or("no settings folder")?;
-    if root.starts_with(Path::new(&path)) || Path::new(&path).starts_with(&root) {
+    if over_itself(&root, Path::new(&path)) {
         return Err("it is already in the add-ons folder".into());
     }
     let found = id_of(&files)?;
@@ -476,6 +483,21 @@ mod tests {
             std::os::unix::fs::symlink("/etc/passwd", src.join("lib/notes")).unwrap();
             assert!(from_folder(&src).err().unwrap().contains("holds a link"));
         }
+    }
+
+    #[test]
+    fn installs_a_download_kept_in_the_addons_folder_but_no_folder_from_there() {
+        let root = tmp().join("addons");
+        let zip = root.join(".downloads/abc.zip");
+        fs::create_dir_all(zip.parent().unwrap()).unwrap();
+        fs::write(&zip, zip_of(&[("addon.json", MANIFEST), ("main.mjs", "1")])).unwrap();
+        assert!(!over_itself(&root, &zip));
+        let (files, _) = read_package(zip.to_str().unwrap()).unwrap();
+        install_files(&root, files, Some("gantt")).unwrap();
+        assert!(root.join("gantt/main.mjs").is_file());
+        assert!(over_itself(&root, &root.join("gantt")));
+        assert!(over_itself(&root, root.parent().unwrap()));
+        assert!(!over_itself(&root, &tmp()));
     }
 
     #[test]
