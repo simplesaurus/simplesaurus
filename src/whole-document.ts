@@ -1,5 +1,5 @@
-// Ctrl+A in a document opens a small window, Copy everything, Select
-// everything and Delete everything, in place of selecting all the text.
+// Ctrl+A in a document opens a small window (copy, cut, select or delete
+// everything) in place of selecting all the text.
 // Those are what selecting everything is for, and the window is on screen
 // at once in a
 // document of any length: selecting 60,000 words held the window up for a
@@ -71,7 +71,7 @@ const ACTIONS: Record<WholeAction, (view: EditorView) => unknown> = {
  *  the keys that do the same. A window like Word count's, not a menu at
  *  the cursor: it is in the same place every time and says what each key
  *  does. */
-function openWindow(view: EditorView) {
+export function openWindow(view: EditorView) {
   const fixed = !view.editable;
   const dialog = el("div", "dialog confirm-dialog whole-document-dialog");
   dialog.setAttribute("role", "dialog");

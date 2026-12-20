@@ -95,6 +95,7 @@ import { pandocNumbered, tieNumbered } from "./numbered";
 import { openFigureDialog } from "./figure-dialog";
 import type { CitationStyle } from "./citestyle";
 import { openExportDialog, type ExportFormat } from "./export";
+import type { PresetId } from "./print";
 import { onBeforeRestart } from "./updates";
 import { layoutNow, onLayout, putLayout, send } from "./layout-driver";
 import { loadFor } from "./content-driver";
@@ -811,10 +812,14 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         paged: isPaged(),
         layout: layoutOf(editorView().state.doc).layout,
         style: parseExportStyle(lastMeta(editorView().state.doc, "export")),
-        setStyle: (preset) => {
-          const view = editorView();
-          if (parseExportStyle(lastMeta(view.state.doc, "export")) !== preset) view.dispatch(replaceMeta(view.state.tr, "export", exportStyleBlock(preset)));
-        },
+        // Kept in the document only by someone who may change it: a person
+        // who can view or suggest picks a style for their own export.
+        ...(readOnly || role === "suggest" ? {} : {
+          setStyle: (preset: PresetId) => {
+            const view = editorView();
+            if (parseExportStyle(lastMeta(view.state.doc, "export")) !== preset) view.dispatch(replaceMeta(view.state.tr, "export", exportStyleBlock(preset)));
+          },
+        }),
         markdown: exportMarkdown,
         file: currentText,
         doc: saves.id ?? undefined,

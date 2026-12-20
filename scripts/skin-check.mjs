@@ -96,6 +96,10 @@ try {
     await screen("Citations");
     await press('[title^="Export as"]');
     await screen("Export");
+    await page.keyboard.press("Escape");
+    await press(".ProseMirror p");
+    await page.keyboard.press("Control+a");
+    await screen("The whole document");
     await page.context().close();
   }
 } finally {
