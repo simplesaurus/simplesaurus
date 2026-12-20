@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **The files tree starts with its folders closed:** each folder a document had ever been opened from stayed open, so the tree came up with most of them open. Now only the folders down to the open document are, and the ones you open stay open until Simplesaurus closes.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.

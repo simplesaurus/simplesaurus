@@ -49,10 +49,12 @@ let host: TreeHost | null = null;
 export const setTreeHost = (h: TreeHost) => void (host = h);
 
 // Kept on this computer: whether the tree was open, where it is rooted,
-// which folders are open, and its width (side-panel.ts).
+// and its width (side-panel.ts). Which folders are open is kept only until
+// the app closes: each launch starts with the folders closed but those down
+// to the open document. Kept for good, every folder a document had been
+// opened from stayed open, and the tree came up with all of them open.
 const SHOWN = "simplesaurus.files.shown";
 const WORKSPACE = "simplesaurus.files.workspace";
-const OPEN = "simplesaurus.files.open";
 const WIDTH = "simplesaurus.files.width";
 
 const stored = (key: string): string | null => {
@@ -71,20 +73,17 @@ const store = (key: string, value: string) => {
 };
 
 let workspace = stored(WORKSPACE) ?? "";
-let openFolders = new Set<string>(((): string[] => {
-  try {
-    const got = JSON.parse(stored(OPEN) ?? "null");
-    return Array.isArray(got) ? got.filter((x): x is string => typeof x === "string") : [""];
-  } catch {
-    return [""];
-  }
-})());
-const keepOpen = () => store(OPEN, JSON.stringify([...openFolders]));
+let openFolders = new Set<string>([workspace]);
+// (Where they were kept, up to 0.3.3.)
+try {
+  localStorage.removeItem("simplesaurus.files.open");
+} catch {
+  /* nothing to take away */
+}
 function setWorkspace(path: string) {
   workspace = path;
   openFolders.add(path);
   store(WORKSPACE, path);
-  keepOpen();
 }
 
 /** For the menus, as last read: the folders kept out of sync, where
@@ -143,7 +142,6 @@ export function openFiles(focus = false) {
   tool(ICON.newFolder, "New folder in the workspace", () => newFolderIn(workspace));
   tool(ICON.collapse, "Close all folders", () => {
     openFolders = new Set([workspace]);
-    keepOpen();
     draw();
   });
   const close = el("button", "files-tool files-close", "✕");
@@ -239,7 +237,6 @@ export function openFiles(focus = false) {
     if (r.kind === "doc") return;
     if (open) openFolders.add(r.path);
     else openFolders.delete(r.path);
-    keepOpen();
     draw();
   };
 
@@ -265,11 +262,7 @@ export function openFiles(focus = false) {
   const reveal = () => {
     const id = host?.openId();
     if (!id) return;
-    const add = toReveal(id, workspace).filter((f) => !openFolders.has(f));
-    if (add.length) {
-      for (const f of add) openFolders.add(f);
-      keepOpen();
-    }
+    for (const f of toReveal(id, workspace)) openFolders.add(f);
     draw();
     elOf(`d:${id}`)?.scrollIntoView({ block: "nearest", behavior: scrolling() });
   };
@@ -321,7 +314,6 @@ export function openFiles(focus = false) {
     setWorkspace(parentFolder(workspace));
     // The folder it was is open in the wider tree, so nothing seems to go.
     openFolders.add(was);
-    keepOpen();
     focusKey = `r:${workspace}`;
     draw();
   };
@@ -399,13 +391,11 @@ export function openFiles(focus = false) {
   /** Folder `from` is at `to` now: the open folders and the workspace follow. */
   const follow = (from: string, to: string) => {
     openFolders = movedOpen(openFolders, from, to);
-    keepOpen();
     if (workspace && within(workspace, from)) setWorkspace(`${to}${workspace.slice(from.length)}`);
   };
 
   const newFolderIn = (parent: string) => {
     openFolders.add(parent);
-    keepOpen();
     draw();
     // A row for the new folder, first in its parent, with its name to type.
     const parentRow = elOf(parent === workspace ? `r:${parent}` : `f:${parent}`);
@@ -435,7 +425,6 @@ export function openFiles(focus = false) {
       if (!to) return;
       toast(`Moved to ${folderName(into)}`);
       openFolders.add(into);
-      keepOpen();
       focusKey = `d:${to}`;
     } else if (r.kind === "folder") {
       if (!folderMayGo(r.path, into)) return;
@@ -443,7 +432,6 @@ export function openFiles(focus = false) {
       if (!to) return;
       follow(r.path, to);
       openFolders.add(into);
-      keepOpen();
       focusKey = `f:${to}`;
     }
     await reload();
