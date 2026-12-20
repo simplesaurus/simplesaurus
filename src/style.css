@@ -719,9 +719,9 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 .settings-nav button[aria-expanded]::after { content: ""; flex: none; width: 6px; height: 6px; margin-right: 2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 0.12s; }
 .settings-nav button[aria-expanded="true"]::after { transform: rotate(45deg) translate(-1px, -1px); }
 .settings-nav button[aria-expanded="true"] { font-weight: 500; }
-.settings-nav-groups { display: flex; flex-direction: column; gap: 2px; margin: 0 0 4px 14px; padding-left: 6px; border-left: 1px solid var(--border); }
+.settings-nav-groups { display: flex; flex-direction: column; gap: 2px; margin: 0 0 4px 14px; padding-left: 4px; border-left: 1px solid var(--border); }
 .settings-nav-groups[hidden] { display: none; }
-.settings-nav-groups button { padding: 6px 12px; border-radius: 14px; font-size: 13px; color: var(--muted); }
+.settings-nav-groups button { padding: 6px 8px; border-radius: 14px; font-size: 13px; white-space: nowrap; color: var(--muted); }
 .settings-nav-groups button[aria-current="true"] { color: var(--accent); }
 /* A new cluster of sections. */
 .settings-nav button.gap { margin-top: 12px; }

@@ -20,9 +20,9 @@ export interface UiFont {
 
 export const UI_FONTS = [
   { id: "inter", name: "Inter", scale: 100, from: null },
-  { id: "onest", name: "Onest", scale: 98.2, from: { fontsource: "onest" } },
+  { id: "onest", name: "Onest", scale: 98, from: { fontsource: "onest" } },
   { id: "roboto", name: "Roboto", scale: 103.2, from: { fontsource: "roboto" } },
-  { id: "figtree", name: "Figtree", scale: 99.5, from: { fontsource: "figtree" } },
+  { id: "figtree", name: "Figtree", scale: 99.3, from: { fontsource: "figtree" } },
   { id: "plex", name: "IBM Plex Sans", scale: 99.3, from: { file: "ibm-plex-sans/IBMPlexSansVar-Roman.woff2", weights: "100 700" } },
   { id: "source", name: "Source Sans 3", scale: 104, from: { file: "source-sans-3/SourceSans3VF-Upright.ttf.woff2", weights: "200 900" } },
   { id: "atkinson", name: "Atkinson Hyperlegible Next", scale: 99.8, from: { fontsource: "atkinson-hyperlegible-next" } },
