@@ -17,7 +17,8 @@ describe("the install script", () => {
   it.each(["sh", "bash", "dash"].filter((s) => spawnSync("sh", ["-c", `command -v ${s}`]).status === 0))("runs under %s with no arguments as far as the download address", (shell) => {
     const r = spawnSync(shell, ["-s"], { input: script, encoding: "utf8", env: { PATH: process.env.PATH, HOME: "/nonexistent" } });
     expect(r.stderr).not.toMatch(/unbound|parameter not set/i);
-    expect(r.stderr).toContain("no download address");
+    // Windows' sh (Git Bash) is told the script isn't for it, as it should be.
+    expect(r.stderr).toContain(process.platform === "win32" ? "this script is for Linux and macOS" : "no download address");
   });
 
   it("refuses an option it doesn't know, and takes the ones it does", () => {
