@@ -293,16 +293,41 @@ function apply(view: EditorView, f: (tr: Transaction) => void) {
   if (tr.docChanged) view.dispatch(tr);
 }
 
+/** List items a removal has left with no words go with them: deleting a
+ *  bullet's words deletes the bullet, not leave an empty one. And a list
+ *  left with no items goes too. `at`: where text was removed, mapped
+ *  through `tr` already. Only items emptied here: one empty before stays. */
+export function dropEmptiedItems(tr: Transform, at: number[]) {
+  for (const pos of [...at].sort((a, b) => b - a)) {
+    if (pos > tr.doc.content.size) continue;
+    const $pos = tr.doc.resolve(pos);
+    for (let d = $pos.depth; d > 0; d--) {
+      const node = $pos.node(d);
+      if (node.type.name !== "list_item") continue;
+      if (node.textContent.trim() !== "") break;
+      const list = $pos.node(d - 1);
+      if (list.childCount === 1) tr.delete($pos.before(d - 1), $pos.after(d - 1));
+      else tr.delete($pos.before(d), $pos.after(d));
+      break;
+    }
+  }
+}
+
 /** Ranges are applied right-to-left so earlier positions stay valid. */
 function resolve(view: EditorView, item: Item, accept: boolean) {
   if (item.kind !== "suggestion") return;
   const { schema } = view.state;
   apply(view, (tr) => {
+    const removed: { pos: number; step: number }[] = [];
     for (const r of [...item.ranges].sort((a, b) => b.from - a.from)) {
       const removeText = (r.type === "add") !== accept;
-      if (removeText) tr.delete(r.from, r.to);
-      else tr.removeMark(r.from, r.to, schema.marks[r.type === "add" ? ADD : DEL]);
+      if (removeText) {
+        tr.delete(r.from, r.to);
+        removed.push({ pos: r.from, step: tr.steps.length });
+      } else tr.removeMark(r.from, r.to, schema.marks[r.type === "add" ? ADD : DEL]);
     }
+    // Each place, moved by what was deleted after it.
+    dropEmptiedItems(tr, removed.map((r) => tr.mapping.slice(r.step).map(r.pos)));
   });
 }
 

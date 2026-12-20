@@ -201,7 +201,27 @@ then (for a [[name]]) to the library's document of that name:
 Sharing and syncing are done by the running app, which `:Simplesaurus share`
 and `:Simplesaurus sync now` ask.
 
+`:Simplesaurus suggesting` turns suggesting mode on and off: edits become
+suggested edits as each is finished, the text staying as it was. A new
+line or a change to a line's marker can't be one, and is put back.
+`b:simplesaurus_suggesting` is true while it is on.
+
 The document's id is in `b:simplesaurus_doc`.
+
+==============================================================================
+RENDER-MARKDOWN                                   *simplesaurus-render-markdown*
+
+With render-markdown.nvim, Simplesaurus's parts are drawn along with the
+Markdown: notes and suggested edits (with an icon at each quote), a
+diagram's block named for its kind with its source dimmed, and a citation
+as its number in the references. Give render-markdown the handler: >lua
+
+    require("render-markdown").setup({
+      custom_handlers = { markdown = require("simplesaurus.render").handler },
+      link = { footnote = { body = require("simplesaurus.render").footnote } },
+    })
+<
+Without it, the plugin draws notes and suggestions itself.
 
 ==============================================================================
 SETTINGS                                                 *simplesaurus-settings*

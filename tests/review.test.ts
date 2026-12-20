@@ -207,6 +207,44 @@ describe("suggesting from the right-click menu, in editing mode", () => {
   });
 });
 
+describe("deleting a bullet point", () => {
+  const items = (view: EditorView) => {
+    let n = 0;
+    view.state.doc.descendants((node) => {
+      if (node.type.name === "list_item") n++;
+    });
+    return n;
+  };
+
+  it("accepting a deletion of all of a bullet's words deletes the bullet", async () => {
+    const { view, file } = await editor("Todo:\n\n- one\n- two\n- three");
+    select(view, "two");
+    const { from, to } = view.state.selection;
+    suggestReplace(view, from, to, "");
+    acceptItem(view, collectItems(view.state.doc)[0]);
+    expect(items(view)).toBe(2);
+    expect(stripReview(file())).not.toContain("two");
+  });
+
+  it("and of its only bullet deletes the list", async () => {
+    const { view } = await editor("Todo:\n\n- one\n\nAfter.");
+    select(view, "one");
+    const { from, to } = view.state.selection;
+    suggestReplace(view, from, to, "");
+    acceptItem(view, collectItems(view.state.doc)[0]);
+    expect(items(view)).toBe(0);
+  });
+
+  it("but a bullet with words left stays", async () => {
+    const { view } = await editor("Todo:\n\n- one two\n- three");
+    select(view, " two");
+    const { from, to } = view.state.selection;
+    suggestReplace(view, from, to, "");
+    acceptItem(view, collectItems(view.state.doc)[0]);
+    expect(items(view)).toBe(2);
+  });
+});
+
 describe("word at the cursor", () => {
   it("doesn't run into struck-out text", async () => {
     const { view, file } = await editor("for the <!--del-->masking<!--/del-->job queue");

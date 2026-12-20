@@ -358,6 +358,54 @@ local function run()
   end)
   vim.cmd("silent! checktime")
 
+  -- Whole lines selected (V) start at their list item's marker, which a
+  -- suggestion can't change: the words after it are what is suggested on.
+  local list = vim.fs.dirname(outside) .. "/list.md"
+  vim.fn.writefile({ "# List", "", " - [ ] item 1", " - [ ] Item 2", " - [ ] Item 3" }, list)
+  vim.cmd.edit(list)
+  vim.cmd("3")
+  vim.cmd("normal! Vjj\27")
+  vim.cmd("3,5Simplesaurus suggest")
+  wait("a suggestion on whole list lines is on their words", function()
+    return table.concat(vim.fn.readfile(list), "\n"):find("delete “item 1", 1, true) ~= nil
+  end)
+  vim.cmd("normal! 0w")
+  vim.cmd("normal! v$\27")
+  eq("words chosen mid-line are taken as they are", { require("simplesaurus.commands")._words(" - [ ] x", true), require("simplesaurus.commands")._words("2024. Then", false), require("simplesaurus.commands")._words("## Heading", true), require("simplesaurus.commands")._words("> > - quoted item", true) }, { "x", "2024. Then", "Heading", "quoted item" })
+
+  -- Suggesting mode: edits become suggested edits.
+  local sg = require("simplesaurus.suggesting")
+  local base = { "# T", "", "The cache is fast. The cache is cheap.", "", " - [ ] item 1", " - [ ] Item 2", "", "End here." }
+  local function changed(edit)
+    local new = vim.deepcopy(base)
+    edit(new)
+    return sg.changes(base, new)
+  end
+  eq("a word changed is a replacement", changed(function(n) n[3] = "The cache is quick. The cache is cheap." end), { { kind = "replace", old = "fast.", new = "quick." } })
+  eq("with the words around it when its own are in the document twice", changed(function(n) n[3] = "The cache is fast. A cache is cheap." end), { { kind = "replace", old = "fast. The", new = "fast. A" } })
+  eq("words typed in are a replacement of the words they go between", changed(function(n) n[3] = "The cache is very fast. The cache is cheap." end), { { kind = "replace", old = "is fast.", new = "is very fast." } })
+  eq("a bullet point taken out is a deletion of its words", changed(function(n) table.remove(n, 6) end), { { kind = "delete", old = "Item 2" } })
+  check("a new line can't be a suggestion", (changed(function(n) table.insert(n, 7, " - [ ] item 3") end)[1] or {}).error ~= nil)
+  check("nor a change to a list marker", (changed(function(n) n[5] = " - [x] item 1" end)[1] or {}).error ~= nil)
+  eq("review quotes changed are left as they are", changed(function(n) table.insert(n, 8, "> **Note on “End”:** hi"); table.insert(n, 9, "") end), {})
+
+  local draft = vim.fs.dirname(outside) .. "/draft.md"
+  vim.fn.writefile({ "# Draft", "", "The cache is fast and cheap.", "", " - [ ] item 1", " - [ ] Item 2" }, draft)
+  vim.cmd.edit(draft)
+  sg.toggle()
+  check("suggesting is on", vim.b.simplesaurus_suggesting == true)
+  vim.api.nvim_buf_set_lines(0, 2, 3, false, { "The cache is fast and free." })
+  vim.api.nvim_buf_set_lines(0, 5, 6, false, {})
+  vim.api.nvim_exec_autocmds("TextChanged", { buffer = 0 })
+  wait("the edits become suggestions, and the text stays as it was", function()
+    local all = table.concat(vim.fn.readfile(draft), "\n")
+    return all:find("“cheap” → “free”", 1, true) ~= nil and all:find("delete “Item 2”", 1, true) ~= nil and all:find("fast and cheap.", 1, true) ~= nil and all:find(" - [ ] Item 2", 1, true) ~= nil
+  end)
+  wait("the buffer has them", function() return vim.fn.search("Suggested edit", "nw") > 0 end)
+  sg.toggle()
+  check("and off again", not sg.on())
+  vim.cmd.edit(lib .. "/Sub/notes.md")
+
   -- Notes and suggestions are marked as what they are, and so are the
   -- words they are about.
   local review = require("simplesaurus.review")
@@ -375,10 +423,9 @@ local function run()
   local long = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(long, 0, -1, false, { ("Redis is fast and cheap, " .. ("and so on "):rep(6)), "", "> **Suggested edit:** “fast and cheap” → “fast, but costs more at scale”" })
   review.render(long)
-  eq("only the part that differs is marked, and with no room beside the line what it says goes under it", vim.tbl_map(function(m) return { m[1], m[2], m[3] } end, review.marks(long)), {
+  eq("only the part that differs is marked (its new words are said beside the line, not put in it), and with no room beside the line what it says goes under it", vim.tbl_map(function(m) return { m[1], m[2], m[3] } end, review.marks(long)), {
     { 1, 0, "under:   ◂ suggestion 1: “fast and cheap” → “fast, but costs more at scale”" },
     { 1, 13, "SimplesaurusDelete" },
-    { 1, 23, ", but costs more at scale" },
     { 3, 0, "SimplesaurusSuggestion" },
   })
   local commands = require("simplesaurus.commands")
@@ -392,15 +439,37 @@ local function run()
     { 1, 0, "  ◂ suggestion 2: “fast” → “quick”" },
     -- (The third has no room left beside the line: it goes under it.)
     { 1, 0, "under:   ◂ suggestion 3: add “ 7”" },
-    { 1, 5, " 7" },
     { 1, 9, "SimplesaurusDelete" },
-    { 1, 13, "quick" },
     { 1, 18, "SimplesaurusNoted" },
     { 3, 0, "SimplesaurusNote" },
     { 5, 0, "SimplesaurusSuggestion" },
     { 7, 0, "SimplesaurusSuggestion" },
   })
   check("and ends with its number and the command that settles it", vim.inspect(vim.api.nvim_buf_get_extmarks(scratch, -1, { 4, 0 }, { 4, -1 }, { details = true })):find("suggestion 2  :Sps accept 2 | reject 2", 1, true))
+  -- With render-markdown.nvim: its handler (simplesaurus.render) gives the
+  -- same marks to it to draw, and review.lua then draws none of its own.
+  local render = require("simplesaurus.render")
+  local handed = render.handler.parse({ buf = scratch, last = true })
+  check("render-markdown is given the review marks, the decorations hidden on the cursor's line",
+    #vim.tbl_filter(function(m) return m.conceal == true end, handed) > 0 and #vim.tbl_filter(function(m) return m.opts.hl_group == "SimplesaurusDelete" and m.conceal == false end, handed) == 1,
+    vim.inspect(handed))
+  check("with an icon at each quote", #vim.tbl_filter(function(m) return m.opts.virt_text_pos == "inline" and m.start_col == 2 end, handed) == 3, vim.inspect(handed))
+  eq("and review.lua's own marks give way", review.marks(scratch), {})
+  review.render(scratch)
+  eq("for good, while render-markdown draws the buffer", review.marks(scratch), {})
+  eq("a handler call for a tree that isn't the last adds nothing", render.handler.parse({ buf = scratch, last = false }), {})
+  local cited = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(cited, 0, -1, false, { "A claim[^b-key] and another[^a-key].", "", "```flow", "drawing", "── source ──", "A -> B", "```", "", "[^b-key]: First.", "[^a-key]: Second." })
+  vim.api.nvim_set_current_buf(cited)
+  local marks = render.handler.parse({ buf = cited, last = true })
+  eq("a citation shows its number in the references", { render.footnote({ text = "b-key" }), render.footnote({ text = "a-key" }), render.footnote({ text = "nowhere" }) }, { "1", "2", "nowhere" })
+  local kinds = require("simplesaurus.diagram").kinds()
+  if #kinds > 0 then
+    check("a diagram's block is named for its kind", vim.tbl_contains(vim.tbl_map(function(m) return m.opts.virt_text and m.opts.virt_text[1][1] or "" end, marks), "\u{f0e8} Flowchart  ·  :Sps diagram to change it "), vim.inspect(marks))
+    check("and its source is quieter than its drawing", #vim.tbl_filter(function(m) return m.opts.hl_group == "SimplesaurusDiagramSource" and m.start_row == 4 and m.opts.end_row == 6 end, marks) == 1, vim.inspect(marks))
+  end
+  vim.cmd("buffer #")
+
   vim.cmd("doautocmd FileChangedShellPost")
   check("the comment just made is marked in its document", vim.tbl_contains(vim.tbl_map(function(m) return m[3] end, review.marks(0)), "SimplesaurusNoted"), vim.inspect(review.marks(0)))
 

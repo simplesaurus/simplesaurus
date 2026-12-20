@@ -55,9 +55,25 @@ function item(md: string, n: number, kind: ReviewItem["kind"]): ReviewItem {
 }
 
 /** Accept (the suggested text stays) or reject (the old text stays) suggestion `n`. */
+/** A list item's marker with no words after it: `- `, `1. `, `- [ ] `. */
+const BARE_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/;
+
 export function settleSuggestion(md: string, n: number, accept: boolean): string {
   const it = item(md, n, "suggestion");
-  return md.slice(0, it.from) + (accept ? it.added : it.deleted) + md.slice(it.to);
+  const kept = accept ? it.added : it.deleted;
+  const out = md.slice(0, it.from) + kept + md.slice(it.to);
+  // A bullet whose words were all taken out goes with them, as in the app
+  // (dropEmptiedItems): deleting a bullet's words deletes the bullet.
+  if (kept !== "") return out;
+  const start = out.lastIndexOf("\n", it.from - 1) + 1;
+  const end = out.indexOf("\n", it.from);
+  const line = out.slice(start, end < 0 ? out.length : end);
+  const before = md.slice(md.lastIndexOf("\n", it.from - 1) + 1, md.indexOf("\n", it.from) < 0 ? md.length : md.indexOf("\n", it.from));
+  if (!BARE_ITEM.test(line) || BARE_ITEM.test(before)) return out;
+  let rest = end < 0 ? "" : out.slice(end + 1);
+  // The list gone altogether: one empty line where it was, not two.
+  if (out.slice(Math.max(0, start - 2), start) === "\n\n" && rest.startsWith("\n")) rest = rest.slice(1);
+  return out.slice(0, start) + rest;
 }
 
 /** Resolve note `n`: the note goes, the text it was on stays. */

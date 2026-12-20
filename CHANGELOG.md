@@ -21,6 +21,9 @@ now, in the app's words (STYLE.md: Words).
 ## 0.3.2 (2026-12-11)
 
 - The home page draws its document thumbnails in the background, so a long library no longer makes the window stutter while it fills in.
+- **Suggest deleting a bullet point:** accepting a suggestion that deletes all of a bullet's words now deletes the bullet too (and a list whose bullets all go goes with them), where it used to leave an empty bullet behind.
+- **Neovim: suggesting mode:** `:Sps suggesting` turns it on, and your edits become suggested edits as you make them, as in the app's Suggesting mode.
+- **Neovim:** with render-markdown.nvim, notes, suggested edits, diagrams and citations are drawn with the rest of the Markdown (a citation shows as its number), and choosing a new diagram's kind shows a preview of each kind, as in the app. A suggestion's new words are shown once, beside its line, rather than in the line too. Selecting whole lines (`V`) of a list, heading or quote and suggesting an edit works on their words, where it used to say the suggestion would change the line's marker.
 
 ## 0.3.1 (2026-12-11)
 

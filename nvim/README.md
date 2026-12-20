@@ -38,8 +38,9 @@ the app about them.
 - **Diagrams:** `:Simplesaurus diagram` opens the diagram editor, two
   windows over the document: the diagram's source to type in on the left,
   and its drawing on the right, drawn again as you type. With the cursor in
-  a diagram it changes that one; anywhere else it asks for a kind (or take
-  one: `:Simplesaurus diagram flow`) and puts the new diagram at the
+  a diagram it changes that one; anywhere else it asks for a kind, as the
+  app does: with telescope.nvim, the kinds beside a preview of each, its
+  example drawn (or take one: `:Simplesaurus diagram flow`) and puts the new diagram at the
   cursor's line. `:w` saves it into the document and `q` cancels.
   Or select a diagram's source lines and run
   `:'<,'>Simplesaurus diagram flow` to draw them in place.
@@ -77,6 +78,15 @@ the app about them.
   `:'<,'>Simplesaurus cite` cites a source for the selected claim (below).
 - **Share and sync:** `:Simplesaurus share` opens the document's Share
   window in the app, and `:Simplesaurus sync now` syncs the library.
+- **Suggesting mode:** `:Simplesaurus suggesting` turns it on, as the
+  app's Suggesting mode: edit as you always do, and each edit becomes a
+  suggested edit when you finish it (leave insert mode, or a change in
+  normal mode such as `dw`), the text staying as it was. A word changed is
+  a suggested replacement, words taken out (bullet points too) a suggested
+  deletion. A new line, or a change to a line's `#`, list marker or `>`,
+  can't be a suggestion: it is put back and you are told. The same command
+  turns it off. `b:simplesaurus_suggesting` is true while it is on, for a
+  status line.
 - **Review:** select text and run `:'<,'>Simplesaurus comment` (or `note`;
   it asks for the words, or take them after the command) or
   `:'<,'>Simplesaurus suggest <new text>`; they show as margin cards in the
@@ -142,6 +152,33 @@ The plugin is written in the `nvim/` folder of the
 release. Problems and changes go to the Simplesaurus repository. To run the
 plugin from a clone of it, give your plugin manager the folder
 (lazy.nvim: `{ dir = "~/simplesaurus/nvim" }`).
+
+### With render-markdown.nvim
+
+If you use [render-markdown.nvim](https://github.com/MeanderingProgrammer/render-markdown.nvim),
+which draws headings, lists, quotes and code blocks in the buffer, it can
+draw Simplesaurus's parts with them. Add the plugin's handler and footnote
+text to its setup:
+
+```lua
+require("render-markdown").setup({
+  custom_handlers = { markdown = require("simplesaurus.render").handler },
+  link = { footnote = { body = require("simplesaurus.render").footnote } },
+})
+```
+
+Then:
+
+- notes and suggested edits are drawn by render-markdown, with an icon at
+  each quote, and their numbers and the words beside their lines are hidden
+  on the line the cursor is on, as render-markdown hides its own marks;
+- a diagram's block is named for its kind, and the source under its
+  `── source ──` line is dimmed below the drawing;
+- a citation shows as its number in the references (`[^redis-docs]` as ¹),
+  not its key.
+
+`:RenderMarkdown toggle` turns all of it off and on. Without the handler,
+the plugin draws notes and suggestions itself, as before.
 
 ## Settings
 

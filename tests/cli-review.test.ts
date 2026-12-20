@@ -33,6 +33,15 @@ describe("review items", () => {
     expect(reviewItems(md)).toEqual([]);
   });
 
+  it("accepting a deletion of a bullet's words deletes the bullet, and of several bullets all of them", () => {
+    const LIST = "# Todo\n\n - [ ] item 1\n - [ ] Item 2\n - [ ] Item 3\n\nAfter.\n";
+    expect(settleSuggestion(suggestEdit(LIST, "Item 2", ""), 1, true)).toBe("# Todo\n\n - [ ] item 1\n - [ ] Item 3\n\nAfter.\n");
+    expect(settleSuggestion(suggestEdit(LIST, "item 1\n - [ ] Item 2\n - [ ] Item 3", ""), 1, true)).toBe("# Todo\n\nAfter.\n");
+    // Words left, the bullet stays; rejected, nothing changes.
+    expect(settleSuggestion(suggestEdit(LIST, "tem 2", ""), 1, true)).toBe("# Todo\n\n - [ ] item 1\n - [ ] I\n - [ ] Item 3\n\nAfter.\n");
+    expect(settleSuggestion(suggestEdit(LIST, "Item 2", ""), 1, false)).toBe(LIST);
+  });
+
   it("say what's wrong with a bad number or kind", () => {
     expect(() => settleSuggestion(reviewed(), 2, true)).toThrow(/item 2 is a note/);
     expect(() => resolveNote(reviewed(), 1)).toThrow(/item 1 is a suggestion/);

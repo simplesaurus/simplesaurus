@@ -7,9 +7,10 @@
 -- which reads as an ordinary quote unless you know. So the quote's line is
 -- coloured as a note or a suggestion and ends with its number and the
 -- command that settles it, and the words it is about are marked in the
--- paragraph: underlined for a note, struck through for words to go, with
--- the words to come shown beside them. The line those words are on ends
--- with the note or suggestion itself. Only marks: the buffer's text is
+-- paragraph: underlined for a note, and coloured as a deletion for words a
+-- suggestion takes out or changes. The line those words are
+-- on ends with the note or suggestion itself (a suggestion's new words are
+-- said there only, not put in the line). Only marks: the buffer's text is
 -- never changed. Colours are linked to the colour scheme's own groups.
 local M = {}
 
@@ -125,9 +126,18 @@ function M.shared(old, new)
   return p, s
 end
 
---- Mark the buffer's notes and suggestions (again, after a change).
-function M.render(buf)
-  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+--- The marks for the buffer's notes and suggestions, as data:
+--- { row, col, opts, decoration } with rows and columns from 0 and `opts`
+--- for nvim_buf_set_extmark. A decoration says something about the text
+--- (the number and command at a quote's end, a note's words beside its
+--- line) rather than marking the text itself; render-markdown hides those
+--- on the line the cursor is on, as it hides its own. `icons`: Nerd Font
+--- icons instead of plain characters (render-markdown users have the font).
+function M.compute(buf, icons)
+  local out = {}
+  local function mark(row, col, opts, decoration)
+    out[#out + 1] = { row, col, opts, decoration or false }
+  end
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   -- What a line has room for beside it, in the window showing the buffer.
   local win = vim.fn.bufwinid(buf)
@@ -135,48 +145,69 @@ function M.render(buf)
   local used = {}
   for n, item in ipairs(M.items(lines)) do
     local note = item.kind == "note"
-    vim.api.nvim_buf_set_extmark(buf, ns, item.line - 1, 0, {
+    local group = note and "SimplesaurusNote" or "SimplesaurusSuggestion"
+    mark(item.line - 1, 0, {
       end_col = #lines[item.line],
-      hl_group = note and "SimplesaurusNote" or "SimplesaurusSuggestion",
+      hl_group = group,
       virt_text = { { ("  %s %d  :Sps %s"):format(note and "note" or "suggestion", n, note and ("resolve " .. n) or ("accept " .. n .. " | reject " .. n)), "SimplesaurusReviewHint" } },
       virt_text_pos = "eol",
-    })
+    }, true)
+    if icons then
+      -- An icon before "Note on" / "Suggested edit", where the bold starts.
+      local at = lines[item.line]:find("%*%*")
+      if at then
+        mark(item.line - 1, at - 1, { virt_text = { { note and "\u{f0e5} " or "\u{f040} ", group } }, virt_text_pos = "inline" }, true)
+      end
+    end
     if item.at then
       local l, from, to = item.at[1] - 1, item.at[2], item.at[3]
       -- Beside the line its words are on: what it says, so the paragraph
-      -- reads with its notes and suggestions without looking under it.
+      -- reads with its notes and suggestions without looking under it. A
+      -- suggestion is said there only: its new words aren't put in the line
+      -- as well (the words it changes are marked).
       local says = note and item.text
         or item.kind == "delete" and ("delete “" .. item.on .. "”")
         or item.kind == "insert" and ("add “" .. item.with .. "”")
         or ("“" .. item.on .. "” → “" .. item.with .. "”")
-      local beside = ("  ◂ %s %d: %s"):format(note and "note" or "suggestion", n, says)
-      local chunk = { { beside, note and "SimplesaurusNote" or "SimplesaurusSuggestion" } }
-      -- (The words a suggestion adds are shown in the line too.)
-      used[l] = (used[l] or vim.fn.strdisplaywidth(lines[l + 1]) + (note and 0 or vim.fn.strdisplaywidth(item.with or ""))) + vim.fn.strdisplaywidth(beside)
+      local beside = ("  %s %s %d: %s"):format(icons and (note and "\u{f0e5}" or "\u{f040}") or "◂", note and "note" or "suggestion", n, says)
+      local chunk = { { beside, group } }
+      used[l] = (used[l] or vim.fn.strdisplaywidth(lines[l + 1])) + vim.fn.strdisplaywidth(beside)
       if used[l] <= room then
-        vim.api.nvim_buf_set_extmark(buf, ns, l, 0, { virt_text = chunk, virt_text_pos = "eol" })
+        mark(l, 0, { virt_text = chunk, virt_text_pos = "eol" }, true)
       else
         -- No room beside the line: under it, whole.
-        vim.api.nvim_buf_set_extmark(buf, ns, l, 0, { virt_lines = { chunk } })
+        mark(l, 0, { virt_lines = { chunk } }, true)
       end
       if item.kind == "insert" then
-        vim.api.nvim_buf_set_extmark(buf, ns, l, to, { virt_text = { { item.with, "SimplesaurusAdd" } }, virt_text_pos = "inline" })
+        -- (Nothing in the line to mark: what is added is said beside it.)
       elseif item.kind == "replace" then
         -- Only the part that differs, as the app marks it.
         local p, s = M.shared(item.on, item.with)
         if to - s > from + p then
-          vim.api.nvim_buf_set_extmark(buf, ns, l, from + p, { end_col = to - s, hl_group = "SimplesaurusDelete" })
-        end
-        local added = item.with:sub(p + 1, #item.with - s)
-        if added ~= "" then
-          vim.api.nvim_buf_set_extmark(buf, ns, l, to - s, { virt_text = { { added, "SimplesaurusAdd" } }, virt_text_pos = "inline" })
+          mark(l, from + p, { end_col = to - s, hl_group = "SimplesaurusDelete" })
         end
       else
-        vim.api.nvim_buf_set_extmark(buf, ns, l, from, { end_col = to, hl_group = note and "SimplesaurusNoted" or "SimplesaurusDelete" })
+        mark(l, from, { end_col = to, hl_group = note and "SimplesaurusNoted" or "SimplesaurusDelete" })
       end
     end
   end
+  return out
 end
+
+--- Mark the buffer's notes and suggestions (again, after a change). When
+--- render-markdown.nvim draws the buffer with this plugin's handler
+--- (simplesaurus.render), it draws these marks too, and this draws none.
+function M.render(buf)
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  if require("simplesaurus.render").drawn_by_render_markdown(buf) then
+    return
+  end
+  for _, m in ipairs(M.compute(buf, false)) do
+    vim.api.nvim_buf_set_extmark(buf, ns, m[1], m[2], m[3])
+  end
+end
+
+M.ns = ns
 
 --- What is marked, for tests: { line, col, group or shown text }.
 function M.marks(buf)
