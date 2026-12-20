@@ -31,6 +31,7 @@ import "@milkdown/crepe/theme/common/diff.css";
 import "@milkdown/crepe/theme/frame.css";
 import "./ui-fonts.css";
 import "./style.css";
+import "./skins/workbench.css";
 import { invoke } from "@tauri-apps/api/core";
 import { loadSettings, openSettings, watchJoinLinks } from "./settings";
 import { announcer } from "./a11y/announce";

@@ -14,6 +14,9 @@
         let theme = null;
         try { theme = localStorage.getItem("simplesaurus-theme"); } catch {}
         document.documentElement.dataset.theme = theme === "light" || theme === "dark" ? theme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        // A skin chosen in Settings (skins.ts).
+        const skin = localStorage.getItem("simplesaurus-skin");
+        if (skin) document.documentElement.dataset.skin = skin;
         // A colour scheme chosen in Settings (theme/palette.ts applyPalette).
         const scheme = JSON.parse(localStorage.getItem("simplesaurus-scheme") || "null");
         if (scheme) {

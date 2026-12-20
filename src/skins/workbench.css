@@ -1,0 +1,87 @@
+/* Workbench: plain desktop laboratory software. White panels on grey, thin
+   grey edges, nearly square corners, grey title bars, one blue, and no
+   shadows but a menu's. Paint only (STYLE.md: Skins): nothing here may move
+   or resize anything. */
+
+:root[data-skin="workbench"] {
+  --corner: 2px;
+  --app-bg: #f0f0f0;
+  --canvas: #e4e4e4;
+  --band: #e6e6e6;
+  --surface-2: #e6e6e6;
+  --hover: rgb(10 100 173 / 0.1);
+  --text: #1a1a1a;
+  --muted: #505050;
+  --faint: #666666;
+  --border: #c3c3c3;
+  --accent: #0a5ea3;
+  --accent-soft: #cfe3f6;
+  --accent-soft-strong: #8fbde6;
+  --danger: #b3261e;
+  --suggest: #1d7a34;
+  --suggest-del: #b3261e;
+  --warning: #8a5200;
+  --shadow-page: 0 0 0 1px var(--border);
+  --shadow-pop: 0 0 0 1px var(--edge), 2px 3px 6px rgb(0 0 0 / 0.2);
+  /* Its own: a button's or a field's edge, and a title bar. Made from the
+     others, so they follow a colour scheme. */
+  --edge: color-mix(in srgb, var(--text) 40%, var(--surface));
+  --title-bar: color-mix(in srgb, var(--text) 11%, var(--surface));
+}
+:root[data-skin="workbench"][data-theme="dark"] {
+  --app-bg: #2b2b2b;
+  --canvas: #1b1b1b;
+  --band: #242424;
+  --page: #232323;
+  --surface: #303030;
+  --surface-2: #3d3d3d;
+  --hover: rgb(110 180 240 / 0.14);
+  --text: #e8e8e8;
+  --muted: #b4b4b4;
+  --faint: #979797;
+  --border: #4a4a4a;
+  --accent: #6cb2ee;
+  --accent-soft: #1f3d58;
+  --accent-soft-strong: #35658f;
+  --on-accent: #06192a;
+  --danger: #f28b82;
+  --suggest: #81c995;
+  --suggest-del: #f28b82;
+  --warning: #e3b341;
+  --shadow-pop: 0 0 0 1px var(--edge), 2px 3px 6px rgb(0 0 0 / 0.5);
+}
+
+/* Round things that aren't people or a spinner. */
+:root[data-skin="workbench"] :is(.icon-button, .source-icon, .rcard-btn, .gallery-close, .bib-beside, .wc, .switch span::after) { border-radius: var(--corner); }
+
+/* Buttons: a thin edge, drawn inside. */
+:root[data-skin="workbench"] :is(.secondary, .search-chip) { background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); }
+:root[data-skin="workbench"] :is(.secondary, .search-chip):hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); box-shadow: inset 0 0 0 1px var(--accent); }
+:root[data-skin="workbench"] :is(.secondary, .search-chip):disabled { background: var(--app-bg); box-shadow: inset 0 0 0 1px var(--border); }
+:root[data-skin="workbench"] .primary:not(:hover) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, var(--accent)); }
+:root[data-skin="workbench"] .primary.danger:not(:hover) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, var(--danger)); }
+:root[data-skin="workbench"] :is(.icon-button, .source-icon, .tool-button, .ghost, .text-button):hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--border); }
+
+/* Switched on or chosen: filled and edged in blue. */
+:root[data-skin="workbench"] :is(.search-chip[aria-pressed="true"], .tool-button[aria-pressed="true"], .kind-tabs button[aria-selected="true"], .settings-nav button[aria-current="true"]) { background: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+:root[data-skin="workbench"] .segmented button[aria-checked="true"] { color: var(--text); }
+:root[data-skin="workbench"] .menu-item:hover:not(:disabled) { background: var(--accent-soft); }
+
+/* Tabs that aren't open: grey, behind the one that is. */
+:root[data-skin="workbench"] .folder-tab:not([aria-selected="true"], :hover, .drop-target) { background: var(--title-bar); }
+
+/* Fields: white, with the same edge. */
+:root[data-skin="workbench"] :is(.citations-search, .cite-field input, .cite-field textarea, .cite-raw, .cite-url-input, .find-input, .find-replace, .diagram-kinds-filter) { background: var(--page); }
+:root[data-skin="workbench"] :is(.settings-select, .settings-search, .settings-input, .search-select, .search-number, .search-date, .segmented, .f-input, .f-select, .citations-search, .cite-field input, .cite-field textarea, .cite-raw, .cite-url-input, .find-input, .find-replace, .diagram-kinds-filter, .export-options select, .figure-body .field input, .figure-body .field select):not(:focus) { border-color: var(--edge); }
+:root[data-skin="workbench"] .search { background: var(--page); box-shadow: inset 0 0 0 1px var(--edge); }
+:root[data-skin="workbench"] .search:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+:root[data-skin="workbench"] .switch span { background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); }
+:root[data-skin="workbench"] .switch span::after { background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); }
+:root[data-skin="workbench"] .switch input:checked + span { background: var(--accent-soft-strong); box-shadow: inset 0 0 0 1px var(--accent); }
+:root[data-skin="workbench"] .switch input:checked + span::after { background: var(--accent); box-shadow: none; }
+
+/* Title bars: Settings', and a side panel's. (Not .dialog-head: some windows
+   have room around it, where a bar would float.) */
+:root[data-skin="workbench"] :is(.settings-head, .source-head, .attach-head, .files-head) { background: var(--title-bar); }
+:root[data-skin="workbench"] .app-bar { background: var(--surface); }
+:root[data-skin="workbench"] .settings-nav { background: var(--surface); }
