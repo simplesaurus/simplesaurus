@@ -6,9 +6,16 @@
 // With --permission an add-on may:
 //   read     its own folder (its program) and its data folder;
 //   write    its data folder only;
-//   connect  to the network (Node.js has no permission for that).
+//   connect  to the internet and this computer's servers, only if its
+//            addon.json asks for "network" (API 1 add-ons all do) and the
+//            person hasn't kept it offline in Settings (`addonsOffline`).
 // and may not: read or write anywhere else, start a program, start a
-// thread, load native code, or use WASI. Its environment holds only what
+// thread, load native code, or use WASI.
+//
+// Node.js keeps a program off the network from version 25 (with
+// --permission, unless --allow-net is given). An older one can't, and
+// doesn't know the flag: there an add-on that may connect is started
+// without it, and one that may not isn't started at all (`networkArgs`). Its environment holds only what
 // it needs (no tokens or keys from the person's shell), with its data
 // folder as its home and its temporary folder inside it.
 //
@@ -25,9 +32,35 @@ import path from "node:path";
 export const dataDir = (config: string, id: string) => path.join(config, "addon-data", id);
 
 /** Node.js's arguments for running `program` from `dir` with `data` as its
- *  only writable folder. */
-export function sandboxArgs(dir: string, data: string, program: string): string[] {
-  return ["--permission", `--allow-fs-read=${dir}`, `--allow-fs-read=${data}`, `--allow-fs-write=${data}`, program];
+ *  only writable folder, and the network if `network` (`networkArgs`). */
+export function sandboxArgs(dir: string, data: string, program: string, network: string[] = []): string[] {
+  return ["--permission", `--allow-fs-read=${dir}`, `--allow-fs-read=${data}`, `--allow-fs-write=${data}`, ...network, program];
+}
+
+/** Whether Node.js `version` (as `node --version` says it) can keep a
+ *  program off the network: from 25. */
+export const blocksNetwork = (version: string) => Number(/^v?(\d+)/.exec(version.trim())?.[1] ?? 0) >= 25;
+
+/** The network's part of the arguments: --allow-net if it may connect and
+ *  Node.js `version` knows the flag. Throws if it may not connect and this
+ *  Node.js can't stop it. */
+export function networkArgs(network: boolean, version: string): string[] {
+  if (blocksNetwork(version)) return network ? ["--allow-net"] : [];
+  if (network) return [];
+  throw new Error(`it isn't allowed the internet, and the Node.js it would run with (${version.trim()}) can't keep it off: that needs Node.js 25 or newer`);
+}
+
+/** Whether the add-on `id`, whose addon.json gives `permissions`, may
+ *  connect: if it asks, and the person hasn't kept it offline. `config` is
+ *  the settings' folder, which holds config.json. */
+export function mayConnect(config: string, id: string, permissions: readonly string[]): boolean {
+  if (!permissions.includes("network")) return false;
+  try {
+    const offline = JSON.parse(fs.readFileSync(path.join(config, "config.json"), "utf8")).addonsOffline;
+    return !(Array.isArray(offline) && offline.includes(id));
+  } catch {
+    return true;
+  }
 }
 
 /** The add-on's environment: nothing of the person's but what a program

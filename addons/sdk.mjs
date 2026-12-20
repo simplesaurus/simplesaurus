@@ -67,10 +67,11 @@
 //
 // `ctx` in `panel` is a command's, without args. Data goes through as JSON.
 //
-// An add-on runs sandboxed: it can reach the internet, read its own folder,
-// and read and write `storage` (also given to `init`), and nothing else on
-// the computer. Reading or writing anywhere else, or starting a program,
-// fails with ERR_ACCESS_DENIED.
+// An add-on runs sandboxed: it can read its own folder, read and write
+// `storage` (also given to `init`), and reach the network if its addon.json
+// asks for "network" and the person allows it, and nothing else on the
+// computer. Reading or writing anywhere else, starting a program, or
+// connecting without the network permission fails with ERR_ACCESS_DENIED.
 
 import { createInterface } from "node:readline";
 

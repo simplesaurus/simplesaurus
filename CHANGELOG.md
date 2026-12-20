@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Add-ons can be kept offline:** an add-on now reaches the internet only if it says it needs to, and each add-on's page in Settings has an **Internet** switch to keep it offline. One that doesn't ask can't connect to anything, on the internet or on this computer. Add-ons installed before this keep the internet unless you turn it off.
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
 - **Search settings:** press the search bar (or Ctrl+F on the home page) and they open under it: allow typos, an exact phrase, any of the words or a regular expression, titles or text only, whole words and capitals; documents edited, created or opened today, in the last days, weeks or months, or between two dates; and documents with unfinished tasks, notes, citations, images, tables, diagrams or code in them. `"Quotes"` find a phrase and `-word` leaves documents out.
 - **The document's name has its menu:** click the name at the top of an open document to rename it, move it, duplicate it, copy its path, show it in the file manager or trash it: the same menu as a right-click on it in the files tree, without opening the tree.
