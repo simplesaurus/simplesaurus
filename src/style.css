@@ -682,6 +682,9 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 .tree-tools button { color: var(--accent); padding: 4px 10px; }
 .tree-tools button:hover { background: var(--accent-soft); }
 .tree-tools select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; }
+/* Lists have a height of their own: a browser gives them the font's, which
+   differs between the interface's fonts. */
+.tree-tools select { height: 24px; }
 .tree-tools label { display: inline-flex; align-items: center; gap: 6px; }
 .tree-status { color: var(--danger); }
 /* Importing a chart's data (diagrams/dialog.ts): a file, or a link. */
@@ -716,9 +719,9 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 .settings-nav button[aria-expanded]::after { content: ""; flex: none; width: 6px; height: 6px; margin-right: 2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 0.12s; }
 .settings-nav button[aria-expanded="true"]::after { transform: rotate(45deg) translate(-1px, -1px); }
 .settings-nav button[aria-expanded="true"] { font-weight: 500; }
-.settings-nav-groups { display: flex; flex-direction: column; gap: 2px; margin: 0 0 4px 14px; padding-left: 6px; border-left: 1px solid var(--border); }
+.settings-nav-groups { display: flex; flex-direction: column; gap: 2px; margin: 0 0 4px 14px; padding-left: 4px; border-left: 1px solid var(--border); }
 .settings-nav-groups[hidden] { display: none; }
-.settings-nav-groups button { padding: 6px 12px; border-radius: 14px; font-size: 13px; color: var(--muted); }
+.settings-nav-groups button { padding: 6px 8px; border-radius: 14px; font-size: 13px; white-space: nowrap; color: var(--muted); }
 .settings-nav-groups button[aria-current="true"] { color: var(--accent); }
 /* A new cluster of sections. */
 .settings-nav button.gap { margin-top: 12px; }
@@ -1761,6 +1764,7 @@ body::before {
 .figure-body .field[hidden] { display: none; }
 .figure-dialog .dialog-head { padding: 0; }
 .figure-body { grid-template-columns: minmax(0, 1fr); }
+.figure-body .field select { height: 35px; }
 .figure-body .field input, .figure-body .field select { width: 100%; min-width: 0; box-sizing: border-box; }
 .figure-link-row input { width: auto; }
 .diagram-caption-field { display: flex; align-items: center; gap: 10px; padding: 10px 18px 0; font-size: 13px; color: var(--muted); }
@@ -1795,7 +1799,7 @@ body::before {
 .export-options legend, .export-options .field { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .export-options .field { display: grid; gap: 4px; }
 .export-options .field[hidden], .export-options .check[hidden] { display: none; }
-.export-options select { font: inherit; font-size: 14px; color: var(--text); padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); width: 100%; }
+.export-options select { font: inherit; font-size: 14px; color: var(--text); padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); width: 100%; height: 35px; }
 .export-format { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
 .export-format:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .export-format input { margin-top: 3px; }
@@ -2534,7 +2538,8 @@ body.has-overlay .trash-bin { display: none; }
 .admin-add input { flex: 1; min-width: 160px; }
 /* Inputs and choices as in Settings (.settings-input). */
 .admin-add input, .admin-add select, .admin-table select { font: inherit; font-size: 13.5px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); color: var(--text); }
-.admin-table select { padding: 3px 6px; }
+.admin-add select { height: 32px; }
+.admin-table select { padding: 3px 6px; height: 26px; }
 .admin-table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
 .admin-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .admin-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }

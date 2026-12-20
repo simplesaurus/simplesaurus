@@ -25,7 +25,7 @@ export function fitToolbarLabels(bar: HTMLElement): () => void {
   resize.observe(bar);
   const changes = new MutationObserver(schedule);
   changes.observe(bar, { subtree: true, childList: true, characterData: true, attributeFilter: ["class", "style", "hidden"] });
-  changes.observe(root, { attributeFilter: ["data-toolbar-labels", "data-frame", "data-zen-hides", "class", "style"] });
+  changes.observe(root, { attributeFilter: ["data-toolbar-labels", "data-ui-font", "data-frame", "data-zen-hides", "class", "style"] });
   document.fonts.addEventListener("loadingdone", schedule);
   window.addEventListener("simplesaurus:ui-scale", schedule);
   fit();

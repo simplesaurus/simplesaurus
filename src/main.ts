@@ -29,6 +29,7 @@ import "@milkdown/crepe/theme/common/table.css";
 import "@milkdown/crepe/theme/common/top-bar.css";
 import "@milkdown/crepe/theme/common/diff.css";
 import "@milkdown/crepe/theme/frame.css";
+import "./ui-fonts.css";
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
 import { loadSettings, openSettings, watchJoinLinks } from "./settings";

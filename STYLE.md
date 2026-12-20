@@ -91,6 +91,12 @@ Rules:
   slowed the first frame. So each list is the shipped font, then only a
   generic family (`sans-serif`, `serif`) for characters it hasn't got. A
   new font: ship it too.
+- **Interface fonts:** lay out for Inter. The others in Settings → General →
+  Interface font (`src/ui-fonts.ts`) are scaled so that the interface's words
+  take no more room than in Inter. After changing the list, run
+  `node scripts/ui-fonts.mjs`, then `node scripts/ui-font-check.mjs`. A font
+  under the OFL with a Reserved Font Name is shipped as its maker's own
+  file, unchanged, with its licence (`src/fonts/`).
 - **UI:** `--font-ui` (Inter), 14px. Panels 13–13.5px, captions 12–12.5px.
 - **Section labels in panels:** 12px, uppercase, `letter-spacing: 0.04em`,
   `--muted`.
