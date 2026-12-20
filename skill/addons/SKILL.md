@@ -186,6 +186,7 @@ simplesaurus.onPost((data) => showProgress(data));             // ← ctx.post(d
 - `ask` rejects with the program's error message. Data goes through as JSON.
 - Use the app's colours as CSS variables (`--text`, `--muted`, `--bg`, `--surface`, `--border`, `--accent`, `--hover`, `--font`). `<html data-theme>` is `light` or `dark`.
 - Give inputs sensible defaults, and ask once on load to fill the page.
+- The page may share the panel with other add-ons' pages (**Show together**): let it work at 300 px wide and 230 px tall, scrolling. It stays loaded, hidden, while another add-on's page is shown, until the panel closes.
 
 A request has up to 5 minutes. For slow work (network calls), `ctx.post` progress as it goes.
 

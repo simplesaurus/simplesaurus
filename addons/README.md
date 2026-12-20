@@ -147,7 +147,10 @@ attack it. A second sandbox, the operating system's own, is planned.
 
 `contributes.panel` gives the add-on a page of its own beside the
 document: the **Tools** button at the document's bottom right opens it, with
-a tab for each add-on that has one. The page is one HTML file, with its
+a tab for each add-on that has one, and **Show together** to have them one
+under another. A page is kept while the panel is open, hidden when another's
+is turned to, and it can be narrow and as little as 230 pixels tall, so let it scroll.
+The page is one HTML file, with its
 scripts and styles inline. It runs in a sandboxed frame, with a policy of
 its own: it can't load other files, reach the network, see Simplesaurus's
 window or storage, or send a form anywhere. It can only ask its add-on's

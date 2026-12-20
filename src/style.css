@@ -2854,7 +2854,15 @@ body.has-overlay .trash-bin { display: none; }
 .tools-tab { font-size: 12.5px; padding: 4px 10px; border-radius: min(6px, var(--corner)); background: none; border: none; color: var(--muted); white-space: nowrap; }
 .tools-tab:hover { background: var(--hover); color: var(--text); }
 .tools-tab.on { color: var(--text); background: var(--hover); }
-.tools-frame { flex: 1; width: 100%; border: none; background: transparent; }
+.tools-together { font-size: 12.5px; padding: 4px 10px; border-radius: min(6px, var(--corner)); color: var(--muted); white-space: nowrap; }
+.tools-together:hover { background: var(--hover); color: var(--text); }
+.tools-pages { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.tools-page { flex: 1 0 0; min-height: 0; display: flex; flex-direction: column; }
+/* Together: each at least this tall, and the panel scrolls when they don't all fit. */
+.tools-pages.together .tools-page { min-height: 260px; border-top: 1px solid var(--border); }
+.tools-page-name { display: none; padding: 8px 12px 4px; font-size: 12.5px; font-weight: 500; }
+.tools-pages.together .tools-page-name { display: block; }
+.tools-frame { flex: 1; min-height: 0; width: 100%; border: none; background: transparent; }
 .tools-panel.resizing .tools-frame { pointer-events: none; }
 .tools-error { padding: 12px; }
 .corner-button[hidden] { display: none; }

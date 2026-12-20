@@ -933,7 +933,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   // Beside it, the add-ons' own pages (addons/panel.ts), when one has a panel.
   const toolsBtn = iconButton(ICON.tools, "Tools: pages from your add-ons", () => {
     if (isToolsOpen()) closeTools();
-    else void openTools();
+    else openTools();
     toolsBtn.classList.toggle("on", isToolsOpen());
   });
   toolsBtn.classList.add("corner-button", "corner-tools");

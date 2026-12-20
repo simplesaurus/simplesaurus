@@ -1,6 +1,8 @@
 // The Tools panel: beside the document, on its right, each add-on that is on
 // and has a panel page (contributes.panel) draws its own page there, one tab
-// an add-on.
+// an add-on. A page is made when first looked at and then kept until the
+// panel closes: turning to another add-on's hides it, with what was typed in
+// it and the answers it is waiting for. **Show together** stacks them all.
 //
 // The page runs in a sandboxed frame: scripts, but no same origin (it can't
 // reach this window, its storage or the app's commands), and a policy of
@@ -20,7 +22,7 @@
 import type { Addon } from "./host";
 import { addonHost, currentTheme, loadAddons } from "./app";
 import { el } from "../ui";
-import { closePanel, openPanel, panelOn } from "../side-panel";
+import { closePanel, openPanel, panelOn, turnPanel } from "../side-panel";
 import { invoke } from "@tauri-apps/api/core";
 import { pageDocument } from "./panel-page";
 
@@ -44,51 +46,49 @@ export function closeTools() {
   if (isToolsOpen()) closePanel("right");
 }
 
+/** The add-on last turned to, and whether the pages are shown together:
+ *  both as they were when the panel is opened again. */
 let last: string | null = null;
+const TOGETHER = "simplesaurus.tools.together";
+let together = false;
+try {
+  together = localStorage.getItem(TOGETHER) === "true";
+} catch {
+  /* no storage: one at a time */
+}
 
-/** Each Tools button shown while an add-on with a panel is on; the panel
- *  closed if its add-on no longer is. */
+/** The open panel: its pages by add-on, and how to draw it again when the
+ *  add-ons that are on change. */
+let shown: { pages: Map<string, Page>; draw: () => void } | null = null;
+
+/** Each Tools button shown while an add-on with a panel is on; the open
+ *  panel without the pages of add-ons that no longer are, and closed when
+ *  that leaves none. */
 function refreshTools() {
   const all = panelAddons();
   for (const b of document.querySelectorAll<HTMLElement>(".corner-tools")) b.hidden = all.length === 0;
-  const open = panelOn("right", "tools-panel");
-  if (open && !all.some((a) => a.manifest.id === open.dataset.addon)) closeTools();
+  if (!isToolsOpen()) return;
+  if (all.length === 0) closeTools();
+  else shown?.draw();
 }
 addEventListener("simplesaurus:addons-changed", refreshTools);
 addEventListener("simplesaurus:settings", refreshTools);
 void loadAddons().then(refreshTools);
 
-/** Open the Tools panel on `id`'s page (the last shown, or the first). */
-export async function openTools(id?: string): Promise<void> {
-  const all = panelAddons();
-  const addon = all.find((a) => a.manifest.id === (id ?? last)) ?? all[0];
-  if (!addon?.manifest.panel) return;
-  last = addon.manifest.id;
-  const p = el("aside", "source-panel tools-panel");
-  p.dataset.addon = addon.manifest.id;
-  let stop = () => {};
-  if (!openPanel("right", p, { kind: "addon", addon: addon.manifest.id }, { onClose: () => stop(), width: { key: "simplesaurus.tools.width", min: 300 } })) return;
+/** One add-on's page in the panel. */
+interface Page {
+  box: HTMLElement;
+  stop: () => void;
+}
 
-  const head = el("header", "source-head");
-  const titles = el("div", "source-titles");
-  titles.append(el("div", "source-title", addon.manifest.panel.title), el("div", "source-where", addon.manifest.name));
-  const close = el("button", "source-icon", "✕");
-  close.title = "Close";
-  close.setAttribute("aria-label", close.title);
-  close.addEventListener("click", () => closeTools());
-  head.append(titles, close);
-  p.append(head);
-  if (all.length > 1) {
-    const tabs = el("nav", "tools-tabs");
-    for (const a of all) {
-      const t = el("button", a === addon ? "tools-tab on" : "tools-tab", a.manifest.panel!.title);
-      t.title = a.manifest.name;
-      t.addEventListener("click", () => void (a !== addon && openTools(a.manifest.id)));
-      tabs.append(t);
-    }
-    p.append(tabs);
-  }
-
+function makePage(addon: Addon): Page {
+  const aid = addon.manifest.id;
+  const panel = addon.manifest.panel!;
+  const box = el("section", "tools-page");
+  box.dataset.addon = aid;
+  box.setAttribute("aria-label", panel.title);
+  // (Its name, seen only while the pages are shown together.)
+  box.append(el("div", "tools-page-name", panel.title));
   const frame = document.createElement("iframe");
   frame.className = "tools-frame";
   // Scripts and forms (their submit events; the page's policy sends no
@@ -96,13 +96,14 @@ export async function openTools(id?: string): Promise<void> {
   // navigating the window.
   frame.setAttribute("sandbox", "allow-scripts allow-forms");
   frame.setAttribute("referrerpolicy", "no-referrer");
-  frame.title = addon.manifest.panel.title;
-  p.append(frame);
+  frame.title = panel.title;
+  box.append(frame);
 
-  const aid = addon.manifest.id;
   const toPage = (m: unknown) => frame.contentWindow?.postMessage(m, "*");
   const onMessage = (e: MessageEvent) => {
-    if (e.source !== frame.contentWindow) return;
+    // Only from this add-on's own page: with several open, each is answered
+    // by its own add-on.
+    if (!frame.contentWindow || e.source !== frame.contentWindow) return;
     const m = (e.data ?? {}) as { kind?: unknown; id?: unknown; data?: unknown };
     if (m.kind !== "ask" || typeof m.id !== "number") return;
     const qid = m.id;
@@ -114,17 +115,115 @@ export async function openTools(id?: string): Promise<void> {
   addEventListener("message", onMessage);
   const unpost = addonHost.onPanelPost(aid, (data) => toPage({ kind: "post", data: plain(data) }));
   const retheme = new MutationObserver(() => toPage(themeMessage()));
-  retheme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });
-  stop = () => {
-    removeEventListener("message", onMessage);
-    unpost();
-    retheme.disconnect();
-  };
+  retheme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-skin", "style", "class"] });
   frame.addEventListener("load", () => toPage(themeMessage()));
-  try {
-    frame.srcdoc = pageDocument(await invoke<string>("addon_panel_page", { id: aid, page: addon.manifest.panel.page }));
-  } catch (e) {
-    frame.remove();
-    p.append(el("p", "setting-detail tools-error", `${addon.manifest.name}'s panel couldn't be shown: ${e instanceof Error ? e.message : String(e)}`));
+  invoke<string>("addon_panel_page", { id: aid, page: panel.page }).then(
+    (html) => void (frame.srcdoc = pageDocument(html)),
+    (e) => {
+      frame.remove();
+      box.append(el("p", "setting-detail tools-error", `${addon.manifest.name}'s panel couldn't be shown: ${e instanceof Error ? e.message : String(e)}`));
+    },
+  );
+  return {
+    box,
+    stop: () => {
+      removeEventListener("message", onMessage);
+      unpost();
+      retheme.disconnect();
+    },
+  };
+}
+
+/** Open the Tools panel on `id`'s page (the last shown, or the first), or
+ *  turn it there if it is open. */
+export function openTools(id?: string): void {
+  const all = panelAddons();
+  const addon = all.find((a) => a.manifest.id === (id ?? last)) ?? all[0];
+  if (!addon) return;
+  if (shown && isToolsOpen()) {
+    last = addon.manifest.id;
+    return shown.draw();
   }
+  last = addon.manifest.id;
+  const p = el("aside", "source-panel tools-panel");
+  const pages = new Map<string, Page>();
+  const stop = () => {
+    for (const page of pages.values()) page.stop();
+    pages.clear();
+    shown = null;
+  };
+  if (!openPanel("right", p, { kind: "addon", addon: last }, { onClose: stop, width: { key: "simplesaurus.tools.width", min: 300 } })) return;
+
+  const head = el("header", "source-head");
+  const title = el("div", "source-title");
+  const where = el("div", "source-where");
+  const titles = el("div", "source-titles");
+  titles.append(title, where);
+  const both = el("button", "tools-together");
+  both.addEventListener("click", () => {
+    together = !together;
+    try {
+      localStorage.setItem(TOGETHER, String(together));
+    } catch {
+      /* not remembered */
+    }
+    draw();
+  });
+  const close = el("button", "source-icon", "✕");
+  close.title = "Close";
+  close.setAttribute("aria-label", close.title);
+  close.addEventListener("click", () => closeTools());
+  head.append(titles, both, close);
+  const tabs = el("nav", "tools-tabs");
+  const stack = el("div", "tools-pages");
+  p.append(head, tabs, stack);
+
+  const draw = () => {
+    const on = panelAddons();
+    const now = on.find((a) => a.manifest.id === last) ?? on[0];
+    if (!now) return;
+    last = now.manifest.id;
+    p.dataset.addon = last;
+    turnPanel("right", { kind: "addon", addon: last });
+    const all = together && on.length > 1;
+    title.textContent = all ? "Tools" : now.manifest.panel!.title;
+    where.textContent = all ? on.map((a) => a.manifest.name).join(", ") : now.manifest.name;
+    both.hidden = on.length < 2;
+    both.textContent = all ? "Show one" : "Show together";
+    both.title = all ? "Show one add-on's page at a time" : "Show every add-on's page, one under another";
+    tabs.hidden = on.length < 2 || all;
+    tabs.replaceChildren(
+      ...on.map((a) => {
+        const t = el("button", a === now ? "tools-tab on" : "tools-tab", a.manifest.panel!.title);
+        t.title = a.manifest.name;
+        if (a === now) t.setAttribute("aria-current", "page");
+        t.addEventListener("click", () => openTools(a.manifest.id));
+        return t;
+      }),
+    );
+    // An add-on turned off takes its page with it. The others are never
+    // moved or made again: a frame put elsewhere loads afresh.
+    for (const [id, page] of pages) {
+      if (on.some((a) => a.manifest.id === id)) continue;
+      page.stop();
+      page.box.remove();
+      pages.delete(id);
+    }
+    for (const [i, a] of on.entries()) {
+      const aid = a.manifest.id;
+      const seen = all || a === now;
+      if (seen && !pages.has(aid)) {
+        const page = makePage(a);
+        pages.set(aid, page);
+        stack.append(page.box);
+      }
+      const box = pages.get(aid)?.box;
+      if (!box) continue;
+      box.hidden = !seen;
+      box.style.order = String(i);
+    }
+    stack.classList.toggle("together", all);
+  };
+  shown = { pages, draw };
+  draw();
 }

@@ -54,10 +54,10 @@ function item(md: string, n: number, kind: ReviewItem["kind"]): ReviewItem {
   return it;
 }
 
-/** Accept (the suggested text stays) or reject (the old text stays) suggestion `n`. */
 /** A list item's marker with no words after it: `- `, `1. `, `- [ ] `. */
 const BARE_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/;
 
+/** Accept (the suggested text stays) or reject (the old text stays) suggestion `n`. */
 export function settleSuggestion(md: string, n: number, accept: boolean): string {
   const it = item(md, n, "suggestion");
   const kept = accept ? it.added : it.deleted;

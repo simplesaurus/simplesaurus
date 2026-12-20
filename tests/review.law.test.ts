@@ -81,7 +81,14 @@ describe("the laws of suggestions and notes on a document", () => {
     );
   });
 
-  it("dealt with in any order: a suggestion rejected or a note resolved leaves the text there was, one accepted leaves the change made by hand, and each step changes nothing else", () => {
+  /** A bullet whose words are all taken out goes with them, so the text is
+   *  compared without bullets that have nothing in them (and the empty line
+   *  a list that went leaves); that none is left behind is asked by itself. */
+  const BARE = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/;
+  const bare = (md: string) => md.split("\n").filter((l) => BARE.test(l)).length;
+  const full = (md: string) => md.split("\n").filter((l) => !BARE.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+  it("dealt with in any order: a suggestion rejected or a note resolved leaves the text there was, one accepted leaves the change made by hand (a bullet it empties gone), and each step changes nothing else", () => {
     fc.assert(
       fc.property(reviewed(), fc.array(fc.tuple(fc.nat({ max: 20 }), fc.boolean()), { minLength: 4, maxLength: 4 }), (r, choices) => {
         let md = marked(r);
@@ -99,10 +106,17 @@ describe("the laws of suggestions and notes on a document", () => {
             if (accept) accepted.push(m);
           }
           // What a reader of the plain file sees: the changes accepted so far, and no other.
-          expect(stripReview(md)).toBe(direct(r.text, accepted));
+          const byHand = direct(r.text, accepted);
+          if (bare(byHand) === bare(r.text)) expect(stripReview(md)).toBe(byHand);
+          else expect(full(stripReview(md))).toBe(full(byHand));
           expect(reviewItems(md).length).toBe(waiting.length);
         }
-        if (!waiting.length) expect(md).toBe(direct(r.text, accepted));
+        if (!waiting.length) {
+          const byHand = direct(r.text, accepted);
+          if (bare(byHand) === bare(r.text)) expect(md).toBe(byHand);
+          else expect(full(md)).toBe(full(byHand));
+          expect(bare(md)).toBeLessThanOrEqual(bare(r.text));
+        }
       }),
       { numRuns: runs },
     );

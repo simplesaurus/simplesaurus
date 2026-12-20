@@ -132,6 +132,22 @@ export function openPanel(
   return true;
 }
 
+/** The panel in `slot` now shows `panel`, drawn in the same element: it
+ *  turns to another page of its own and nothing in it is drawn again. False
+ *  if the layout doesn't allow it now (a window is on top). */
+export function turnPanel(slot: Side, panel: Panel): boolean {
+  const o = open[slot];
+  if (!o) return false;
+  const was = o.panel;
+  if (JSON.stringify(was) === JSON.stringify(panel)) return true;
+  // Set first: the layout's hearers take away a panel that isn't its own.
+  o.panel = panel;
+  send({ kind: "openPanel", panel });
+  if (panelNow(slot) === panel) return true;
+  o.panel = was;
+  return false;
+}
+
 /** The open document's screen was made again (another document opened)
  *  with a panel the layout kept, the files tree: it moves into `body`. */
 export function adoptPanels(body: HTMLElement) {
