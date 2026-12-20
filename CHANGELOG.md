@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+## 0.3.3 (2026-12-20)
+
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
 - **Look like everyone else's:** three new export styles, Like Word, Like Google Docs and Like LaTeX, make a PDF or web page that looks like a new document from that program.
 - **Skins:** Settings → General → **Skin** draws the window another way. The first is **Workbench**: square corners, edged buttons, grey title bars and a plain blue, like laboratory software, in light and dark. Nothing moves or changes size, and your documents stay as they are.
