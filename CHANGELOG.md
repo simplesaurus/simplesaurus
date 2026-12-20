@@ -8,6 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Two pages of one site are two sources:** when a page's site is named by its address (www.example.org), that name became a link when the document was saved, and Simplesaurus took it for the source: two pages of the site were reported as the same source, and opening, checking or archiving one went to the home page. The page's own address is used now, in the references you already have too, and new ones name the site without "www.".
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
 - **Search settings:** press the search bar (or Ctrl+F on the home page) and they open under it: allow typos, an exact phrase, any of the words or a regular expression, titles or text only, whole words and capitals; documents edited, created or opened today, in the last days, weeks or months, or between two dates; and documents with unfinished tasks, notes, citations, images, tables, diagrams or code in them. `"Quotes"` find a phrase and `-word` leaves documents out.
 - **The document's name has its menu:** click the name at the top of an open document to rename it, move it, duplicate it, copy its path, show it in the file manager or trash it: the same menu as a right-click on it in the files tree, without opening the tree.

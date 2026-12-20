@@ -20,7 +20,7 @@ import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/
 import { Fragment, Slice, type Node as PMNode, type Schema } from "@milkdown/kit/prose/model";
 import { suggest, textBeforeCursor, type SuggestItem } from "./suggest";
 import { settings } from "./settings";
-import { inText, isAuthorDate, sourceInfos, type CitationStyle, type SourceInfo, entryParts, citesAddress, freeKeyAmong, keyForUrl, type Citation } from "./citestyle";
+import { inText, isAuthorDate, sourceInfos, type CitationStyle, type SourceInfo, entryParts, citesAddress, sourceLinks, type EntryLink, freeKeyAmong, keyForUrl, type Citation } from "./citestyle";
 import { FIGREF, NARRATIVE, mapTextblocks } from "./review/model";
 import { figuresOf } from "./figure-plugin";
 import { numberedOf } from "./numbered-plugin";
@@ -87,16 +87,12 @@ export function citationNodes(schema: Schema, c: Citation): PMNode[] {
 export function entryFields(def: PMNode): Citation | null {
   // The entry's text with its link and its italics (the title) known.
   let title = "";
-  let href = "";
-  let label = "";
+  const own = sourceLinks(entryLinks(def)).find((l) => l.marked);
+  const href = own?.href ?? "";
+  const label = own?.text ?? "";
   let text = "";
   def.descendants((n) => {
     if (!n.isText) return true;
-    const link = n.marks.find((m) => m.type.name === "link");
-    if (link && !href) {
-      href = link.attrs.href;
-      label = n.text!;
-    }
     if (!title && n.marks.some((m) => m.type.name === "emphasis")) title = n.text!;
     text += n.text;
     return false;
@@ -501,14 +497,7 @@ export function insertReference(tr: Transaction, item: SuggestItem, from: number
  *  source is listed once, however many times it's cited. */
 export function entryFor(doc: PMNode, address: string): string | null {
   for (const [label, { node }] of analyze(doc).defs) {
-    const found: string[] = [];
-    node.descendants((n) => {
-      const link = n.marks.find((m) => m.type.name === "link");
-      if (link) found.push(link.attrs.href);
-      if (n.isText) for (const m of n.text!.matchAll(/https?:\/\/[^\s<>]+|10\.\d{4,}\/[^\s<>]+/g)) found.push(m[0]);
-      return true;
-    });
-    if (citesAddress(found, address)) return label;
+    if (citesAddress(sourceLinks(entryLinks(node)).map((l) => l.href), address)) return label;
   }
   return null;
 }
@@ -640,7 +629,6 @@ export function withInTextCitations(doc: PMNode, style: CitationStyle): PMNode {
   });
 }
 
-/** The first web address in an entry (its link, or a bare URL). */
 /** Open a bibliography entry's source in the panel beside the document.
  *  False when the entry has no link to open. */
 export function openEntrySource(doc: PMNode, label: string, def: PMNode): boolean {
@@ -650,18 +638,25 @@ export function openEntrySource(doc: PMNode, label: string, def: PMNode): boolea
   return true;
 }
 
-export function entryUrl(def: PMNode): string | null {
-  let found: string | null = null;
+/** Every link in an entry, in order: marked as one, or an address (or DOI)
+ *  in plain text. */
+function entryLinks(def: PMNode): (EntryLink & { marked: boolean })[] {
+  const out: (EntryLink & { marked: boolean })[] = [];
   def.descendants((n) => {
-    if (found) return false;
+    if (!n.isText) return true;
     const link = n.marks.find((m) => m.type.name === "link");
-    if (link && /^https?:/.test(link.attrs.href)) found = link.attrs.href;
-    else if (n.isText) found = /https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/.exec(n.text!)?.[0] ?? null;
-    // An archived copy's page (format/archive.ts): the copy is archivedCopy's.
-    if (found) found = originalOf(found);
-    return !found;
+    if (link) out.push({ text: n.text!, href: link.attrs.href, marked: true });
+    else for (const m of n.text!.matchAll(/https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\))|10\.\d{4,}\/[^\s<>]+/g)) out.push({ text: m[0], href: m[0], marked: false });
+    return false;
   });
-  return found;
+  return out;
+}
+
+/** The web address of an entry's source (its link, or a bare URL). */
+export function entryUrl(def: PMNode): string | null {
+  const own = sourceLinks(entryLinks(def)).find((l) => /^https?:/.test(l.href));
+  // An archived copy's page (format/archive.ts): the copy is archivedCopy's.
+  return own ? originalOf(own.href) : null;
 }
 
 /** Switch one citation between "(Smith, 2024)" and "Smith (2024)". */

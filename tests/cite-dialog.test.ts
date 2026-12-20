@@ -2,7 +2,7 @@
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { describe, expect, it, vi } from "vitest";
 import { Schema } from "@milkdown/kit/prose/model";
-import { citationNodes, entryFields, type Citation } from "../src/references";
+import { citationNodes, entryFields, entryFor, entryUrl, type Citation } from "../src/references";
 import { lineLink } from "../src/cite-dialog";
 
 const schema = new Schema({
@@ -28,6 +28,28 @@ describe("citation window", () => {
       // Written again from what was read, it's the same entry.
       expect(entry(back).textContent).toBe(entry(c).textContent);
     }
+  });
+
+  it("takes the page's address, not its site's name that became a link", () => {
+    const link = (text: string, href: string) => schema.text(text, [schema.marks.link.create({ href })]);
+    const url = "https://www.example.org/guide/a.html";
+    const def = schema.nodes.footnote_definition.create({ label: "a" }, schema.nodes.paragraph.create(null, [
+      link("www.example.org", "http://www.example.org"), schema.text(" (n.d.). "), schema.text("T", [schema.marks.emphasis.create()]), schema.text(". "), link(url, url), schema.text(" (accessed 1 Jan 2026)"),
+    ]));
+    expect(entryUrl(def)).toBe(url);
+    const doc = schema.nodes.doc.create(null, [def]);
+    expect(entryFor(doc, url)).toBe("a");
+    expect(entryFor(doc, "https://example.org")).toBeNull();
+    const back = entryFields(def)!;
+    expect(back.url).toBe(url);
+    // Saved from the window, the name is no longer a link.
+    expect(entry(back).textContent).toBe(`example.org (n.d.). T. ${url} (accessed 1 Jan 2026)`);
+  });
+
+  it("reads an address in plain text whole, brackets and all", () => {
+    const def = schema.nodes.footnote_definition.create({ label: "a" }, schema.nodes.paragraph.create(null, [schema.text("X (2020). T. https://example.org/Foo_(bar).")]));
+    expect(entryUrl(def)).toBe("https://example.org/Foo_(bar)");
+    expect(entryFor(schema.nodes.doc.create(null, [def]), "https://example.org/Foo_(bar)")).toBe("a");
   });
 
   it("leaves hand-written entries to be edited as text", () => {

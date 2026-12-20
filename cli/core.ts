@@ -22,7 +22,7 @@ import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, pars
 import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { LINE_MARKUP, addCodeNote, staleReviews } from "../src/review/file-form";
-import { sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
+import { entryAddresses, sourceIdentity, inText, isAuthorDate, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
 
 // ------------------------------------------------------------- naming
 
@@ -418,11 +418,14 @@ export function entries(md: string): Map<string, string> {
   return out;
 }
 
+/** A web address or DOI, not a link to a document in the library (whose
+ *  versions are sources of their own). */
+const isWebAddress = (a: string) => /^(?:https?:\/\/|doi:|10\.\d{4,}\/)/i.test(a);
+
 /** The key of the entry that already cites `source` (a URL or DOI), if any. */
 export function citedKey(md: string, source: string): string | null {
   for (const [key, text] of entries(md)) {
-    const urls = [...text.matchAll(/<([^>]+)>|(https?:\/\/\S+|10\.\d{4,}\/\S+)/g)].map((m) => (m[1] ?? m[2]).replace(/[).,;]+$/, ""));
-    if (citesAddress(urls, source)) return key;
+    if (citesAddress(entryAddresses(text).filter(isWebAddress), source)) return key;
   }
   return null;
 }
@@ -789,13 +792,12 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
   // One source, one entry: the same address under two keys is listed twice.
   const seen = new Map<string, string>();
   for (const [key, text] of defs) {
-    for (const m of text.matchAll(/<([^>]+)>|(https?:\/\/\S+|10\.\d{4,}\/\S+)/g)) {
-      const raw = (m[1] ?? m[2]).replace(/[).,;]+$/, "");
+    const raw = entryAddresses(text).find(isWebAddress);
+    if (raw) {
       const id = sourceIdentity(raw);
       const first = seen.get(id);
-      if (first && first !== key) problems.push({ kind: "duplicate citation", detail: `[^${first}] and [^${key}] are the same source (${raw}): cite one key and remove the other entry.` });
+      if (first) problems.push({ kind: "duplicate citation", detail: `[^${first}] and [^${key}] are the same source (${raw}): cite one key and remove the other entry.` });
       else seen.set(id, key);
-      break;
     }
   }
 
