@@ -14,6 +14,7 @@ now, in the app's words (STYLE.md: Words).
 - **The files tree starts at your document's folder:** opening a document from the home page, your computer's file manager or a link sets the workspace to the folder it is in. Opening one from the tree keeps the workspace.
 - Moving or duplicating the open document from its menu in the files tree includes what you have just typed.
 - **Links work in a downloaded PDF:** web addresses, reference numbers and links to a section can be clicked, where on Linux they were plain text. And in a PDF or web page with author-date citations, a citation such as (Smith, 2024) is a link to its entry in the references.
+- Add-ons install from Settings → Add-ons → Find add-ons. Before, each was refused with "it is already in the add-ons folder".
 
 ## 0.3.2 (2026-12-11)
 
