@@ -6,6 +6,7 @@ import { BUILTIN_SCHEMES } from "./theme/builtin";
 import { applyTheme, onSystemTheme, type ThemeChoice } from "./theme/appearance";
 import { THEME_FORMATS, paletteOf, schemeFromFile, type StoredScheme } from "./theme/formats";
 import { locationsBox } from "./sync-locations";
+import { UI_FONTS, applyUiFont, uiFont, type UiFontId } from "./ui-fonts";
 import { UI_SCALES, applyUiScale, canScaleUi, uiScale, type UiScale } from "./ui-scale";
 import { inOrder } from "./in-order";
 import { moveAttachmentFlags, movedKeys } from "./doc-moves";
@@ -28,6 +29,8 @@ export interface Settings {
   theme: ThemeChoice;
   /** Desktop interface size, as a percentage of the system scale. */
   uiScale: UiScale;
+  /** The interface's font (ui-fonts.ts). */
+  uiFont: UiFontId;
   /** Colour schemes added from files (theme/formats.ts), and the name of
    *  the one in use (null: Simplesaurus's own colours, by `theme`). */
   schemes: StoredScheme[];
@@ -160,7 +163,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", uiScale: 100, schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
+const DEFAULTS: Settings = { theme: "system", uiScale: 100, uiFont: "inter", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -234,7 +237,7 @@ export async function loadSettings() {
   watchOrgSync();
   try {
     const [saved, supported] = await Promise.all([invoke<Partial<Settings>>("get_settings"), invoke<boolean>("ai_supported").catch(() => false)]);
-    chosen = { ...DEFAULTS, ...saved, uiScale: uiScale(saved?.uiScale) };
+    chosen = { ...DEFAULTS, ...saved, uiScale: uiScale(saved?.uiScale), uiFont: uiFont(saved?.uiFont) };
     if (!chosen.minimapOnce) {
       chosen.minimap = true;
       chosen.minimapOnce = true;
@@ -250,6 +253,8 @@ export async function loadSettings() {
     settings = chosen;
   }
   await scaleWindow();
+  // Before the first frame, if its files are in soon enough.
+  await Promise.race([applyUiFont(settings.uiFont), new Promise((done) => setTimeout(done, 300))]);
   applySettings();
   window.dispatchEvent(new Event("simplesaurus:dev"));
 }
@@ -333,7 +338,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["uiScale", "toolbarLabels", "opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["uiScale", "uiFont", "toolbarLabels", "opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
 
 export async function update(patch: Partial<Settings>) {
   if ("uiScale" in patch) patch = { ...patch, uiScale: uiScale(patch.uiScale) };
@@ -372,6 +377,8 @@ function applySettings(tell = true) {
   const scheme = schemeNamed(settings, settings.scheme);
   applyPalette(root, scheme ? paletteOf(scheme) : null);
   root.dataset.docFont = settings.docFont;
+  // The minimap draws its titles itself, so it is told.
+  void applyUiFont(settings.uiFont).then((changed) => changed && window.dispatchEvent(new Event("simplesaurus:minimap")));
   root.dataset.lineSpacing = settings.lineSpacing;
   root.dataset.textWidth = settings.textWidth;
   root.dataset.wholeDocument = String(settings.wholeDocument);
@@ -626,6 +633,16 @@ function uiScaleRow(): HTMLElement {
   pick.disabled = !canScaleUi();
   pick.addEventListener("change", () => void update({ uiScale: uiScale(Number(pick.value)) }));
   return row("UI scale", pick.disabled ? "Use your browser’s zoom to change the size of this window." : "Size of the whole app, including menus and buttons. 100% follows your display scale. Document zoom and exported files are unchanged.", pick);
+}
+
+/** The interface's font: a list of those that come with the app. */
+function uiFontRow(): HTMLElement {
+  const pick = document.createElement("select");
+  pick.className = "settings-select";
+  pick.replaceChildren(...UI_FONTS.map((f) => new Option(f.id === "inter" ? `${f.name} (default)` : f.name, f.id)));
+  pick.value = chosen.uiFont;
+  pick.addEventListener("change", () => void update({ uiFont: uiFont(pick.value) }));
+  return row("Interface font", "For menus, buttons and panels. A document's own font is under Editor → Text.", pick);
 }
 
 /** The default page layout: a list of the layouts. */
@@ -1177,6 +1194,7 @@ function buildSettings(section?: string) {
           aiRow(),
           row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
           uiScaleRow(),
+          uiFontRow(),
           row("Theme", null, choice("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])),
           row("Colour scheme", `Other colours for Simplesaurus: one of the schemes that come with it, or your own from a ${THEME_FORMATS.map((f) => f.name).join(" or ")} scheme file (Add…). A scheme is light or dark itself, so it is used whatever Theme says. Colours too faint to read on the scheme's background are made stronger.`, schemePicker()),
           row("Sea theme", "How much of the plesiosaur's sea is around your documents. Off leaves Simplesaurus as it is. Each step adds more: bubbles and seaweed, then fish, then plesiosaurs. The last step is too much.", seaSlider()),
