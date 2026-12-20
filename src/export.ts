@@ -28,6 +28,8 @@ import { exportMaths } from "./maths-render";
 import { exportFontsCss } from "./export-fonts";
 import { toast, openOverlay, fromHtml, onPress } from "./ui";
 import { isLocal } from "./local-images";
+import { addonBlocksIn } from "./addons/file-form";
+import { hash } from "./diagrams/format";
 import { COMPAT_KEYS, TARGETS, applies, compatFor, forTarget, targetOf, type Compat, type Target } from "./format/targets";
 
 export { PRESETS };
@@ -94,6 +96,9 @@ export interface ExportSource {
   markdown(o: ExportOptions): string;
   /** The file as Simplesaurus saves it. */
   file(): string;
+  /** Add-ons that draw blocks: their languages, and a block's drawing as
+   *  SVG (null: it can't be drawn), for HTML, PDF and Word to show. */
+  addons?: { languages: string[]; draw: (language: string, source: string) => Promise<string | null> };
   /** The document's id in the library (its images are beside it). */
   doc?: string;
 }
@@ -116,6 +121,37 @@ export const embedImagesInHtml = (html: string, data: Map<string, string>) =>
     const key = [src, decodeURI(src)].find((k) => data.has(k));
     return key ? `${a}${data.get(key)}${b}` : all;
   });
+
+// ------------------------------------------------- add-ons' drawings
+
+/** The address an add-on block's drawing stands under in the page, until
+ *  its data is written in (embedImagesInHtml). */
+export const drawingKey = (language: string, source: string) => `addon-drawing-${hash(`${language}\n${source}`)}.svg`;
+
+/** `md` with each add-on block whose drawing is in `data` as an image of
+ *  it, so a page shows the picture, kept with its caption, not its source. */
+export function withDrawings(md: string, languages: readonly string[], data: Map<string, string>): string {
+  let out = md;
+  for (const b of addonBlocksIn(md, languages)) {
+    const key = drawingKey(b.language, b.source);
+    if (!data.has(key)) continue;
+    const alt = (b.art ?? "").split("\n")[0]!.replace(/[[\]\\]/g, "").trim() || b.language;
+    out = out.replace(b.whole, () => `![${alt}](${key})`);
+  }
+  return out;
+}
+
+/** Each add-on block's drawing in `md`, as a data address by its key. */
+async function readDrawings(md: string, addons: NonNullable<ExportSource["addons"]>): Promise<Map<string, string>> {
+  const data = new Map<string, string>();
+  for (const b of addonBlocksIn(md, addons.languages)) {
+    const key = drawingKey(b.language, b.source);
+    if (data.has(key)) continue;
+    const svg = await addons.draw(b.language, b.source).catch(() => null);
+    if (svg) data.set(key, `data:image/svg+xml;base64,${base64(new TextEncoder().encode(svg))}`);
+  }
+  return data;
+}
 
 /** The text base64 adds for images of `bytes` bytes ("data:image/png;base64," included). */
 export const embeddedSize = (bytes: number, count: number) => Math.ceil(bytes / 3) * 4 + count * 30;
@@ -342,6 +378,10 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   const shown = applies(plain);
   if (src.markdown({ ...effective(), pandoc: true }) === plain) shown.delete("pandoc");
   let images: Awaited<ReturnType<typeof readImages>> | null = null;
+  // Add-ons' drawings, read once like the images, for every format but Markdown.
+  let drawings = new Map<string, string>();
+  const pageMarkdown = (md: string) => (src.addons && drawings.size ? withDrawings(md, src.addons.languages, drawings) : md);
+  const pageImages = () => (drawings.size ? new Map([...(images?.data ?? []), ...drawings]) : (images?.data ?? null));
   // Maths, drawn by KaTeX with its fonts written into the page: loaded once,
   // for a document with maths (till then the preview shows its TeX).
   let maths: PrintMaths | null = null;
@@ -398,11 +438,12 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   };
   const output = (): string => {
     if (o.format === "simplesaurus") return src.file();
-    const md = src.markdown(effective());
+    const source = src.markdown(effective());
     if (o.format === "markdown") {
-      const text = forTarget(md, o, { authorDate: isAuthorDate(o.style) });
+      const text = forTarget(source, o, { authorDate: isAuthorDate(o.style) });
       return images && o.embedImages && !o.imagesAsLinks ? embedImages(text, images.data) : text;
     }
+    const md = pageMarkdown(source);
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown. Word: the
     // page as a guide (Word uses its own fonts and spacing).
@@ -413,7 +454,8 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     const fonts = pageFonts(md, preset, text);
     const page = buildDocument(md, { title: src.title, preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths, text, ...(fonts ? { fonts } : {}) });
     // HTML and PDF have their images in them: there's nowhere else to find them.
-    return images ? embedImagesInHtml(page, images.data) : page;
+    const data = pageImages();
+    return data ? embedImagesInHtml(page, data) : page;
   };
 
   const refresh = () => {
@@ -543,10 +585,11 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
     if (o.format === "pdf") {
       const paper = paperFor(o.paper, src.layout, o.preset);
-      const md = src.markdown(effective());
+      const md = pageMarkdown(src.markdown(effective()));
       const fonts = pageFonts(md, o.preset, o.text);
       const built = buildDocument(md, { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false, maths, text: o.text, ...(fonts ? { fonts } : {}) });
-      const html = images ? embedImagesInHtml(built, images.data) : built;
+      const data = pageImages();
+      const html = data ? embedImagesInHtml(built, data) : built;
       go.disabled = true;
       go.textContent = "Making the PDF…";
       try {
@@ -611,6 +654,13 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
       images = r;
       if (dialog.isConnected) refresh();
     });
+  }
+  if (src.addons && addonBlocksIn(first, src.addons.languages).length) {
+    const read = readDrawings(first, src.addons).then((d) => {
+      drawings = d;
+      if (dialog.isConnected) refresh();
+    });
+    reading = Promise.all([reading, read]).then(() => {});
   }
   if (mayHaveMaths(src.markdown(effective()))) {
     const drawn = exportMaths()

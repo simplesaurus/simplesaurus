@@ -209,11 +209,12 @@ export class AddonHost {
     return blockOwner(this.on(), language);
   }
 
-  async render(language: string, source: string): Promise<RenderResult> {
+  /** Draw a block, in the window's theme unless told (an export is light). */
+  async render(language: string, source: string, theme: Theme = this.hooks.theme()): Promise<RenderResult> {
     const addon = this.blockAddon(language);
     if (!addon) return { error: `No add-on draws ${language} blocks` };
     const c = await this.process(addon).ready();
-    return c.request<RenderResult>("block/render", { language: language.trim().toLowerCase(), source, theme: this.hooks.theme() });
+    return c.request<RenderResult>("block/render", { language: language.trim().toLowerCase(), source, theme });
   }
 
   private readonly panels = new Map<string, (data: unknown) => void>();

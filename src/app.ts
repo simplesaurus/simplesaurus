@@ -823,6 +823,11 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         markdown: exportMarkdown,
         file: currentText,
         doc: saves.id ?? undefined,
+        addons: {
+          languages: addonHost.on().flatMap((a) => a.manifest.blocks.map((b) => b.language)),
+          // On paper: the light drawing, whatever the window's theme.
+          draw: (language, source) => addonHost.render(language, source, "light").then((r) => r.svg ?? null),
+        },
       },
       { style: settings.citationStyle, setStyle: (citationStyle) => void updateSettings({ citationStyle }) },
       start,
