@@ -204,10 +204,13 @@ mkdir -p "$APP_DIR" "$(dirname "$DESKTOP")" "$(dirname "$ICON")"
 mv -f "$tmp/Simplesaurus.AppImage" "$APPIMAGE"
 
 # The icon, from inside the AppImage (no FUSE needed to extract).
-( cd "$tmp" && "$APPIMAGE" --appimage-extract '*.png' >/dev/null 2>&1 ) || true
-icon="$(find "$tmp/squashfs-root" -maxdepth 1 -name '*.png' 2>/dev/null | head -n 1)"
-[ -z "$icon" ] && icon="$(find "$tmp/squashfs-root" -path '*128x128/apps/*.png' 2>/dev/null | head -n 1)"
-[ -n "$icon" ] && cp -f "$icon" "$ICON"
+# The top one is a link into usr/share/icons, so that is taken out too, and
+# only a real file is copied. No icon is no reason to stop: the menu entry
+# still opens it.
+( cd "$tmp" && "$APPIMAGE" --appimage-extract '*.png' >/dev/null 2>&1; "$APPIMAGE" --appimage-extract 'usr/share/icons/*' >/dev/null 2>&1 ) || true
+icon="$(find "$tmp/squashfs-root" -path '*128x128/apps/*.png' -type f 2>/dev/null | head -n 1)"
+[ -n "$icon" ] || icon="$(find "$tmp/squashfs-root" -name '*.png' -type f 2>/dev/null | head -n 1)"
+if [ -n "$icon" ]; then cp -f "$icon" "$ICON" || true; fi
 
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]

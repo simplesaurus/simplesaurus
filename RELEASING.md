@@ -96,6 +96,7 @@ again, for a copy that doesn't say which kind it is).
   `publish-release` again (**Finish publishing**). A real fault: fix it,
   commit and push, then **Finish publishing**, which offers to move the tag
   to the fix and builds every system again from that commit.
+- **The install script is tried on each system:** `check.yml` installs and removes the published AppImage with Ubuntu's `sh` and with bash, and `macos.yml`, on both Macs, the published app with macOS's own `sh` (bash 3.2), so a release with a script that fails there isn't built. `tests/install-script.test.ts` runs it here under each shell this computer has.
 - **Installing on a Mac** is the Linux command, `curl -fsSL
   <address>/install.sh | sh`: it downloads the package for the Mac's
   processor and puts `Simplesaurus.app` in `/Applications`

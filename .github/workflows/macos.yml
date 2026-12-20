@@ -86,6 +86,18 @@ jobs:
           # No ._ files beside the real ones.
           COPYFILE_DISABLE=1 tar -czf "Simplesaurus_${version}_${{ matrix.arch }}.app.tar.gz" -C src-tauri/target/release/bundle/macos Simplesaurus.app
 
+      # The install script as people run it, `curl … | sh`, with this Mac's
+      # own sh (bash 3.2, in POSIX mode): it installs the published version
+      # and takes it away again. A script that stops here stops the release.
+      - name: The install script
+        run: |
+          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          sed "s#@LATEST_URL@#$(node -p "require('./scripts/publish.config.json').downloads.replace(/\/+$/, '')")/latest.json#" scripts/install.sh > "$RUNNER_TEMP/install.sh"
+          /bin/sh < "$RUNNER_TEMP/install.sh"
+          ls -d /Applications/Simplesaurus.app "$HOME/Applications/Simplesaurus.app" 2>/dev/null | grep -q .
+          /bin/sh -s -- --uninstall < "$RUNNER_TEMP/install.sh"
+          ! ls -d /Applications/Simplesaurus.app "$HOME/Applications/Simplesaurus.app" 2>/dev/null | grep -q .
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos-${{ matrix.arch }}

@@ -47,6 +47,22 @@ jobs:
       - name: The gate, without the Rust tests (the job below)
         run: npm run gate -- --no-rust
 
+      # The install script as people run it, `curl … | sh`, with Ubuntu's sh
+      # (dash) and with bash: the AppImage of the published version, put in
+      # a home of its own, then taken away again.
+      - name: The install script
+        run: |
+          sed "s#@LATEST_URL@#$(node -p "require('./scripts/publish.config.json').downloads.replace(/\/+$/, '')")/latest.json#" scripts/install.sh > "$RUNNER_TEMP/install.sh"
+          for shell in sh bash; do
+            export HOME="$RUNNER_TEMP/home-$shell" && mkdir -p "$HOME"
+            $shell -s -- --appimage < "$RUNNER_TEMP/install.sh"
+            test -x "$HOME/Applications/Simplesaurus.AppImage"
+            test -s "$HOME/.local/share/applications/simplesaurus.desktop"
+            test -s "$HOME/.local/share/icons/hicolor/128x128/apps/simplesaurus.png"
+            $shell -s -- --uninstall < "$RUNNER_TEMP/install.sh"
+            test ! -e "$HOME/Applications/Simplesaurus.AppImage"
+          done
+
   rust:
     name: Rust tests
     runs-on: ubuntu-latest
