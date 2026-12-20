@@ -37,6 +37,7 @@
 
 import type { Permission } from "./manifest";
 import { InsertError, insertMarkdown } from "../format/insert";
+import { dropDeletedFigures, renumberFigures } from "../figures";
 
 export const ERRORS = {
   PARSE: -32700,
@@ -334,7 +335,10 @@ export function documentHandlers(
       const p = (params ?? {}) as Partial<EditParams>;
       const text = doc.read();
       if (p.version !== versionOf(text)) throw new RpcError(ERRORS.STALE, "the document changed since it was read: read it again");
-      const next = applyEdits(text, p.edits);
+      // A figure whose caption the edit took out goes with it, and the rest
+      // are numbered again, as a save in the window does.
+      const edited = applyEdits(text, p.edits);
+      const next = edited === text ? text : renumberFigures(dropDeletedFigures(text, edited));
       if (next !== text) doc.write(next);
       return { version: versionOf(next) };
     },

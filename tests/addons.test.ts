@@ -159,6 +159,24 @@ describe("editing the document", () => {
     expect(() => h["document/edit"]!({ version: read.version, edits: [] })).toThrow(expect.objectContaining({ code: ERRORS.STALE }));
   });
 
+  it("takes a figure's details out with its caption, and numbers the rest again", () => {
+    let text = "# R\n\nText.\n";
+    const h = documentHandlers({ name: () => "r.md", read: () => text, write: (t) => (text = t) }, () => {}, ["quickchart"]);
+    const put = (caption: string) => {
+      const read = h["document/read"]!({}) as { version: string };
+      h["document/insert"]!({ version: read.version, markdown: "[[diagram:g]]", diagrams: { g: { kind: "quickchart", source: `type: bar\n\nA,B\n${caption},1`, caption } } });
+    };
+    put("First");
+    put("Second");
+    const block = text.indexOf("```quickchart");
+    const cut = text.indexOf("*Figure 2.*") - 2; // the first block and its caption
+    const read = h["document/read"]!({}) as { version: string };
+    h["document/edit"]!({ version: read.version, edits: [{ from: block, to: cut, insert: "" }] });
+    expect(text).not.toContain("fig-first");
+    expect(text).toContain("*Figure 1.* Second.");
+    expect(text.match(/simplesaurus:figure/g)).toHaveLength(1);
+  });
+
   it("says so when no document is open", () => {
     const h = documentHandlers({ name: () => null, read: () => "", write: () => {} }, () => {});
     expect(() => h["document/read"]!({})).toThrow(expect.objectContaining({ code: ERRORS.NO_DOCUMENT }));
