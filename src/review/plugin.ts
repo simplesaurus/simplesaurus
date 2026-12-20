@@ -293,7 +293,19 @@ function apply(view: EditorView, f: (tr: Transaction) => void) {
   if (tr.docChanged) view.dispatch(tr);
 }
 
-/** List items a removal has left with no words go with them: deleting a
+/** Whether a node holds nothing: no words, and nothing that stands in the
+ *  text without being words (an image, a formula, a citation, a rule). */
+function holdsNothing(node: PMNode): boolean {
+  if (node.textContent.trim() !== "") return false;
+  let found = false;
+  node.descendants((n) => {
+    if (n.isLeaf && !n.isText && !n.isTextblock && n.type.name !== "hardbreak") found = true;
+    return !found;
+  });
+  return !found;
+}
+
+/** List items a removal has left with nothing in them go with it: deleting a
  *  bullet's words deletes the bullet, not leave an empty one. And a list
  *  left with no items goes too. `at`: where text was removed, mapped
  *  through `tr` already. Only items emptied here: one empty before stays. */
@@ -304,7 +316,7 @@ export function dropEmptiedItems(tr: Transform, at: number[]) {
     for (let d = $pos.depth; d > 0; d--) {
       const node = $pos.node(d);
       if (node.type.name !== "list_item") continue;
-      if (node.textContent.trim() !== "") break;
+      if (!holdsNothing(node)) break;
       const list = $pos.node(d - 1);
       if (list.childCount === 1) tr.delete($pos.before(d - 1), $pos.after(d - 1));
       else tr.delete($pos.before(d), $pos.after(d));

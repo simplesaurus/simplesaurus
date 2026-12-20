@@ -221,7 +221,7 @@ describe("deleting a bullet point", () => {
     select(view, "two");
     const { from, to } = view.state.selection;
     suggestReplace(view, from, to, "");
-    acceptItem(view, collectItems(view.state.doc)[0]);
+    acceptItem(view, collectItems(view.state.doc)[0]!);
     expect(items(view)).toBe(2);
     expect(stripReview(file())).not.toContain("two");
   });
@@ -231,8 +231,18 @@ describe("deleting a bullet point", () => {
     select(view, "one");
     const { from, to } = view.state.selection;
     suggestReplace(view, from, to, "");
-    acceptItem(view, collectItems(view.state.doc)[0]);
+    acceptItem(view, collectItems(view.state.doc)[0]!);
     expect(items(view)).toBe(0);
+  });
+
+  it.each([["an image", "![A cat](cat.png)", "cat.png"], ["a citation", "[^a]", "[^a]"]])("but a bullet that still holds %s stays, with it", async (_what, held, kept) => {
+    const { view, file } = await editor(`Todo:\n\n- one\n- two ${held}\n- three\n\n[^a]: Smith, J. (2024). *Zeta*.`);
+    select(view, "two");
+    const { from, to } = view.state.selection;
+    suggestReplace(view, from, to, "");
+    acceptItem(view, collectItems(view.state.doc)[0]!);
+    expect(items(view)).toBe(3);
+    expect(stripReview(file()).split("[^a]:")[0]).toContain(kept);
   });
 
   it("but a bullet with words left stays", async () => {
@@ -240,7 +250,7 @@ describe("deleting a bullet point", () => {
     select(view, " two");
     const { from, to } = view.state.selection;
     suggestReplace(view, from, to, "");
-    acceptItem(view, collectItems(view.state.doc)[0]);
+    acceptItem(view, collectItems(view.state.doc)[0]!);
     expect(items(view)).toBe(2);
   });
 });

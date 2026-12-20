@@ -37,6 +37,10 @@ describe("review items", () => {
     const LIST = "# Todo\n\n - [ ] item 1\n - [ ] Item 2\n - [ ] Item 3\n\nAfter.\n";
     expect(settleSuggestion(suggestEdit(LIST, "Item 2", ""), 1, true)).toBe("# Todo\n\n - [ ] item 1\n - [ ] Item 3\n\nAfter.\n");
     expect(settleSuggestion(suggestEdit(LIST, "item 1\n - [ ] Item 2\n - [ ] Item 3", ""), 1, true)).toBe("# Todo\n\nAfter.\n");
+    // As in the app: what isn't words keeps its bullet, and so does what is under it.
+    const beside = settleSuggestion("- one\n- <!--del-->two<!--/del-->![A cat](cat.png)\n- three\n", 1, true);
+    expect(beside).toBe("- one\n- ![A cat](cat.png)\n- three\n");
+    expect(settleSuggestion("- <!--del-->one<!--/del-->\n  - under it\n", 1, true)).toContain("- under it");
     // Words left, the bullet stays; rejected, nothing changes.
     expect(settleSuggestion(suggestEdit(LIST, "tem 2", ""), 1, true)).toBe("# Todo\n\n - [ ] item 1\n - [ ] I\n - [ ] Item 3\n\nAfter.\n");
     expect(settleSuggestion(suggestEdit(LIST, "Item 2", ""), 1, false)).toBe(LIST);
