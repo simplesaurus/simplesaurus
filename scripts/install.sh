@@ -67,7 +67,9 @@ fail() { printf 'Simplesaurus install: %s\n' "$*" >&2; exit 1; }
 has() { command -v "$1" >/dev/null 2>&1; }
 
 kind=""
-for arg in "$@"; do
+# (Not `for arg in "$@"`: with set -u, the bash 3.2 that macOS runs as sh
+# calls "$@" unbound when there are no arguments, and stops.)
+for arg do
   case "$arg" in
     --appimage) kind=appimage ;;
     --deb) kind=deb ;;
@@ -237,4 +239,6 @@ if ! { ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; } && ! [ -e /usr/lib/
 fi
 }
 
-main "$@"
+# (${1+"$@"}: bash 3.2, macOS's sh, calls a bare "$@" unbound under set -u when
+# there are no arguments.)
+main ${1+"$@"}
