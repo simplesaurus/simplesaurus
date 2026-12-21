@@ -95,7 +95,9 @@ Every add-on runs in Node.js's permission model. It can:
 - read its own folder (its program and files);
 - read and write its data folder (`ctx.storage`, also given to `init`),
   beside the add-ons, kept when the add-on is updated;
-- reach the network.
+- reach the network, if its addon.json asks for `network` and the person
+  hasn't kept it offline in its Settings page. An add-on for API 1 was
+  always allowed the network, so it is taken to ask.
 
 It can't read or write anywhere else, start other programs, start threads,
 or load native code: those fail with `ERR_ACCESS_DENIED`. Its environment
@@ -106,8 +108,14 @@ link (which could reach outside them) isn't started.
 So keep what an add-on needs in its own folder, bundled (one `.mjs` made
 with esbuild, say), and download or keep anything else in its data folder.
 
-Two limits to know: the network includes this computer's own services
-(`localhost`) and your local network; and Node.js's permission model is a
+Without the network, a connection fails with `ERR_ACCESS_DENIED`: to the
+internet, and to this computer's own services (`localhost`). That needs
+Node.js 25 or newer, which Simplesaurus ships. With an older one, the app
+doesn't start an add-on that may not connect, and the command starts it
+with a warning that it can reach the network.
+
+Two limits to know: with the network, an add-on can also reach this
+computer's services and your local network; and Node.js's permission model is a
 strong safety measure rather than a guarantee against an add-on written to
 attack it. A second sandbox, the operating system's own, is planned.
 
@@ -118,7 +126,7 @@ attack it. A second sandbox, the operating system's own, is planned.
   "id": "gantt",
   "name": "Gantt charts",
   "version": "0.1.0",
-  "api": 1,
+  "api": 2,
   "main": "main.mjs",
   "description": "Plans as bars along time, written as one line a task.",
   "permissions": ["document:read", "document:edit", "notify"],
@@ -133,13 +141,15 @@ attack it. A second sandbox, the operating system's own, is planned.
 
 - `id` is lower-case letters, digits and dashes, and is the folder's name.
 - `api` is the protocol's version the add-on was written for. This
-  Simplesaurus has version 1, and won't start an add-on that needs a later
-  one.
+  Simplesaurus has version 2, and won't start an add-on that needs a later
+  one. Version 2 made the network a permission: an add-on for version 1 is
+  taken to ask for it.
 - `main`, `skill` and `panel.page` are paths inside the folder; the panel
   page is an `.html` file.
 - `permissions` are what the add-on may ask Simplesaurus for:
-  `document:read`, `document:edit` and `notify`. A request without its
-  permission is refused.
+  `document:read`, `document:edit` and `notify`, and of the sandbox:
+  `network` (see The sandbox). A request without its permission is
+  refused.
 - A block's `language` can't be one Simplesaurus draws itself (`text`,
   `diff`, `bar`, `progress`…), nor one another add-on already draws.
 

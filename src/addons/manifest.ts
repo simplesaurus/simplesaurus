@@ -11,7 +11,7 @@
 //     "id": "gantt",
 //     "name": "Gantt charts",
 //     "version": "0.1.0",
-//     "api": 1,
+//     "api": 2,
 //     "main": "main.mjs",
 //     "permissions": ["document:read", "document:edit"],
 //     "contributes": {
@@ -23,8 +23,10 @@
 //   }
 
 /** The protocol's version this Simplesaurus speaks. An add-on asks for one
- *  (`api`); one asking for a later version than this isn't started. */
-export const API_VERSION = 1;
+ *  (`api`); one asking for a later version than this isn't started.
+ *  2 (0.3.4): the network is a permission. An add-on for API 1 was always
+ *  allowed it, so it is taken to ask for it (`parseManifest`). */
+export const API_VERSION = 2;
 
 /** The add-on library's version (addons/sdk.mjs `SDK_VERSION`), counted up
  *  whenever it learns something new to pass on, such as an option. An
@@ -46,6 +48,10 @@ export const PERMISSIONS = {
   "document:read": "Read the open document",
   "document:edit": "Change the open document",
   "notify": "Show messages",
+  // Not Simplesaurus's to answer but the sandbox's (cli/sandbox.ts): the
+  // program may open connections, to the internet and to this computer.
+  // The person can still keep it off in its Settings page (`addonsOffline`).
+  "network": "Reach the internet",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 
@@ -147,6 +153,8 @@ export function parseManifest(json: string, folder: string): Manifest {
     if (typeof p !== "string" || !(p in PERMISSIONS)) throw new ManifestError(`unknown permission: ${String(p)}`);
     return p as Permission;
   });
+  // Add-ons written for API 1 could always reach the internet, and were installed on that understanding.
+  if (api === 1 && !permissions.includes("network")) permissions.push("network");
   const c = m.contributes === undefined ? {} : obj("contributes", m.contributes);
   const languages = new Set<string>();
   const blocks = list("contributes.blocks", c.blocks).map((b, i) => {

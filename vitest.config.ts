@@ -16,4 +16,6 @@ try {
 
 // The command line's tests start node and git several times each, which takes
 // seconds on the Windows runners, so a test gets 30s rather than vitest's 5s.
-export default defineConfig({ test: { include: ["tests/**/*.test.ts"], globalSetup: ["tests/cli-bundle.setup.ts"], testTimeout: 30000, maxWorkers: workers, minWorkers: 1 } });
+// Node.js 25 and later have a localStorage of their own, which hides
+// jsdom's (and is undefined without --localstorage-file), so the tests turn it off.
+export default defineConfig({ test: { include: ["tests/**/*.test.ts"], globalSetup: ["tests/cli-bundle.setup.ts"], testTimeout: 30000, maxWorkers: workers, minWorkers: 1, execArgv: ["--no-experimental-webstorage"] } });

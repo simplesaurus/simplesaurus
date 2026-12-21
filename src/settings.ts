@@ -152,6 +152,8 @@ export interface Settings {
   seaTheme: number;
   /** The add-ons turned on, by id (addons/host.ts): only these run. */
   addons: string[];
+  /** Add-ons kept off the internet though they ask for it (addons/app.ts). */
+  addonsOffline: string[];
   /** A calendar's iCal (.ics) link: while an event in it is on, the home
    *  page offers a note for it (calendar.ts). "" for none. */
   calendarUrl: string;
@@ -166,7 +168,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", uiScale: 100, skin: "simplesaurus", uiFont: "inter", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
+const DEFAULTS: Settings = { theme: "system", uiScale: 100, skin: "simplesaurus", uiFont: "inter", schemes: [], scheme: null, wordPacks: [], addons: [], addonsOffline: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];

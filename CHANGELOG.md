@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Add-ons can be kept offline:** an add-on now reaches the internet only if it says it needs to, and each add-on's page in Settings has an **Internet** switch to keep it offline. One that doesn't ask can't connect to anything, on the internet or on this computer. Add-ons installed before this keep the internet unless you turn it off.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.

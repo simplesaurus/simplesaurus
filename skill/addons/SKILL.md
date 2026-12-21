@@ -33,7 +33,7 @@ The Gantt example, with `addon.json`, `main.mjs`, `sdk.mjs`, `gantt.mjs`, `panel
   "id": "plan",
   "name": "Plans",
   "version": "0.1.0",
-  "api": 1,
+  "api": 2,
   "main": "main.mjs",
   "description": "One sentence: what it adds.",
   "permissions": ["document:read", "document:edit", "notify"],
@@ -50,7 +50,8 @@ Rules, checked when it is installed:
 
 - **ids, languages and command ids**: lower-case letters, digits and dashes, starting with a letter. The folder's name is the id.
 - **Paths** (`main`, `skill`, `panel.page`) are inside the folder: no `..`, not absolute. The panel page is an `.html` file.
-- **Permissions**: only `document:read`, `document:edit` and `notify`. Ask only for what it uses; they are shown to the person before it is turned on.
+- **Permissions**: `document:read`, `document:edit`, `notify` and `network`. Ask only for what it uses; they are shown to the person before it is turned on.
+- **`api`**: 2. With `"api": 2` the add-on reaches the network only if it lists `network`; one written for API 1 is taken to ask for it.
 - **Reserved languages**: `text`, `diff`, `math`, `latex`, `tex`, `markdown`, `md`, and Simplesaurus's own diagram kinds (`bar`, `line`, `progress`, `flow`, `state`, `sequence`, `tree`, `layers`, `timeline`).
 
 ## The program (main.mjs)
@@ -194,16 +195,18 @@ A request has up to 5 minutes. For slow work (network calls), `ctx.post` progres
 
 It runs under Node's permission model:
 
-- **Allowed**: reading its own folder; reading and writing `ctx.storage`; the internet.
-- **Refused**, with `ERR_ACCESS_DENIED`: every other file, starting programs (`child_process`) and worker threads. A folder with a symbolic link in it isn't started.
+- **Allowed**: reading its own folder; reading and writing `ctx.storage`; the internet and this computer's servers, only if it asks for `network` and the person hasn't kept it offline.
+- **Refused**, with `ERR_ACCESS_DENIED`: every other file, starting programs (`child_process`), worker threads, and connections without `network`. A folder with a symbolic link in it isn't started.
+
+Leave out `network` when the add-on doesn't need it: the person then knows nothing they let it read can leave the computer.
 
 So an existing native tool can't be shelled out to. There are three ways round it:
 
 - **Port** its logic to JavaScript.
-- **Compile it to WebAssembly** and load the `.wasm` in the program, from the add-on's folder (`WebAssembly.instantiate` works there). Not in the panel page: its policy allows no WebAssembly.
+- **Compile it to WebAssembly** and load the `.wasm` in the program, from the add-on's folder (`WebAssembly.instantiate` works there). Not in the panel page: its policy allows no WebAssembly. Python runs this way with Pyodide: ship its files and the wheels it loads in the add-on's folder (`loadPyodide({ indexURL, packageCacheDir })` both pointing there), so nothing is downloaded. Pyodide calls `process.binding("constants")`, which the sandbox refuses: before loading it, set `process.binding = (n) => n === "constants" ? { fs: fs.constants, os: os.constants } : binding(n)`.
 - **Talk to it as a local server.** The tool runs on its own (for example `mytool serve --port 7341`), and the program `fetch`es `http://127.0.0.1:7341/…`. The program carries requests and results, and edits the document. A refused connection is the ordinary case (the server isn't running), not an error: answer with a plain "Start it with `mytool serve`" message, not a stack trace.
 
-Network APIs are called from the program with `fetch`, never from the panel page.
+Network APIs and local servers are called from the program with `fetch`, never from the panel page, and need `network` in its permissions.
 
 ## Trying it
 
