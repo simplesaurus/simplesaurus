@@ -30,6 +30,10 @@
 //   The add-on tells Simplesaurus
 //     panel/post    { data }     to its panel page, if open (a notification)
 //
+// Version 3 adds the programs an add-on starts (programs.ts): it asks
+// process/start, process/write, process/close and process/kill, and is told
+// process/output and process/exit.
+//
 // Offsets in edits count UTF-16 code units of the document's text, as
 // JavaScript strings do. An edit made against an older version than the
 // document's is refused (STALE): read again and redo it.

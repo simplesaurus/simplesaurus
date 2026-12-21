@@ -3,6 +3,7 @@
 
 mod tls;
 mod addon_packages;
+mod addon_programs;
 mod addon_skills;
 mod addons;
 mod archive;
@@ -825,6 +826,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(addons::Running::default())
+        .manage(addon_programs::Programs::default())
         .manage(updates::Pending::default())
         .manage(updates::Downloaded::default())
         .on_page_load(|_, p| {
@@ -1040,6 +1042,10 @@ pub fn run() {
             addons::addon_send,
             addons::addon_stop,
             addons::addon_panel_page,
+            addon_programs::addon_program_start,
+            addon_programs::addon_program_write,
+            addon_programs::addon_program_close,
+            addon_programs::addon_program_kill,
             addon_packages::addon_inspect_file,
             addon_packages::addon_install_file,
             addon_packages::addon_uninstall,
@@ -1057,6 +1063,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 use tauri::Manager;
                 app.state::<addons::Running>().stop_all();
+                app.state::<addon_programs::Programs>().stop_all();
             }
             // macOS gives a file opened with the app (Finder's Open With, a
             // double click) as an event, never as a program argument.

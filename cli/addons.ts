@@ -10,6 +10,8 @@ import { parseManifest, ManifestError, type Manifest } from "../src/addons/manif
 import { API_VERSION, sdkBehind } from "../src/addons/manifest";
 import { mayConnect, networkArgs, prepareSandbox, sandboxArgs, sandboxEnv } from "./sandbox";
 import { Connection, allowed, documentHandlers, lineSplitter, type RenderResult, type RunResult, type Theme } from "../src/addons/protocol";
+import { programHandlers } from "../src/addons/programs";
+import { CliRunner, programHome } from "./programs";
 
 export interface Found {
   dir: string;
@@ -56,6 +58,8 @@ export interface Answers {
   notify: (message: string) => void;
   /** What it posts to its panel page (panel/post), if anything listens. */
   post?: (data: unknown) => void;
+  /** The document's file, for programs that work in its folder. */
+  file?: () => string | null;
 }
 
 export interface Running {
@@ -77,7 +81,8 @@ const nodeVersion = (node: string) =>
 export async function startAddon(addon: Found, answers: Answers, node = process.execPath, appVersion = "0.0.0", theme: Theme = "light"): Promise<Running> {
   // The settings' folder: the add-on's data folder is <config>/addon-data/<id>.
   // Not strict: see cli/sandbox.ts. The app is.
-  const network = networkArgs(mayConnect(path.dirname(path.dirname(addon.data)), addon.manifest.id, addon.manifest.permissions), nodeVersion(node), false, (why) =>
+  const connects = mayConnect(path.dirname(path.dirname(addon.data)), addon.manifest.id, addon.manifest.permissions);
+  const network = networkArgs(connects, nodeVersion(node), false, (why) =>
     process.stderr.write(`warning: ${addon.manifest.name}: ${why}, so it can reach the network.\n`),
   );
   const real = prepareSandbox(addon.dir, addon.data);
@@ -86,14 +91,28 @@ export async function startAddon(addon: Found, answers: Answers, node = process.
   let log = "";
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (d: string) => (log = (log + d).slice(-20_000)));
-  const handlers = allowed(addon.manifest.permissions, documentHandlers({ name: () => answers.document, read: answers.read, write: answers.write }, answers.notify));
+  // Its programs (API 3): started for it in a sandbox of their own; their
+  // output and end are told to it as they come.
+  let tell: (method: string, params: unknown) => void = () => {};
+  const own = programHome(path.dirname(path.dirname(addon.data)), addon.manifest.id);
+  const runner = new CliRunner({ dir: real.dir, data: real.data, own, network: connects }, () => answers.file?.() ?? null, {
+    output: (handle, stream, data) => tell("process/output", { handle, stream, data }),
+    exit: (handle, code, error) => {
+      programs.ended(handle);
+      tell("process/exit", { handle, code, ...(error ? { error } : {}) });
+    },
+  });
+  const programs = programHandlers(addon.manifest, runner, () => answers.document !== null);
+  const handlers = { ...allowed(addon.manifest.permissions, documentHandlers({ name: () => answers.document, read: answers.read, write: answers.write }, answers.notify)), ...programs.handlers };
   const connection = new Connection((line) => child.stdin.write(line + "\n"), handlers, (method, params) => {
     if (method === "panel/post") answers.post?.((params as { data?: unknown }).data);
   });
   child.stdout.setEncoding("utf8");
+  tell = (method, params) => connection.notify(method, params);
   child.stdout.on("data", lineSplitter((l) => connection.receive(l)));
   const gone = new Promise<void>((resolve) => {
     child.on("exit", (code) => {
+      runner.stopAll(); // its programs stop with it
       connection.close(`${addon.manifest.name} stopped${code ? ` (exit ${code})` : ""}${log.trim() ? `: ${log.trim().split("\n").slice(-3).join(" ")}` : ""}`);
       resolve();
     });

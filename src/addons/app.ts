@@ -5,8 +5,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { AddonHost, type Addon } from "./host";
-import { ManifestError, PERMISSIONS, parseManifest, type BlockKind, type Manifest } from "./manifest";
+import { ManifestError, PERMISSIONS, parseManifest, type BlockKind, type Manifest, type Program } from "./manifest";
 import { newer, parseCatalogue, type Listed } from "./catalogue";
+import { describeProgram } from "./programs";
 import type { RenderResult, Theme } from "./protocol";
 import { artOf } from "./file-form";
 import { confirm, el, toast } from "../ui";
@@ -140,6 +141,11 @@ const NETWORK = (m: Manifest) =>
 /** What it may do in Simplesaurus (the network is the sandbox's, said by NETWORK). */
 const inApp = (m: Manifest) => m.permissions.filter((p) => p !== "network");
 const may = (m: Manifest) => inApp(m).map((p) => PERMISSIONS[p].toLowerCase()).join(", ");
+/** The programs it may start (API 3), said before it is installed or turned on. */
+const PROGRAMS = (m: Manifest, only: Program[] = m.programs) =>
+  only.length
+    ? `It may start ${only.length === 1 ? "a program" : "programs"}, each in a sandbox of its own that sees none of your files and can't change anything but its own folder${only.some((p) => p.access.length) ? " and what it says" : ""}: ${only.map(describeProgram).join("; ")}.`
+    : "";
 const adds = (m: Manifest) => [...m.blocks.map((b) => `${b.title} blocks`), ...m.commands.map((c) => c.title)];
 
 /** Inspected by addon_packages.rs: the package's addon.json, unchecked. */
@@ -172,6 +178,8 @@ export async function installAddon(path: string, listed: Listed | null, update: 
   }
   const had = addonHost.addons.find((a) => a.manifest.id === m.id)?.manifest;
   const gained = had ? m.permissions.filter((p) => !had.permissions.includes(p)) : [];
+  // A program it didn't list before, or one that may now reach more.
+  const newPrograms = had ? m.programs.filter((p) => !had.programs.some((q) => q.id === p.id && q.file === p.file && q.command === p.command && p.access.every((x) => q.access.includes(x)))) : [];
   const yes = await confirm({
     title: had ? `Update ${m.name} to ${m.version}?` : `Install ${m.name} ${m.version}?`,
     body: [
@@ -180,6 +188,7 @@ export async function installAddon(path: string, listed: Listed | null, update: 
       ...(adds(m).length ? [el("p", "", `Adds: ${adds(m).join(", ")}.`)] : []),
       ...(inApp(m).length ? [el("p", "", `In Simplesaurus it may: ${may(m)}.`)] : []),
       ...(gained.length ? [el("p", "", `New in this version, it may also: ${gained.map((p) => PERMISSIONS[p].toLowerCase()).join(", ")}.`)] : []),
+      ...(newPrograms.length ? [el("p", "", `New in this version: ${PROGRAMS(m, newPrograms)}`)] : m.programs.length && !had ? [el("p", "", PROGRAMS(m))] : []),
       el("p", "", `${SANDBOX} ${NETWORK(m)}`),
     ],
     ok: had ? "Update" : "Install",
@@ -238,7 +247,11 @@ function onSwitch(m: Manifest, update: Update): HTMLElement {
     if (input.checked) {
       const yes = await confirm({
         title: `Turn on ${m.name}?`,
-        body: [el("p", "", `${m.name} is a program. ${SANDBOX} ${NETWORK(m)}`), ...(inApp(m).length ? [el("p", "", `In Simplesaurus it may: ${may(m)}.`)] : [])],
+        body: [
+          el("p", "", `${m.name} is a program. ${SANDBOX} ${NETWORK(m)}`),
+          ...(inApp(m).length ? [el("p", "", `In Simplesaurus it may: ${may(m)}.`)] : []),
+          ...(m.programs.length ? [el("p", "", PROGRAMS(m))] : []),
+        ],
         ok: "Turn on",
         about: "turnOnAddon",
       });
@@ -365,6 +378,7 @@ export function addonPage(id: string, update: Update, row: (title: string, detai
   const what = [...m.blocks.map((b) => `${b.title} blocks (\`\`\`${b.language})`), ...m.commands.map((c) => (c.description ? `${c.title}: ${sentence(c.description)}` : c.title))];
   rows.push(row("What it adds", what.length ? what.join(". ") + "." : "Nothing yet.", el("span")));
   rows.push(row("What it may do", `${inApp(m).length ? `In Simplesaurus it may: ${may(m)}.` : "It asks for nothing in Simplesaurus."} It can keep files in its own folder.`, el("span")));
+  if (m.programs.length) rows.push(row("Programs", `${PROGRAMS(m)} On Linux this needs bubblewrap; on Windows add-ons can't start programs yet.`, el("span")));
   if (m.permissions.includes("network")) rows.push(row("Internet", `Lets ${m.name} reach the internet, and servers on this computer. Turned off, it is kept offline, and whatever it does online stops working. A change takes effect when it next starts.`, internetSwitch(m, update)));
   else rows.push(row("Internet", `${m.name} doesn't ask for the internet, so it is kept offline.`, el("span")));
 

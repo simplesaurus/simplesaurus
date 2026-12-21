@@ -166,7 +166,7 @@ pub fn asks_network(manifest: &serde_json::Value) -> bool {
 }
 
 /// Whether the person kept the add-on `id` offline, in its Settings page.
-fn kept_offline(id: &str) -> bool {
+pub(crate) fn kept_offline(id: &str) -> bool {
     crate::config::read_config().get("addonsOffline").and_then(|o| o.as_array()).is_some_and(|o| o.iter().any(|x| x.as_str() == Some(id)))
 }
 
@@ -209,7 +209,7 @@ fn real(p: &Path) -> Result<PathBuf, String> {
 
 /// The add-on's folders made ready: its data folder made, both as their
 /// real paths, and refused if either holds a link.
-fn prepare(dir: &Path, data: &Path) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn prepare(dir: &Path, data: &Path) -> Result<(PathBuf, PathBuf), String> {
     fs::create_dir_all(data.join("tmp")).map_err(|e| format!("couldn't make its data folder: {e}"))?;
     let (dir, data) = (real(dir)?, real(data)?);
     for d in [&dir, &data] {
@@ -284,12 +284,12 @@ const LINE_MAX: usize = 16 * 1024 * 1024;
 /// Start the add-on `id` (already running: nothing to do). Gives its data
 /// folder, which the window tells it of.
 #[tauri::command(async)]
-pub fn addon_start(app: AppHandle, running: State<'_, Running>, id: String) -> Result<String, String> {
+pub fn addon_start(app: AppHandle, running: State<'_, Running>, programs: State<'_, crate::addon_programs::Programs>, id: String) -> Result<String, String> {
     let root = folder().ok_or("no settings folder")?;
-    start(app, running.inner(), &root, &id, &node()?)
+    start(app, running.inner(), programs.inner().clone(), &root, &id, &node()?)
 }
 
-fn start(app: AppHandle, running: &Running, root: &Path, id: &str, node: &str) -> Result<String, String> {
+fn start(app: AppHandle, running: &Running, programs: crate::addon_programs::Programs, root: &Path, id: &str, node: &str) -> Result<String, String> {
     if !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') || id.is_empty() {
         return Err(format!("no add-on {id}"));
     }
@@ -368,6 +368,7 @@ fn start(app: AppHandle, running: &Running, root: &Path, id: &str, node: &str) -
                 let _ = child.kill();
                 child.wait().ok().and_then(|s| s.code())
             });
+            programs.stop_addon(&id); // its programs stop with it
             std::thread::sleep(std::time::Duration::from_millis(50)); // the last of its log
             let log = log.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let _ = app.emit("addon-exit", Exit { id, code, log });
@@ -388,7 +389,8 @@ pub fn addon_send(running: State<'_, Running>, id: String, line: String) -> Resu
 /// Stop the add-on `id`: its input is closed, which tells it to finish
 /// (the add-on library exits then), and after a moment it is ended.
 #[tauri::command(async)]
-pub fn addon_stop(running: State<'_, Running>, id: String) {
+pub fn addon_stop(running: State<'_, Running>, programs: State<'_, crate::addon_programs::Programs>, id: String) {
+    programs.stop_addon(&id);
     let taken = running.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     if let Some(Process { mut child, stdin, .. }) = taken {
         drop(stdin);

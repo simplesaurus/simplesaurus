@@ -1471,6 +1471,7 @@ async function main() {
           seen = text;
         },
         notify: (m: string) => void process.stderr.write(`${addon.manifest.name}: ${m}\n`),
+        file: () => doc?.file ?? null,
       };
       try {
         if (what === "render") {

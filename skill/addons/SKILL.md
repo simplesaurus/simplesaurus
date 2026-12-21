@@ -33,7 +33,7 @@ The Gantt example, with `addon.json`, `main.mjs`, `sdk.mjs`, `gantt.mjs`, `panel
   "id": "plan",
   "name": "Plans",
   "version": "0.1.0",
-  "api": 2,
+  "api": 3,
   "main": "main.mjs",
   "description": "One sentence: what it adds.",
   "permissions": ["document:read", "document:edit", "notify"],
@@ -51,7 +51,7 @@ Rules, checked when it is installed:
 - **ids, languages and command ids**: lower-case letters, digits and dashes, starting with a letter. The folder's name is the id.
 - **Paths** (`main`, `skill`, `panel.page`) are inside the folder: no `..`, not absolute. The panel page is an `.html` file.
 - **Permissions**: `document:read`, `document:edit`, `notify` and `network`. Ask only for what it uses; they are shown to the person before it is turned on.
-- **`api`**: 2. With `"api": 2` the add-on reaches the network only if it lists `network`; one written for API 1 is taken to ask for it.
+- **`api`**: 3. From 2, the add-on reaches the network only if it lists `network` (one written for API 1 is taken to ask for it); 3 adds `programs` (see What it can do on the computer).
 - **Reserved languages**: `text`, `diff`, `math`, `latex`, `tex`, `markdown`, `md`, and Simplesaurus's own diagram kinds (`bar`, `line`, `progress`, `flow`, `state`, `sequence`, `tree`, `layers`, `timeline`).
 
 ## The program (main.mjs)
@@ -196,11 +196,13 @@ A request has up to 5 minutes. For slow work (network calls), `ctx.post` progres
 It runs under Node's permission model:
 
 - **Allowed**: reading its own folder; reading and writing `ctx.storage`; the internet and this computer's servers, only if it asks for `network` and the person hasn't kept it offline.
-- **Refused**, with `ERR_ACCESS_DENIED`: every other file, starting programs (`child_process`), worker threads, and connections without `network`. A folder with a symbolic link in it isn't started.
+- **Refused**, with `ERR_ACCESS_DENIED`: every other file, starting programs itself (`child_process`: list them under `programs` instead, below), worker threads, and connections without `network`. A folder with a symbolic link in it isn't started.
 
 Leave out `network` when the add-on doesn't need it: the person then knows nothing they let it read can leave the computer.
 
-So an existing native tool can't be shelled out to. There are three ways round it:
+An existing tool can't be shelled out to with `child_process`. There are four ways round it:
+
+- **List it as a program** (add-on API 3, the usual way for a real tool). In addon.json, `"programs": [{ "id": "tool", "file": "bin/tool", "why": "Checks the document", "access": ["document-folder"] }]` (or `"command": "git"` for one in the computer's system folders). Simplesaurus starts it for the add-on, in a sandbox of its own: the computer's folders read-only, no one's home folder, reading `ctx.storage` (to hand it files), writing only a home of its own (its `HOME`, which the add-on can't read: pass results back on standard output or through the document's folder) and, with `document-folder` access, the open document's folder; the network only as the add-on may; none of the person's environment. Run it with `await ctx.exec("tool", args, { cwd: "document-folder" })` → `{ code, stdout, stderr, document }` (`document`: the document's file name in that folder), or `ctx.start(…, { onOutput })` for output as it comes, with `write`, `kill` and `done`. A `#!` script runs with its interpreter, and can download what it needs into its home on first run. It needs bubblewrap on Linux and isn't available on Windows yet: say so plainly when `start` fails. The person sees each program, with its `why`, before turning the add-on on.
 
 - **Port** its logic to JavaScript.
 - **Compile it to WebAssembly** and load the `.wasm` in the program, from the add-on's folder (`WebAssembly.instantiate` works there). Not in the panel page: its policy allows no WebAssembly. Python runs this way with Pyodide: ship its files and the wheels it loads in the add-on's folder (`loadPyodide({ indexURL, packageCacheDir })` both pointing there), so nothing is downloaded. Pyodide calls `process.binding("constants")`, which the sandbox refuses: before loading it, set `process.binding = (n) => n === "constants" ? { fs: fs.constants, os: os.constants } : binding(n)`.

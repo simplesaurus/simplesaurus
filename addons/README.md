@@ -107,6 +107,7 @@ link (which could reach outside them) isn't started.
 
 So keep what an add-on needs in its own folder, bundled (one `.mjs` made
 with esbuild, say), and download or keep anything else in its data folder.
+To run a program, list it in addon.json (see Programs).
 
 Without the network, a connection fails with `ERR_ACCESS_DENIED`: to the
 internet, and to this computer's own services (`localhost`). That needs
@@ -119,6 +120,61 @@ computer's services and your local network; and Node.js's permission model is a
 strong safety measure rather than a guarantee against an add-on written to
 attack it. A second sandbox, the operating system's own, is planned.
 
+## Programs
+
+From add-on API 3, an add-on can have Simplesaurus start programs for it:
+a script or binary in its own folder, or a command the computer has (one
+in its system folders, such as `git`, never one in a home folder). Each is
+listed in addon.json, with why it is needed, and the person sees the list
+before the add-on is installed or turned on, and again when an update adds
+one:
+
+```json
+"programs": [
+  { "id": "tool", "file": "bin/tool", "why": "Checks the document", "access": ["document-folder"] },
+  { "id": "git", "command": "git", "why": "Reads the document's history" }
+]
+```
+
+A program runs in a sandbox of its own, stricter than the add-on's:
+
+- it reads the computer's own folders (its programs and libraries), and
+  the add-on's folder and data folder (`ctx.storage`, read-only, so the
+  add-on can hand it files there), and **no one's home folder**;
+- it writes only a home of its own (`HOME`, with its temporary folder, kept
+  apart from the add-on's data folder, so the add-on never follows a link a
+  program made there), and, with `"access": ["document-folder"]`, the open
+  document's folder;
+- it reaches the network only if the add-on may (`network`, and not kept
+  offline);
+- its environment has none of the person's: no tokens, no `PATH` of
+  theirs, no session to talk to (no keyring, no desktop).
+
+On Linux the sandbox is bubblewrap, which must be installed (`sudo apt
+install bubblewrap`); on a Mac it is `sandbox-exec`. Windows has none yet,
+so there an add-on's programs aren't started, and `start` fails saying so.
+
+A script is run with the interpreter its `#!` line names (`#!/bin/sh`),
+so it needn't be marked runnable. A script can download what it needs into
+its home on first use, as long as the add-on may reach the network.
+
+In the program, `ctx.start` runs one and passes its output as it comes,
+and `ctx.exec` runs one to its end (both also exported by sdk.mjs, for use
+outside a request):
+
+```js
+const r = await ctx.exec("tool", ["check", "--json"], { cwd: "document-folder" });
+// r.code, r.stdout, r.stderr; r.document is the document's file name in cwd
+
+const p = await ctx.start("tool", ["watch"], { onOutput: (data, stream) => ctx.post({ data }) });
+await p.write("more input\n"); // its standard input
+await p.kill();                 // or wait: const { code } = await p.done
+```
+
+`cwd` is `"home"` (its own home, the default) or `"document-folder"`
+(the open document's, which needs that access). At most 8 programs of one
+add-on run at once, and they all stop when the add-on does.
+
 ## addon.json
 
 ```json
@@ -126,7 +182,7 @@ attack it. A second sandbox, the operating system's own, is planned.
   "id": "gantt",
   "name": "Gantt charts",
   "version": "0.1.0",
-  "api": 2,
+  "api": 3,
   "main": "main.mjs",
   "description": "Plans as bars along time, written as one line a task.",
   "permissions": ["document:read", "document:edit", "notify"],
@@ -135,21 +191,25 @@ attack it. A second sandbox, the operating system's own, is planned.
     "commands": [{ "id": "sort", "title": "Sort tasks by start", "description": "What agents are told it does." }],
     "panel": { "title": "Plan", "page": "panel.html" },
     "skill": "skill.md"
-  }
+  },
+  "programs": []
 }
 ```
 
 - `id` is lower-case letters, digits and dashes, and is the folder's name.
 - `api` is the protocol's version the add-on was written for. This
-  Simplesaurus has version 2, and won't start an add-on that needs a later
+  Simplesaurus has version 3, and won't start an add-on that needs a later
   one. Version 2 made the network a permission: an add-on for version 1 is
-  taken to ask for it.
+  taken to ask for it. Version 3 added `programs`.
 - `main`, `skill` and `panel.page` are paths inside the folder; the panel
   page is an `.html` file.
 - `permissions` are what the add-on may ask Simplesaurus for:
   `document:read`, `document:edit` and `notify`, and of the sandbox:
   `network` (see The sandbox). A request without its permission is
   refused.
+- `programs` are the programs it may start (see Programs): each has an
+  `id`, a `file` in the folder or a `command`, `why`, and optionally
+  `access: ["document-folder"]`.
 - A block's `language` can't be one Simplesaurus draws itself (`text`,
   `diff`, `bar`, `progress`…), nor one another add-on already draws.
 
@@ -320,6 +380,10 @@ message, with its version. In version 1:
 | The add-on | `document/insert` | `version`, `markdown`, `sources`, `diagrams`, `at` or `section` or `after` | `version`, `keys`, `figures`, `warnings` |
 | The add-on | `notify` | `message` | `{}` |
 | The add-on | `panel/post` (a notification) | `data` | |
+| The add-on | `process/start` (API 3) | `program`, `args`, `cwd` | `handle`, `cwd`, `document` |
+| The add-on | `process/write`, `process/close`, `process/kill` | `handle` (and `data`) | `{}` |
+| Simplesaurus | `process/output` (a notification) | `handle`, `stream`, `data` | |
+| Simplesaurus | `process/exit` (a notification) | `handle`, `code`, `error` | |
 
 A request has 10 seconds to be answered, and a command 5 minutes. An
 add-on that stops is started again when next needed; one that stops three
