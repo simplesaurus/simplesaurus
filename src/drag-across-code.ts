@@ -24,6 +24,13 @@ const CODE = ".milkdown-code-block";
  *  the editor reads the browser's selection once more when it is. */
 const HOLD_MS = 300;
 
+/** Is `el` one of a code block's own controls (Copy, its language, a
+ *  diagram's buttons)? A press there is the control's, never the start of
+ *  a drag: taken for one begun in the text, it took the pointer's events
+ *  from every code block, so the button let go over was no longer under
+ *  the pointer, and Copy never heard its click. */
+export const onCodeControl = (el: Element) => !!el.closest(CODE) && !!el.closest("button, input, select, textarea, a[href], [role='button'], [role='listbox'], [role='option']");
+
 /** The document position of the first character of a code block's text. */
 export function codeStart(view: EditorView, block: HTMLElement): number | null {
   let at = view.posAtDOM(block, 0);
@@ -83,7 +90,7 @@ export const dragAcrossCode = $prose(() => {
         want = null;
         anchor = null;
         begun = null;
-        down = e.button === 0 && e.target instanceof Element && view.dom.contains(e.target);
+        down = e.button === 0 && e.target instanceof Element && view.dom.contains(e.target) && !onCodeControl(e.target);
         if (!down) return;
         // A plain press begins where it lands. (The editor's own selection
         // may not have caught up with the press by the first move.)
