@@ -48,19 +48,24 @@ export interface Compat {
   plainTasks: boolean;
   /** Front matter (YAML properties) left out. */
   noFrontMatter: boolean;
+  /** Add-ons' blocks as web links to their pictures, where the add-on has
+   *  one (addons/export-blocks.ts); otherwise as their text drawings. */
+  addonLinks: boolean;
 }
 
 export type Target = "standard" | "obsidian" | "confluence" | "slack" | "discord" | "pandoc";
 
-const NONE: Compat = { pandoc: false, plainDiagrams: false, tablesAsLists: false, footnotesAsList: false, mathsAsCode: false, imagesAsLinks: false, shallowHeadings: false, underlinedHeadings: false, plainTasks: false, noFrontMatter: false };
+const NONE: Compat = { pandoc: false, plainDiagrams: false, tablesAsLists: false, footnotesAsList: false, mathsAsCode: false, imagesAsLinks: false, shallowHeadings: false, underlinedHeadings: false, plainTasks: false, noFrontMatter: false, addonLinks: false };
+/** Where web pictures show: add-ons' blocks go as links to theirs. */
+const SHOWN: Compat = { ...NONE, addonLinks: true };
 
 export const TARGETS: { id: Target; name: string; hint: string; compat: Compat }[] = [
-  { id: "standard", name: "Standard Markdown", hint: "GitHub, GitLab, VS Code and most Markdown tools: written as it is.", compat: NONE },
-  { id: "obsidian", name: "Obsidian", hint: "Reads everything: footnotes, maths, tables, front matter, wikilinks and callouts.", compat: NONE },
-  { id: "confluence", name: "Confluence", hint: "Through sj page-create or pasted: diagrams in plain characters, references as a list, maths as code.", compat: { ...NONE, plainDiagrams: true, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, noFrontMatter: true } },
-  { id: "slack", name: "Slack", hint: "Pasted into a message: tables stay tables; references as a list, tick boxes as ☐ ☑, maths as code, images as links.", compat: { ...NONE, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, plainTasks: true, noFrontMatter: true } },
+  { id: "standard", name: "Standard Markdown", hint: "GitHub, GitLab, VS Code and most Markdown tools: written as it is.", compat: SHOWN },
+  { id: "obsidian", name: "Obsidian", hint: "Reads everything: footnotes, maths, tables, front matter, wikilinks and callouts.", compat: SHOWN },
+  { id: "confluence", name: "Confluence", hint: "Through sj page-create or pasted: diagrams in plain characters, references as a list, maths as code.", compat: { ...SHOWN, plainDiagrams: true, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, noFrontMatter: true } },
+  { id: "slack", name: "Slack", hint: "Pasted into a message: tables stay tables; references as a list, tick boxes as ☐ ☑, maths as code, images as links.", compat: { ...SHOWN, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, plainTasks: true, noFrontMatter: true } },
   { id: "discord", name: "Discord", hint: "No tables, footnotes, images or deep headings; a message holds 2,000 characters.", compat: { ...NONE, plainDiagrams: true, tablesAsLists: true, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, shallowHeadings: true, plainTasks: true, noFrontMatter: true } },
-  { id: "pandoc", name: "Pandoc or Quarto", hint: "Figures marked {#fig-id} and referred to as @fig-id, which Quarto numbers.", compat: { ...NONE, pandoc: true } },
+  { id: "pandoc", name: "Pandoc or Quarto", hint: "Figures marked {#fig-id} and referred to as @fig-id, which Quarto numbers.", compat: { ...SHOWN, pandoc: true } },
 ];
 
 export const COMPAT_KEYS = Object.keys(NONE) as (keyof Compat)[];

@@ -29,7 +29,7 @@ import { exportFontsCss } from "./export-fonts";
 import { toast, openOverlay, fromHtml, onPress } from "./ui";
 import { isLocal } from "./local-images";
 import { addonBlocksIn } from "./addons/file-form";
-import { hash } from "./diagrams/format";
+import { pictureSize, placeBlocks, readDrawings, type BlockForm, type DrawBlock, type Drawings } from "./addons/export-blocks";
 import { COMPAT_KEYS, TARGETS, applies, compatFor, forTarget, targetOf, type Compat, type Target } from "./format/targets";
 
 export { PRESETS };
@@ -96,9 +96,9 @@ export interface ExportSource {
   markdown(o: ExportOptions): string;
   /** The file as Simplesaurus saves it. */
   file(): string;
-  /** Add-ons that draw blocks: their languages, and a block's drawing as
-   *  SVG (null: it can't be drawn), for HTML, PDF and Word to show. */
-  addons?: { languages: string[]; draw: (language: string, source: string) => Promise<string | null> };
+  /** Add-ons that draw blocks: their languages, and how to ask for a
+   *  block's drawing (addons/export-blocks.ts), for every export to show. */
+  addons?: { languages: string[]; draw: DrawBlock };
   /** The document's id in the library (its images are beside it). */
   doc?: string;
 }
@@ -124,33 +124,37 @@ export const embedImagesInHtml = (html: string, data: Map<string, string>) =>
 
 // ------------------------------------------------- add-ons' drawings
 
-/** The address an add-on block's drawing stands under in the page, until
- *  its data is written in (embedImagesInHtml). */
-export const drawingKey = (language: string, source: string) => `addon-drawing-${hash(`${language}\n${source}`)}.svg`;
-
-/** `md` with each add-on block whose drawing is in `data` as an image of
- *  it, so a page shows the picture, kept with its caption, not its source. */
-export function withDrawings(md: string, languages: readonly string[], data: Map<string, string>): string {
-  let out = md;
-  for (const b of addonBlocksIn(md, languages)) {
-    const key = drawingKey(b.language, b.source);
-    if (!data.has(key)) continue;
-    const alt = (b.art ?? "").split("\n")[0]!.replace(/[[\]\\]/g, "").trim() || b.language;
-    out = out.replace(b.whole, () => `![${alt}](${key})`);
-  }
-  return out;
+/** An SVG drawn as PNG, as base64, at twice its size so it prints sharp:
+ *  for Word, which takes no SVG, when the add-on gave no PNG of its own. */
+async function pngOf(svg: string): Promise<string | null> {
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const width = img.naturalWidth || 600;
+  const height = img.naturalHeight || 400;
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [width * 2, height * 2];
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  g.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png").split(",")[1] ?? null;
 }
 
-/** Each add-on block's drawing in `md`, as a data address by its key. */
-async function readDrawings(md: string, addons: NonNullable<ExportSource["addons"]>): Promise<Map<string, string>> {
-  const data = new Map<string, string>();
-  for (const b of addonBlocksIn(md, addons.languages)) {
-    const key = drawingKey(b.language, b.source);
-    if (data.has(key)) continue;
-    const svg = await addons.draw(b.language, b.source).catch(() => null);
-    if (svg) data.set(key, `data:image/svg+xml;base64,${base64(new TextEncoder().encode(svg))}`);
-  }
-  return data;
+/** How each format shows add-ons' blocks (addons/export-blocks.ts): never
+ *  as their source, except in the file as Simplesaurus saves it. */
+export const BLOCK_FORM: Record<Exclude<ExportFormat, "simplesaurus">, (o: { addonLinks: boolean }) => BlockForm> = {
+  markdown: (o) => (o.addonLinks ? "link" : "text"),
+  html: () => "svg",
+  pdf: () => "svg",
+  word: () => "png",
+};
+
+/** Each add-on block's drawing in `md`, with a PNG for every one that has
+ *  only an SVG. */
+async function readAddonDrawings(md: string, addons: NonNullable<ExportSource["addons"]>): Promise<Drawings> {
+  const drawn = await readDrawings(md, addons.languages, addons.draw);
+  for (const r of drawn.values()) if (!r.png && r.svg) r.png = (await pngOf(r.svg).catch(() => null)) ?? undefined;
+  return drawn;
 }
 
 /** The text base64 adds for images of `bytes` bytes ("data:image/png;base64," included). */
@@ -184,7 +188,7 @@ async function readImages(doc: string, srcs: string[]): Promise<{ data: Map<stri
   return { data, bytes, missing };
 }
 
-const FORMATS: { id: ExportFormat; name: string; hint: string; ext: string; mime: string }[] = [
+export const FORMATS: { id: ExportFormat; name: string; hint: string; ext: string; mime: string }[] = [
   { id: "markdown", name: "Markdown", hint: "For other tools: citations written out, no Simplesaurus data, notes left out.", ext: "md", mime: "text/markdown" },
   { id: "simplesaurus", name: "Simplesaurus Markdown", hint: "The file exactly as Simplesaurus saves it, with notes, suggestions and diagram sources.", ext: "md", mime: "text/markdown" },
   { id: "html", name: "HTML", hint: "A standalone web page.", ext: "html", mime: "text/html" },
@@ -217,6 +221,7 @@ const COMPAT: Record<keyof Compat, { cls: string; name: string; hint: string }> 
   underlinedHeadings: { cls: "export-underlined", name: "Headings underlined", hint: "the first two levels as a line with = or - under it" },
   plainTasks: { cls: "export-tasks", name: "Tick boxes as ☐ and ☑", hint: "" },
   noFrontMatter: { cls: "export-front", name: "Leave out the properties (front matter)", hint: "" },
+  addonLinks: { cls: "export-addon-links", name: "Add-ons' pictures as web links", hint: "where the add-on has one (QuickChart's carries the graph's data in it); otherwise as text" },
 };
 
 // Markdown's own settings. Each format's own settings come first in the
@@ -378,10 +383,15 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   const shown = applies(plain);
   if (src.markdown({ ...effective(), pandoc: true }) === plain) shown.delete("pandoc");
   let images: Awaited<ReturnType<typeof readImages>> | null = null;
-  // Add-ons' drawings, read once like the images, for every format but Markdown.
-  let drawings = new Map<string, string>();
-  const pageMarkdown = (md: string) => (src.addons && drawings.size ? withDrawings(md, src.addons.languages, drawings) : md);
-  const pageImages = () => (drawings.size ? new Map([...(images?.data ?? []), ...drawings]) : (images?.data ?? null));
+  // Add-ons' drawings, read once like the images: each format shows its
+  // blocks as it can (addons/export-blocks.ts), never as their source.
+  let drawings: Drawings = new Map();
+  const languages = src.addons?.languages ?? [];
+  const hasBlocks = addonBlocksIn(first, languages).length > 0;
+  if (hasBlocks) shown.add("addonLinks");
+  const placed = (md: string, form: Parameters<typeof placeBlocks>[3]) => placeBlocks(md, languages, drawings, form);
+  /** The images a page or file needs: this computer's, and the drawings'. */
+  const withImages = (more: Map<string, string>) => (more.size ? new Map([...(images?.data ?? []), ...more]) : (images?.data ?? null));
   // Maths, drawn by KaTeX with its fonts written into the page: loaded once,
   // for a document with maths (till then the preview shows its TeX).
   let maths: PrintMaths | null = null;
@@ -440,10 +450,10 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     if (o.format === "simplesaurus") return src.file();
     const source = src.markdown(effective());
     if (o.format === "markdown") {
-      const text = forTarget(source, o, { authorDate: isAuthorDate(o.style) });
+      const text = forTarget(placed(source, BLOCK_FORM.markdown(o)).md, o, { authorDate: isAuthorDate(o.style) });
       return images && o.embedImages && !o.imagesAsLinks ? embedImages(text, images.data) : text;
     }
-    const md = pageMarkdown(source);
+    const { md, images: pictures } = placed(source, BLOCK_FORM[o.format](o));
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown. Word: the
     // page as a guide (Word uses its own fonts and spacing).
@@ -454,7 +464,7 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     const fonts = pageFonts(md, preset, text);
     const page = buildDocument(md, { title: src.title, preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths, text, ...(fonts ? { fonts } : {}) });
     // HTML and PDF have their images in them: there's nowhere else to find them.
-    const data = pageImages();
+    const data = withImages(pictures);
     return data ? embedImagesInHtml(page, data) : page;
   };
 
@@ -585,10 +595,10 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
     if (o.format === "pdf") {
       const paper = paperFor(o.paper, src.layout, o.preset);
-      const md = pageMarkdown(src.markdown(effective()));
+      const { md, images: pictures } = placed(src.markdown(effective()), BLOCK_FORM.pdf(o));
       const fonts = pageFonts(md, o.preset, o.text);
       const built = buildDocument(md, { title: src.title, preset: o.preset, paper, authorDate: isAuthorDate(o.style), preview: false, maths, text: o.text, ...(fonts ? { fonts } : {}) });
-      const data = pageImages();
+      const data = withImages(pictures);
       const html = data ? embedImagesInHtml(built, data) : built;
       go.disabled = true;
       go.textContent = "Making the PDF…";
@@ -616,13 +626,17 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
         // writes one is a quarter of a megabyte the editor has no use for
         // at launch (MAINTENANCE.md: Maths, What loads when).
         const { markdownToWord } = await import("./word");
-        const bytes = await markdownToWord(src.markdown(effective()), {
+        // Add-ons' blocks as PNGs, shown at their drawings' size.
+        const { md, images: pictures } = placed(src.markdown(effective()), BLOCK_FORM.word(o));
+        const sizes = new Map([...drawings].map(([key, r]) => [`${key}.png`, pictureSize(r)]));
+        const data = withImages(pictures);
+        const bytes = await markdownToWord(md, {
           title: src.title,
           paper: paperFor(o.paper, src.layout, o.preset),
           text: wordText(),
           margins: presetText(o.preset).margins,
           authorDate: isAuthorDate(o.style),
-          image: async (url) => (images?.data.has(url) ? { bytes: dataBytes(images.data.get(url)!) } : null),
+          image: async (url) => (data?.has(url) ? { bytes: dataBytes(data.get(url)!), ...(sizes.get(url) ? { size: sizes.get(url)! } : {}) } : null),
         });
         const path = await invoke<string | null>("save_export", { name: `${base}.docx`, filter: "Word document", extension: "docx", contents: base64(bytes), base64: true });
         if (!path) return;
@@ -655,8 +669,8 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
       if (dialog.isConnected) refresh();
     });
   }
-  if (src.addons && addonBlocksIn(first, src.addons.languages).length) {
-    const read = readDrawings(first, src.addons).then((d) => {
+  if (src.addons && hasBlocks) {
+    const read = readAddonDrawings(first, src.addons).then((d) => {
       drawings = d;
       if (dialog.isConnected) refresh();
     });

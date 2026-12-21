@@ -11,7 +11,8 @@
 //
 //   Simplesaurus asks the add-on
 //     initialize   { api, app, theme, storage }                -> { sdk? }
-//     block/render { language, source, theme }                 -> { svg?, text?, error? }
+//     block/render { language, source, theme, want? }          -> { svg?, text?, error?, link?, png? }
+//                  (want: ["link", "png"], for exports: an add-on may ignore it)
 //     command/run  { command, args, document: string | null }  -> { message? }
 //     panel/message { data, document: string | null } -> anything  (its panel page asked: panel.ts)
 //     shutdown     {}                                           -> {}
@@ -216,12 +217,19 @@ export interface RenderParams {
 
 /** A block's drawing: `svg` for the screen, `text` (box-drawing art or
  *  words) for where there is no picture, `error` to say what is wrong with
- *  the source. */
+ *  the source. For exports, when asked (`want`): `link`, a public https
+ *  address of the picture, for Markdown that other sites show (GitHub,
+ *  GitLab); `png`, the picture as base64 PNG, for Word. */
 export interface RenderResult {
   svg?: string;
   text?: string;
   error?: string;
+  link?: string;
+  png?: string;
 }
+
+/** What an export may ask a block's drawing for, besides its SVG. */
+export type RenderWant = "link" | "png";
 
 export interface RunParams {
   command: string;

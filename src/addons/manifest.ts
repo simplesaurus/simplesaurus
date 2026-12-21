@@ -31,7 +31,7 @@ export const API_VERSION = 1;
  *  add-on carries its own copy of the library, which falls behind the one
  *  shipped here without anything failing: an option it doesn't know is
  *  dropped. It says its version when it starts, so an older one is said. */
-export const SDK_VERSION = 2;
+export const SDK_VERSION = 3;
 
 /** What to say when an add-on's library (`initialize`'s answer `sdk`) is
  *  older than this Simplesaurus's; null when it isn't, or it has none. */

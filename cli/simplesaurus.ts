@@ -5,6 +5,7 @@
 // Run `simplesaurus help` for the commands.
 
 import { addonBlocksIn, artOf, drawBlocks, fenced } from "../src/addons/file-form";
+import { pictureSize, placeBlocks } from "../src/addons/export-blocks";
 import { addContents, removeContents, anchorChanges, bare, contentsHeading, headingsIn, outline as headingOutline, plainHeading, renumberHeadings, sectionText } from "../src/headings";
 import { PREFIX, readNumbered } from "../src/numbered";
 import { execFileSync } from "node:child_process";
@@ -53,7 +54,7 @@ import {
 } from "./core";
 import { askApp, type Synced } from "./ask";
 import { syncSummary } from "../src/sync-summary";
-import { findAddons, run as runAddon, render as renderAddon, skillText as addonSkill, withAddon } from "./addons";
+import { exportDrawings, findAddons, run as runAddon, render as renderAddon, skillText as addonSkill, withAddon } from "./addons";
 
 const HELP = `simplesaurus — create and edit Simplesaurus documents from the command line.
 
@@ -111,11 +112,15 @@ DOCUMENTS
                                          view, suggest or edit and starts sharing
                                          (exit 2 if the app isn't running)
   simplesaurus delete <doc>                 Move a document to the library's .trash
-  simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--underlined] [--format docx --out F]
+  simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--underlined] [--no-addon-links] [--format docx --out F]
                                          Clean Markdown for other tools: no
                                          Simplesaurus metadata, in-text citations.
+                                         Add-ons' blocks as web links to their
+                                         pictures where the add-on has one, else
+                                         their text (--no-addon-links: text)
                                          --format docx --out F: a Word file at F
-                                         (citations as footnotes, images embedded)
+                                         (citations as footnotes, images embedded,
+                                         add-ons' blocks as pictures)
                                          --pandoc: figures in Quarto's cross-
                                          reference form: ![caption](image){#fig-id},
                                          a diagram in a ::: {#fig-id} div, and
@@ -1404,22 +1409,37 @@ async function main() {
       if (has("pandoc")) compat.pandoc = true;
       if (has("ascii")) compat.plainDiagrams = true;
       if (has("underlined")) compat.underlinedHeadings = true;
+      // Add-ons' pictures as web links, as Standard Markdown has them, unless asked not to.
+      compat.addonLinks = !has("no-addon-links") && (target ? compatFor(target as Target).addonLinks : true);
       const doc = resolveDoc(rest[0]);
       const md = readDoc(doc.file);
       const format = flag("format") ?? "markdown";
-      if (format === "markdown") return void process.stdout.write(exportMarkdown(md, citationStyle(), compat));
-      if (format !== "docx") throw new Error("--format takes markdown or docx");
+      if (format !== "markdown" && format !== "docx") throw new Error("--format takes markdown or docx");
+      // Add-ons' blocks drawn (src/addons/export-blocks.ts): a link for Markdown, a PNG for Word.
+      const { drawings, languages } = await exportDrawings(md, findAddons(addonsDir()).addons, format === "docx" ? ["png"] : compat.addonLinks ? ["link"] : []);
+      if (format === "markdown") return void process.stdout.write(exportMarkdown(md, citationStyle(), compat, (m) => placeBlocks(m, languages, drawings, compat.addonLinks ? "link" : "text").md));
       const out = flag("out");
       if (!out) throw new Error("--format docx needs --out <file.docx>");
       // A4, turned for an A4 landscape layout; its images from beside it.
       const landscape = parseLayout(readMeta(md, "layout").at(-1)) === "a4-landscape";
       const dir = path.dirname(doc.file);
       const lib = path.resolve(library());
-      const bytes = await markdownToWord(exportMarkdown(md, citationStyle(), compat), {
+      let pictures = new Map<string, string>();
+      const text = exportMarkdown(md, citationStyle(), compat, (m) => {
+        const p = placeBlocks(m, languages, drawings, "png");
+        pictures = p.images;
+        return p.md;
+      });
+      const bytes = await markdownToWord(text, {
         title: titleOf(md) ?? path.basename(doc.file, ".md"),
         paper: landscape ? { width: 297, height: 210 } : { width: 210, height: 297 },
         authorDate: isAuthorDate(citationStyle()),
         image: async (src) => {
+          const drawn = pictures.get(src);
+          if (drawn) {
+            const size = pictureSize(drawings.get(src.replace(/\.png$/, "")));
+            return { bytes: Buffer.from(drawn.slice(drawn.indexOf(",") + 1), "base64"), ...(size ? { size } : {}) };
+          }
           if (/^[a-z]+:/i.test(src) || src.startsWith("/")) return null;
           const file = path.resolve(dir, decodeURIComponent(src.split(/[?#]/)[0]));
           if (!file.startsWith(lib + path.sep) || !fs.existsSync(file)) return null;

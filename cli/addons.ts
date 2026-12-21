@@ -9,7 +9,9 @@ import path from "node:path";
 import { parseManifest, ManifestError, type Manifest } from "../src/addons/manifest";
 import { API_VERSION, sdkBehind } from "../src/addons/manifest";
 import { prepareSandbox, sandboxArgs, sandboxEnv } from "./sandbox";
-import { Connection, allowed, documentHandlers, lineSplitter, type RenderResult, type RunResult, type Theme } from "../src/addons/protocol";
+import { readDrawings, type Drawings } from "../src/addons/export-blocks";
+import { addonBlocksIn } from "../src/addons/file-form";
+import { Connection, allowed, documentHandlers, lineSplitter, type RenderResult, type RenderWant, type RunResult, type Theme } from "../src/addons/protocol";
 
 export interface Found {
   dir: string;
@@ -120,8 +122,8 @@ export async function withAddon<T>(addon: Found, answers: Answers, ask: (r: Runn
   }
 }
 
-export const render = (r: Running, language: string, source: string, theme: Theme = "light") =>
-  r.connection.request<RenderResult>("block/render", { language, source, theme });
+export const render = (r: Running, language: string, source: string, theme: Theme = "light", want: RenderWant[] = []) =>
+  r.connection.request<RenderResult>("block/render", { language, source, theme, ...(want.length ? { want } : {}) });
 
 /** Commands may take as long as they need, within reason. */
 export const COMMAND_MS = 5 * 60_000;
@@ -141,4 +143,24 @@ export function skillText(addon: Found): string {
   }
   const cmds = m.commands.map((c) => `- \`simplesaurus addon ${m.id} ${c.id} --doc <doc> …\`: ${c.description}`).join("\n");
   return [`# ${m.name} (Simplesaurus add-on ${m.id})`, m.description, own, cmds ? `Commands:\n${cmds}` : ""].filter(Boolean).join("\n\n") + "\n";
+}
+
+/** For an export: each add-on block's drawing in `md` (src/addons/export-blocks.ts),
+ *  from the installed add-ons that draw them. Only those with blocks in it are
+ *  started, and only to draw: they get no document. */
+export async function exportDrawings(md: string, addons: Found[], want: RenderWant[]): Promise<{ drawings: Drawings; languages: string[] }> {
+  const drawings: Drawings = new Map();
+  const languages: string[] = [];
+  const answers: Answers = { document: null, read: () => "", write: () => {}, notify: (m) => void process.stderr.write(`${m}\n`) };
+  for (const addon of addons) {
+    const own = addon.manifest.blocks.map((b) => b.language);
+    languages.push(...own);
+    if (!addonBlocksIn(md, own).length) continue;
+    const got = await withAddon(addon, answers, (r) => readDrawings(md, own, (language, source, w) => render(r, language, source, "light", w), want)).catch((e: unknown) => {
+      process.stderr.write(`${addon.manifest.name} couldn't draw its blocks, so they are exported as text: ${e instanceof Error ? e.message : String(e)}\n`);
+      return new Map() as Drawings;
+    });
+    for (const [k, v] of got) drawings.set(k, v);
+  }
+  return { drawings, languages };
 }
