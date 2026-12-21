@@ -153,7 +153,11 @@ export const BLOCK_FORM: Record<Exclude<ExportFormat, "simplesaurus">, (o: { add
  *  only an SVG. */
 async function readAddonDrawings(md: string, addons: NonNullable<ExportSource["addons"]>): Promise<Drawings> {
   const drawn = await readDrawings(md, addons.languages, addons.draw);
-  for (const r of drawn.values()) if (!r.png && r.svg) r.png = (await pngOf(r.svg).catch(() => null)) ?? undefined;
+  for (const r of drawn.values()) {
+    if (r.png || !r.svg) continue;
+    const png = await pngOf(r.svg).catch(() => null);
+    if (png) r.png = png;
+  }
   return drawn;
 }
 
