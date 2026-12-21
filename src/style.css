@@ -1915,6 +1915,22 @@ body::before {
 .milkdown .ProseMirror .milkdown-table-block :is(th, td) { padding: 6px 12px; vertical-align: top; overflow-wrap: break-word; border-left-color: transparent; border-right-color: transparent; }
 .milkdown .ProseMirror .milkdown-table-block th { font-weight: 600; background: color-mix(in srgb, var(--crepe-color-outline), transparent 92%); border-bottom-color: color-mix(in srgb, var(--crepe-color-outline), transparent 55%); }
 .milkdown .ProseMirror .milkdown-table-block :is(th, td) > p { margin: 0; }
+/* A table of many columns (five or more) keeps each column at least 7em
+   wide, instead of squeezing them to a word a line. On screen (the Page and
+   Full width layouts) one wider than the text scrolls sideways in its own
+   box, with the shared thin scrollbar; the page still scrolls over it. The
+   table is that box (display: block, as GitHub does), not Crepe's wrapper,
+   whose row and column handles a scrolling box would cut off. On A4 pages
+   nothing may scroll or stick out, so there its text is smaller, and a word
+   still too long for its column breaks where it must. */
+.milkdown .ProseMirror .milkdown-table-block table:has(> tbody > tr > :nth-child(5)) :is(th, td) { min-width: 7em; }
+:root:not([data-paged="true"]):not([data-book="true"]) .milkdown .ProseMirror .milkdown-table-block table.children { display: block; width: max-content; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+/* There, its rows are laid out at their natural width, each cell's text
+   wrapping at about 20em, rather than squeezed to fit the box. */
+:root:not([data-paged="true"]):not([data-book="true"]) .milkdown .ProseMirror .milkdown-table-block table.children:has(> tbody > tr > :nth-child(5)) > tbody { display: table; width: max-content; }
+:root:not([data-paged="true"]):not([data-book="true"]) .milkdown .ProseMirror .milkdown-table-block table.children:has(> tbody > tr > :nth-child(5)) :is(th, td) > p { max-width: 20em; }
+:root:is([data-paged="true"], [data-book="true"]) .milkdown .ProseMirror .milkdown-table-block table:has(> tbody > tr > :nth-child(5)) { font-size: 0.8em; }
+:root:is([data-paged="true"], [data-book="true"]) .milkdown .ProseMirror .milkdown-table-block table:has(> tbody > tr > :nth-child(5)) :is(th, td) { min-width: 0; padding: 4px 6px; overflow-wrap: anywhere; }
 /* Inline code in table cells breaks where it must (long paths, lint names)
    instead of running into the next column; its tint continues on each line. */
 .milkdown td code, .milkdown th code { overflow-wrap: anywhere; white-space: normal; -webkit-box-decoration-break: clone; box-decoration-break: clone; }

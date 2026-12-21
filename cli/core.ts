@@ -20,6 +20,7 @@ import { wordsIn } from "../src/format/words";
 import { refsTail } from "../src/format/insert";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
+import { wideTableProblem, wideTables } from "../src/format/wide-tables";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
 import { LINE_MARKUP, addCodeNote, staleReviews } from "../src/review/file-form";
 import { entryAddresses, sourceIdentity, inText, isAuthorDate, isNote, sourceInfos, citesAddress, dayMonthYear, entryMarkdown, freeKeyAmong, keyForUrl, type Citation, type CitationStyle } from "../src/citestyle";
@@ -811,6 +812,7 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
   for (const f of figureProblems(md)) problems.push({ kind: "figure", detail: f });
   for (const f of numberedProblems(md)) problems.push({ kind: "reference", detail: f });
   for (const f of headingProblems(md)) problems.push({ kind: "reference", detail: f });
+  for (const t of wideTables(md)) problems.push({ kind: "wide table", detail: wideTableProblem(t) });
   // The command writes what Claude did; how the author used it and that
   // they checked its work is theirs to say (ai-use.ts), asked for only when
   // Settings → Agents → Ask for my AI statement is on.

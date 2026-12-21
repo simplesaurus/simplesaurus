@@ -74,7 +74,7 @@ export const compatFor = (t: Target): Compat => ({ ...(TARGETS.find((x) => x.id 
 
 /** The file's lines, each marked whether it's in a fenced code block
  *  (fences included): those are left alone. */
-function lines(md: string): { text: string; code: boolean }[] {
+export function lines(md: string): { text: string; code: boolean }[] {
   let fence: string | null = null;
   return md.split("\n").map((text) => {
     if (fence === null) {
@@ -90,9 +90,9 @@ function lines(md: string): { text: string; code: boolean }[] {
 /** Apply `f` to the text of a line outside inline code (`…`). */
 const outsideCode = (line: string, f: (s: string) => string) => line.split(/(`+[^`]*`+)/).map((part, i) => (i % 2 ? part : f(part))).join("");
 
-const TABLE_ROW = /^\s*\|.*\|\s*$/;
-const DELIMITER = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
-const cells = (row: string) => row.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+export const TABLE_ROW = /^\s*\|.*\|\s*$/;
+export const DELIMITER = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+export const cells = (row: string) => row.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
 
 /** Each table a list: "- **first**: Second column: x; Third column: y". */
 function tablesAsLists(md: string): string {

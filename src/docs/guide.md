@@ -195,6 +195,8 @@ The tree of your documents and folders sits beside the open document, as a code 
 
 Right-click a cell to insert rows and columns, delete them, align a column, or delete the table. Drag the handles beside a row or above a column to reorder.
 
+A table wider than the text scrolls sideways in its own box in the Page and Full width layouts, and a table of five or more columns keeps each column readable. On A4 pages nothing can scroll, so a wide table's text is made smaller to fit the page. Keep a row under about 100 characters and none of this is needed: `simplesaurus check` lists a wider table, and the `simplesaurus` command warns when an agent writes one.
+
 ### 4.3 Links
 
 - **Images** are ordinary Markdown images. Their alt text is kept unchanged. Add images from this computer as in section 4.6, and images from a source as figures (section 8).

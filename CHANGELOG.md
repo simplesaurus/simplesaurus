@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Wide tables fit:** a table wider than the text scrolls sideways in its own box instead of running off the page, its columns wide enough to read; on A4 pages its text is smaller so it fits. Agents are told when they write a table too wide for the page, and `simplesaurus check` lists it, so they make narrower ones.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
