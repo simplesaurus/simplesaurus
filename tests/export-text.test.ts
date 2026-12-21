@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { openExportDialog } from "../src/export";
 import { PRESETS, buildDocument, presetText } from "../src/print";
 import { markdownToWord } from "../src/word";
-import { cssLeading } from "../src/text-settings";
+import { MARGINS, TEXT_SIZES, cssLeading, marginsText } from "../src/text-settings";
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -61,6 +61,16 @@ describe("text settings in Word", () => {
     expect(s).toContain('w:ascii="Times New Roman"');
     expect(s).toContain('<w:sz w:val="24"/>');
     expect(s).toContain('w:line="480"');
+  });
+
+  it("hold every size and margin offered exactly: half points and whole twips", async () => {
+    for (const size of TEXT_SIZES) {
+      expect(Number.isInteger(size * 2), `${size} pt`).toBe(true);
+      expect(await xml({ size })).toContain(`<w:sz w:val="${size * 2}"/>`);
+    }
+    // ½ inch and 2 inches are Word's Narrow and Wide: 720 and 2880 twips.
+    expect(await doc({ margin: 12.7 })).toMatch(/w:top="720"[^>]*w:left="720"/);
+    expect(await doc({ margin: 50.8 })).toMatch(/w:top="2880"[^>]*w:left="2880"/);
   });
 
   it("set the margins, or take the style's", async () => {
@@ -132,5 +142,17 @@ describe("the Export window's Text settings", () => {
     document.body.innerHTML = "";
     const { q } = open();
     expect(q<HTMLSelectElement>(".export-size-select").value).toBe("12");
+  });
+});
+
+describe("the sizes and margins offered", () => {
+  it("run from 8 to 18 pt and 1 cm to 2 inches, in order, each named in the summary as in the list", () => {
+    expect(TEXT_SIZES[0]).toBe(8);
+    expect(TEXT_SIZES.at(-1)).toBe(18);
+    expect([...TEXT_SIZES].sort((a, b) => a - b)).toEqual(TEXT_SIZES);
+    expect(MARGINS.map((m) => m.value)).toEqual([...MARGINS.map((m) => m.value)].sort((a, b) => a - b));
+    expect(marginsText([12.7])).toBe("½ inch (1.27 cm) margins");
+    expect(marginsText([15])).toBe("1.5 cm margins");
+    expect(marginsText([20, 30])).toBe("margins of 2 to 3 cm");
   });
 });

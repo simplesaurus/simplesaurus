@@ -29,7 +29,10 @@ export const TEXT_FONTS: TextFont[] = [
   { id: "aptos", name: "Aptos", stack: `Aptos, Carlito, Calibri, sans-serif`, generic: "sans-serif" },
 ];
 
-export const TEXT_SIZES = [10, 11, 12, 14];
+/** Body text sizes in points: Word's own list and the half sizes between
+ *  that style guides ask for. A Word file holds sizes in half points, so
+ *  each one here is exact there. */
+export const TEXT_SIZES = [8, 9, 10, 10.5, 11, 11.5, 12, 13, 14, 16, 18];
 
 /** Line spacing as Word counts it: 1 single, 2 double. */
 export const LINE_SPACINGS: { value: number; name: string }[] = [
@@ -39,12 +42,20 @@ export const LINE_SPACINGS: { value: number; name: string }[] = [
   { value: 2, name: "Double" },
 ];
 
-/** Margins in millimetres, the same on every side. */
+/** Margins in millimetres, the same on every side, narrowest first: round
+ *  centimetres, and the inches Word offers (Narrow ½, Normal 1, Wide 2). */
 export const MARGINS: { value: number; name: string }[] = [
+  { value: 10, name: "1 cm" },
+  { value: 12.7, name: "½ inch (1.27 cm)" },
+  { value: 15, name: "1.5 cm" },
+  { value: 19.05, name: "¾ inch (1.91 cm)" },
   { value: 20, name: "2 cm" },
   { value: 25, name: "2.5 cm" },
   { value: 25.4, name: "1 inch (2.54 cm)" },
   { value: 30, name: "3 cm" },
+  { value: 31.75, name: "1¼ inch (3.18 cm)" },
+  { value: 40, name: "4 cm" },
+  { value: 50.8, name: "2 inches (5.08 cm)" },
 ];
 
 export interface TextSettings {
@@ -82,6 +93,6 @@ export function marginsText(margins: number[]): string {
   const cm = (mm: number) => `${+(mm / 10).toFixed(2)}`;
   const lo = Math.min(...margins);
   const hi = Math.max(...margins);
-  if (lo === hi) return lo === 25.4 ? "1 inch (2.54 cm) margins" : `${cm(lo)} cm margins`;
+  if (lo === hi) return `${MARGINS.find((m) => m.value === lo)?.name ?? `${cm(lo)} cm`} margins`;
   return `margins of ${cm(lo)} to ${cm(hi)} cm`;
 }

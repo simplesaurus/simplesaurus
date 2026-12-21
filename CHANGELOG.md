@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **More text sizes and margins in Export:** Text → **Size** runs from 8 to 18 pt, with 10.5 and 11.5, and **Margins** from 1 cm to 4 cm, with Word's ½ inch, ¾ inch, 1 inch, 1¼ inch and 2 inches.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
