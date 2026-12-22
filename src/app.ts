@@ -93,6 +93,7 @@ import { agentButton } from "./ai-actions";
 import { figuresToEnd, pandocFigures } from "./figures";
 import { pandocNumbered, tieNumbered } from "./numbered";
 import { openFigureDialog } from "./figure-dialog";
+import { bibtex, pandocCitations } from "./format/csl";
 import type { CitationStyle } from "./citestyle";
 import { openExportDialog, type ExportFormat } from "./export";
 import type { PresetId } from "./print";
@@ -821,6 +822,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
           },
         }),
         markdown: exportMarkdown,
+        bibtex: exportBibtex,
         file: currentText,
         doc: saves.id ?? undefined,
       },
@@ -1475,16 +1477,20 @@ function currentText(): string {
 /** The open document as Markdown for other tools (Copy as Markdown, Export):
  *  citations written out in `style`, no Simplesaurus metadata. In a page
  *  layout, each page break can become an empty line. */
-function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggestions: "original" | "accepted"; pandoc?: boolean }): string {
+function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggestions: "original" | "accepted"; pandoc?: boolean; citeKeys?: boolean; bibliography?: string }): string {
   return crepe!.editor.action((ctx) => {
     const state = ctx.get(editorViewCtx).state;
     let doc = o.pageBreaks && isPaged() ? withPageBreaks(state.doc, pageBreaks(state)) : state.doc;
     if (o.suggestions === "accepted") doc = resolvedDoc(doc, true);
-    const md = fileMarkdown(ctx, withInTextCitations(doc, o.style));
+    const md = fileMarkdown(ctx, o.citeKeys ? doc : withInTextCitations(doc, o.style));
     // Pandoc or Quarto: figures and references to them as they number them.
-    return cleanMarkdown(o.pandoc ? pandocNumbered(tieNumbered(pandocFigures(figuresToEnd(md)))) : md);
+    const out = o.pandoc ? pandocNumbered(tieNumbered(pandocFigures(figuresToEnd(md)))) : md;
+    return cleanMarkdown(o.citeKeys ? pandocCitations(out, o.bibliography ?? null).md : out);
   });
 }
+
+/** The open document's sources as a BibTeX file (Export). */
+const exportBibtex = (): string => bibtex(pandocCitations(currentText(), null).items);
 
 /** Put file text into the open document as one change (shared ones send it to everyone). */
 function replaceText(text: string, outside?: { agent: boolean }) {

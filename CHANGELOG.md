@@ -8,6 +8,9 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **More formats with Pandoc:** with [Pandoc](https://pandoc.org/installing.html), a free program, installed on your computer, **Import…** also reads OpenDocument, rich text, EPUB, LaTeX, Typst, HTML, reStructuredText, Org, Jupyter notebooks and more, and **Export** has **Other formats**: EPUB, OpenDocument, rich text, LaTeX, Typst, reStructuredText, Org, AsciiDoc and MediaWiki. Settings → **Import & export** says whether it is found and links to where to get it. Without it, nothing changes.
+- **Citations for Pandoc, Quarto and LaTeX:** Export → Markdown → For → **Pandoc or Quarto** writes citations as `[@key]`, with the sources in a `.bib` file beside the Markdown (or in the file itself), so your paper's own citation style can be used. Zotero and JabRef open the `.bib` file too. Sources you add from now on keep their full names, volume, issue and pages for it.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.

@@ -283,6 +283,17 @@ export interface Citation {
   source?: "citoid" | "page" | "none";
   /** "Accessed" date as written ("18 Nov 2026"); today if unset. */
   accessed?: string;
+  // What an entry doesn't show, kept beside it for exports that write
+  // sources as data (format/source-details.ts, format/csl.ts).
+  /** The kind of work, as Zotero names it ("journalArticle", "book"). */
+  type?: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+  isbn?: string;
+  issn?: string;
+  /** Where it was published ("Cambridge, MA"). */
+  place?: string;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -336,6 +347,47 @@ export const entryMarkdown = (c: Citation) =>
       : p.text,
     )
     .join("");
+
+/** The fields of an entry written as entryParts writes them, from its text
+ *  without marks, its title (the words in italics) and its own link; null
+ *  when it has another shape (hand-written). */
+export function entryFieldsOf(entry: { text: string; title: string; href: string; label: string }): Citation | null {
+  const { title, href, label } = entry;
+  const text = entry.text.trim();
+  const accessed = /\(accessed ([^)]+)\)\s*$/.exec(text)?.[1];
+  // A source pinned to a version (an organisation document) ends with it.
+  const version = /\(version ([0-9a-f]{4,40})\)\s*$/.exec(text)?.[1];
+  const url = href || /(https?:\/\/\S+|10\.\d{4,}\/\S+)/.exec(text)?.[1]?.replace(/[>.,;]+$/, "") || "";
+  const yearM = /\((\d{4})[a-z]?\)|\((n\.d\.)\)/.exec(text);
+  if (!yearM || !url) return null;
+  const year = yearM[1] ?? "";
+  const titleFirst = !!title && text.startsWith(title);
+  const who = titleFirst ? "" : text.slice(0, yearM.index).trim();
+  // After "(year). " and the title: an internal record's kind ("[Jira
+  // issue]"), then the site, up to the address.
+  let rest = text.slice(yearM.index + yearM[0].length).replace(/^\.\s*/, "");
+  if (title && rest.startsWith(title)) rest = rest.slice(title.length);
+  const kind = /^\s*\[([^\]]+)\]/.exec(rest)?.[1];
+  if (kind) rest = rest.slice(rest.indexOf("]") + 1);
+  rest = rest.replace(/^\.?\s*/, "");
+  const shown = label && label !== url ? label : url;
+  const atUrl = rest.indexOf(shown);
+  const site = (atUrl > 0 ? rest.slice(0, atUrl) : "").replace(/\.\s*$/, "").trim();
+  const doi = /^https:\/\/doi\.org\/(10\..+)$/.exec(url)?.[1];
+  return {
+    authors: who ? who.split(/,\s*&\s*|\s&\s|(?<=\.),\s+(?=[A-Z][^,]*,)/).map((a) => a.trim()).filter(Boolean) : [],
+    date: year,
+    ...(title ? { title } : {}),
+    ...(site ? { container: site } : {}),
+    url: doi ? "" : url,
+    ...(doi ? { doi } : {}),
+    ...(accessed ? { accessed } : {}),
+    ...(kind ? { kind } : {}),
+    ...(shown !== url ? { label: shown } : {}),
+    ...(version ? { version } : {}),
+    source: "none",
+  };
+}
 
 /** A link in an entry: its words and where it goes. */
 export interface EntryLink {

@@ -18,6 +18,7 @@ import { guideProblems } from "./guide-check";
 import { cleanMarkdown, keepHere, keptHere, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
 import { wordsIn } from "../src/format/words";
 import { refsTail } from "../src/format/insert";
+import { bibtex, cslJson, pandocCitations } from "../src/format/csl";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
 import { writeMeta } from "../src/format/meta";
 import { NARRATIVE_MARKER, ZWSP, enc, stripReview } from "../src/review/format";
@@ -120,6 +121,10 @@ export function appendBlock(md: string, block: string): string {
  *  kept on this computer stays so: new text can't put it back into sync. */
 export function keepFrontMatter(old: string, next: string): string {
   if (keptHere(old) && !keptHere(next)) next = keepHere(next, true);
+  // What is known of its sources (source-details.ts) stays too: the new
+  // text has their entries, and an agent isn't shown the rest.
+  const sources = readMeta(old, "sources").at(-1);
+  if (sources && !readMeta(next, "sources").length) next = setMeta(next, "sources", writeMeta("sources", "", sources.body));
   const { front, body } = splitFrontMatter(old);
   if (!front || splitFrontMatter(next).front) return next;
   return `${front}${/^\n*/.exec(body)![0] || "\n"}${next.replace(/^\s*\n/, "")}`;
@@ -551,12 +556,14 @@ export function setArchive(md: string, url: string, copy: string): string {
 // ---------------------------------------------------------------- export
 
 /** Clean Markdown for other tools: no Simplesaurus metadata, pending
- *  suggestions not applied, in-text citations written out in `style`.
- *  `pandoc`: figures and references to them as Pandoc and Quarto write
- *  them (figures.ts pandocFigures). */
-/** Clean Markdown with citations in `style`, for its target (`o`: format/targets.ts). */
-export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Compat> = {}): string {
+ *  suggestions not applied, in-text citations written out in `style`, for
+ *  its target (`o`: format/targets.ts). `pandoc`: figures and references to
+ *  them as Pandoc and Quarto write them (figures.ts pandocFigures).
+ *  `citeKeys`: citations as [@key], the sources in the front matter, or in
+ *  the file `bibliography` it then names (`exportSources` is that file). */
+export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Compat> & { bibliography?: string } = {}): string {
   let out = o.pandoc ? pandocNumbered(tieNumbered(pandocFigures(figuresToEnd(md)))) : md;
+  if (o.citeKeys) return forTarget(cleanMarkdown(pandocCitations(out, o.bibliography ?? null).md), o);
   if (isAuthorDate(style)) {
     const defs = entries(md);
     const order = [...new Set([...stripSources(md).matchAll(/\[\^([^\]\s]+)\](?!:)/g)].map((m) => m[1]))];
@@ -585,6 +592,12 @@ export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Comp
     }
   }
   return forTarget(cleanMarkdown(out), o, { authorDate: isAuthorDate(style) });
+}
+
+/** A document's sources as data: a BibTeX file, or CSL JSON. */
+export function exportSources(md: string, as: "bibtex" | "csl"): string {
+  const { items } = pandocCitations(md, null);
+  return as === "csl" ? cslJson(items) : bibtex(items);
 }
 
 // ----------------------------------------------------------------- tree

@@ -32,6 +32,7 @@ mod bindings;
 mod images;
 mod import;
 mod outside;
+mod pandoc;
 mod synced_folders;
 mod problems;
 mod pdf;
@@ -692,17 +693,58 @@ async fn server_share_close(id: String) -> Result<(), String> {
 
 /// Ask where to save an export (the Save dialog, shown from here so the
 /// window can't write anywhere else) and write it there. Returns the path,
-/// or None if the person cancelled.
+/// or None if the person cancelled. `beside`: a second file that goes with
+/// it (a Markdown export's sources, src/format/csl.ts), saved next to it.
 #[tauri::command(async)]
-fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: String, contents: String, base64: Option<bool>) -> Result<Option<String>, String> {
+fn save_export(app: tauri::AppHandle, name: String, filter: String, extension: String, contents: String, base64: Option<bool>, beside: Option<Beside>) -> Result<Option<String>, String> {
     use base64::Engine;
     use tauri_plugin_dialog::DialogExt;
     // A file that isn't text (Word) comes as base64.
     let bytes = if base64.unwrap_or(false) { base64::engine::general_purpose::STANDARD.decode(contents).map_err(|e| e.to_string())? } else { contents.into_bytes() };
     let Some(path) = app.dialog().file().set_file_name(&name).add_filter(&filter, &[extension.as_str()]).blocking_save_file() else { return Ok(None) };
     let path = path.into_path().map_err(|e| e.to_string())?;
-    fs::write(&path, bytes).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+    let write = |path: &std::path::Path, bytes: &[u8]| fs::write(path, bytes).map_err(|e| format!("Couldn't save {}: {e}", path.display()));
+    match beside {
+        None => write(&path, &bytes)?,
+        Some(b) => {
+            let (second, text) = b.placed(&path, &String::from_utf8_lossy(&bytes));
+            write(&second, b.contents.as_bytes())?;
+            write(&path, text.as_bytes())?;
+        }
+    }
     Ok(Some(path.display().to_string()))
+}
+
+/// A file saved beside an export, which names it.
+#[derive(serde::Deserialize)]
+struct Beside {
+    /// The name the export gives it, in quotes.
+    name: String,
+    contents: String,
+    /// The first line of every such file: one that starts with it was
+    /// written by an export and may be replaced; any other is someone's own
+    /// (a library kept in Zotero), which the Save dialog never asked about.
+    mark: String,
+}
+
+impl Beside {
+    /// Where it goes, named after the export at `path`, and the export's
+    /// text with that name in it.
+    fn placed(&self, path: &std::path::Path, text: &str) -> (std::path::PathBuf, String) {
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let ext = std::path::Path::new(&self.name).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let free = |p: &std::path::Path| !p.exists() || fs::read(p).is_ok_and(|b| b.starts_with(self.mark.as_bytes()));
+        let name = (1..)
+            .map(|n| match n {
+                1 => format!("{stem}.{ext}"),
+                2 => format!("{stem}-sources.{ext}"),
+                n => format!("{stem}-sources-{}.{ext}", n - 1),
+            })
+            .find(|n| free(&path.with_file_name(n)))
+            .unwrap_or_default();
+        let quoted = |s: &str| serde_json::Value::from(s).to_string();
+        (path.with_file_name(&name), text.replacen(&quoted(&self.name), &quoted(&name), 1))
+    }
 }
 
 /// Whether the app's own window may load `url`: only the app itself.
@@ -957,6 +999,9 @@ pub fn run() {
             import::import_read,
             import::import_list,
             import::import_doc,
+            pandoc::pandoc_status,
+            pandoc::pandoc_import,
+            pandoc::pandoc_export,
             import::take_launch_file,
             synced_folders::synced_folder_choices,
             synced_folders::choose_synced_folder,
@@ -1253,6 +1298,22 @@ mod tests {
             found.extend(code.lines().filter(|l| l.contains("Command::new(") && !l.contains("quiet(") && !l.contains("background(")).map(|l| l.trim().to_owned()));
         }
         assert!(found.is_empty(), "start these through quiet::quiet (or quiet::background): {found:?}");
+    }
+
+    #[test]
+    fn an_exports_sources_go_beside_it_and_never_over_someone_elses_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = Beside { name: "report.bib".into(), contents: "% ours\n@misc{a}".into(), mark: "% ours".into() };
+        let md = "---\nbibliography: \"report.bib\"\n---\n";
+        let at = dir.path().join("Final.md");
+        assert_eq!(b.placed(&at, md), (dir.path().join("Final.bib"), md.replace("report", "Final")));
+        // One an earlier export wrote is replaced; the writer's own is not.
+        fs::write(dir.path().join("Final.bib"), "% ours\n").unwrap();
+        assert_eq!(b.placed(&at, md).0, dir.path().join("Final.bib"));
+        fs::write(dir.path().join("Final.bib"), "@book{mine}").unwrap();
+        assert_eq!(b.placed(&at, md), (dir.path().join("Final-sources.bib"), md.replace("report", "Final-sources")));
+        fs::write(dir.path().join("Final-sources.bib"), "@book{mine}").unwrap();
+        assert_eq!(b.placed(&at, md).0, dir.path().join("Final-sources-2.bib"));
     }
 
     #[test]

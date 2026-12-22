@@ -706,6 +706,11 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 .import-status.bad { color: var(--danger); }
 
 /* Settings */
+/* Settings → Import & export: whether Pandoc is here, and how to get it. */
+.pandoc-box { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 260px; }
+.pandoc-box > [hidden] { display: none; }
+.pandoc-get { font-size: 13.5px; color: var(--accent); }
+.pandoc-box .text-button { margin-left: -12px; }
 .settings-dialog { width: min(960px, 100%); height: min(680px, 100%); }
 .settings-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 4px 24px; }
 .settings-head h2 { margin: 0; font-size: 20px; font-weight: 400; }

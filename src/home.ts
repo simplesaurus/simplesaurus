@@ -19,7 +19,7 @@ import { makeQuickNote, onNow, quickNoteText } from "./calendar";
 import type { Happening } from "./ics";
 import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
 import { windowControls } from "./window";
-import { importFiles, importSummary, pickForImport, droppedForImport, type Picked } from "./import";
+import { importFiles, importSummary, pickForImport, droppedForImport, cantImport, type Picked } from "./import";
 import { layoutNow, send } from "./layout-driver";
 import { loadFor, orElse } from "./content-driver";
 import { docId, folderPath } from "./layout/kinds";
@@ -717,7 +717,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   const newTemplate = h("button", { class: "text-button", textContent: "New template" });
   newTemplate.addEventListener("click", () => newDocument(null, true));
   // Import: Markdown, text and Word files, or a folder of them (import.ts).
-  const importBtn = h("button", { class: "text-button", textContent: "Import…", title: "Bring in Markdown, text and Word files, or a folder of them" });
+  const importBtn = h("button", { class: "text-button", textContent: "Import…", title: "Bring in Markdown, text and Word files (and more kinds with Pandoc: Settings → Import & export), or a folder of them" });
   importBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     showMenu({ kind: "import" }, importBtn, [
@@ -771,7 +771,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     if (!outside(e)) return;
     e.preventDefault();
     home.classList.remove("import-drop");
-    void droppedForImport(e.dataTransfer!.files).then((files) => (files.length ? bringIn(files) : toast("Only Markdown, text and Word (.docx) files can be imported.")));
+    void droppedForImport(e.dataTransfer!.files).then((files) => (files.length ? bringIn(files) : toast(cantImport())));
   });
   searcher.keepFocus(() => {
     fill();

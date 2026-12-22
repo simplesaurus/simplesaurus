@@ -6,7 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { analyze, applyCitation, citationNodes, entryFields, entryFor, freeKey, keyForUrl, isUrl, lookUp, type Citation } from "./references";
+import { analyze, applyCitation, citationNodes, entryFields, entryFor, freeKey, keyForUrl, isUrl, keepSourceDetails, lookUp, type Citation } from "./references";
 import { inText, isAuthorDate, sourceInfo, STYLES, dayMonthYear } from "./citestyle";
 import { settings } from "./settings";
 import { evaluatorBox } from "./source-evaluator";
@@ -70,6 +70,8 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
   // What the fields don't show: an internal record's kind, and an
   // organisation document's link text and version.
   let pinned: Pick<Citation, "kind" | "label" | "version"> = {};
+  // All a lookup found, kept with the document for exports that want it.
+  let found: Citation | null = null;
   const fill = (c: Citation) => {
     pinned = { ...(c.kind ? { kind: c.kind } : {}), ...(c.label ? { label: c.label } : {}), ...(c.version ? { version: c.version } : {}) };
     f.authors.value = c.authors.join("\n");
@@ -195,6 +197,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
       status.textContent = "Looking it up…";
       try {
         const c = await lookUp(u);
+        found = c;
         fill(c);
         status.textContent = c.source === "none" ? "Couldn't find details for it: fill them in below." : "Found. Check the details below.";
       } catch (e) {
@@ -393,6 +396,7 @@ export function openCiteDialog(view: EditorView, opts: { label?: string; url?: s
     }
     const label = f.key.value.trim().replace(/[\s\]^]+/g, "-");
     applyCitation(view, { label, previous: opts.label, nodes: entryNodes(), insert: insertAt });
+    if (found) keepSourceDetails(view, found);
     close();
   });
   const head = el("header", "cite-dialog-head");

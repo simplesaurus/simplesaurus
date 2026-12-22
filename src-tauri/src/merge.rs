@@ -8,7 +8,7 @@
 //! conflict markers for anyone to untangle.
 //!
 //! A fenced code block or a hidden comment block (a diagram's source, the
-//! app's lists of archived links, attachments and not-claims) is merged as
+//! app's lists of archived links, attachments, sources' details and not-claims) is merged as
 //! one unit, never with suggestions inside it: changed on both sides, this
 //! side's stays, except that the app's lists take the lines of both.
 
@@ -25,7 +25,7 @@ fn enc(s: &str) -> String {
 
 /// The hidden blocks that are lists, one entry a line: merged by taking
 /// every line from both sides.
-const LISTS: &[&str] = &["<!-- simplesaurus:archive", "<!-- simplesaurus:attachments", "<!-- simplesaurus:not-claims"];
+const LISTS: &[&str] = &["<!-- simplesaurus:archive", "<!-- simplesaurus:attachments", "<!-- simplesaurus:not-claims", "<!-- simplesaurus:sources"];
 
 fn fence_marker(trimmed: &str) -> Option<&'static str> {
     ["```", "~~~"].into_iter().find(|f| trimmed.starts_with(f))

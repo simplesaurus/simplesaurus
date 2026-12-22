@@ -27,6 +27,8 @@ import { splitFrontMatter } from "./meta";
 export interface Compat {
   /** Figures and references to them as Pandoc and Quarto write them (figures.ts pandocFigures). */
   pandoc: boolean;
+  /** Citations as [@key], with the sources as data (csl.ts pandocCitations). */
+  citeKeys: boolean;
   /** Diagrams drawn with . ' - | > (diagrams/ascii.ts). */
   plainDiagrams: boolean;
   /** Each table row a list item: "**first cell**: Column: cell; …". */
@@ -52,7 +54,7 @@ export interface Compat {
 
 export type Target = "standard" | "obsidian" | "confluence" | "slack" | "discord" | "pandoc";
 
-const NONE: Compat = { pandoc: false, plainDiagrams: false, tablesAsLists: false, footnotesAsList: false, mathsAsCode: false, imagesAsLinks: false, shallowHeadings: false, underlinedHeadings: false, plainTasks: false, noFrontMatter: false };
+const NONE: Compat = { pandoc: false, citeKeys: false, plainDiagrams: false, tablesAsLists: false, footnotesAsList: false, mathsAsCode: false, imagesAsLinks: false, shallowHeadings: false, underlinedHeadings: false, plainTasks: false, noFrontMatter: false };
 
 export const TARGETS: { id: Target; name: string; hint: string; compat: Compat }[] = [
   { id: "standard", name: "Standard Markdown", hint: "GitHub, GitLab, VS Code and most Markdown tools: written as it is.", compat: NONE },
@@ -60,7 +62,7 @@ export const TARGETS: { id: Target; name: string; hint: string; compat: Compat }
   { id: "confluence", name: "Confluence", hint: "Through sj page-create or pasted: diagrams in plain characters, references as a list, maths as code.", compat: { ...NONE, plainDiagrams: true, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, noFrontMatter: true } },
   { id: "slack", name: "Slack", hint: "Pasted into a message: tables stay tables; references as a list, tick boxes as ☐ ☑, maths as code, images as links.", compat: { ...NONE, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, plainTasks: true, noFrontMatter: true } },
   { id: "discord", name: "Discord", hint: "No tables, footnotes, images or deep headings; a message holds 2,000 characters.", compat: { ...NONE, plainDiagrams: true, tablesAsLists: true, footnotesAsList: true, mathsAsCode: true, imagesAsLinks: true, shallowHeadings: true, plainTasks: true, noFrontMatter: true } },
-  { id: "pandoc", name: "Pandoc or Quarto", hint: "Figures marked {#fig-id} and referred to as @fig-id, which Quarto numbers.", compat: { ...NONE, pandoc: true } },
+  { id: "pandoc", name: "Pandoc or Quarto", hint: "Citations as [@key] with their sources as data, and figures marked {#fig-id}: Pandoc or Quarto numbers and styles them.", compat: { ...NONE, pandoc: true, citeKeys: true } },
 ];
 
 export const COMPAT_KEYS = Object.keys(NONE) as (keyof Compat)[];
@@ -231,8 +233,9 @@ const plainTasks = (md: string) =>
     .map((l) => (l.code ? l.text : l.text.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s/, (_a, lead: string, x: string) => `${lead}${x === " " ? "☐" : "☑"} `)))
     .join("\n");
 
-/** Clean Markdown (format/meta.ts cleanMarkdown) for a target. `pandoc` is
- *  applied before: it needs the figures' hidden details. */
+/** Clean Markdown (format/meta.ts cleanMarkdown) for a target. `pandoc` and
+ *  `citeKeys` are applied before: they need the hidden details of the
+ *  figures and the sources. */
 export function forTarget(md: string, c: Partial<Compat>, o: { authorDate?: boolean } = {}): string {
   // The front matter stays as it is (or goes): the rest works on the body.
   const { front, body } = splitFrontMatter(md);
@@ -250,7 +253,7 @@ export function forTarget(md: string, c: Partial<Compat>, o: { authorDate?: bool
 
 /** The settings that would change this Markdown: the rest needn't be shown. */
 export function applies(md: string): Set<keyof Compat> {
-  const s = new Set<keyof Compat>(["pandoc"]);
-  for (const k of COMPAT_KEYS) if (k !== "pandoc" && forTarget(md, { [k]: true }, { authorDate: false }) !== md) s.add(k);
+  const s = new Set<keyof Compat>(["pandoc", "citeKeys"]);
+  for (const k of COMPAT_KEYS) if (!s.has(k) && forTarget(md, { [k]: true }, { authorDate: false }) !== md) s.add(k);
   return s;
 }
