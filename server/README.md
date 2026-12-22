@@ -13,7 +13,7 @@ It serves no web pages: only the Simplesaurus app talks to it. It needs `git` in
 ```sh
 cargo build --release
 ./target/release/simplesaurus-server setup "Acme" "Ollie" --data ./data     # the first organisation and its admin; prints the access key, once
-./target/release/simplesaurus-server serve --data ./data --listen 0.0.0.0:8080 --public-url https://simplesaurus.example.nz
+./target/release/simplesaurus-server serve --data ./data --listen 127.0.0.1:8080 --public-url https://simplesaurus.example.nz
 ```
 
 Or with Docker: see the comments at the top of `Dockerfile`.
@@ -22,7 +22,7 @@ In Simplesaurus: **Settings → Organisation**, enter the address and the access
 
 ## HTTPS and reaching it from outside
 
-The server speaks plain HTTP; put something in front that provides HTTPS. At home, **Cloudflare Tunnel** does it without opening router ports:
+The server speaks plain HTTP; put something in front that provides HTTPS, and let only that reach the server (`--listen 127.0.0.1:8080`; with Docker, `-p 127.0.0.1:8080:8080`). At home, **Cloudflare Tunnel** does it without opening router ports:
 
 ```sh
 cloudflared tunnel --url http://localhost:8080      # quick test address
@@ -37,6 +37,8 @@ Use a front that agrees TLS keys post-quantum (the hybrid X25519MLKEM768), so tr
 What isn't post-quantum yet, and isn't the server's to change: live editing's WebSocket goes through the system's web view (on Linux, WebKitGTK's GnuTLS, which doesn't offer ML-KEM yet), and app updates are signed with Ed25519.
 
 ## Organisations and members
+
+The **suggest** role is kept by the app, not by the server: someone who changes the app, or uses git with their key, can edit. Give **view** to anyone you wouldn't let edit.
 
 One server holds any number of organisations. Each member belongs to one, and has a role in its shared folder: **edit** (the default), **suggest** or **view**. An organisation admin manages its members; a server admin manages everything.
 
@@ -66,7 +68,9 @@ The usual way to add someone is a link. An admin presses **Invite** in **Adminis
 
 ### Keys
 
-Each member has their own keys, as many as they need, each labelled so you know whose it is and where it's used ("Laptop", "Sam's phone"). The key `setup` prints is labelled **Admin key**. A key switched off stops working at once and can be switched on again; a removed one is gone. Admins manage keys in **Administer → Members → Keys**. Nobody can switch off or remove the key they're using, and the server always keeps a server admin with a key that works.
+Each member has their own keys, as many as they need, each labelled so you know whose it is and where it's used ("Laptop", "Sam's phone"). The key `setup` prints is labelled **Admin key**. A key switched off stops working at once and can be switched on again; a removed one is gone. Either way, the invitation links waiting for that member or made by them are cancelled, and the organisation's live documents close for a moment, so everyone's app joins them again with the access it has now.
+
+An organisation admin who gives a member a key could keep a copy. So when a member becomes a server admin, or moves to another organisation, the keys an organisation admin gave them are switched off: make them a new link. The server knows this only for keys made since 0.2.1; before promoting a member from earlier, replace their keys (`new-key`). Admins manage keys in **Administer → Members → Keys**. Nobody can switch off or remove the key they're using, and the server always keeps a server admin with a key that works.
 
 A key for **an agent or a script** (**Add key** with **For an agent or script** ticked, or `add-key --agent`) reads and writes documents as its member does, with their role, and is never an admin's key: the admin API refuses it whoever the member is. So a script that syncs or writes documents doesn't carry the right to add members or make keys, and its key is switched off or removed without touching anyone's computer.
 

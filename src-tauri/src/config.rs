@@ -175,7 +175,7 @@ pub(crate) fn update_config(change: impl FnOnce(&mut Value)) -> Result<(), Strin
 #[tauri::command]
 pub fn get_settings() -> Value {
     let mut v = read_config();
-    v.as_object_mut().map(|o| o.remove("library"));
+    v.as_object_mut().map(|o| (o.remove("library"), o.remove("placeRemotes")));
     v
 }
 
@@ -184,7 +184,7 @@ pub fn save_settings(settings: Value) -> Result<(), String> {
     update_config(|v| {
         if let (Some(dst), Some(src)) = (v.as_object_mut(), settings.as_object()) {
             for (k, val) in src {
-                if k != "library" {
+                if k != "library" && k != "placeRemotes" {
                     dst.insert(k.clone(), val.clone());
                 }
             }

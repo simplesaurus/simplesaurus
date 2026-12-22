@@ -8,6 +8,11 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Safer with folders from other people:** a library or folder that came from someone else can no longer make Simplesaurus run a program, or sync with an address you didn't choose. If a folder you copied from another computer stops syncing, give its address again in Settings → History & sync.
+- **Your organisation's access key** is only ever sent to your organisation's server.
+- **Attachments that could run something** (programs, scripts, web pages) are shown in their folder and not opened.
+- **Start agent here**, on Windows, refuses a document whose name the command line would misread.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.

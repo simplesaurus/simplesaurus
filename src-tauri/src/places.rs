@@ -95,12 +95,12 @@ pub fn checked(url: &str) -> Result<&str, String> {
 
 /// An address as it is compared: "…/notes.git/" and "…/notes" are one
 /// location.
-fn bare(url: &str) -> &str {
+pub fn bare(url: &str) -> &str {
     let url = url.trim().trim_end_matches('/');
     url.strip_suffix(".git").unwrap_or(url)
 }
 
-fn origin(git_dir: &Path) -> String {
+pub fn origin(git_dir: &Path) -> String {
     git2::Repository::open_bare(git_dir).ok().and_then(|r| r.find_remote("origin").ok().and_then(|o| o.url().ok().map(str::to_owned))).unwrap_or_default()
 }
 

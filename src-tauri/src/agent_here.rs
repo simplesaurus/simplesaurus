@@ -60,6 +60,13 @@ fn reap(mut child: std::process::Child) {
     });
 }
 
+/// Whether Windows' command line takes these words as they are: a name with
+/// one of these characters in it could be read as another command.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn plain_for_cmd<'a>(mut words: impl Iterator<Item = &'a str>) -> bool {
+    words.all(|w| !w.chars().any(|c| matches!(c, '&' | '|' | '<' | '>' | '^' | '%' | '!' | '"') || c.is_control()))
+}
+
 fn open_terminal(dir: &Path, argv: &[String]) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -71,6 +78,9 @@ fn open_terminal(dir: &Path, argv: &[String]) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
+        if !plain_for_cmd(argv.iter().map(String::as_str).chain([&*dir.to_string_lossy()])) {
+            return Err("An agent can't be started here: the document's or folder's name has one of & | < > ^ % ! \" in it, which Windows' command line would misread. Rename it, then try again.".into());
+        }
         // `start` opens a console window of its own, in `dir`.
         let words: Vec<String> = argv.iter().map(|a| format!("\"{}\"", a.replace('"', "'"))).collect();
         let mut cmd = crate::quiet::quiet(Command::new("cmd"));
@@ -138,5 +148,13 @@ mod tests {
     #[test]
     fn an_unknown_agent_is_refused() {
         assert!(agent_command("other", None).is_err());
+    }
+
+    #[test]
+    fn a_name_that_windows_would_run_is_refused() {
+        assert!(plain_for_cmd(["claude", "We're working on Notes/Plan (2).md. Read it."].into_iter()));
+        for bad in ["plan&calc&.md", "a|b", "100%PATH%", "a^b", "a>b", "a\"b", "a\nb"] {
+            assert!(!plain_for_cmd(["claude", bad].into_iter()), "{bad}");
+        }
     }
 }

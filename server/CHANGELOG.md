@@ -2,6 +2,13 @@
 
 The server's versions are its own (see **Versions** in `README.md`). The app's changes are in the repository's `CHANGELOG.md`.
 
+## Unreleased
+
+- **Access ends when it is taken away.** Removing a member, changing their role, or switching off, removing or replacing a key closes the organisation's live documents (apps join again by themselves) and cancels the links waiting for them or made by them. Removing a member also closes what they shared by link.
+- **Keys given out by an organisation admin** are switched off when the member becomes a server admin or moves to another organisation.
+- **A connection that reads nothing** is dropped when 8 MB waits for it, so it can't fill the server's memory; cursor messages are limited to 64 KB. A guest the host removes can't come back with their pass.
+- The server warns when other computers can reach it over plain HTTP, and the examples listen on this computer only.
+
 ## 0.2.0
 
 - **Invitations.** An admin makes a link (`POST /api/v1/admin/invites`, or `simplesaurus-server invite`) that gives one computer a key of its own, once, within 7 days (`POST /api/join`). For someone new the member is made when the link is used; for a member it adds a computer. Waiting invitations are listed and can be cancelled; removing or moving a member cancels theirs.

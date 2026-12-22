@@ -49,7 +49,7 @@ mod updates;
 mod watch;
 mod web_process;
 
-use config::read_config;
+use config::{read_config, update_config};
 use library::{doc_path, library_dir, valid_id};
 use std::fs;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -118,8 +118,12 @@ fn commit_library(config: &serde_json::Value, root: &std::path::Path, force: boo
 fn run_org_sync() -> Option<Result<sync::Outcome, String>> {
     let root = library_dir().ok()?;
     let org = history::Hist::org(&root)?;
-    let (_, key) = server().ok()?;
+    let (url, key) = server().ok()?;
     let _one = lock(&HISTORY);
+    let remote = places::origin(&org.git_dir);
+    if !remote.is_empty() && !sync::on_server(&url, &remote) {
+        return Some(Err(format!("The organisation's folder in this library syncs with {remote}, not with your server ({url}), so nothing was sent. Connect again in Settings → Organisation.")));
+    }
     let config = read_config();
     let author = config["shareName"].as_str().unwrap_or("").to_owned();
     // (Sync's paths are inside the organisation's folder; the live
@@ -151,6 +155,30 @@ fn org_live_mark(path: Option<String>, text: Option<String>) {
     }
 }
 
+/// The settings' record of the addresses folders were given in this app, by
+/// the folder's id (places.rs). What a library folder itself says isn't
+/// enough to sync: it may have come from someone else, and git sends
+/// documents to that address, and runs a local one's programs.
+const PLACE_REMOTES: &str = "placeRemotes";
+
+/// Libraries from before the record: the addresses they already sync with.
+/// Once, at start, so before another folder can be chosen.
+fn record_place_remotes() {
+    if read_config()[PLACE_REMOTES].is_object() {
+        return;
+    }
+    let known: serde_json::Map<String, serde_json::Value> = library_dir().map(|root| places::all(&root).into_iter().map(|p| (p.id.clone(), places::url(&root, &p).into())).collect()).unwrap_or_default();
+    let _ = update_config(|v| v[PLACE_REMOTES] = known.into());
+}
+
+/// An address in the library folder that isn't the one chosen in this app.
+fn not_chosen(chosen: &str, found: &str) -> Result<(), String> {
+    if found.is_empty() || places::bare(chosen) == places::bare(found) {
+        return Ok(());
+    }
+    Err(format!("This folder says it syncs with {found}, which wasn't chosen on this computer, so nothing was sent. If you trust that address, give it again in Settings → History & sync."))
+}
+
 /// Sync the history with its remote.
 fn run_sync() -> Result<sync::Outcome, String> {
     let _one = lock(&HISTORY);
@@ -159,10 +187,11 @@ fn run_sync() -> Result<sync::Outcome, String> {
         return Err("Version history is off, so there is nothing to sync.".into());
     }
     // The remote is the sharing server: sign in with the access key.
-    let remote = config["historyRemote"].as_str().unwrap_or("");
-    let server = config["serverUrl"].as_str().unwrap_or("").trim().trim_end_matches('/');
-    let key = config["serverKey"].as_str().filter(|_| !server.is_empty() && remote.starts_with(server));
-    sync::sync(&library_dir()?, config["shareName"].as_str().unwrap_or(""), key)
+    let root = library_dir()?;
+    let remote = places::origin(&history::Hist::library(&root).git_dir);
+    not_chosen(config["historyRemote"].as_str().unwrap_or(""), &remote)?;
+    let key = config["serverKey"].as_str().filter(|_| sync::on_server(config["serverUrl"].as_str().unwrap_or(""), &remote));
+    sync::sync(&root, config["shareName"].as_str().unwrap_or(""), key)
 }
 
 /// Point the history at a remote ("" to stop syncing).
@@ -242,8 +271,8 @@ fn run_place_sync(place: &places::Place) -> Result<sync::Outcome, String> {
     }
     let root = library_dir()?;
     let remote = places::url(&root, place);
-    let server = config["serverUrl"].as_str().unwrap_or("").trim().trim_end_matches('/');
-    let key = config["serverKey"].as_str().filter(|_| !server.is_empty() && remote.starts_with(server));
+    not_chosen(config[PLACE_REMOTES][&place.id].as_str().unwrap_or(""), &remote)?;
+    let key = config["serverKey"].as_str().filter(|_| sync::on_server(config["serverUrl"].as_str().unwrap_or(""), &remote));
     let h = history::Hist::place(&root, place);
     let mut outcome = sync::sync_at(&h, config["shareName"].as_str().unwrap_or(""), key)?;
     for path in outcome.changed.iter_mut().chain(outcome.with_suggestions.iter_mut()) {
@@ -288,7 +317,8 @@ fn sync_locations() -> Result<Vec<Location>, String> {
 fn sync_location_set(folder: String, url: String) -> Result<(), String> {
     let root = library_dir()?;
     let _one = lock(&HISTORY);
-    places::set(&root, &folder, &url)?;
+    let place = places::set(&root, &folder, &url)?;
+    update_config(|v| v[PLACE_REMOTES][&place.id] = url.trim().into())?;
     COMMITTER.touch();
     Ok(())
 }
@@ -833,6 +863,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            record_place_remotes();
             if let Ok(root) = library_dir() {
                 watch::watch(app.handle().clone(), root);
             }

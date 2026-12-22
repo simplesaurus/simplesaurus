@@ -101,11 +101,27 @@ pub fn save_attachment_text(path: String, text: String) -> Result<(), String> {
     crate::library::write_atomic(&PathBuf::from(format!("{}.txt", file.display())), text)
 }
 
-/// Open it in the computer's own app for that kind of file.
+/// Kinds of file that are only read by the app that opens them. Anything
+/// else (a program, a script, a shortcut, a page) could run something, and
+/// an attachment may have come from someone else.
+const OPENS: &[&str] = &[
+    "pdf", "txt", "md", "markdown", "csv", "tsv", "json", "rtf", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "epub", "pages", "numbers", "key",
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "avif", "mp3", "m4a", "wav", "ogg", "flac", "mp4", "m4v", "mov", "webm", "mkv", "avi",
+];
+
+fn opens(file: &Path) -> bool {
+    file.extension().and_then(|e| e.to_str()).is_some_and(|e| OPENS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Open it in the computer's own app for that kind of file; one that might
+/// run is shown in its folder instead, for the person to decide.
 #[tauri::command]
 pub fn open_attachment(app: tauri::AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let file = resolve(&crate::library::library_dir()?, &path)?;
+    if !opens(&file) {
+        return app.opener().reveal_item_in_dir(&file).map_err(|e| e.to_string());
+    }
     app.opener().open_path(file.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -137,5 +153,15 @@ mod tests {
         let md = "# Essay\n\nText.\n\n<!-- simplesaurus:attachments\n.attachments/brief-1.pdf | Assignment brief | brief\n.attachments/rubric-2.docx | Rubric\n-->\n";
         assert_eq!(listed(md), vec![".attachments/brief-1.pdf", ".attachments/rubric-2.docx"]);
         assert!(listed("# None\n").is_empty());
+    }
+
+    #[test]
+    fn only_documents_and_media_open() {
+        for name in ["brief-12.pdf", "a.DOCX", "photo.jpeg"] {
+            assert!(opens(Path::new(name)), "{name}");
+        }
+        for name in ["brief.exe", "brief.pdf.lnk", "a.bat", "a.command", "a.html", "a.docm", "a.desktop", "a", "a.pdf ", "a.exe."] {
+            assert!(!opens(Path::new(name)), "{name}");
+        }
     }
 }
