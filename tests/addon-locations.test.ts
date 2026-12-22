@@ -8,6 +8,9 @@ import { onHome } from "./on-screen";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(async () => {}) }));
+
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { addonHost } from "../src/addons/app";
 import { asSent, locationSaid, openBridgeDialog, syncBridge, type Bridge } from "../src/addons/locations";
 import { ManifestError, parseManifest } from "../src/addons/manifest";
@@ -142,6 +145,17 @@ describe("what needs a yes", () => {
 });
 
 describe("connecting a folder", () => {
+  it("makes the web addresses in a field's help links, opened in the browser", async () => {
+    const help = "Make one at https://example.org/tokens. Not at http://example.org or javascript:alert(1).";
+    const addon = { dir: "/a", manifest: parseManifest(manifest({}, { fields: [{ id: "token", label: "Token", secret: true, help }] }), "wiki") };
+    openBridgeDialog(addon, addon.manifest.locations[0]!, vi.fn());
+    const links = [...document.querySelectorAll<HTMLAnchorElement>(".sync-dialog a")];
+    expect(links.map((a) => a.textContent)).toEqual(["https://example.org/tokens"]);
+    expect(links[0]!.closest("label")!.textContent).toContain(help);
+    links[0]!.click();
+    await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith("https://example.org/tokens"));
+  });
+
   it("keeps secrets apart from the rest, and says what is wrong in the form", async () => {
     const addon = { dir: "/a", manifest: parseManifest(manifest(), "wiki") };
     answers.connect = () => { throw new Error("The token was refused."); };

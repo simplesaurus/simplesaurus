@@ -23,6 +23,7 @@ import { compatFor, forTarget, type Target } from "../format/targets";
 import { RE_ANY } from "../review/format";
 import { REVIEW_QUOTE } from "../review/file-form";
 import { cleanMarkdown } from "../format/meta";
+import { openExternal } from "../open-external";
 import { confirm, el, errorText, openOverlay, toast } from "../ui";
 import type { SyncOutcome } from "../sync-locations";
 
@@ -213,6 +214,26 @@ export function startLocations() {
 /** The kinds of location the add-ons turned on have. */
 export const addonLocations = (): { addon: Addon; kind: LocationKind }[] => addonHost.on().flatMap((addon) => addon.manifest.locations.map((kind) => ({ addon, kind })));
 
+/** A field's help, its https addresses as links that open in the browser
+ *  (where to make a token, say). */
+function helpText(help: string): HTMLElement {
+  const said = el("span");
+  for (const [i, part] of help.split(/(https:\/\/[^\s<>"]*[^\s<>".,;:!?)])/).entries()) {
+    if (i % 2 === 0) {
+      said.append(part);
+      continue;
+    }
+    const a = el("a", undefined, part);
+    a.href = part;
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      void openExternal(part);
+    });
+    said.append(a);
+  }
+  return said;
+}
+
 /** The form that connects a new folder. It stays open while the add-on
  *  checks what was typed, since a wrong token is put right here. */
 export function openBridgeDialog(addon: Addon, kind: LocationKind, settled: () => void) {
@@ -225,7 +246,7 @@ export function openBridgeDialog(addon: Addon, kind: LocationKind, settled: () =
     input.spellcheck = false;
     set(input);
     const l = el("label", "sync-field");
-    l.append(el("span", undefined, label), input, ...(help ? [el("span", undefined, help)] : []));
+    l.append(el("span", undefined, label), input, ...(help ? [helpText(help)] : []));
     dialog.append(l);
     return input;
   };
