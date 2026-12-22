@@ -1,7 +1,7 @@
 // The home page: start a document (blank or from a template), folders, and
 // every document, with search and the trash.
 
-import { syncLocations, locationOf, shortAddress, withChange, type SyncLocation } from "./sync-locations";
+import { syncLocations, locationOf, placeName, withChange, type SyncLocation } from "./sync-locations";
 import { invoke } from "@tauri-apps/api/core";
 import { commands } from "./bindings";
 import { h, iconButton, toast, showMenu, whenPointerRests, scrolling } from "./ui";
@@ -642,7 +642,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
             }
           : undefined,
         kept: (f) => !!keptIn(f),
-        place: (f) => ((at) => (at ? shortAddress(at.url) || "its own location (no address yet)" : undefined))(locationOf(places, f)),
+        place: (f) => ((at) => (at ? placeName(at) || "its own location (no address yet)" : undefined))(locationOf(places, f)),
         // While searching, how many of each folder's match. (Other files are
         // searched on their own tab.)
         counts: (f) => {

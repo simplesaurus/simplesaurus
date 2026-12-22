@@ -8,6 +8,9 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Add-ons can add cloud locations:** an add-on can now offer a place of its own under **+ Cloud**, beside a Git repository. A folder connected that way is kept in step both ways, and edits made on both sides are merged as for any synced folder. What you type as a password or token is kept in your computer's keychain, and an add-on asks before it does something that can't be undone, such as deleting a page.
+- **Add-ons can be kept offline:** an add-on now reaches the internet only if it says it needs to, and each add-on's page in Settings has an **Internet** switch to keep it offline. One that doesn't ask can't connect to anything, on the internet or on this computer. Add-ons installed before this keep the internet unless you turn it off.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
@@ -37,7 +40,7 @@ now, in the app's words (STYLE.md: Words).
 - **+ Cloud is always there:** it stays at the end of the first row of folder tabs when a folder is open, where it used to show only outside every folder.
 - **Suggest deleting a bullet point:** accepting a suggestion that deletes all of a bullet's words now deletes the bullet too (and a list whose bullets all go goes with them), where it used to leave an empty bullet behind.
 - **Two pages of one site are two sources:** when a page's site is named by its address (www.example.org), that name became a link when the document was saved, and Simplesaurus took it for the source: two pages of the site were reported as the same source, and opening, checking or archiving one went to the home page. The page's own address is used now, in the references you already have too, and new ones name the site without "www.".
-- **Installing on a Mac works again:** the install command from the website stopped at once with "unbound variable". And on Linux, an AppImage installed with it gets its menu entry and icon again: the script stopped just before making them.
+- **Installing on a Mac works again:** the install command from the website stopped with "unbound variable" before downloading. And on Linux, an AppImage installed with it gets its menu entry and icon again: the script stopped just before making them.
 - **Add-ons' pages can be used together:** with two or more add-ons that have a page under **Tools**, **Show together** puts the pages one under another. And turning from one add-on's tab to another's keeps what you typed and what it was working on, where the page used to start again.
 - Add-ons install from Settings → Add-ons → Find add-ons. Before, each was refused with "it is already in the add-ons folder".
 - **Neovim: suggesting mode:** `:Sps suggesting` turns it on, and your edits become suggested edits as you make them, as in the app's Suggesting mode.

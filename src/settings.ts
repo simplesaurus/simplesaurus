@@ -152,6 +152,8 @@ export interface Settings {
   seaTheme: number;
   /** The add-ons turned on, by id (addons/host.ts): only these run. */
   addons: string[];
+  /** Add-ons kept off the internet though they ask for it (addons/app.ts). */
+  addonsOffline?: string[];
   /** A calendar's iCal (.ics) link: while an event in it is on, the home
    *  page offers a note for it (calendar.ts). "" for none. */
   calendarUrl: string;
@@ -614,7 +616,7 @@ function orgBox(redraw: () => void): HTMLElement {
 export { syncSummary };
 
 /** The settings that are on or off. */
-type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+type Flag = { [K in keyof Settings]-?: Settings[K] extends boolean ? K : never }[keyof Settings];
 
 /** An on/off switch for one setting. */
 function toggle(key: Flag): HTMLElement {

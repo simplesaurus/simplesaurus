@@ -158,7 +158,7 @@ pub fn remote_text(h: &Hist, path: &str) -> Result<Option<String>, String> {
 }
 
 /// A file's bytes in a version.
-fn blob(repo: &Repository, tree: &Tree, path: &str) -> Option<Vec<u8>> {
+pub(crate) fn blob(repo: &Repository, tree: &Tree, path: &str) -> Option<Vec<u8>> {
     let e = tree.get_path(Path::new(path)).ok()?;
     if e.kind() != Some(ObjectType::Blob) {
         return None;
@@ -175,7 +175,7 @@ fn blob(repo: &Repository, tree: &Tree, path: &str) -> Option<Vec<u8>> {
 /// Windows) reads `.Simplesaurus` as that folder, and Windows drops a
 /// name's last dots and spaces. Git's tree reader doesn't check entry
 /// names, so a tree made by hand could otherwise climb out.
-fn safe_path(path: &str) -> bool {
+pub(crate) fn safe_path(path: &str) -> bool {
     let plain = |part: &str| {
         // As the most forgiving disk would read the name. (A last dot or
         // space on an ordinary name is refused only where it changes which

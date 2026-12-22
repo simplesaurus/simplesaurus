@@ -253,6 +253,8 @@ function confirmFits(screen: LibraryScreen, top: Window | null, about: ConfirmTo
     case "removeAddon":
       return top?.kind === "settings";
     case "restartUnsaved":
+    // Sync now is in Settings; a new location syncs once its window has closed.
+    case "sendToLocation":
       // The update is started from Settings, or from its notice.
       return top === null || top.kind === "settings";
     default: {

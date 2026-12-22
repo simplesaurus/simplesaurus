@@ -95,7 +95,9 @@ Every add-on runs in Node.js's permission model. It can:
 - read its own folder (its program and files);
 - read and write its data folder (`ctx.storage`, also given to `init`),
   beside the add-ons, kept when the add-on is updated;
-- reach the network.
+- reach the network, if its addon.json asks for `network` and the person
+  hasn't kept it offline in its Settings page. An add-on for API 1 was
+  always allowed the network, so it is taken to ask.
 
 It can't read or write anywhere else, start other programs, start threads,
 or load native code: those fail with `ERR_ACCESS_DENIED`. Its environment
@@ -105,11 +107,128 @@ link (which could reach outside them) isn't started.
 
 So keep what an add-on needs in its own folder, bundled (one `.mjs` made
 with esbuild, say), and download or keep anything else in its data folder.
+To run a program, list it in addon.json (see Programs).
 
-Two limits to know: the network includes this computer's own services
-(`localhost`) and your local network; and Node.js's permission model is a
+Without the network, a connection fails with `ERR_ACCESS_DENIED`: to the
+internet, and to this computer's own services (`localhost`). That needs
+Node.js 25 or newer, which Simplesaurus ships. With an older one, the app
+doesn't start an add-on that may not connect, and the command starts it
+with a warning that it can reach the network.
+
+Two limits to know: with the network, an add-on can also reach this
+computer's services and your local network; and Node.js's permission model is a
 strong safety measure rather than a guarantee against an add-on written to
 attack it. A second sandbox, the operating system's own, is planned.
+
+## Programs
+
+From add-on API 3, an add-on can have Simplesaurus start programs for it:
+a script or binary in its own folder, or a command the computer has (one
+in its system folders, such as `git`, never one in a home folder). Each is
+listed in addon.json, with why it is needed, and the person sees the list
+before the add-on is installed or turned on, and again when an update adds
+one:
+
+```json
+"programs": [
+  { "id": "tool", "file": "bin/tool", "why": "Checks the document", "access": ["document-folder"] },
+  { "id": "git", "command": "git", "why": "Reads the document's history" }
+]
+```
+
+A program runs in a sandbox of its own, stricter than the add-on's:
+
+- it reads the computer's own folders (its programs and libraries), and
+  the add-on's folder and data folder (`ctx.storage`, read-only, so the
+  add-on can hand it files there), and **no one's home folder**;
+- it writes only a home of its own (`HOME`, with its temporary folder, kept
+  apart from the add-on's data folder, so the add-on never follows a link a
+  program made there), and, with `"access": ["document-folder"]`, the open
+  document's folder;
+- it reaches the network only if the add-on may (`network`, and not kept
+  offline);
+- its environment has none of the person's: no tokens, no `PATH` of
+  theirs, no session to talk to (no keyring, no desktop).
+
+On Linux the sandbox is bubblewrap, which must be installed (`sudo apt
+install bubblewrap`); on a Mac it is `sandbox-exec`. Windows has none yet,
+so there an add-on's programs aren't started, and `start` fails saying so.
+
+A script is run with the interpreter its `#!` line names (`#!/bin/sh`),
+so it needn't be marked runnable. A script can download what it needs into
+its home on first use, as long as the add-on may reach the network.
+
+In the program, `ctx.start` runs one and passes its output as it comes,
+and `ctx.exec` runs one to its end (both also exported by sdk.mjs, for use
+outside a request):
+
+```js
+const r = await ctx.exec("tool", ["check", "--json"], { cwd: "document-folder" });
+// r.code, r.stdout, r.stderr; r.document is the document's file name in cwd
+
+const p = await ctx.start("tool", ["watch"], { onOutput: (data, stream) => ctx.post({ data }) });
+await p.write("more input\n"); // its standard input
+await p.kill();                 // or wait: const { code } = await p.done
+```
+
+`cwd` is `"home"` (its own home, the default) or `"document-folder"`
+(the open document's, which needs that access). At most 8 programs of one
+add-on run at once, and they all stop when the add-on does.
+
+
+## Cloud locations (API 4)
+
+An add-on can be what a folder syncs through. Each entry in
+`contributes.locations` is offered under **+ Cloud** on the home page, with a
+form made from its `fields`. It needs the permission `location:sync`.
+
+```json
+"permissions": ["network", "location:sync"],
+"contributes": {
+  "locations": [{
+    "id": "wiki", "title": "Our wiki", "hint": "Pages in a space", "format": "standard",
+    "fields": [
+      { "id": "site", "label": "Site", "placeholder": "wiki.example.org" },
+      { "id": "token", "label": "API token", "secret": true }
+    ]
+  }]
+}
+```
+
+```js
+addon({
+  locations: {
+    wiki: {
+      // The form, filled in. Throw an Error with what is wrong to say it there.
+      connect: async ({ fields, secrets }) => ({ title: "Our wiki: Team", config: { site: fields.site }, folder: "Team" }),
+      // What changed there since the last pull that was kept (all of it, the first time).
+      pull: async ({ id, config, secrets, storage }) => ({ files: [{ path: "Plan.md", text: "# Plan\n" }] }),
+      // Simplesaurus has it: note where you are up to.
+      kept: async ({ id, storage }) => {},
+      // Documents that changed here. `text: null` was deleted; `from` is its old path.
+      push: async ({ id, config, secrets, changes, confirmed }) => ({ taken: [{ path: "Plan.md", shown: "# Plan\n" }] }),
+      removed: async ({ id, storage }) => {},
+    },
+  },
+});
+```
+
+- Simplesaurus does the merging. Give each document as it is there now, and
+  never try to merge it yourself.
+- **Only list in `taken` what was really saved there.** Anything else is
+  offered again at the next sync. `shown` is the document as `pull` would now
+  give it, so that reading it back is no change.
+- Before something that can't be undone, send nothing of that document and
+  answer `ask: { title, lines, ok }`. The person is asked when they press
+  **Sync now**, and `push` comes again with `confirmed: true`.
+- `messages: [{ path, text }]` are shown under the location in Settings →
+  History & sync: what was left alone, and why.
+- `secrets` come from the computer's keychain with each request. Don't write
+  them to `storage`, in `config` or in the log.
+- `format` is what documents are written for before you get them, as in the
+  Export window: `standard`, `confluence`, `obsidian`, ….
+- Documents with suggested edits or notes in them aren't given to you until
+  they are resolved.
 
 ## addon.json
 
@@ -118,7 +237,7 @@ attack it. A second sandbox, the operating system's own, is planned.
   "id": "gantt",
   "name": "Gantt charts",
   "version": "0.1.0",
-  "api": 1,
+  "api": 3,
   "main": "main.mjs",
   "description": "Plans as bars along time, written as one line a task.",
   "permissions": ["document:read", "document:edit", "notify"],
@@ -127,19 +246,25 @@ attack it. A second sandbox, the operating system's own, is planned.
     "commands": [{ "id": "sort", "title": "Sort tasks by start", "description": "What agents are told it does." }],
     "panel": { "title": "Plan", "page": "panel.html" },
     "skill": "skill.md"
-  }
+  },
+  "programs": []
 }
 ```
 
 - `id` is lower-case letters, digits and dashes, and is the folder's name.
 - `api` is the protocol's version the add-on was written for. This
-  Simplesaurus has version 1, and won't start an add-on that needs a later
-  one.
+  Simplesaurus has version 3, and won't start an add-on that needs a later
+  one. Version 2 made the network a permission: an add-on for version 1 is
+  taken to ask for it. Version 3 added `programs`.
 - `main`, `skill` and `panel.page` are paths inside the folder; the panel
   page is an `.html` file.
 - `permissions` are what the add-on may ask Simplesaurus for:
-  `document:read`, `document:edit` and `notify`. A request without its
-  permission is refused.
+  `document:read`, `document:edit` and `notify`, and of the sandbox:
+  `network` (see The sandbox). A request without its permission is
+  refused.
+- `programs` are the programs it may start (see Programs): each has an
+  `id`, a `file` in the folder or a `command`, `why`, and optionally
+  `access: ["document-folder"]`.
 - A block's `language` can't be one Simplesaurus draws itself (`text`,
   `diff`, `bar`, `progress`…), nor one another add-on already draws.
 
@@ -310,6 +435,10 @@ message, with its version. In version 1:
 | The add-on | `document/insert` | `version`, `markdown`, `sources`, `diagrams`, `at` or `section` or `after` | `version`, `keys`, `figures`, `warnings` |
 | The add-on | `notify` | `message` | `{}` |
 | The add-on | `panel/post` (a notification) | `data` | |
+| The add-on | `process/start` (API 3) | `program`, `args`, `cwd` | `handle`, `cwd`, `document` |
+| The add-on | `process/write`, `process/close`, `process/kill` | `handle` (and `data`) | `{}` |
+| Simplesaurus | `process/output` (a notification) | `handle`, `stream`, `data` | |
+| Simplesaurus | `process/exit` (a notification) | `handle`, `code`, `error` | |
 
 A request has 10 seconds to be answered, and a command 5 minutes. An
 add-on that stops is started again when next needed; one that stops three

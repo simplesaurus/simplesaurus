@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { folderPath } from "./layout/kinds";
+import { loadAddons } from "./addons/app";
+import { addonLocations, openBridgeDialog } from "./addons/locations";
 import { openSettings, settings } from "./settings";
 import { openLocationDialog, type LocationChange } from "./sync-locations";
 import { openVaultEditor, type VaultNote } from "./vault-editor";
@@ -18,9 +20,12 @@ export async function cloudLocationsMenu(anchor: HTMLElement, change: LocationCh
     if (folder) await browse(folder);
   };
   const failed = (e: unknown) => toast(String(e));
+  // Pressed just after the app opened, they may not have been read yet.
+  await loadAddons();
   const items: MenuItem[] = [
     { label: settings.org ? "Organisation settings…" : "Connect an organisation…", run: () => void openSettings("organisation") },
     { label: "Git repository…", hint: "GitHub, GitLab, Codeberg or your own server", run: () => openLocationDialog("", "", change) },
+    ...addonLocations().map(({ addon, kind }): MenuItem => ({ label: `${kind.title}…`, hint: kind.hint || `Through the add-on ${addon.manifest.name}`, run: () => openBridgeDialog(addon, kind, change.settled) })),
     "sep",
     { label: "Add synced folder…", hint: "Choose a folder on this computer", run: () => void pick(null).catch(failed) },
   ];

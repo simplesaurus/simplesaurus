@@ -14,6 +14,10 @@ describe("the install script", () => {
     expect(bare).toEqual([]);
   });
 
+  it("puts braces round a variable that text other than plain ASCII follows: macOS's bash, without a UTF-8 locale, reads the first byte of “…” as part of the name", () => {
+    expect(code.split("\n").filter((l) => /\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/.test(l))).toEqual([]);
+  });
+
   it.each(["sh", "bash", "dash"].filter((s) => spawnSync("sh", ["-c", `command -v ${s}`]).status === 0))("runs under %s with no arguments as far as the download address", (shell) => {
     const r = spawnSync(shell, ["-s"], { input: script, encoding: "utf8", env: { PATH: process.env.PATH, HOME: "/nonexistent" } });
     expect(r.stderr).not.toMatch(/unbound|parameter not set/i);

@@ -17,14 +17,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "24.18.0";
+// 25 or newer: add-ons are kept off the network with it (cli/sandbox.ts).
+const VERSION = "26.15.1";
 const SHA256 = {
-  "linux-x64": "55aa7153f9d88f28d765fcdad5ae6945b5c0f98a36881703817e4c450fa76742",
-  "linux-arm64": "58c9520501f6ae2b52d5b210444e24b9d0c029a58c5011b797bc1fe7105886f6",
-  "darwin-x64": "4a3b6bc81542154430825128d9a279e8b364e8d90581544e506ef7579fd1ab6f",
-  "darwin-arm64": "4477b9f78efb77744cf5eb57a0e9594dba66466b38b4e93fa9f35cb907a095a6",
-  "win-x64": "0ae68406b42d7725661da979b1403ec9926da205c6770827f33aac9d8f26e821",
-  "win-arm64": "f274669adb93b1fd0fbf8f21fd078609e9dcc84333d4f2718d2dde3f9a161a01",
+  "linux-x64": "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
+  "linux-arm64": "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420",
+  "darwin-x64": "ebe87985d5839d0a8e44eadaab59b7beb8c06e5f76edd492c3f00c4859311fc9",
+  "darwin-arm64": "6c0bb15defe2f5ce840456c1fbb47a9e53a5783ae6a6da0014b73bb81f0d2d20",
+  "win-x64": "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
+  "win-arm64": "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a",
 };
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

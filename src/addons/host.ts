@@ -13,6 +13,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { API_VERSION, ManifestError, sdkBehind, blockOwner, parseManifest, type Manifest } from "./manifest";
 import { Connection, allowed, documentHandlers, type RenderResult, type RenderWant, type RunResult, type Theme } from "./protocol";
+import { programHandlers, type Runner, type Started } from "./programs";
 
 export interface Addon {
   dir: string;
@@ -68,8 +69,19 @@ export function readEntries(entries: Entry[]): { addons: Addon[]; broken: Broken
 const CRASHES = 3;
 const CRASH_WINDOW_MS = 60_000;
 
+/** The app's runner: programs are started, fed and stopped by
+ *  addon_programs.rs, which reads the add-on's addon.json itself. */
+const appRunner = (id: string, document: () => string | null): Runner => ({
+  start: (req) => invoke<Started>("addon_program_start", { id, program: req.program.id, args: req.args, cwd: req.cwd, document: document() }),
+  write: (handle, data) => invoke("addon_program_write", { id, handle, data }),
+  close: (handle) => invoke("addon_program_close", { id, handle }),
+  kill: (handle) => invoke("addon_program_kill", { id, handle }),
+});
+
 class Process {
   connection: Connection | null = null;
+  /** Its programs' requests (programs.ts), and the count of those running. */
+  programs: ReturnType<typeof programHandlers> | null = null;
   private starting: Promise<Connection> | null = null;
   private crashes: number[] = [];
   /** Why it was left stopped, if it was. */
@@ -93,9 +105,10 @@ class Process {
 
   private async start(): Promise<Connection> {
     const id = this.id;
+    this.programs = programHandlers(this.addon.manifest, appRunner(id, () => this.host.documentName()), () => this.host.documentName() !== null);
     const c = new Connection(
       (line) => void invoke("addon_send", { id, line }).catch((e) => c.close(String(e))),
-      allowed(this.addon.manifest.permissions, this.host.handlers(this.addon)),
+      { ...allowed(this.addon.manifest.permissions, this.host.handlers(this.addon)), ...this.programs.handlers },
       (method, params) => {
         // To its panel page, if open (panel.ts).
         if (method === "panel/post") this.host.panelPosted(id, (params as { data?: unknown }).data);
@@ -171,6 +184,16 @@ export class AddonHost {
   private async listen() {
     await listen<{ id: string; line: string }>("addon-line", (e) => this.processes.get(e.payload.id)?.connection?.receive(e.payload.line));
     await listen<{ id: string; code: number | null; log: string }>("addon-exit", (e) => this.processes.get(e.payload.id)?.exited(e.payload.code, e.payload.log));
+    // Its programs' output and end (addon_programs.rs), told to it.
+    await listen<{ id: string; handle: string; stream: string; data: string }>("addon-program-output", (e) => {
+      const { id, ...params } = e.payload;
+      this.processes.get(id)?.connection?.notify("process/output", params);
+    });
+    await listen<{ id: string; handle: string; code: number | null }>("addon-program-exit", (e) => {
+      const p = this.processes.get(e.payload.id);
+      p?.programs?.ended(e.payload.handle);
+      p?.connection?.notify("process/exit", { handle: e.payload.handle, code: e.payload.code });
+    });
   }
 
   /** The add-ons that are turned on. */
@@ -188,6 +211,11 @@ export class AddonHost {
 
   setDocument(doc: OpenDocument | null) {
     this.doc = doc;
+  }
+
+  /** The open document's id, for its programs' folder. */
+  documentName(): string | null {
+    return this.doc?.name ?? null;
   }
 
   handlers(addon: Addon) {
@@ -238,6 +266,14 @@ export class AddonHost {
     if (!addon) throw new Error(`The add-on ${id} isn't turned on`);
     const c = await this.process(addon).ready();
     return c.request("panel/message", { data, document: this.doc?.name ?? null }, 5 * 60_000);
+  }
+
+  /** Ask an add-on about a location (locations.ts). */
+  async location<T>(id: string, method: string, params: unknown): Promise<T> {
+    const addon = this.on().find((a) => a.manifest.id === id);
+    if (!addon) throw new Error(`the add-on ${this.addons.find((a) => a.manifest.id === id)?.manifest.name ?? id} isn't turned on (Settings → Add-ons)`);
+    const c = await this.process(addon).ready();
+    return c.request<T>(`location/${method}`, params, 5 * 60_000);
   }
 
   /** Run an add-on's command on the open document. */

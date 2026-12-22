@@ -5,8 +5,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { AddonHost, type Addon } from "./host";
-import { ManifestError, PERMISSIONS, parseManifest, type BlockKind, type Manifest } from "./manifest";
+import { ManifestError, PERMISSIONS, parseManifest, type BlockKind, type Manifest, type Program } from "./manifest";
 import { newer, parseCatalogue, type Listed } from "./catalogue";
+import { describeProgram } from "./programs";
 import type { RenderResult, Theme } from "./protocol";
 import { artOf } from "./file-form";
 import { confirm, el, toast } from "../ui";
@@ -130,10 +131,22 @@ export function addonMenuItems(): { key: string; label: string; block?: BlockKin
 
 // --------------------------------------------------------------- Settings
 
-const SANDBOX = "It runs on this computer in a sandbox: it can reach the internet and keep files in a folder of its own, and can't read or change anything else on your computer. It can send what you let it read to the internet, so install add-ons from people you trust.";
+const SANDBOX = "It runs on this computer in a sandbox: it can keep files in a folder of its own, and can't read or change anything else on your computer.";
+/** What the sandbox lets `m` do with the network, said where it is installed and turned on. */
+const NETWORK = (m: Manifest) =>
+  m.permissions.includes("network")
+    ? "It can reach the internet, so it can send what you let it read there: install add-ons from people you trust. You can keep it offline in its Settings page."
+    : "It can't reach the internet.";
 
-const may = (m: Manifest) => m.permissions.map((p) => PERMISSIONS[p].toLowerCase()).join(", ");
-const adds = (m: Manifest) => [...m.blocks.map((b) => `${b.title} blocks`), ...m.commands.map((c) => c.title)];
+/** What it may do in Simplesaurus (the network is the sandbox's, said by NETWORK). */
+const inApp = (m: Manifest) => m.permissions.filter((p) => p !== "network");
+const may = (m: Manifest) => inApp(m).map((p) => PERMISSIONS[p].toLowerCase()).join(", ");
+/** The programs it may start (API 3), said before it is installed or turned on. */
+const PROGRAMS = (m: Manifest, only: Program[] = m.programs) =>
+  only.length
+    ? `It may start ${only.length === 1 ? "a program" : "programs"}, each in a sandbox of its own that sees none of your files and can't change anything but its own folder${only.some((p) => p.access.length) ? " and what it says" : ""}: ${only.map(describeProgram).join("; ")}.`
+    : "";
+const adds = (m: Manifest) => [...m.blocks.map((b) => `${b.title} blocks`), ...m.commands.map((c) => c.title), ...m.locations.map((l) => `${l.title} as a cloud location`)];
 
 /** Inspected by addon_packages.rs: the package's addon.json, unchecked. */
 interface Inspected {
@@ -165,15 +178,18 @@ export async function installAddon(path: string, listed: Listed | null, update: 
   }
   const had = addonHost.addons.find((a) => a.manifest.id === m.id)?.manifest;
   const gained = had ? m.permissions.filter((p) => !had.permissions.includes(p)) : [];
+  // A program it didn't list before, or one that may now reach more.
+  const newPrograms = had ? m.programs.filter((p) => !had.programs.some((q) => q.id === p.id && q.file === p.file && q.command === p.command && p.access.every((x) => q.access.includes(x)))) : [];
   const yes = await confirm({
     title: had ? `Update ${m.name} to ${m.version}?` : `Install ${m.name} ${m.version}?`,
     body: [
       ...(m.description ? [el("p", "", m.description)] : []),
       ...(listed ? [el("p", "setting-detail", `By ${listed.author || "its author"}; its source: ${listed.source}`)] : [el("p", "setting-detail", "From a file, not the add-on list.")]),
       ...(adds(m).length ? [el("p", "", `Adds: ${adds(m).join(", ")}.`)] : []),
-      ...(m.permissions.length ? [el("p", "", `In Simplesaurus it may: ${may(m)}.`)] : []),
+      ...(inApp(m).length ? [el("p", "", `In Simplesaurus it may: ${may(m)}.`)] : []),
       ...(gained.length ? [el("p", "", `New in this version, it may also: ${gained.map((p) => PERMISSIONS[p].toLowerCase()).join(", ")}.`)] : []),
-      el("p", "", SANDBOX),
+      ...(newPrograms.length ? [el("p", "", `New in this version: ${PROGRAMS(m, newPrograms)}`)] : m.programs.length && !had ? [el("p", "", PROGRAMS(m))] : []),
+      el("p", "", `${SANDBOX} ${NETWORK(m)}`),
     ],
     ok: had ? "Update" : "Install",
     about: "installAddon",
@@ -210,7 +226,7 @@ async function installListed(listed: Listed, update: (patch: { addons: string[] 
 let catalogue: Promise<Listed[]> | null = null;
 const readCatalogue = (again = false) => (again || !catalogue ? (catalogue = invoke<string>("addons_catalogue").then(parseCatalogue)) : catalogue);
 
-type Update = (patch: { addons: string[] }) => Promise<void> | void;
+type Update = (patch: { addons?: string[]; addonsOffline?: string[] }) => Promise<void> | void;
 
 /** Settings follows: the add-ons were installed, removed or looked for again
  *  (settings.ts redraws its add-on pages). */
@@ -231,7 +247,11 @@ function onSwitch(m: Manifest, update: Update): HTMLElement {
     if (input.checked) {
       const yes = await confirm({
         title: `Turn on ${m.name}?`,
-        body: [el("p", "", `${m.name} is a program. ${SANDBOX}`), ...(m.permissions.length ? [el("p", "", `In Simplesaurus it may: ${may(m)}.`)] : [])],
+        body: [
+          el("p", "", `${m.name} is a program. ${SANDBOX} ${NETWORK(m)}`),
+          ...(inApp(m).length ? [el("p", "", `In Simplesaurus it may: ${may(m)}.`)] : []),
+          ...(m.programs.length ? [el("p", "", PROGRAMS(m))] : []),
+        ],
         ok: "Turn on",
         about: "turnOnAddon",
       });
@@ -241,6 +261,21 @@ function onSwitch(m: Manifest, update: Update): HTMLElement {
       await update({ addons: (settings.addons ?? []).filter((x) => x !== m.id) });
       await addonHost.turnedOff(m.id);
     }
+  });
+  return label;
+}
+
+/** An add-on's internet switch: on unless the person kept it offline. */
+function internetSwitch(m: Manifest, update: Update): HTMLElement {
+  const label = el("label", "switch");
+  label.innerHTML = `<input type="checkbox" aria-label="${m.name.replace(/"/g, "&quot;")} may reach the internet"><span></span>`;
+  const input = label.querySelector("input")!;
+  input.checked = !(settings.addonsOffline ?? []).includes(m.id);
+  input.addEventListener("change", async () => {
+    const others = (settings.addonsOffline ?? []).filter((x) => x !== m.id);
+    await update({ addonsOffline: input.checked ? others : [...others, m.id] });
+    // Started again with or without the network, when next needed.
+    await addonHost.turnedOff(m.id);
   });
   return label;
 }
@@ -342,7 +377,10 @@ export function addonPage(id: string, update: Update, row: (title: string, detai
   const sentence = (t: string) => t.trim().replace(/[.\s]+$/, "");
   const what = [...m.blocks.map((b) => `${b.title} blocks (\`\`\`${b.language})`), ...m.commands.map((c) => (c.description ? `${c.title}: ${sentence(c.description)}` : c.title))];
   rows.push(row("What it adds", what.length ? what.join(". ") + "." : "Nothing yet.", el("span")));
-  rows.push(row("What it may do", m.permissions.length ? `In Simplesaurus it may: ${may(m)}. It can reach the internet, and keep files in its own folder.` : "It asks for nothing in Simplesaurus. It can reach the internet, and keep files in its own folder.", el("span")));
+  rows.push(row("What it may do", `${inApp(m).length ? `In Simplesaurus it may: ${may(m)}.` : "It asks for nothing in Simplesaurus."} It can keep files in its own folder.`, el("span")));
+  if (m.programs.length) rows.push(row("Programs", `${PROGRAMS(m)} On Linux this needs bubblewrap; on Windows add-ons can't start programs yet.`, el("span")));
+  if (m.permissions.includes("network")) rows.push(row("Internet", `Lets ${m.name} reach the internet, and servers on this computer. Turned off, it is kept offline, and whatever it does online stops working. A change takes effect when it next starts.`, internetSwitch(m, update)));
+  else rows.push(row("Internet", `${m.name} doesn't ask for the internet, so it is kept offline.`, el("span")));
 
   // Its skill, beside the Simplesaurus skill in the agents' skills folders.
   if (m.skill) {

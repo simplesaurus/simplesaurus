@@ -66,6 +66,23 @@
 // text, so the drawing and the source agree.
 // and returns nothing, or { message } to show.
 //
+// Programs (add-on API 3): an add-on can't start a program itself, but it
+// can ask Simplesaurus to start one its addon.json lists under "programs"
+// ({ id, file | command, why, access }). It runs in a sandbox of its own:
+// it sees the computer's own folders read-only, your folder and storage
+// read-only (hand it files there), and writes only a home of its own (cwd
+// "home", the default) and, with "access": ["document-folder"], the open
+// document's folder; the network only as the add-on may.
+//   const p = await ctx.start("tool", ["--flag"], { cwd: "document-folder",
+//                 onOutput: (data, stream) => … })
+//                       { cwd, document, write(data), close(), kill(),
+//                         done: Promise<{ code, error }> }. `document` is the
+//                       open document's file name when cwd is its folder.
+//   const r = await ctx.exec("tool", ["--json"], { cwd, input })
+//                       runs it to the end: { code, stdout, stderr, cwd,
+//                       document }. Both work outside a request too (start
+//                       and exec are also exported).
+//
 // A panel page (contributes.panel, an .html file in your folder) is drawn
 // beside the document under Tools. It can't reach the network or this
 // computer; it asks your program:
@@ -77,16 +94,80 @@
 //
 // `ctx` in `panel` is a command's, without args. Data goes through as JSON.
 //
-// An add-on runs sandboxed: it can reach the internet, read its own folder,
-// and read and write `storage` (also given to `init`), and nothing else on
-// the computer. Reading or writing anywhere else, or starting a program,
-// fails with ERR_ACCESS_DENIED.
+// Locations (add-on API 4): a folder can sync with somewhere else through
+// your add-on, listed in addon.json under contributes.locations. Simplesaurus
+// merges, and keeps the documents; you only say what changed there and put
+// there what changed here (src/addons/protocol.ts, location/…):
+//   addon({ locations: { wiki: {
+//     connect: async ({ fields, secrets }) => ({ title, config, folder }),
+//     pull: async ({ id, config, secrets }) => ({ files: [{ path, text }], messages }),
+//     kept: async ({ id }) => {},
+//     push: async ({ id, config, secrets, changes, confirmed }) => ({ taken: [{ path, shown }], ask, messages }),
+//     removed: async ({ id }) => {},
+//   } } })
+// `secrets` come from the computer's keychain each time: don't write them down.
+//
+// An add-on runs sandboxed: it can read its own folder, read and write
+// `storage` (also given to `init`), and reach the network if its addon.json
+// asks for "network" and the person allows it, and nothing else on the
+// computer. Reading or writing anywhere else, starting a program, or
+// connecting without the network permission fails with ERR_ACCESS_DENIED.
 
 import { createInterface } from "node:readline";
 
-export const API = 1;
+export const API = 4;
 /** Counted up with each option or method added (Simplesaurus SDK_VERSION). */
-export const SDK_VERSION = 3;
+export const SDK_VERSION = 4;
+
+let askHost = null; // set by addon(): a request to Simplesaurus
+const programs = new Map(); // handle -> { onOutput, end }
+const early = new Map(); // handle -> notifications that came before start answered
+
+/** Start one of the programs in addon.json (see the top of this file). */
+export async function start(program, args = [], { cwd = "home", onOutput } = {}) {
+  if (!askHost) throw new Error("start() works once addon() is running");
+  const got = await askHost("process/start", { program, args: args.map(String), cwd });
+  let end;
+  const done = new Promise((resolve) => (end = resolve));
+  const p = { onOutput: onOutput ?? (() => {}), end };
+  programs.set(got.handle, p);
+  for (const n of early.get(got.handle) ?? []) take(n.method, n.params);
+  early.delete(got.handle);
+  return {
+    cwd: got.cwd,
+    document: got.document,
+    write: (data) => askHost("process/write", { handle: got.handle, data: String(data) }),
+    close: () => askHost("process/close", { handle: got.handle }),
+    kill: () => askHost("process/kill", { handle: got.handle }),
+    done,
+  };
+}
+
+/** Run one of the programs to its end: { code, stdout, stderr, cwd, document }. */
+export async function exec(program, args = [], { cwd = "home", input } = {}) {
+  let stdout = "";
+  let stderr = "";
+  const p = await start(program, args, { cwd, onOutput: (d, s) => (s === "stderr" ? (stderr += d) : (stdout += d)) });
+  if (input !== undefined) await p.write(input);
+  await p.close();
+  const { code, error } = await p.done;
+  return { code, error, stdout, stderr, cwd: p.cwd, document: p.document };
+}
+
+/** A program's output or end, told by Simplesaurus. */
+function take(method, params) {
+  const p = programs.get(params.handle);
+  if (!p) {
+    if (!early.has(params.handle)) early.set(params.handle, []);
+    early.get(params.handle).push({ method, params });
+    return;
+  }
+  if (method === "process/output") p.onOutput(String(params.data ?? ""), params.stream === "stderr" ? "stderr" : "stdout");
+  else if (method === "process/exit") {
+    programs.delete(params.handle);
+    p.end({ code: typeof params.code === "number" ? params.code : null, error: params.error ?? null });
+  }
+}
 
 // --- Blocks in the file (src/addons/file-form.ts in Simplesaurus) ---------
 //
@@ -116,7 +197,7 @@ export function blocksIn(text, language) {
   });
 }
 
-export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
+export function addon({ blocks = {}, commands = {}, locations = {}, panel, init } = {}) {
   // Whatever the add-on prints goes to the log, never into the protocol.
   console.log = (...a) => console.error(...a);
   console.info = console.log;
@@ -131,6 +212,7 @@ export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
       pending.set(id, { resolve, reject });
       write({ id, method, params });
     });
+  askHost = ask;
 
   const drawText = async (language, source) => {
     const draw = blocks[language];
@@ -150,6 +232,8 @@ export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
     },
     notify: (message) => ask("notify", { message }),
     post: (data) => write({ method: "panel/post", params: { data: data === undefined ? null : data } }),
+    start,
+    exec,
     storage,
     blocks: async (language) => blocksIn((await ask("document/read", {})).text, language).map((b) => ({ source: b.source })),
     updateBlocks: async (language, change) => {
@@ -168,7 +252,19 @@ export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
     },
   });
 
+  const kindOf = new Map(); // a location's id -> its kind, for kept and removed
+  const location = (name) => async (p) => {
+    if (p.location) kindOf.set(p.id, p.location);
+    const kind = locations[p.location ?? kindOf.get(p.id)] ?? (Object.keys(locations).length === 1 ? Object.values(locations)[0] : null);
+    if (!kind) throw Object.assign(new Error(`this add-on has no location ${p.location ?? ""}`), { code: -32602 });
+    return (await kind[name]?.({ ...p, storage })) ?? {};
+  };
   const methods = {
+    "location/connect": location("connect"),
+    "location/pull": location("pull"),
+    "location/kept": location("kept"),
+    "location/push": location("push"),
+    "location/removed": location("removed"),
     initialize: async (p) => {
       storage = typeof p.storage === "string" ? p.storage : null;
       if (init) await init(p);
@@ -207,7 +303,10 @@ export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
     }
     if (typeof msg.method === "string") {
       const h = methods[msg.method];
-      if (msg.id === undefined || msg.id === null) return; // notifications: none yet
+      if (msg.id === undefined || msg.id === null) {
+        if (msg.method === "process/output" || msg.method === "process/exit") take(msg.method, msg.params ?? {});
+        return;
+      }
       if (!h) return write({ id: msg.id, error: { code: -32601, message: `no method ${msg.method}` } });
       try {
         write({ id: msg.id, result: await h(msg.params ?? {}) });

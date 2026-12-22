@@ -148,7 +148,7 @@ if [ "$system" = Darwin ]; then
   url="$(url_of "darwin-$arch")"
   [ -n "$url" ] || fail "version ${version:-?} has no macOS app for $arch processors yet."
   case "$url" in https://*) ;; *) fail "latest.json gives a download that isn't https: $url" ;; esac
-  say "Downloading Simplesaurus $version…"
+  say "Downloading Simplesaurus ${version}…"
   fetch "$url" "$tmp/app.tar.gz" || fail "couldn't download $url."
   mkdir "$tmp/app"
   tar -xzf "$tmp/app.tar.gz" -C "$tmp/app" || fail "the download isn't a Simplesaurus app (it didn't unpack)."

@@ -120,6 +120,7 @@ import { windowControls } from "./window";
 import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, TextSelection, type Transaction } from "@milkdown/kit/prose/state";
+import { startLocations } from "./addons/locations";
 import { addonHost, addonMenuItems, drawing, loadAddons, renderAddonBlock, runAddonCommand } from "./addons/app";
 import { addonDiagrams, refreshAddonDiagrams } from "./addons/diagram-plugin";
 import { ERRORS, RpcError } from "./addons/protocol";
@@ -2032,7 +2033,7 @@ if (guestToken) {
 
 /** After main.ts has drawn the home page. */
 export async function start() {
-  void loadAddons();
+  void loadAddons().then(startLocations);
   // Updating restarts the app: the open document is saved first.
   onBeforeRestart(savedBeforeRestart);
   // The library's folder isn't being watched (the system's limit on

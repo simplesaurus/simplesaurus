@@ -32,6 +32,29 @@
 //   The add-on tells Simplesaurus
 //     panel/post    { data }     to its panel page, if open (a notification)
 //
+// Version 3 adds the programs an add-on starts (programs.ts): it asks
+// process/start, process/write, process/close and process/kill, and is told
+// process/output and process/exit.
+//
+// Version 4 adds the locations a folder syncs with through an add-on
+// (locations.ts). Simplesaurus asks the add-on:
+//
+//   location/connect { location, fields, secrets }     -> { title, config, folder? }
+//                    the form, filled in: check it, say what it is
+//   location/pull    { id, location, config, secrets } -> { files: [{ path, text | null }], messages? }
+//                    what changed there since the last pull that was `kept`
+//   location/kept    { id }                            -> {}
+//                    Simplesaurus has the last pull: don't give it again
+//   location/push    { id, location, config, secrets, changes: [{ path, from, text | null }], confirmed }
+//                    -> { taken: [{ path, shown }], messages?, ask? }
+//                    documents that changed here, to put there. `shown` is
+//                    the document as that side has it now. `ask` ({ title,
+//                    lines, ok }) says what needs a yes first, with nothing
+//                    of those documents sent; asked again with `confirmed`.
+//   location/removed { id }                            -> {}
+//
+// `messages` are [{ path?, text }], shown with the location in Settings.
+//
 // Offsets in edits count UTF-16 code units of the document's text, as
 // JavaScript strings do. An edit made against an older version than the
 // document's is refused (STALE): read again and redo it.

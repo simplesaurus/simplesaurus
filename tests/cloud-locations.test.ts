@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { folderTabs, NEW, OTHER } from "../src/folder-tabs";
 import { cloudLocationsMenu } from "../src/cloud-locations-menu";
@@ -40,6 +41,24 @@ it("puts cloud setup beside the root plus and opens the chosen connection flow",
     expect(box.querySelectorAll('[aria-label="Add cloud location"]'), current).toHaveLength(1);
     expect(box.firstElementChild!.lastElementChild!.getAttribute("aria-label"), current).toBe("Add cloud location");
   }
+});
+
+it("offers what the add-ons turned on have, though they weren't read yet", async () => {
+  onHome();
+  const manifest = JSON.stringify({ id: "wiki", name: "Wiki", version: "1", api: 4, main: "m.mjs", permissions: ["location:sync"], contributes: { locations: [{ id: "space", title: "Our wiki", fields: [] }] } });
+  vi.resetModules();
+  const { settings } = await import("../src/settings");
+  Object.assign(settings, { addons: ["wiki"] });
+  vi.mocked((await import("@tauri-apps/api/core")).invoke).mockImplementation(async (command) => {
+    if (command === "synced_folder_choices") return { providers: [], folders: [], vaults: [] };
+    if (command === "addons_list") return new Promise((r) => setTimeout(() => r([{ folder: "wiki", dir: "/wiki", manifest }]), 50));
+    return null;
+  });
+  const layout = await import("./on-screen");
+  layout.onHome();
+  const anchor = document.body.appendChild(document.createElement("button"));
+  await (await import("../src/cloud-locations-menu")).cloudLocationsMenu(anchor, { pressed: vi.fn(), settled: vi.fn() }, vi.fn());
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((b) => b.firstElementChild?.textContent)).toContain("Our wiki…");
 });
 
 it("opens a detected vault as inert source, without sending its notes to the editor", async () => {
