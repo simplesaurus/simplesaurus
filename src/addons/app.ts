@@ -9,7 +9,7 @@ import { ManifestError, PERMISSIONS, parseManifest, type BlockKind, type Manifes
 import { newer, parseCatalogue, type Listed } from "./catalogue";
 import type { RenderResult, Theme } from "./protocol";
 import { artOf } from "./file-form";
-import { confirm, el, toast } from "../ui";
+import { confirm, el, onPress, placeholder, toast } from "../ui";
 import { settings } from "../settings";
 
 /** Light or dark, as the window is drawn now. */
@@ -268,66 +268,169 @@ async function removeAddon(m: Manifest, update: Update): Promise<boolean> {
   return true;
 }
 
-/** Settings → Add-ons: each add-on with its switch and a way to its page,
- *  then add-ons to install. */
+/** How much an add-on adds, in a few words; its own page names each thing. */
+function addsInShort(m: Manifest): string {
+  const some = (n: number, one: string, more: string) => (n ? [`${n} ${n === 1 ? one : more}`] : []);
+  const parts = [...some(m.blocks.length, "kind of block", "kinds of block"), ...some(m.commands.length, "command", "commands"), ...(m.panel ? ["a page in Tools"] : []), ...(m.skill ? ["a skill for agents"] : [])];
+  return parts.length ? `Adds ${new Intl.ListFormat("en", { type: "conjunction" }).format(parts)}.` : "";
+}
+
+/** One add-on, installed or not: its name and version, what it is, and its
+ *  controls at the end of the row. */
+function addonRow(name: string, version: string, lines: string[], controls: HTMLElement[]): HTMLElement {
+  const item = el("div", "setting addon-item");
+  const text = el("div");
+  const title = el("div", "setting-title", name);
+  if (version) title.append(" ", el("span", "addon-version", version));
+  text.append(title, ...lines.filter(Boolean).map((t) => el("div", "setting-detail", t)));
+  const end = el("div", "addon-controls");
+  end.append(...controls);
+  item.append(text, end);
+  return item;
+}
+
+const pressed = (cls: string, label: string, act: () => unknown) => {
+  const b = el("button", cls, label);
+  onPress(b, act);
+  return b;
+};
+
+/** Settings → Add-ons, in three parts: the add-ons installed (each with its
+ *  switch, a way to its page, and its update when there is one), those on
+ *  the add-on list to install, and installing from this computer. */
 export function addonsBox(update: Update): HTMLElement {
   const box = el("div", "addons-box");
-  const draw = () => {
-    box.replaceChildren();
-    if (!addonHost.addons.length && !addonHost.broken.length) box.append(el("p", "setting-detail", "No add-ons yet: find one below, or install one from a file."));
-    for (const a of addonHost.addons) {
-      const m = a.manifest;
-      const item = el("div", "setting addon-item");
-      const text = el("div");
-      text.append(el("div", "setting-title", `${m.name} ${m.version}`), el("div", "setting-detail", [m.description, adds(m).length ? `Adds: ${adds(m).join(", ")}.` : ""].filter(Boolean).join(" ")));
-      const open = el("button", "text-button addon-open", "Settings ›");
-      open.setAttribute("aria-label", `${m.name} settings`);
-      open.addEventListener("click", () => goTo(addonSection(m.id)));
-      text.append(open);
-      item.append(text, onSwitch(m, update));
-      box.append(item);
+  const mine = el("div");
+  const find = el("div");
+  /** What the add-on list said: nothing yet, its add-ons, or why it can't be read. */
+  let list: Listed[] | string | null = null;
+
+  /** Where each installed add-on's update goes. Filled in place when the
+   *  list is read: drawing the rows again would take the switch away from
+   *  someone using it. */
+  const updates = new Map<string, HTMLElement>();
+  const drawUpdates = () => {
+    for (const { manifest: m } of addonHost.addons) {
+      const newest = Array.isArray(list) ? list.find((l) => l.id === m.id && newer(l.version, m.version)) : undefined;
+      updates.get(m.id)?.replaceChildren(...(newest ? [listedButton(newest, `Update to ${newest.version}`)] : []));
     }
-    for (const b of addonHost.broken) {
-      const item = el("div", "setting addon-item");
-      const text = el("div");
-      text.append(el("div", "setting-title", b.folder), el("div", "setting-detail", `Not working: ${b.error}.`));
-      item.append(text);
-      box.append(item);
-    }
-    const installed = async (ok: boolean) => {
-      if (!ok) return;
-      changed();
-      draw();
-    };
-    box.append(findBox(update, installed));
-    const foot = el("div", "setting addon-folder");
-    const where = el("div", "setting-detail", "");
-    void invoke<string | null>("addons_folder").then((f) => (where.textContent = f ? `The add-ons folder: ${f}` : ""));
-    const again = el("button", "secondary", "Look again");
-    again.addEventListener("click", async () => {
-      await loadAddons(true);
-      changed();
-      draw();
-    });
-    const file = el("button", "secondary", "Install from a file…");
-    file.addEventListener("click", async () => {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const picked = await open({ multiple: false, filters: [{ name: "Add-ons (.zip)", extensions: ["zip", "ZIP"] }], title: "Choose an add-on (.zip)" });
-      if (typeof picked === "string") await installed(await installAddon(picked, null, update));
-    });
-    const folder = el("button", "secondary", "Install from a folder…");
-    folder.addEventListener("click", async () => {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const picked = await open({ directory: true, title: "Choose an add-on's folder (the one with its addon.json)" });
-      if (typeof picked === "string") await installed(await installAddon(picked, null, update));
-    });
-    const buttons = el("div", "addon-buttons");
-    buttons.append(file, folder, again);
-    foot.append(where, buttons);
-    box.append(foot);
   };
-  draw();
-  void loadAddons().then(draw);
+
+  const redraw = () => {
+    drawMine();
+    drawFind();
+  };
+  const installed = (ok: boolean) => {
+    if (!ok) return;
+    changed();
+    redraw();
+  };
+  const listedButton = (l: Listed, label: string) => {
+    const b = pressed("secondary", label, async () => installed(await installListed(l, update)));
+    b.setAttribute("aria-label", `${label}: ${l.name}`);
+    return b;
+  };
+
+  const drawMine = () => {
+    updates.clear();
+    const rows = addonHost.addons.map(({ manifest: m }) => {
+      const open = pressed("text-button", "Settings", () => goTo(addonSection(m.id)));
+      open.setAttribute("aria-label", `${m.name} settings`);
+      const slot = el("span", "addon-update");
+      updates.set(m.id, slot);
+      return addonRow(m.name, m.version, [m.description, addsInShort(m)], [slot, open, onSwitch(m, update)]);
+    });
+    const broken = addonHost.broken.map((b) => {
+      const item = addonRow(b.folder, "", [`Not working: ${b.error}.`], []);
+      item.classList.add("addon-broken");
+      return item;
+    });
+    mine.replaceChildren(...rows, ...broken);
+    if (!mine.childElementCount) mine.append(el("p", "setting-detail addon-note", "None yet."));
+    drawUpdates();
+  };
+
+  /** The examples in Simplesaurus's source, in a development build: to
+   *  install without making a package. */
+  let examples: string[] = [];
+  const drawFind = () => {
+    const have = new Set(addonHost.addons.map((a) => a.manifest.id));
+    const rows = examples
+      .map((path) => ({ path, id: path.split(/[\\/]/).pop() ?? path }))
+      .filter((x) => !have.has(x.id))
+      .map(({ path, id }) => addonRow(id, "", [`An example in Simplesaurus's source (development builds only): ${path}`], [pressed("secondary", "Install", async () => installed(await installAddon(path, null, update)))]));
+    const note = (t: string) => el("p", "setting-detail addon-note", t);
+    if (list === null) return find.replaceChildren(...rows, placeholder("addon-note", [30, 60]));
+    if (typeof list === "string") return find.replaceChildren(...rows, note(`The add-on list can't be reached now (${list}). You can still install an add-on from a file.`));
+    const offered = list.filter((l) => !have.has(l.id));
+    rows.push(...offered.map((l) => addonRow(l.name, l.version, [l.description, l.author ? `By ${l.author}.` : ""], [listedButton(l, "Install")])));
+    find.replaceChildren(...rows);
+    if (!offered.length) find.append(note(list.length ? "You have every add-on on the list." : "The add-on list is empty."));
+  };
+
+  /** Read the add-on list; kept for the run unless looked at `again`. */
+  const readList = async (again = false) => {
+    try {
+      list = await readCatalogue(again);
+    } catch (e) {
+      catalogue = null;
+      list = errorText(e);
+    }
+    drawUpdates();
+    drawFind();
+  };
+  const again = pressed("text-button", "Look again", async () => {
+    list = null;
+    drawFind();
+    await Promise.all([loadAddons(true).then(changed), readList(true)]);
+    redraw();
+  });
+  again.title = "Look for new add-ons and updates, and read the add-ons folder again";
+
+  const pick = (label: string, options: () => Parameters<typeof import("@tauri-apps/plugin-dialog").open>[0]) =>
+    pressed("secondary", label, async () => {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open(options());
+      if (typeof picked === "string") installed(await installAddon(picked, null, update));
+    });
+  const own = addonRow("Your own add-on", "", ["A .zip, or a folder with an addon.json in it."], [
+    pick("Install from a file…", () => ({ multiple: false, filters: [{ name: "Add-ons (.zip)", extensions: ["zip", "ZIP"] }], title: "Choose an add-on (.zip)" })),
+    pick("Install from a folder…", () => ({ directory: true, title: "Choose an add-on's folder (the one with its addon.json)" })),
+  ]);
+  let folder: string | null = null;
+  const reveal = pressed("secondary", "Show", async () => {
+    try {
+      if (folder) await (await import("@tauri-apps/plugin-opener")).revealItemInDir(folder);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  });
+  reveal.setAttribute("aria-label", "Show the add-ons folder");
+  const where = addonRow("Add-ons folder", "", ["Where installed add-ons are kept."], [reveal]);
+  void invoke<string | null>("addons_folder").then(
+    (f) => {
+      folder = f;
+      if (f) where.querySelector(".setting-detail")!.textContent = f;
+    },
+    () => {},
+  );
+  const here = el("div");
+  here.append(own, where);
+
+  const heading = (text: string) => el("h4", "settings-group", text);
+  const findHead = el("div", "addons-head");
+  findHead.append(heading("Find add-ons"), again);
+  box.append(heading("Installed"), mine, findHead, find, heading("On this computer"), here);
+  redraw();
+  void loadAddons().then(redraw);
+  void readList();
+  void invoke<string[]>("addons_examples").then(
+    (paths) => {
+      examples = paths ?? [];
+      drawFind();
+    },
+    () => {},
+  );
   return box;
 }
 
@@ -382,60 +485,4 @@ export function addonPage(id: string, update: Update, row: (title: string, detai
   });
   rows.push(row("Remove", "Its blocks stay in your documents as text. The files it kept, and its skill in your agents, are removed too.", remove));
   return rows;
-}
-
-/** Settings → Add-ons → Find add-ons: the add-on list's add-ons not
- *  installed, and updates to those that are. */
-function findBox(update: Update, installed: (ok: boolean) => Promise<void>): HTMLElement {
-  const box = el("div", "addons-find");
-  box.append(el("div", "setting-title", "Find add-ons"));
-  // A development build: the examples in Simplesaurus's source, to install
-  // without making a package.
-  const examples = el("div");
-  box.append(examples);
-  void invoke<string[]>("addons_examples").then(
-    (paths) => {
-      const have = new Set(addonHost.addons.map((a) => a.manifest.id));
-      for (const p of paths) {
-        const id = p.split(/[\\/]/).pop() ?? p;
-        if (have.has(id)) continue;
-        const item = el("div", "setting addon-item");
-        const text = el("div");
-        text.append(el("div", "setting-title", id), el("div", "setting-detail", `An example in Simplesaurus's source (development builds only): ${p}`));
-        const go = el("button", "secondary", "Install");
-        go.addEventListener("click", async () => installed(await installAddon(p, null, update)));
-        item.append(text, go);
-        examples.append(item);
-      }
-    },
-    () => {},
-  );
-  const body = el("div", "setting-detail", "Looking at the add-on list…");
-  box.append(body);
-  const show = (list: Listed[]) => {
-    body.replaceChildren();
-    const have = new Map(addonHost.addons.map((a) => [a.manifest.id, a.manifest]));
-    const offered = list.filter((l) => !have.has(l.id) || newer(l.version, have.get(l.id)!.version));
-    if (!offered.length) return void (body.textContent = list.length ? "You have every add-on on the list, up to date." : "The add-on list is empty.");
-    for (const l of offered) {
-      const item = el("div", "setting addon-item");
-      const text = el("div");
-      const has = have.get(l.id);
-      text.append(el("div", "setting-title", `${l.name} ${l.version}`), el("div", "setting-detail", [l.description, l.author ? `By ${l.author}.` : ""].filter(Boolean).join(" ")));
-      const go = el("button", "secondary", has ? `Update from ${has.version}` : "Install");
-      go.addEventListener("click", async () => {
-        go.setAttribute("disabled", "");
-        const ok = await installListed(l, update);
-        if (!ok) go.removeAttribute("disabled");
-        await installed(ok);
-      });
-      item.append(text, go);
-      body.append(item);
-    }
-  };
-  readCatalogue().then(show, (e: unknown) => {
-    catalogue = null;
-    body.textContent = `The add-on list can't be reached now (${e instanceof Error ? e.message : String(e)}). You can still install an add-on from a file.`;
-  });
-  return box;
 }

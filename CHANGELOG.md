@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **A clearer Add-ons page:** Settings → Add-ons is now in three parts: the add-ons you have, those you can install, and installing your own from this computer. An update shows beside the add-on it is for, and **Look again** also looks for new versions.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.

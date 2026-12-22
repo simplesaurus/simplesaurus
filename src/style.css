@@ -841,8 +841,6 @@ button[aria-busy="true"] { cursor: progress; opacity: 0.6; }
 .addon-block-text { margin: 0; font-family: var(--font-mono); color: var(--text); white-space: pre; }
 .addon-block-error { color: var(--danger); font-family: var(--font-ui); font-size: 13px; }
 /* Settings → Add-ons. */
-.addon-folder { align-items: center; }
-.addon-folder .setting-detail { overflow-wrap: anywhere; }
 .thumb-inner { text-align: left; }
 .doc-icon { color: var(--accent); }
 
@@ -2807,10 +2805,21 @@ body.has-overlay .trash-bin { display: none; }
 .read-word.now { background: var(--accent); color: var(--on-accent); }
 .read-aloud-status { font-size: 0.5em; color: var(--muted); margin-top: 10px; min-height: 1em; }
 @media (forced-colors: active) { .read-word.now { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
-.addon-buttons { display: flex; gap: 8px; flex-shrink: 0; }
-.addons-find { padding-top: 4px; }
+/* Settings → Add-ons (addons/app.ts addonsBox): the words take the room the
+   controls leave, and a button's label stays on one line. */
+.settings-pane .addon-item > div:first-child { flex: 1 1 0; min-width: 0; max-width: 480px; }
+.addon-item .setting-detail { max-width: none; overflow-wrap: anywhere; }
+.addon-version { margin-left: 4px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.addon-broken .setting-detail { color: var(--danger); }
+.settings-pane .addon-item > .addon-controls { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 12px; max-width: 100%; }
+.addon-controls button { white-space: nowrap; }
+.addon-update { display: contents; }
+/* A text button's own padding would set its words in from the edge. */
+.addons-head .text-button { margin-right: -12px; }
+@media (max-width: 700px) { .addon-update:empty + .text-button { margin-left: -12px; } }
+.addons-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.addon-note { margin: 0; padding: 14px 0; }
 .settings-nav button.settings-nav-sub { padding-left: 30px; font-size: 13px; }
-.addon-open { margin-top: 4px; }
 
 /* The Diagram window: its kinds in a list down the side, in groups (the
    diagrams, the charts, each add-on's), so it can hold many. */
