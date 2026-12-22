@@ -224,7 +224,9 @@ export function pandocMarkdown(c: Converted, name: string): { markdown: string; 
     t
       .replace(/<!--[\s\S]*?-->\n?/g, "")
       .replace(/<br\s*\/?>/gi, " ")
-      .replace(/<\/?(?:span|div|u|sup|sub|small|mark|kbd|section|a|cite|abbr|img|center|font)\b[^>]*>/gi, "")
+      // An image with a size, as OpenDocument and rich text files have them.
+      .replace(/<img\b[^>]*>/gi, (html) => imageMarkdown(html))
+      .replace(/<\/?(?:span|div|u|sup|sub|small|mark|kbd|section|a|cite|abbr|center|font)\b[^>]*>/gi, "")
       .replace(/(?<!!)\[((?:\\.|[^\]\\])*)\]\(#[^)\s]*\)/g, "$1"),
   ).replace(/\n{3,}/g, "\n\n");
 
@@ -246,10 +248,24 @@ export function pandocMarkdown(c: Converted, name: string): { markdown: string; 
   );
   text = text.trim();
   // As a Word file: titled by its title, else its first heading, else its name.
-  const title = c.title.trim();
+  // (Pandoc gives an OpenDocument or rich text file's title as a bold first line.)
+  const bold = /^\*\*([^*\n]+)\*\*\n+(?=# )/.exec(text);
+  if (!c.title.trim() && bold) text = text.slice(bold[0].length);
+  const title = c.title.trim() || bold?.[1]?.trim() || "";
   if (title && !text.startsWith(`# ${title}\n`)) text = `# ${title}\n\n${/^# /m.test(text) ? nestHeadings(text, 2) : text}`;
   else if (!/^# /m.test(text)) text = `# ${name.replace(/\.[^.]+$/, "")}\n\n${text}`;
   return { markdown: `${text.trimEnd()}\n`, images, missing };
+}
+
+/** An `<img>` as a Markdown image; `words` when it has no description. */
+function imageMarkdown(html: string, words = ""): string {
+  const root = document.createElement("template");
+  root.innerHTML = html;
+  const img = root.content.querySelector("img");
+  const src = img?.getAttribute("src");
+  if (!src) return "";
+  // (Its address may be percent-encoded already.)
+  return `![${(img?.getAttribute("alt") || words).replace(/[[\]]/g, "")}](${encodeURI(plainPath(src))})`;
 }
 
 /** A figure's images, each on a line, and its caption under them. */
@@ -259,7 +275,7 @@ function figureMarkdown(html: string): string {
   const caption = root.querySelector("figcaption");
   const words = caption ? inline(caption).replace(/\s+/g, " ").trim() : "";
   caption?.remove();
-  const images = [...root.querySelectorAll("img")].map((i) => `![${(i.getAttribute("alt") || words).replace(/[[\]]/g, "")}](${encodeURI(i.getAttribute("src") ?? "")})`);
+  const images = [...root.querySelectorAll("img")].map((i) => imageMarkdown(i.outerHTML, words));
   return [...(images.length ? images : [htmlToMarkdown(root.innerHTML).trim()]), ...(words ? [`*${words.replace(/(?<!\\)\*/g, "")}*`] : [])].join("\n\n");
 }
 
