@@ -59,6 +59,17 @@ describe("a file Pandoc read", () => {
     expect(importSummary({ ids: ["a"], failed: [], word: false, missing: 1 })).toBe("Imported 1 document. 1 image wasn't brought in: it isn't in the file, or can't be shown here.");
   });
 
+  // As Pandoc 3.15 gives a small file saved as each kind.
+  it("keeps an image with a size, and a title that came as a bold line", () => {
+    const image = [{ src: "media/Pictures/0 1.png", ext: "png", base64: "UE5H" }];
+    const odt = pandocMarkdown({ title: "", images: image, text: '**My title**\n\n# <span id="anchor"></span>One\n\n<img src="media/Pictures/0%201.png" style="width:4pt;height:4pt" />\n\nCap' }, "t.odt");
+    expect(odt).toMatchObject({ markdown: "# My title\n\n## One\n\n![](simplesaurus-import-1.png)\n\nCap\n", missing: 0 });
+    const epub = pandocMarkdown({ title: "My title", images: image, text: '<span id="title_page.xhtml"></span>\n\n# One\n\n<figure>\n<img src="media/Pictures/0 1.png" alt="Cap" />\n<figcaption aria-hidden="true">Cap</figcaption>\n</figure>\n\nEnd.' }, "t.epub");
+    expect(epub).toMatchObject({ markdown: "# My title\n\n## One\n\n![Cap](simplesaurus-import-1.png)\n\n*Cap*\n\nEnd.\n", missing: 0 });
+    // A bold line that isn't followed by a heading is the writer's text.
+    expect(pandocMarkdown({ ...none, text: "**Note**\n\nText." }, "n.rtf").markdown).toBe("# n\n\n**Note**\n\nText.\n");
+  });
+
   it("goes through the whole import, its image beside it", async () => {
     await lookForPandoc();
     const r = await importFiles([{ name: "Notes.odt", folder: "", bytes: new Uint8Array([1]) }], "");
