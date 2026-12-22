@@ -57,12 +57,33 @@ of ms from run to run here: Ctrl+B and Page Down weren't changed.)
 - [ ] **A letter in find, WebKit: 210 ms.** Find what is left
       (`findAll` over the whole document at each letter is one part).
 - [ ] **A double click, WebKit: 193 ms.**
-- [ ] **Headings scanned at every key** (item 5).
+- [x] **Headings scanned at every key** (item 5).
 - [ ] **`plan` in `src/culling.ts` at a scroll** (item 5).
 - [ ] These as speed checks with budgets in `npm run perf`, so they hold.
 - [ ] The same in a document of your own with tables, footnotes and
       diagrams (`--doc=FILE`). The first try typed nothing: the click
       didn't land in the text. Find why, then measure.
+
+### At 100,000 words
+
+Documents of this length are ordinary for some people, so measure at it
+(`--doc=FILE` with `longDoc(7)` from `perf/lib.mjs`). Done on 22 December
+2026, each timed beside the old code on a busy laptop:
+
+| For each | Before | Now |
+|---|---|---|
+| letter in find (`findAll`) | 61 ms | 9 ms |
+| pause in typing: words to suggest | 107 ms | 0.2 ms |
+| pause in typing: the word count | 31 ms | 0.4 ms |
+
+The command's `append` went from 32 s to 2.4 s, `check` from 23 s to 1.3 s
+(`tests/long-documents.test.ts` holds them to growing with the length).
+
+- [ ] The file's text made for saving at each pause (`changed` in
+      `src/app.ts`: `fileMarkdown`, then `metaToEnd`) still goes through
+      the whole document.
+- [ ] Opening: 22 s busy in Chromium with the profiler on. Mostly
+      ProseMirror making the page.
 
 ## 0.5 Memory
 
@@ -79,15 +100,18 @@ of ms from run to run here: Ctrl+B and Page Down weren't changed.)
 
 ## 1. Keep an index of the library in memory
 
-- [ ] One index in the backend of every document (title, preview, head,
-      times, word counts), keyed by path, modified time and size, kept
-      up to date by the file watcher (`watch.rs`).
-- [ ] `list_docs` answers from the index.
-- [ ] `library_words` answers from the index (counts kept per document,
-      added up when asked).
-- [ ] A check that the second listing of a library reads no files.
+- [x] What is worked out from each document (its card, its words) is kept
+      in the backend until its file changes, by time and size
+      (`src-tauri/src/file_cache.rs`; search keeps its text the same way).
+      No watcher is needed: each file is looked at, not read.
+- [x] `list_docs` answers from it.
+- [x] `library_words` answers from it (counts kept per document, added up
+      when asked).
+- [x] A check that a file that hasn't changed isn't read again.
+- [ ] Kept over a restart, so that the first listing after launch reads
+      nothing either.
 
-**Now:** `summary_of` (`src-tauri/src/library.rs`) reads every document in
+**Before:** `summary_of` (`src-tauri/src/library.rs`) reads every document in
 full on every call. The home page calls `list_docs` twice (documents and
 templates); the cite dialog and document links call it again;
 `library_words` reads the whole library and runs two regular expressions
@@ -181,7 +205,9 @@ What is worth doing is in the app's own files, in TypeScript:
       browser's 79% is its doing too. The likeliest cause of the freezes
       in item 3: write the scrolling check first, then this.
 - [x] **Typing: diagrams were drawn again at every key.** Done: item 0.
-- [ ] **Typing: headings scanned at every key.** `scan` in
+- [x] **Typing: headings scanned at every key.** Done: the numbers and
+      names are worked out again only when a heading has changed (0.75 ms
+      a key to 0.13 with 300 headings, 22 December 2026). It was `scan` in
       `src/headings-plugin.ts` and `src/headings.ts` (line 106): 161 ms in
       the same run, about 2 ms a key, and it grows with the document. Skip
       it when the change is inside a block that isn't a heading.

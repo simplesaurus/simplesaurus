@@ -293,8 +293,8 @@ pub fn diagram_skill_on() -> Result<bool, String> {
 
 /// At launch: the command the app installed brought up to date with this
 /// version (`keep_command_in`); then for each agent that is connected (the
-/// Simplesaurus skill is installed in its skills folder), bring the files
-/// beside it up to date, and unless Diagrams in chat is turned off for it,
+/// Simplesaurus skill is installed in its skills folder), bring it and the
+/// files beside it up to date, and unless Diagrams in chat is turned off for it,
 /// install the diagram skill or bring it up to date too.
 #[tauri::command(async)]
 pub fn keep_diagram_skill() -> Result<(), String> {
@@ -303,12 +303,21 @@ pub fn keep_diagram_skill() -> Result<(), String> {
         eprintln!("the simplesaurus command couldn't be brought up to date: {e}");
     }
     for skills in crate::agent_targets::connected_skills_dirs() {
-        install_skill_files(&skills.join("simplesaurus"))?;
-        install_skill(&skills.join(ADDON_SKILL_DIR), ADDON_SKILL)?;
-        let dir = skills.join(DIAGRAM_SKILL_DIR);
-        if skill_on(&dir) {
-            install_skill(&dir, DIAGRAM_SKILL)?;
-        }
+        keep_skills_in(&skills)?;
+    }
+    Ok(())
+}
+
+/// A connected agent's skills as this version has them (an edited one is
+/// kept as SKILL.md.bak).
+fn keep_skills_in(skills: &Path) -> Result<(), String> {
+    let main = skills.join("simplesaurus");
+    install_skill(&main, SKILL)?;
+    install_skill_files(&main)?;
+    install_skill(&skills.join(ADDON_SKILL_DIR), ADDON_SKILL)?;
+    let dir = skills.join(DIAGRAM_SKILL_DIR);
+    if skill_on(&dir) {
+        install_skill(&dir, DIAGRAM_SKILL)?;
     }
     Ok(())
 }
@@ -403,6 +412,19 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join("SKILL.md.bak")).unwrap(), "old");
         assert_eq!(fs::read_to_string(dir.join("SKILL.md")).unwrap(), SKILL);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_version_brings_every_skill_up_to_date() {
+        let skills = std::env::temp_dir().join(format!("simplesaurus-keep-skills-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&skills);
+        install_skill(&skills.join("simplesaurus"), "an older version's").unwrap();
+        keep_skills_in(&skills).unwrap();
+        for (dir, text) in [("simplesaurus", SKILL), (ADDON_SKILL_DIR, ADDON_SKILL), (DIAGRAM_SKILL_DIR, DIAGRAM_SKILL)] {
+            assert_eq!(fs::read_to_string(skills.join(dir).join("SKILL.md")).unwrap(), text);
+        }
+        assert_eq!(fs::read_to_string(skills.join("simplesaurus/SKILL.md.bak")).unwrap(), "an older version's");
+        fs::remove_dir_all(&skills).unwrap();
     }
 
     #[test]

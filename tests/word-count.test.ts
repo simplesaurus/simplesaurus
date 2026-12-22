@@ -43,6 +43,20 @@ const ESSAY = [
 ].join("\n");
 
 describe("word count", () => {
+  it("after an edit counts what a document opened with that text has", async () => {
+    const view = await doc(ESSAY);
+    const was = countWords(view.state.doc, "apa");
+    let at = 0;
+    view.state.doc.descendants((n, pos) => void (n.isText && n.text!.includes("well-known") && (at = pos)));
+    view.dispatch(view.state.tr.insertText("Three more words. ", at));
+    const now = countWords(view.state.doc, "apa");
+    expect(now).toEqual({ ...was, text: was.text + 3 });
+    expect(now).toEqual(countWords((await doc(ESSAY.replace("It's a", "Three more words. It's a"))).state.doc, "apa"));
+    // A part of it is counted on its own, whatever is remembered.
+    expect(countWords(view.state.doc, "apa", { from: at, to: at + 10 }).text).toBe(2);
+    expect(countWords(view.state.doc, "apa")).toEqual(now);
+  });
+
   it("counts words as a person would", () => {
     expect(wordsIn("It's a well-known practice, e.g. here.")).toBe(6);
     expect(wordsIn("┌──┐ │ → 42")).toBe(1);

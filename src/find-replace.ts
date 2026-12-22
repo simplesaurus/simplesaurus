@@ -138,7 +138,7 @@ export function matchText(text: string, query: string, o: FindOptions): { from: 
   } else {
     // Curly and straight quotes, and dashes, match each other.
     const f = (s: string) => {
-      const t = [...s].map((c) => (/[‘’“”–—]/.test(c) ? fold(c) : c)).join("");
+      const t = s.replace(/[‘’“”–—]/g, (c) => fold(c));
       return o.caseSensitive ? t : t.toLowerCase();
     };
     const hay = f(text);
@@ -150,6 +150,33 @@ export function matchText(text: string, query: string, o: FindOptions): { from: 
 
 const cache = new WeakMap<PMNode, Map<string, Match[]>>();
 
+/** What there is to search in a paragraph, and where each character of it
+ *  is, from the paragraph's start. Kept until the paragraph changes: each
+ *  letter typed in find searches the whole document again, and putting the
+ *  text together was most of that in a long one. */
+interface Readable {
+  text: string;
+  offsetOf: (i: number) => number;
+}
+const readables = new WeakMap<PMNode, Readable>();
+function readable(block: PMNode): Readable {
+  const hit = readables.get(block);
+  if (hit) return hit;
+  let text = "";
+  // Where characters and places in the document part: after a node that is
+  // one character here and longer there.
+  const shifts: { after: number; by: number }[] = [];
+  block.forEach((child, off) => {
+    const by = off - text.length;
+    if (by !== (shifts.at(-1)?.by ?? 0)) shifts.push({ after: text.length, by });
+    // A citation or other inline node: one character no match can include.
+    text += child.isText ? child.text! : ATOM;
+  });
+  const found = { text, offsetOf: (i: number) => i + (shifts.findLast((s) => s.after <= i)?.by ?? 0) };
+  readables.set(block, found);
+  return found;
+}
+
 /** Every match in the document, in order. */
 export function findAll(doc: PMNode, query: string, o: FindOptions): Match[] {
   if (!query) return [];
@@ -160,22 +187,8 @@ export function findAll(doc: PMNode, query: string, o: FindOptions): Match[] {
   const out: Match[] = [];
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
-    let text = "";
-    const at: number[] = [];
-    node.forEach((child, off) => {
-      const start = pos + 1 + off;
-      if (child.isText) {
-        for (let i = 0; i < child.text!.length; i++) {
-          text += child.text![i];
-          at.push(start + i);
-        }
-      } else {
-        // A citation or other inline node: one character no match can include.
-        text += ATOM;
-        at.push(start);
-      }
-    });
-    for (const m of matchText(text, query, o)) out.push({ from: at[m.from], to: at[m.to - 1] + 1, groups: m.groups });
+    const { text, offsetOf } = readable(node);
+    for (const m of matchText(text, query, o)) out.push({ from: pos + 1 + offsetOf(m.from), to: pos + 2 + offsetOf(m.to - 1), groups: m.groups });
     return false;
   });
   if (!byQuery) cache.set(doc, (byQuery = new Map()));

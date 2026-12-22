@@ -245,14 +245,53 @@ pub(crate) fn stage(h: &Hist, repo: &Repository) -> Result<git2::Index, String> 
     };
     let mut index = repo.index().map_err(|e| e.to_string())?;
     let mut take = |path: &Path, _: &[u8]| if mine(&path.to_string_lossy().replace('\\', "/")) { 0 } else { 1 };
-    index.add_all(["*"].iter(), IndexAddOption::DEFAULT, Some(&mut take)).map_err(|e| e.to_string())?;
-    index.update_all(["*"].iter(), Some(&mut take)).map_err(|e| e.to_string())?;
+    let all = index.add_all(["*"].iter(), IndexAddOption::DEFAULT, Some(&mut take)).and_then(|_| index.update_all(["*"].iter(), Some(&mut take)));
+    if let Err(e) = all {
+        // One file that can't be added (a name Windows refuses, another
+        // program holding it) stops the lot: the others are added without it.
+        let without = stage_each(repo, &mut index, &mine).ok().filter(|w| !w.is_empty()).ok_or_else(|| e.to_string())?;
+        left_out(&without);
+    }
     let other: Vec<PathBuf> = index.iter().filter_map(|e| String::from_utf8(e.path).ok()).filter(|p| !mine(p)).map(PathBuf::from).collect();
     for path in other {
         index.remove_path(&path).map_err(|e| e.to_string())?;
     }
     index.write().map_err(|e| e.to_string())?;
     Ok(index)
+}
+
+/// Stage what changed one file at a time; returns the files that couldn't
+/// be, each with why. Those already in the history stay as they were in it.
+fn stage_each(repo: &Repository, index: &mut git2::Index, mine: &dyn Fn(&str) -> bool) -> Result<Vec<String>, git2::Error> {
+    let mut which = git2::StatusOptions::new();
+    which.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false);
+    let changed: Vec<(String, git2::Status)> = repo.statuses(Some(&mut which))?.iter().filter_map(|s| Some((s.path().ok()?.to_owned(), s.status()))).collect();
+    let mut without = Vec::new();
+    for (path, status) in changed.into_iter().filter(|(p, _)| mine(p)) {
+        let done = if status.is_wt_deleted() {
+            index.remove_path(Path::new(&path))
+        } else if status.intersects(git2::Status::WT_NEW | git2::Status::WT_MODIFIED | git2::Status::WT_TYPECHANGE | git2::Status::WT_RENAMED) {
+            index.add_path(Path::new(&path))
+        } else {
+            Ok(())
+        };
+        if let Err(e) = done {
+            without.push(format!("{path} ({})", e.message()));
+        }
+    }
+    Ok(without)
+}
+
+/// Keep a line about files the history goes on without, once for the same
+/// ones (it is committed every minute or so).
+fn left_out(files: &[String]) {
+    static SAID: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    let text = format!("version history can't add {}", files.join(", "));
+    let mut said = crate::lock(&SAID);
+    if *said != text {
+        crate::problems::note(&text);
+        *said = text;
+    }
 }
 
 /// Commit whatever has changed in a history's files since its last commit.
@@ -530,6 +569,35 @@ mod tests {
         assert_eq!(read(&Hist::library(&root), &v[2].id, &v[2].path).unwrap(), "# Caching notes\n\nOne. Two.\n");
         // The trash isn't history.
         assert!(read(&Hist::library(&root), &v[3].id, ".trash/old.md").is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn one_file_that_cant_be_added_doesnt_stop_the_others() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = lib("unreadable");
+        let mode = |f: &str, m| fs::set_permissions(root.join(f), fs::Permissions::from_mode(m)).unwrap();
+        fs::write(root.join("a.md"), "# A\n").unwrap();
+        fs::write(root.join("gone.md"), "# Gone\n").unwrap();
+        commit(&root, "Ollie").unwrap();
+        fs::write(root.join("con.md"), "# CON\n").unwrap();
+        mode("con.md", 0o000);
+        if fs::read(root.join("con.md")).is_ok() {
+            return; // (Root reads anything.)
+        }
+        fs::write(root.join("a.md"), "# A\n\nMore.\n").unwrap();
+        fs::write(root.join("b.md"), "# B\n").unwrap();
+        fs::remove_file(root.join("gone.md")).unwrap();
+        let id = commit(&root, "Ollie").unwrap().expect("the others are committed");
+        let h = Hist::library(&root);
+        assert_eq!(read(&h, &id, "a.md").unwrap(), "# A\n\nMore.\n");
+        assert_eq!(read(&h, &id, "b.md").unwrap(), "# B\n");
+        assert!(read(&h, &id, "gone.md").is_err() && read(&h, &id, "con.md").is_err());
+        // Once it can be read it is added, as any other.
+        mode("con.md", 0o644);
+        let id = commit(&root, "Ollie").unwrap().unwrap();
+        assert_eq!(read(&h, &id, "con.md").unwrap(), "# CON\n");
         fs::remove_dir_all(&root).unwrap();
     }
 

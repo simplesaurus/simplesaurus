@@ -14,6 +14,7 @@ mod agent_here;
 mod kiro_agent;
 mod claude;
 mod config;
+mod file_cache;
 mod library;
 mod links;
 mod share;

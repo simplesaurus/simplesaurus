@@ -17,6 +17,7 @@ import { KINDS, diagramWarnings, type DiagramKind } from "../src/diagrams/render
 import { jiraText } from "./jira";
 import { carryImages, tidyImages } from "./images";
 import { moveDocument } from "./move";
+import { decodeText, likeFile, plainText, questionMarksForLetters } from "./text-file";
 import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "./files";
 import { configRoot, documentsRoot } from "./paths";
 import { libraryIds, orgFolder, reanchorLibrary, relinkLibrary, titled, type Titles } from "./links";
@@ -95,9 +96,13 @@ DOCUMENTS
       Links to a document ([[Name]], [text](path/Name.md)) are kept working when
       its path changes (move, folder rename, a new title renaming the file);
       the documents whose links changed are listed on stderr.
-  simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]
+  simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin | --file F]
                                          Create a document; prints its id.
                                          --stdin: body from standard input
+                                         (Windows PowerShell 5.1 turns letters
+                                         outside ASCII into "?" when it pipes: use
+                                         --file there, or first run
+                                         $OutputEncoding = [Text.UTF8Encoding]::new($false))
   simplesaurus write <doc> [--file F]       Replace a document's text (stdin or --file);
                                          prints its id (renamed to match a new title).
                                          Front matter (---) at the top is kept unless
@@ -160,6 +165,10 @@ DIAGRAMS (box-drawing art, editable in the app)
                                          files' hand-edited ones, whose source
                                          is hidden at the end of the file
   simplesaurus skill diagrams [on|off]
+      Claude Code's skill for diagrams in chat replies (Simplesaurus →
+      Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
+      which; on or off when the user asks. Off removes the skill and keeps it
+      out; sessions already running keep it until they end.
   simplesaurus addons                        The add-ons installed, what each adds
   simplesaurus addon <add-on> skill          What an add-on's blocks and commands do
   simplesaurus addon <add-on> <command> [--doc <doc>] [words…]
@@ -171,10 +180,6 @@ DIAGRAMS (box-drawing art, editable in the app)
                                              Draw its blocks not drawn yet, or edited elsewhere
   simplesaurus addon <add-on> source|set --doc <doc> [n]
                                              A block's source; set: a new one (stdin), drawn
-      Claude Code's skill for diagrams in chat replies (Simplesaurus →
-      Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
-      which; on or off when the user asks. Off removes the skill and keeps it
-      out; sessions already running keep it until they end.
   simplesaurus diagram --help               Source syntax for every kind
 
 SOURCES AND CITATIONS (a source must be read in full before it can be cited)
@@ -386,6 +391,10 @@ REVIEW (shown in the app as Google-Docs-style margin cards)
 
 const argv = process.argv.slice(2);
 const flags = new Map<string, string | true>();
+/** Options that take no value: the word after one is a word of its own.
+ *  (So is the one after --delete, except in `suggest`, where it is the text
+ *  to delete.) tests/cli-flags.test.ts checks that none is missing. */
+const NO_VALUE = new Set(["accurate", "adapted", "all", "append", "art", "as-template", "ascii", "compare", "confirm-public", "create", "dark", "force", "help", "hidden", "json", "markdown", "narrative", "no-citoid", "now", "pandoc", "private", "read", "remove", "source", "stdin", "svg", "templates", "underlined", "wait", "write"]);
 const positional: string[] = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -402,7 +411,7 @@ for (let i = 0; i < argv.length; i++) {
     const v = eq < 0 ? undefined : a.slice(eq + 1);
     const next = argv[i + 1];
     if (v !== undefined) flags.set(k, v);
-    else if (next !== undefined && !next.startsWith("--") && !["now", "templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all", "delete"].includes(k)) {
+    else if (next !== undefined && !next.startsWith("--") && !NO_VALUE.has(k) && !(k === "delete" && argv[0] !== "suggest")) {
       flags.set(k, next);
       i++;
     } else flags.set(k, true);
@@ -527,7 +536,8 @@ function resolveDoc(ref: string | undefined, templates = false): Doc {
     all.find((d) => d.file === abs) ??
     all.find((d) => d.id === ref || d.id === `${ref}.md`) ??
     all.find((d) => d.title.toLowerCase() === want) ??
-    (templates ? all.find((d) => d.id === `Templates/${ref}` || d.id === `Templates/${ref}.md`) : undefined);
+    (templates ? all.find((d) => d.id === `Templates/${ref}` || d.id === `Templates/${ref}.md`) : undefined) ??
+    all.find((d) => d.id === idOnDisk(ref));
   if (!found) {
     const outside = outsideDoc(abs);
     if (outside) return outside;
@@ -538,13 +548,26 @@ function resolveDoc(ref: string | undefined, templates = false): Doc {
   return found;
 }
 
+/** An existing file or folder's path in the library, as it is on disk:
+ *  Windows and macOS find it in any case, and Windows by its short name
+ *  ("DOCUME~1") too. Null: not there, or not in the library. */
+function onDisk(at: string): string | null {
+  if (!fs.existsSync(at)) return null;
+  const rel = path.relative(fs.realpathSync.native(library()), fs.realpathSync.native(at));
+  return rel && !path.isAbsolute(rel) && rel.split(path.sep)[0] !== ".." ? rel.split(path.sep).join("/") : null;
+}
+
+/** The id of the document `ref` leads to on disk: from the library's
+ *  folder (its ".md" left out or not) or from the current one. */
+const idOnDisk = (ref: string) => onDisk(path.resolve(library(), ref)) ?? onDisk(path.resolve(library(), `${ref}.md`)) ?? onDisk(path.resolve(ref));
+
 /** The Markdown file at `abs`, when it is one that isn't in the library
  *  folder: the app opens such a file where it is, and so does this command.
  *  (A file in the library that isn't a document, in .trash say, is neither.) */
 function outsideDoc(abs: string): Doc | null {
   if (!/\.(md|markdown)$/i.test(abs) || !fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) return null;
-  const real = fs.realpathSync(abs);
-  const lib = fs.realpathSync(library());
+  const real = fs.realpathSync.native(abs);
+  const lib = fs.realpathSync.native(library());
   if (real === lib || real.startsWith(lib + path.sep)) return null;
   return { id: abs, file: abs, title: titleOf(fs.readFileSync(abs, "utf8")) ?? path.basename(abs).replace(/\.(md|markdown)$/i, ""), modified: fs.statSync(abs).mtimeMs, outside: true };
 }
@@ -557,13 +580,17 @@ function inLibrary(doc: Doc, what: string): Doc {
 }
 
 function readStdin(): string {
+  let text: string;
   try {
-    return fs.readFileSync(0, "utf8");
+    text = decodeText(fs.readFileSync(0));
   } catch {
     return "";
   }
+  if (process.platform === "win32" && questionMarksForLetters(text))
+    process.stderr.write('warning: the text has "?" where letters may have been. Windows PowerShell 5.1 replaces every letter outside ASCII in what it pipes: use --file, or first run $OutputEncoding = [Text.UTF8Encoding]::new($false)\n');
+  return text;
 }
-const input = () => (flag("file") ? fs.readFileSync(flag("file")!, "utf8") : readStdin());
+const input = () => (flag("file") ? decodeText(fs.readFileSync(flag("file")!)) : readStdin());
 
 /** Today in the local time zone (toISOString would give the UTC date). */
 const isoToday = (d = new Date()) =>
@@ -597,9 +624,10 @@ function aiSession(): string | null {
  *  nothing is written and the command says to run it again, where writing
  *  would put the older text back over the newer. */
 /** A document's text as the command works on it: suggestions and notes
- *  in the inline form (review/file-form.ts). */
+ *  in the inline form (review/file-form.ts), without its file's byte order
+ *  mark and line endings (`save` puts those back: text-file.ts). */
 function readDoc(file: string): string {
-  return reviewIn(fs.readFileSync(file, "utf8"));
+  return reviewIn(plainText(fs.readFileSync(file, "utf8")));
 }
 
 function save(doc: Doc, text: string, seen?: string): string {
@@ -631,9 +659,9 @@ function save(doc: Doc, text: string, seen?: string): string {
   // is what the command read, in the inline form: the file it came from.
   body = reviewOut(body);
   const onDisk = fs.existsSync(doc.file) ? fs.readFileSync(doc.file, "utf8") : "";
-  if (seen !== undefined && reviewIn(onDisk) === seen) seen = onDisk;
+  if (seen !== undefined && reviewIn(plainText(onDisk)) === seen) seen = onDisk;
   try {
-    writeWhole(doc.file, body, seen);
+    writeWhole(doc.file, likeFile(body, onDisk), seen);
   } catch (e) {
     if (e instanceof Changed) fail(e.message);
     throw e;
@@ -647,7 +675,7 @@ function save(doc: Doc, text: string, seen?: string): string {
   if (id !== doc.id || titles?.size) relinked(new Map([[doc.id, id]]), titles);
   // Headings whose link names changed (a new number): links to them from
   // other documents follow (links.ts).
-  const renamed = reanchorLibrary(library(), id, anchorChanges(onDisk, body));
+  const renamed = reanchorLibrary(library(), id, anchorChanges(plainText(onDisk), body));
   for (const other of renamed) noteAgentWrite(other);
   if (renamed.length) process.stderr.write(`Updated links to headings in ${renamed.length === 1 ? "1 document" : `${renamed.length} documents`}: ${renamed.join(", ")}\n`);
   return id;
@@ -674,6 +702,12 @@ const portableName = (part: string) =>
 function newFolder(want: string): string {
   const folder = want.trim().replace(/^\/+|\/+$/g, "");
   if (!folder || !validFolder(folder) || !folder.split("/").every(portableName)) fail(BAD_FOLDER);
+  // (Windows and macOS find it in any case: the name it has is the one said.)
+  const there = onDisk(path.join(library(), folder));
+  if (there) {
+    process.stderr.write(`The folder ${there} is there already.\n`);
+    return there;
+  }
   fs.mkdirSync(path.join(library(), folder), { recursive: true });
   return folder;
 }
@@ -699,7 +733,9 @@ function renameFolder(from: string, newName: string): string {
  *  to its documents. */
 function relocateFolder(lib: string, folder: string, to: string): string {
   if (to === folder) return to;
-  if (fs.existsSync(path.join(lib, to))) fail(`there is already a folder called ${to.slice(to.lastIndexOf("/") + 1)} there`);
+  // (Where case makes no difference, "notes" is there when "Notes" is being
+  // renamed to it: the folder itself.)
+  if (fs.existsSync(path.join(lib, to)) && onDisk(path.join(lib, to)) !== folder) fail(`there is already a folder called ${to.slice(to.lastIndexOf("/") + 1)} there`);
   fs.renameSync(path.join(lib, folder), path.join(lib, to));
   sideFilesMoved(lib, folder, to);
   relinked(new Map(libraryIds(lib, to).map((id) => [folder + id.slice(to.length), id])));
@@ -1286,7 +1322,7 @@ async function main() {
       return void process.stdout.write(fs.readFileSync(resolveDoc(rest[0], true).file, "utf8"));
 
     case "new": {
-      const written = has("stdin") ? readStdin() : "";
+      const written = has("stdin") || flag("file") ? input() : "";
       let template = "";
       if (flag("template")) {
         const t = inLibrary(resolveDoc(flag("template")!.replace(/^Templates\//, "Templates/"), true), "templates are its Templates folder's");
@@ -1324,10 +1360,12 @@ async function main() {
     case "move": {
       const doc = inLibrary(resolveDoc(rest[0]), "only its documents have a folder there to move to");
       if (doc.id.startsWith("Templates/")) fail("templates stay in Templates");
-      const to = (flag("to") ?? fail("move needs --to <folder> (\"\" for the library itself)")).replace(/^\/+|\/+$/g, "");
+      let to = (flag("to") ?? fail("move needs --to <folder> (\"\" for the library itself)")).replace(/^\/+|\/+$/g, "");
       if (!validFolder(to)) fail(`not a folder name Simplesaurus allows: ${to}`);
+      fs.mkdirSync(path.join(library(), to), { recursive: true });
+      // As it is on disk: "NOTES" is the folder Notes on Windows and macOS.
+      if (to) to = onDisk(path.join(library(), to)) ?? to;
       const dir = path.join(library(), to);
-      fs.mkdirSync(dir, { recursive: true });
       if (path.resolve(dir) === path.resolve(path.dirname(doc.file))) return console.log(doc.id);
       // Its images from this computer go with it.
       let text = fs.readFileSync(doc.file, "utf8");
@@ -1426,7 +1464,15 @@ async function main() {
           return { bytes: new Uint8Array(fs.readFileSync(file)) };
         },
       });
-      fs.writeFileSync(out, bytes);
+      try {
+        fs.writeFileSync(out, bytes);
+      } catch (e) {
+        const { code } = e as NodeJS.ErrnoException;
+        // (Word holds the file it has open: EBUSY, or EPERM.)
+        if (code === "EBUSY" || (code === "EPERM" && process.platform === "win32")) fail(`${out} is open in another program (Word?): close it there, or choose another file with --out`);
+        if (code === "ENOENT") fail(`there is no folder ${path.dirname(path.resolve(out))} to write ${path.basename(out)} in`);
+        throw e;
+      }
       return console.log(path.resolve(out));
     }
 
@@ -2034,7 +2080,7 @@ async function main() {
       // saved, for testing what a program writes: not compared with templates.
       const file = flag("file");
       const doc = file ? { id: file === "-" ? "standard input" : file, file: "" } : resolveDoc(rest[0], true);
-      const md = file ? normalise(file === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(file, "utf8")) : readDoc(doc.file);
+      const md = file ? normalise(decodeText(fs.readFileSync(file === "-" ? 0 : file))) : readDoc(doc.file);
       const templates = file ? [] : listDocs(true).map((t) => fs.readFileSync(t.file, "utf8"));
       const problems = checkDocument(md, doc.id.startsWith("Templates/") ? [] : templates, (both) => {
         const [kind, ...src] = both.split("\n");

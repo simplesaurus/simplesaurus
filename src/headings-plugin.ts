@@ -28,6 +28,8 @@ interface Scan {
   /** The heading the contents list is right under (-1: none). */
   own: number;
   o: Outline;
+  /** The headings' link names as they are now (`o` has them in step). */
+  names: string[];
 }
 /** The document's contents list. */
 interface Contents {
@@ -43,6 +45,11 @@ interface Contents {
   depth: number;
 }
 const cache = new WeakMap<PMNode, Scan>();
+/** The last document scanned: most changes leave every heading as it was,
+ *  and then its numbers and names hold (working them out again for each
+ *  heading was most of what a key cost here in a long document). */
+let last: Scan | null = null;
+const sameHeadings = (a: Scan["hs"], b: Scan["hs"]) => a.length === b.length && a.every((h, i) => h.level === b[i]!.level && h.text === b[i]!.text);
 
 /** A list's items, when every one is nothing but a link to a heading
  *  (with only a list of the same kind under it); null otherwise. */
@@ -107,8 +114,13 @@ function scan(doc: PMNode, on?: boolean): Scan {
     }
   }
   const title = hs[0]?.level === 1;
-  const found = { hs, title, contents, own, o: outline(hs, title, on, own) };
-  if (on === undefined) cache.set(doc, found);
+  const as = last && sameHeadings(last.hs, hs) ? last : null;
+  const names = as?.names ?? slugs(hs.map((h) => h.text));
+  // (`on` asks for other numbers than the headings' own.)
+  if (on !== undefined) return { hs, title, contents, own, names, o: outline(hs, title, on, own) };
+  const found: Scan = { hs, title, contents, own, names, o: as?.own === own ? as.o : outline(hs, title, on, own) };
+  cache.set(doc, found);
+  last = found;
   return found;
 }
 
@@ -193,7 +205,7 @@ function inStep(state: EditorState, on?: boolean): Transaction | null {
   const s = scan(state.doc, on);
   if (!s.hs.length) return null;
   const tr = state.tr;
-  const before = slugs(s.hs.map((h) => h.text));
+  const before = s.names;
   // The contents list first (it is replaced whole), then links, then the
   // headings' numbers: each from the end of the document back.
   const edits: { from: number; to: number; apply: (from: number, to: number) => void }[] = [];

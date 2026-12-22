@@ -54,6 +54,24 @@ describe("numbered headings in the editor", () => {
     expect(sectionsOf(view.state.doc).map((s) => s.label)).toEqual(["Introduction", "Goals", "Method"]);
   });
 
+  it("what is remembered between changes follows the headings, and is each document's own", async () => {
+    const one = await app(DOC);
+    const two = await app(DOC.replace("## Method", "## Contents"));
+    const labels = (v: typeof one.view) => sectionsOf(v.state.doc).map((s) => `${s.label} ${s.slug} ${s.level}`);
+    const was = labels(one.view);
+    one.view.dispatch(one.view.state.tr.insertText("More. ", one.view.state.doc.content.size - 1));
+    expect(labels(one.view)).toEqual(was);
+    expect(labels(two.view)).toEqual(["Introduction introduction 2", "Goals goals 3", "Contents contents 2"]);
+    expect(contentsPrompts(two.view.state.doc)).toHaveLength(1);
+    expect(contentsPrompts(one.view.state.doc)).toHaveLength(0);
+    // A heading's words, then its level alone.
+    one.view.dispatch(one.view.state.tr.insertText("New ", headingAt(one.view.state.doc, "#goals")! + 1));
+    expect(labels(one.view)).toEqual(["Introduction introduction 2", "New Goals new-goals 3", "Method method 2"]);
+    const at = headingAt(one.view.state.doc, "#new-goals")!;
+    one.view.dispatch(one.view.state.tr.setNodeAttribute(at, "level", 2));
+    expect(labels(one.view)).toEqual(["Introduction introduction 2", "New Goals new-goals 2", "Method method 2"]);
+  });
+
   it("numbers on: headings, links and references, as the command writes them", async () => {
     const { view, file } = await app(DOC);
     setHeadingNumbers(view, true);

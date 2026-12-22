@@ -14,6 +14,16 @@ beforeAll(() => {
 });
 
 describe("flags", () => {
+  it("every option only ever asked for with has() is known to take no value", () => {
+    const code = fs.readFileSync(path.join(__dirname, "../cli/simplesaurus.ts"), "utf8");
+    const names = (re: RegExp) => new Set([...code.matchAll(re)].map((m) => m[1]!));
+    const valued = names(/\bflag\("([\w-]+)"\)/g);
+    const known = new Set([.../const NO_VALUE = new Set\(\[(.*?)\]\)/s.exec(code)![1]!.matchAll(/"([\w-]+)"/g)].map((m) => m[1]!));
+    const asked = [...names(/\b(?:has|flags\.has)\("([\w-]+)"\)/g)].filter((n) => !valued.has(n));
+    expect(asked.filter((n) => !known.has(n))).toEqual([]);
+    expect([...known].filter((n) => valued.has(n))).toEqual([]);
+  });
+
   it("--key=value keeps every “=” in the value", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "ss-home-"));
     const lib = path.join(home, "lib");

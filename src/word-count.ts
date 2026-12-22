@@ -31,6 +31,9 @@ export interface WordCounts {
   references: number;
 }
 
+/** Each paragraph's words of text, for a count of the whole document. */
+const textWords = new WeakMap<PMNode, number>();
+
 /** Count `doc`, or only the part between `range.from` and `range.to`.
  *  Pending deletions (struck through) and hidden blocks don't count. */
 export function countWords(doc: PMNode, style: CitationStyle, range?: { from: number; to: number }): WordCounts {
@@ -49,6 +52,8 @@ export function countWords(doc: PMNode, style: CitationStyle, range?: { from: nu
       if (node.textContent.trim()) n.text++;
       return false;
     }
+    // (Counted once for as long as the paragraph is the same.)
+    const was = range ? undefined : textWords.get(node);
     let text = "";
     node.forEach((c, off) => {
       const at = pos + 1 + off;
@@ -57,13 +62,16 @@ export function countWords(doc: PMNode, style: CitationStyle, range?: { from: nu
         if (infos) n.citations += wordsIn(citationText(style, c.attrs.label, infos.get(c.attrs.label), c.marks.some((m) => m.type.name === NARRATIVE)) ?? "");
         return void (text += " ");
       }
+      if (was !== undefined) return;
       if (!c.isText || c.marks.some((m) => m.type.name === DEL)) return void (text += " ");
       // Each formula: one word ("x" in its place, as long as it was).
       let t = c.text!;
       if (!c.marks.some((m) => m.type.name === "inlineCode")) for (const m of mathSpans(t)) t = `${t.slice(0, m.from)} x${" ".repeat(m.to - m.from - 2)}${t.slice(m.to)}`;
       text += range ? t.slice(Math.max(0, range.from - at), Math.max(0, range.to - at)) : t;
     });
-    n.text += wordsIn(text);
+    const words = was ?? wordsIn(text);
+    if (!range) textWords.set(node, words);
+    n.text += words;
     return false;
   });
   return n;

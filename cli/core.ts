@@ -44,14 +44,23 @@ export function slugify(title: string): string {
     else if (slug && !slug.endsWith("-")) slug += "-";
   }
   slug = [...slug.replace(/-+$/, "")].slice(0, 60).join("");
-  return slug || "untitled";
+  // Windows keeps some names for devices: git there can't add "con.md".
+  return DEVICE.test(slug) ? `${slug}-1` : slug || "untitled";
 }
 
-/** A free "<slug>.md" name given the names already taken. */
+/** The names Windows keeps for devices, with or without an extension. */
+export const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/** A free "<slug>.md" name given the names already taken. Names that differ
+ *  only in their case (or in how an accent is written) are one file on
+ *  Windows and macOS, so there and everywhere they are taken: writing
+ *  "case.md" beside "Case.md" would replace it. */
 export function freeName(taken: Set<string>, slug: string, current?: string): string {
+  const same = (name: string) => name.normalize("NFC").toLowerCase();
+  const used = new Set([...taken].filter((name) => name !== current).map(same));
   for (let n = 1; ; n++) {
     const name = n === 1 ? `${slug}.md` : `${slug}-${n}.md`;
-    if (name === current || !taken.has(name)) return name;
+    if (name === current || !used.has(same(name))) return name;
   }
 }
 
@@ -65,7 +74,8 @@ export function namedForTitle(current: string, was: string | null): boolean {
   // (The number added to a taken name counts up from 2: "notes-2024" is a
   // name someone chose.)
   const n = stem.startsWith(`${slug}-`) ? stem.slice(slug.length + 1) : "";
-  return stem === slug || (/^[1-9]\d?$/.test(n) && Number(n) >= 2);
+  // ("con.md": named before slugs left devices' names alone.)
+  return stem === slug || (DEVICE.test(stem) && `${stem}-1` === slug) || (/^[1-9]\d?$/.test(n) && Number(n) >= 2);
 }
 
 /** A saved document's file name: made from its title, as long as the name
@@ -610,7 +620,10 @@ export function headings(md: string): Heading[] {
   }
   // Bibliography entries at the end belong to no section.
   const refs = refsTail(body.trimEnd());
-  const bodyEnd = refs ? refs.index : body.trimEnd().length;
+  const textEnd = refs ? refs.index : body.trimEnd().length;
+  // Nor does the AI use line below the last one: it sums up the whole.
+  const ai = AI_LINE.exec(body);
+  const bodyEnd = ai && !body.slice(ai.index + ai[0].length, textEnd).trim() ? ai.index : textEnd;
   out.forEach((h, i) => {
     const next = out.slice(i + 1).find((n) => n.level <= h.level);
     h.end = Math.min(next ? next.start : bodyEnd, bodyEnd);
@@ -660,8 +673,8 @@ export function findHeading(md: string, name: string, nth?: number): Heading {
 export function outline(md: string): string {
   const body = stripSources(md);
   return headings(md)
-    .map((h) => {
-      const own = body.slice(h.bodyStart, headings(md).find((n) => n.start > h.start)?.start ?? h.end);
+    .map((h, i, all) => {
+      const own = body.slice(h.bodyStart, all[i + 1]?.start ?? h.end);
       const words = wordsIn(stripReview(own));
       return `${"  ".repeat(h.level - 1)}${"#".repeat(h.level)} ${h.text}  (${words} words)`;
     })
@@ -773,14 +786,15 @@ export function checkDocument(md: string, templates: string[] = [], diagramsOk: 
     if (templateLines.has(line)) problems.push({ kind: "template text", detail: `Template guidance left in: “${line}”.` });
   }
 
-  for (const h of headings(md)) {
-    const inner = stripReview(stripSources(md).slice(h.bodyStart, h.end)).trim();
-    const sub = headings(md).some((n) => n.start > h.start && n.start < h.end);
-    if (!inner && !sub) problems.push({ kind: "empty section", detail: `“${h.text}” has nothing under it.` });
+  // (Read once: a long document has hundreds of headings.)
+  const text = stripSources(md);
+  for (const [h, next] of headings(md).map((h, i, all) => [h, all[i + 1]] as const)) {
+    const inner = stripReview(text.slice(h.bodyStart, h.end)).trim();
+    const firstSub = next && next.start < h.end ? next : undefined;
+    if (!inner && !firstSub) problems.push({ kind: "empty section", detail: `“${h.text}” has nothing under it.` });
     // Only the section's own text, up to its first subsection: an item is
     // reported once, under the heading it sits under.
-    const firstSub = headings(md).find((n) => n.start > h.start && n.start < h.end);
-    const own = firstSub ? stripReview(stripSources(md).slice(h.bodyStart, firstSub.start)) : inner;
+    const own = firstSub ? stripReview(text.slice(h.bodyStart, firstSub.start)) : inner;
     if (/^-\s+\[\s\]\s*$/m.test(own) || /^[-*]\s*$/m.test(own)) problems.push({ kind: "empty item", detail: `“${h.text}” has an empty list item.` });
   }
 

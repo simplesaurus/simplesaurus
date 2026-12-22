@@ -98,13 +98,26 @@ export function plainHeading(md: string): string {
     .trim();
 }
 
+/** One heading's name, remembered: every heading's is asked for each time
+ *  one changes, and for each piece of a long document as it opens. */
+const known = new Map<string, string>();
+function slugOf(text: string): string {
+  let slug = known.get(text);
+  if (slug === undefined) {
+    slug = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
+    if (known.size >= 5000) known.clear();
+    known.set(text, slug);
+  }
+  return slug;
+}
+
 /** The names GitHub gives headings to link to (github-slugger's rule):
  *  lower case, everything but letters, digits, spaces, hyphens and
  *  underscores dropped, spaces to hyphens; a repeat gets -1, -2, … */
 export function slugs(texts: string[]): string[] {
   const seen = new Map<string, number>();
   return texts.map((t) => {
-    const base = t.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
+    const base = slugOf(t);
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     const slug = n ? `${base}-${n}` : base;
@@ -169,7 +182,22 @@ export function findContents(md: string, hs: HeadingInFile[] = headingsIn(md)): 
   // (Empty paragraphs between a heading and the list, which the editor
   // writes as <br />, don't part them: Enter at the end of the heading
   // makes one.)
-  const ownOf = (at: number) => hs.findLastIndex((h) => h.end < at && !md.slice(h.end, at).replace(/<br\s*\/?>/gi, "").trim());
+  // (Only the last heading before it can be: any other has that one in
+  // between. Read from the heading on, and never the text up to `at`: this
+  // runs for every list, and a long document has thousands of both.)
+  const nothing = /(?:\s|<br\s*\/?>)*/giy;
+  const ownOf = (at: number) => {
+    let [from, to] = [0, hs.length];
+    while (from < to) {
+      const mid = (from + to) >> 1;
+      if (hs[mid]!.end < at) from = mid + 1;
+      else to = mid;
+    }
+    if (!from) return -1;
+    nothing.lastIndex = hs[from - 1]!.end;
+    nothing.test(md);
+    return nothing.lastIndex >= at ? from - 1 : -1;
+  };
   const reads = (own: number) => own >= 0 && CONTENTS_HEADING.test(plainHeading(bare(hs[own]?.text ?? "")).trim());
   /** The run of list lines starting at `at`, read as links to headings. */
   // The list is the whole block, as Markdown reads it and as the editor
@@ -223,10 +251,11 @@ export function findContents(md: string, hs: HeadingInFile[] = headingsIn(md)): 
     const list = listAt(from);
     if (list.to === from) break;
     // (A list's first line: the line before it is blank, or a heading.)
-    const before = md.slice(0, from).replace(/[ \t]+$/, "");
-    const starts = from === 0 || before.endsWith("\n\n") || hs.some((h) => h.end === from - 1);
+    let before = from;
+    while (before > 0 && (md[before - 1] === " " || md[before - 1] === "\t")) before--;
     const own = ownOf(from);
-    if (starts && !inCode(from) && isContentsList(list.items, reads(own), hs.filter((_, i) => i !== own).map((h) => h.text))) return { from, listFrom: from, to: list.to, depth: DEFAULT_DEPTH, own, under: true };
+    const starts = () => from === 0 || md.slice(Math.max(0, before - 2), before) === "\n\n" || hs.some((h) => h.end === from - 1);
+    if (reads(own) && starts() && !inCode(from) && isContentsList(list.items, reads(own), hs.filter((_, i) => i !== own).map((h) => h.text))) return { from, listFrom: from, to: list.to, depth: DEFAULT_DEPTH, own, under: true };
     at = list.to;
   }
   return null;

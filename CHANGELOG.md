@@ -12,6 +12,13 @@ now, in the app's words (STYLE.md: Words).
 - **Your organisation's access key** is only ever sent to your organisation's server.
 - **Attachments that could run something** (programs, scripts, web pages) are shown in their folder and not opened.
 - **Start agent here**, on Windows, refuses a document whose name the command line would misread.
+- **Less waiting when your computer is busy:** the home page, the link picker and word completion no longer read every document again each time, only those that have changed. Typing in a document with many headings does less work too.
+- **Quicker in very long documents:** at 100,000 words, each letter typed in find and each pause in typing hold the window up for less time, and the `simplesaurus` command takes a second or two where adding a line took half a minute.
+- **Version history carries on** when one file can't be added to it (another program is holding it, or Windows refuses its name): every other document is still saved to the history. A document titled CON or NUL gets a file name Windows accepts.
+- **The Simplesaurus skill for agents** is brought up to date with each new version, as the others were. If you had edited it, your copy is kept beside it as `SKILL.md.bak`.
+- **The `simplesaurus` command, with files from other programs:** text saved by PowerShell as UTF-16 is read properly, a document saved by Notepad keeps its line endings when it is edited and its title shows in `outline`, and on Windows documents are found by any form of their path.
+- **The `simplesaurus` command never writes over a document whose name differs only in capitals** (`Case.md` and `case.md` are one file on Windows and macOS).
+- **Smaller fixes to the command:** `suggest --delete` works; `decide` takes an option's title as well as its letter; an option that takes no value can come before the document; reading the last section leaves out the AI use line; and exporting to a Word file that is open says so.
 
 ## 0.3.3 (2026-12-20)
 

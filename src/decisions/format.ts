@@ -255,6 +255,8 @@ function setTicks(md: string, d: Decision, key: string | null, why: string): str
 export function decide(md: string, id: string, key: string, why = ""): string {
   md = upgradeDecisions(md);
   const d = find(md, id);
+  // (Its letter, or its title: what `decisions` shows.)
+  key = (d.options.find((o) => o.key === key) ?? d.options.find((o) => o.title.trim().toLowerCase() === key.trim().toLowerCase()))?.key ?? key;
   if (!d.options.some((o) => o.key === key)) throw new Error(`decision ${id} has no option “${key}” (it has ${d.options.map((o) => o.key).join(", ")})`);
   return setTicks(md, d, key, why);
 }
