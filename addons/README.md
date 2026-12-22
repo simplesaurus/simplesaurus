@@ -180,7 +180,8 @@ add-on run at once, and they all stop when the add-on does.
 
 An add-on can be what a folder syncs through. Each entry in
 `contributes.locations` is offered under **+ Cloud** on the home page, with a
-form made from its `fields`. It needs the permission `location:sync`.
+form made from its `fields` (an `https://` address in a field's `help` is a
+link there). It needs the permission `location:sync`.
 
 ```json
 "permissions": ["network", "location:sync"],
