@@ -613,7 +613,12 @@ export function headings(md: string): Heading[] {
   const ranges = proseRanges(body);
   // Front matter's "# comments" aren't headings.
   const front = splitFrontMatter(body).front.length;
-  const inProse = (i: number) => i >= front && ranges.some(([a, b]) => i >= a && i < b);
+  // (Both are in order, so each is gone through once.)
+  let r = 0;
+  const inProse = (i: number) => {
+    while (r < ranges.length && ranges[r]![1] <= i) r++;
+    return i >= front && r < ranges.length && i >= ranges[r]![0];
+  };
   for (const m of body.matchAll(/^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/gm)) {
     if (!inProse(m.index!)) continue;
     out.push({ level: m[1].length, text: m[2].replace(/​?<!--.*?-->/g, "").trim(), start: m.index!, bodyStart: m.index! + m[0].length, end: body.length });
@@ -624,10 +629,12 @@ export function headings(md: string): Heading[] {
   // Nor does the AI use line below the last one: it sums up the whole.
   const ai = AI_LINE.exec(body);
   const bodyEnd = ai && !body.slice(ai.index + ai[0].length, textEnd).trim() ? ai.index : textEnd;
-  out.forEach((h, i) => {
-    const next = out.slice(i + 1).find((n) => n.level <= h.level);
-    h.end = Math.min(next ? next.start : bodyEnd, bodyEnd);
-  });
+  // From the last back: where the next heading of each level or above starts.
+  const nextAt = new Array<number>(7).fill(bodyEnd);
+  for (const h of [...out].reverse()) {
+    h.end = Math.min(nextAt[h.level]!, bodyEnd);
+    nextAt.fill(h.start, h.level);
+  }
   return out;
 }
 
