@@ -160,6 +160,23 @@ describe("where it shows", () => {
     expect(calls.find(([c]) => c === "save_export")?.[1]).toMatchObject({ contents: "[@a] my-report.bib\n", beside: { name: "my-report.bib", contents: "@misc{a}", mark: BIB_MARK } });
   });
 
+  it("finding Pandoc doesn't draw the preview a second time", async () => {
+    const { openExportDialog } = await import("../src/export");
+    Object.assign(status, { version: null, imports: [], exports: [] });
+    await lookForPandoc();
+    Object.assign(status, { version: "3.5", exports: ["epub", "latex"] });
+    document.body.replaceChildren();
+    localStorage.clear();
+    onDocument();
+    const markdown = vi.fn(() => "# T\n");
+    openExportDialog({ title: "T", paged: false, layout: "page", markdown, file: () => "" }, { style: "numbers", setStyle: () => {} });
+    const drawn = markdown.mock.calls.length;
+    await settle();
+    expect(document.querySelector<HTMLElement>('[data-format="other"]')!.hidden).toBe(false);
+    expect(document.querySelector<HTMLSelectElement>(".export-other-select")!.value).toBe("epub");
+    expect(markdown.mock.calls.length).toBe(drawn);
+  });
+
   it("Settings says whether it is installed, and links to where to get it", async () => {
     const { openSettings } = await import("../src/settings");
     const { settingsSection } = await import("../src/layout/kinds");

@@ -666,17 +666,18 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     $('[data-format="other"]').hidden = !list.length;
     otherSel.replaceChildren(...list.map((x) => new Option(x.name, x.id)));
     if (list.length && !list.some((x) => x.id === o.other)) o.other = list[0]!.id;
+    otherSel.value = o.other;
   };
   offerOthers();
   refresh();
-  const had = others().length;
   void lookForPandoc().then(() => {
     if (!dialog.isConnected) return;
+    const was = o.other;
     offerOthers();
+    if (o.format !== "other") return; // (The preview is as it was: a long document's takes seconds to draw.)
     // Remembered from when Pandoc was here.
-    const gone = o.format === "other" && !others().length;
-    if (gone) o.format = "markdown";
-    if (gone || others().length !== had) refresh();
+    if (!others().length) o.format = "markdown";
+    if (o.format !== "other" || o.other !== was) refresh();
   });
   if (src.doc && linked.length) {
     reading = readImages(src.doc, linked).then((r) => {
