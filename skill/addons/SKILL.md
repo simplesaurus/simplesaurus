@@ -50,8 +50,8 @@ Rules, checked when it is installed:
 
 - **ids, languages and command ids**: lower-case letters, digits and dashes, starting with a letter. The folder's name is the id.
 - **Paths** (`main`, `skill`, `panel.page`) are inside the folder: no `..`, not absolute. The panel page is an `.html` file.
-- **Permissions**: `document:read`, `document:edit`, `notify` and `network`. Ask only for what it uses; they are shown to the person before it is turned on.
-- **`api`**: 3. From 2, the add-on reaches the network only if it lists `network` (one written for API 1 is taken to ask for it); 3 adds `programs` (see What it can do on the computer).
+- **Permissions**: `document:read`, `document:edit`, `notify`, `network` and `location:sync` (for cloud locations). Ask only for what it uses; they are shown to the person before it is turned on.
+- **`api`**: 3. From 2, the add-on reaches the network only if it lists `network` (one written for API 1 is taken to ask for it); 3 adds `programs` (see What it can do on the computer); 4 adds `locations` (see Cloud locations).
 - **Reserved languages**: `text`, `diff`, `math`, `latex`, `tex`, `markdown`, `md`, and Simplesaurus's own diagram kinds (`bar`, `line`, `progress`, `flow`, `state`, `sequence`, `tree`, `layers`, `timeline`).
 
 ## The program (main.mjs)
@@ -190,6 +190,10 @@ simplesaurus.onPost((data) => showProgress(data));             // ← ctx.post(d
 - The page may share the panel with other add-ons' pages (**Show together**): let it work at 300 px wide and 230 px tall, scrolling. It stays loaded, hidden, while another add-on's page is shown, until the panel closes.
 
 A request has up to 5 minutes. For slow work (network calls), `ctx.post` progress as it goes.
+
+## Cloud locations
+
+With API 4 and `location:sync`, an add-on can be what a folder syncs through (a wiki, a notes service). `contributes.locations` lists each kind with the form's `fields`; the program answers `connect`, `pull`, `kept`, `push` and `removed` under `locations` in `addon()`. Simplesaurus merges both sides, and keeps secrets in the keychain. `addons/README.md` in the Simplesaurus repository (Cloud locations) has the whole contract.
 
 ## What it can do on the computer
 

@@ -266,6 +266,14 @@ export class AddonHost {
     return c.request("panel/message", { data, document: this.doc?.name ?? null }, 5 * 60_000);
   }
 
+  /** Ask an add-on about a location (locations.ts). */
+  async location<T>(id: string, method: string, params: unknown): Promise<T> {
+    const addon = this.on().find((a) => a.manifest.id === id);
+    if (!addon) throw new Error(`the add-on ${this.addons.find((a) => a.manifest.id === id)?.manifest.name ?? id} isn't turned on (Settings → Add-ons)`);
+    const c = await this.process(addon).ready();
+    return c.request<T>(`location/${method}`, params, 5 * 60_000);
+  }
+
   /** Run an add-on's command on the open document. */
   async run(id: string, command: string, args: string[] = []): Promise<RunResult> {
     const addon = this.on().find((a) => a.manifest.id === id);

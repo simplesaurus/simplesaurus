@@ -146,7 +146,7 @@ const PROGRAMS = (m: Manifest, only: Program[] = m.programs) =>
   only.length
     ? `It may start ${only.length === 1 ? "a program" : "programs"}, each in a sandbox of its own that sees none of your files and can't change anything but its own folder${only.some((p) => p.access.length) ? " and what it says" : ""}: ${only.map(describeProgram).join("; ")}.`
     : "";
-const adds = (m: Manifest) => [...m.blocks.map((b) => `${b.title} blocks`), ...m.commands.map((c) => c.title)];
+const adds = (m: Manifest) => [...m.blocks.map((b) => `${b.title} blocks`), ...m.commands.map((c) => c.title), ...m.locations.map((l) => `${l.title} as a cloud location`)];
 
 /** Inspected by addon_packages.rs: the package's addon.json, unchecked. */
 interface Inspected {

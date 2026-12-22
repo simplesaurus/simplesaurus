@@ -84,6 +84,19 @@
 //
 // `ctx` in `panel` is a command's, without args. Data goes through as JSON.
 //
+// Locations (add-on API 4): a folder can sync with somewhere else through
+// your add-on, listed in addon.json under contributes.locations. Simplesaurus
+// merges, and keeps the documents; you only say what changed there and put
+// there what changed here (src/addons/protocol.ts, location/…):
+//   addon({ locations: { wiki: {
+//     connect: async ({ fields, secrets }) => ({ title, config, folder }),
+//     pull: async ({ id, config, secrets }) => ({ files: [{ path, text }], messages }),
+//     kept: async ({ id }) => {},
+//     push: async ({ id, config, secrets, changes, confirmed }) => ({ taken: [{ path, shown }], ask, messages }),
+//     removed: async ({ id }) => {},
+//   } } })
+// `secrets` come from the computer's keychain each time: don't write them down.
+//
 // An add-on runs sandboxed: it can read its own folder, read and write
 // `storage` (also given to `init`), and reach the network if its addon.json
 // asks for "network" and the person allows it, and nothing else on the
@@ -92,9 +105,9 @@
 
 import { createInterface } from "node:readline";
 
-export const API = 3;
+export const API = 4;
 /** Counted up with each option or method added (Simplesaurus SDK_VERSION). */
-export const SDK_VERSION = 3;
+export const SDK_VERSION = 4;
 
 let askHost = null; // set by addon(): a request to Simplesaurus
 const programs = new Map(); // handle -> { onOutput, end }
@@ -174,7 +187,7 @@ export function blocksIn(text, language) {
   });
 }
 
-export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
+export function addon({ blocks = {}, commands = {}, locations = {}, panel, init } = {}) {
   // Whatever the add-on prints goes to the log, never into the protocol.
   console.log = (...a) => console.error(...a);
   console.info = console.log;
@@ -229,7 +242,19 @@ export function addon({ blocks = {}, commands = {}, panel, init } = {}) {
     },
   });
 
+  const kindOf = new Map(); // a location's id -> its kind, for kept and removed
+  const location = (name) => async (p) => {
+    if (p.location) kindOf.set(p.id, p.location);
+    const kind = locations[p.location ?? kindOf.get(p.id)] ?? (Object.keys(locations).length === 1 ? Object.values(locations)[0] : null);
+    if (!kind) throw Object.assign(new Error(`this add-on has no location ${p.location ?? ""}`), { code: -32602 });
+    return (await kind[name]?.({ ...p, storage })) ?? {};
+  };
   const methods = {
+    "location/connect": location("connect"),
+    "location/pull": location("pull"),
+    "location/kept": location("kept"),
+    "location/push": location("push"),
+    "location/removed": location("removed"),
     initialize: async (p) => {
       storage = typeof p.storage === "string" ? p.storage : null;
       if (init) await init(p);

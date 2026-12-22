@@ -29,19 +29,31 @@
 // file in its folder or a command the computer has, run in a sandbox of
 // their own, and shown to the person before the add-on is turned on.
 
+// `contributes.locations` (API 4) are kinds of place a folder can sync with
+// through the add-on (locations.ts):
+//
+//   "locations": [{
+//     "id": "space", "title": "Confluence", "hint": "Pages in a space", "format": "confluence",
+//     "fields": [
+//       { "id": "site", "label": "Site", "placeholder": "acme.atlassian.net" },
+//       { "id": "token", "label": "API token", "secret": true }
+//     ]
+//   }]
+
 /** The protocol's version this Simplesaurus speaks. An add-on asks for one
  *  (`api`); one asking for a later version than this isn't started.
  *  2 (0.3.4): the network is a permission. An add-on for API 1 was always
  *  allowed it, so it is taken to ask for it (`parseManifest`).
- *  3: an add-on may start the programs its addon.json names (`programs`). */
-export const API_VERSION = 3;
+ *  3: an add-on may start the programs its addon.json names (`programs`).
+ *  4: an add-on may be what a folder syncs through (`locations`). */
+export const API_VERSION = 4;
 
 /** The add-on library's version (addons/sdk.mjs `SDK_VERSION`), counted up
  *  whenever it learns something new to pass on, such as an option. An
  *  add-on carries its own copy of the library, which falls behind the one
  *  shipped here without anything failing: an option it doesn't know is
  *  dropped. It says its version when it starts, so an older one is said. */
-export const SDK_VERSION = 3;
+export const SDK_VERSION = 4;
 
 /** What to say when an add-on's library (`initialize`'s answer `sdk`) is
  *  older than this Simplesaurus's; null when it isn't, or it has none. */
@@ -56,6 +68,8 @@ export const PERMISSIONS = {
   "document:read": "Read the open document",
   "document:edit": "Change the open document",
   "notify": "Show messages",
+  // Only the folders a person connects through it (locations.ts).
+  "location:sync": "Read and change the documents in folders you connect through it",
   // Not Simplesaurus's to answer but the sandbox's (cli/sandbox.ts): the
   // program may open connections, to the internet and to this computer.
   // The person can still keep it off in its Settings page (`addonsOffline`).
@@ -86,6 +100,29 @@ export interface PanelPage {
   title: string;
   /** The HTML file, a path inside the add-on's folder. */
   page: string;
+}
+
+/** One thing the form for a new location asks. */
+export interface LocationField {
+  id: string;
+  label: string;
+  placeholder: string;
+  help: string;
+  /** Kept in the computer's keychain, and typed as a password is. */
+  secret: boolean;
+  optional: boolean;
+}
+
+/** A kind of place a folder can sync with through the add-on (API 4). */
+export interface LocationKind {
+  id: string;
+  /** Its name in the cloud locations menu, which adds "…". */
+  title: string;
+  hint: string;
+  /** What its documents are written for, as in the Export window
+   *  (format/targets.ts): "confluence" has no footnotes, say. */
+  format: string;
+  fields: LocationField[];
 }
 
 /** What a program may reach beyond its own folders (programs.ts). */
@@ -123,6 +160,8 @@ export interface Manifest {
   panel: PanelPage | null;
   /** The programs it may start (API 3); none before. */
   programs: Program[];
+  /** What a folder can sync with through it (API 4); none before. */
+  locations: LocationKind[];
 }
 
 /** Ids, block languages and command ids: lower case, digits and dashes. */
@@ -228,8 +267,31 @@ export function parseManifest(json: string, folder: string): Manifest {
       access: [...new Set(access)],
     };
   });
+  const kinds = new Set<string>();
+  const locations = list("contributes.locations", c.locations).map((x, i): LocationKind => {
+    if (api < 4) throw new ManifestError("contributes.locations needs add-on API 4");
+    if (!permissions.includes("location:sync")) throw new ManifestError("contributes.locations needs the permission location:sync");
+    const o = obj(`contributes.locations[${i}]`, x);
+    const lid = text(`contributes.locations[${i}].id`, o.id, 40);
+    if (!NAME.test(lid)) throw new ManifestError(`location id ${lid} must be lower-case letters, digits and dashes`);
+    if (kinds.has(lid)) throw new ManifestError(`location ${lid} is given twice`);
+    kinds.add(lid);
+    const names = new Set<string>();
+    const fields = list(`contributes.locations[${i}].fields`, o.fields).map((y, j): LocationField => {
+      const at = `contributes.locations[${i}].fields[${j}]`;
+      const f = obj(at, y);
+      const fid = text(`${at}.id`, f.id, 40);
+      if (!NAME.test(fid)) throw new ManifestError(`field id ${fid} must be lower-case letters, digits and dashes`);
+      if (names.has(fid)) throw new ManifestError(`field ${fid} is given twice`);
+      names.add(fid);
+      const said = (k: string) => (typeof f[k] === "string" ? f[k].slice(0, 200) : "");
+      return { id: fid, label: text(`${at}.label`, f.label, 60), placeholder: said("placeholder"), help: said("help"), secret: f.secret === true, optional: f.optional === true };
+    });
+    return { id: lid, title: text(`contributes.locations[${i}].title`, o.title, 40), hint: typeof o.hint === "string" ? o.hint.slice(0, 120) : "", format: typeof o.format === "string" ? o.format : "standard", fields };
+  });
   return {
     programs,
+    locations,
     id,
     name: text("name", m.name, 60),
     version: text("version", m.version, 40),

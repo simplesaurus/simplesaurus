@@ -175,6 +175,61 @@ await p.kill();                 // or wait: const { code } = await p.done
 (the open document's, which needs that access). At most 8 programs of one
 add-on run at once, and they all stop when the add-on does.
 
+
+## Cloud locations (API 4)
+
+An add-on can be what a folder syncs through. Each entry in
+`contributes.locations` is offered under **+ Cloud** on the home page, with a
+form made from its `fields`. It needs the permission `location:sync`.
+
+```json
+"permissions": ["network", "location:sync"],
+"contributes": {
+  "locations": [{
+    "id": "wiki", "title": "Our wiki", "hint": "Pages in a space", "format": "standard",
+    "fields": [
+      { "id": "site", "label": "Site", "placeholder": "wiki.example.org" },
+      { "id": "token", "label": "API token", "secret": true }
+    ]
+  }]
+}
+```
+
+```js
+addon({
+  locations: {
+    wiki: {
+      // The form, filled in. Throw an Error with what is wrong to say it there.
+      connect: async ({ fields, secrets }) => ({ title: "Our wiki: Team", config: { site: fields.site }, folder: "Team" }),
+      // What changed there since the last pull that was kept (all of it, the first time).
+      pull: async ({ id, config, secrets, storage }) => ({ files: [{ path: "Plan.md", text: "# Plan\n" }] }),
+      // Simplesaurus has it: note where you are up to.
+      kept: async ({ id, storage }) => {},
+      // Documents that changed here. `text: null` was deleted; `from` is its old path.
+      push: async ({ id, config, secrets, changes, confirmed }) => ({ taken: [{ path: "Plan.md", shown: "# Plan\n" }] }),
+      removed: async ({ id, storage }) => {},
+    },
+  },
+});
+```
+
+- Simplesaurus does the merging. Give each document as it is there now, and
+  never try to merge it yourself.
+- **Only list in `taken` what was really saved there.** Anything else is
+  offered again at the next sync. `shown` is the document as `pull` would now
+  give it, so that reading it back is no change.
+- Before something that can't be undone, send nothing of that document and
+  answer `ask: { title, lines, ok }`. The person is asked when they press
+  **Sync now**, and `push` comes again with `confirmed: true`.
+- `messages: [{ path, text }]` are shown under the location in Settings →
+  History & sync: what was left alone, and why.
+- `secrets` come from the computer's keychain with each request. Don't write
+  them to `storage`, in `config` or in the log.
+- `format` is what documents are written for before you get them, as in the
+  Export window: `standard`, `confluence`, `obsidian`, ….
+- Documents with suggested edits or notes in them aren't given to you until
+  they are resolved.
+
 ## addon.json
 
 ```json
