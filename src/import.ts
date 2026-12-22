@@ -2,12 +2,17 @@
 // the library become documents in it. Markdown and text come in as they
 // are; a Word file goes through mammoth to simple HTML, and from there to
 // Markdown here (htmlToMarkdown), its images saved beside the document.
-// The backend reads only those kinds of file (src-tauri/src/import.rs).
+// The backend reads only those kinds of file (src-tauri/src/import.rs),
+// and those Pandoc adds where it is installed (pandoc.ts): each is made
+// Markdown by it, and tidied here for the editor (pandocMarkdown).
 
 import { invoke } from "@tauri-apps/api/core";
+import { nestHeadings } from "./format/insert";
+import { mapProse } from "./format/prose";
+import { lookForPandoc, pandocNow } from "./pandoc";
 
 export type Picked = { name: string; folder: string; bytes: Uint8Array };
-export type Imported = { ids: string[]; failed: { name: string; why: string }[]; word: boolean };
+export type Imported = { ids: string[]; failed: { name: string; why: string }[]; word: boolean; /** Images that weren't in the files, only named by them. */ missing?: number };
 
 // ------------------------------------------------------- HTML to Markdown
 
@@ -184,6 +189,83 @@ export async function wordToMarkdown(bytes: Uint8Array, name: string): Promise<{
   return { markdown, images };
 }
 
+// ------------------------------------------------ files Pandoc reads
+
+/** What Pandoc made of a file (src-tauri/src/pandoc.rs). */
+export interface Converted {
+  title: string;
+  text: string;
+  images: { src: string; ext: string; base64: string }[];
+}
+
+/** An address as a file's name: "./media/a%20b.png" is "media/a b.png". */
+function plainPath(src: string): string {
+  let s = src;
+  try {
+    s = decodeURIComponent(src);
+  } catch {
+    /* a % of its own */
+  }
+  return s.replace(/^(?:\.\/)+/, "");
+}
+
+/** Pandoc's Markdown as the editor writes it: its title the first heading,
+ *  with the file's own headings under it; the HTML it falls back on
+ *  (tables with lists in them, figures) as Markdown; maths blocks on lines
+ *  of their own; and no link to a place in the old file. Images that were
+ *  in the file are `images`; any other it only names, by a path that means
+ *  nothing here, and its words are kept (`missing` counts them). */
+export function pandocMarkdown(c: Converted, name: string): { markdown: string; images: { src: string; bytes: Uint8Array; ext: string }[]; missing: number } {
+  let text = c.text
+    // Whole blocks of HTML, up to the end of the last one's line.
+    .replace(/^<(table|figure)\b[\s\S]*?^<\/\1>[ \t]*$/gm, (html, tag: string) => (tag === "figure" ? figureMarkdown(html) : htmlToMarkdown(html).trim()))
+    .replace(/^[ \t]*\$\$(?!\$)([\s\S]+?)\$\$[ \t]*$/gm, (_all, tex: string) => `$$\n${tex.trim()}\n$$`);
+  text = mapProse(text, (t) =>
+    t
+      .replace(/<!--[\s\S]*?-->\n?/g, "")
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<\/?(?:span|div|u|sup|sub|small|mark|kbd|section|a|cite|abbr|img|center|font)\b[^>]*>/gi, "")
+      .replace(/(?<!!)\[((?:\\.|[^\]\\])*)\]\(#[^)\s]*\)/g, "$1"),
+  ).replace(/\n{3,}/g, "\n\n");
+
+  const held = new Map(c.images.map((i) => [plainPath(i.src), i]));
+  const images: { src: string; bytes: Uint8Array; ext: string }[] = [];
+  let missing = 0;
+  text = mapProse(text, (t) =>
+    t.replace(/!\[((?:\\.|[^\]\\])*)\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/g, (all, alt: string, src: string) => {
+      if (/^https?:\/\//i.test(src)) return all;
+      const image = held.get(plainPath(src));
+      if (!image) {
+        missing++;
+        return `(Image: ${alt || plainPath(src)})`;
+      }
+      const put = `simplesaurus-import-${images.length + 1}.${image.ext}`;
+      images.push({ src: put, ext: image.ext, bytes: Uint8Array.from(atob(image.base64), (ch) => ch.charCodeAt(0)) });
+      return `![${alt}](${put})`;
+    }),
+  );
+  text = text.trim();
+  // As a Word file: titled by its title, else its first heading, else its name.
+  const title = c.title.trim();
+  if (title && !text.startsWith(`# ${title}\n`)) text = `# ${title}\n\n${/^# /m.test(text) ? nestHeadings(text, 2) : text}`;
+  else if (!/^# /m.test(text)) text = `# ${name.replace(/\.[^.]+$/, "")}\n\n${text}`;
+  return { markdown: `${text.trimEnd()}\n`, images, missing };
+}
+
+/** A figure's images, each on a line, and its caption under them. */
+function figureMarkdown(html: string): string {
+  const root = document.createElement("div");
+  root.innerHTML = html;
+  const caption = root.querySelector("figcaption");
+  const words = caption ? inline(caption).replace(/\s+/g, " ").trim() : "";
+  caption?.remove();
+  const images = [...root.querySelectorAll("img")].map((i) => `![${(i.getAttribute("alt") || words).replace(/[[\]]/g, "")}](${encodeURI(i.getAttribute("src") ?? "")})`);
+  return [...(images.length ? images : [htmlToMarkdown(root.innerHTML).trim()]), ...(words ? [`*${words.replace(/(?<!\\)\*/g, "")}*`] : [])].join("\n\n");
+}
+
+/** Whether Pandoc reads this file: not one Simplesaurus reads itself. */
+const forPandoc = (name: string) => pandocNow().imports.includes(/\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? "");
+
 // ------------------------------------------------------- importing
 
 /** Bring `files` into the library under `into` ("" for no folder), each in
@@ -193,15 +275,30 @@ export async function importFiles(files: Picked[], into: string): Promise<Import
   for (const f of files) {
     try {
       const folder = [into, f.folder].filter(Boolean).join("/");
-      if (/\.docx$/i.test(f.name)) {
-        done.word = true;
-        const { markdown, images } = await wordToMarkdown(f.bytes, f.name);
+      const word = /\.docx$/i.test(f.name);
+      if (word || forPandoc(f.name)) {
+        let markdown: string;
+        let images: { src: string; bytes: Uint8Array; ext: string }[];
+        if (word) {
+          done.word = true;
+          ({ markdown, images } = await wordToMarkdown(f.bytes, f.name));
+        } else {
+          const made = pandocMarkdown(await invoke<Converted>("pandoc_import", f.bytes, { headers: { name: encodeURIComponent(f.name) } }), f.name);
+          ({ markdown, images } = made);
+          done.missing = (done.missing ?? 0) + made.missing;
+        }
         let id = await invoke<string>("import_doc", { folder, name: f.name, text: markdown });
         if (images.length) {
           let text = markdown;
           for (const img of images) {
-            const src = await invoke<string>("image_save", img.bytes, { headers: { doc: encodeURIComponent(id), ext: img.ext, name: encodeURIComponent(`${f.name.replace(/\.[^.]+$/, "")} image`) } });
-            text = text.split(`](${img.src})`).join(`](${src})`);
+            const saved = invoke<string>("image_save", img.bytes, { headers: { doc: encodeURIComponent(id), ext: img.ext, name: encodeURIComponent(`${f.name.replace(/\.[^.]+$/, "")} image`) } });
+            // Pandoc finds kinds of image a document can't show (a Windows
+            // metafile): those are left out, not the whole document.
+            const src = word ? await saved : await saved.catch(() => null);
+            if (src === null) {
+              text = text.replace(new RegExp(`!\\[([^\\]]*)\\]\\(${img.src.replace(".", "\\.")}\\)`, "g"), (_all, alt: string) => `(Image: ${alt || "not brought in"})`);
+              done.missing = (done.missing ?? 0) + 1;
+            } else text = text.split(`](${img.src})`).join(`](${src})`);
           }
           id = (await invoke<{ id: string }>("save_doc", { id, content: text, base: markdown })).id;
         }
@@ -217,20 +314,29 @@ export async function importFiles(files: Picked[], into: string): Promise<Import
   return done;
 }
 
+/** What can't be imported, for files dropped that aren't any kind that can. */
+export const cantImport = () =>
+  pandocNow().imports.length ? "Those kinds of file can't be imported." : "Only Markdown, text and Word (.docx) files can be imported. Pandoc adds more kinds: see Settings → Import & export.";
+
 /** What an import did, in a sentence or two. */
 export function importSummary(r: Imported): string {
   const n = r.ids.length;
   let s = n ? `Imported ${n === 1 ? "1 document" : `${n} documents`}.` : "Nothing was imported.";
   if (r.failed.length) s += ` ${r.failed.length === 1 ? `${r.failed[0].name} couldn't be imported` : `${r.failed.length} files couldn't be imported`}.`;
   // As Notion's import says: what a Word file had that a document can't.
+  if (r.missing && n) s += ` ${r.missing === 1 ? "1 image wasn't" : `${r.missing} images weren't`} brought in: ${r.missing === 1 ? "it isn't" : "they aren't"} in the file, or can't be shown here.`;
   if (r.word && n) s += " From Word files, comments, tracked changes, text boxes and page layout aren't brought in.";
   return s;
 }
 
+/** The kinds of file Simplesaurus reads itself. */
+const OWN_KINDS = ["md", "markdown", "txt", "docx"];
+
 /** Files and folders the person picks, read for import. */
 export async function pickForImport(folder: boolean): Promise<Picked[]> {
+  const { imports } = await lookForPandoc();
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const chosen = await open(folder ? { directory: true } : { multiple: true, filters: [{ name: "Markdown, text and Word files", extensions: ["md", "markdown", "txt", "docx"] }] });
+  const chosen = await open(folder ? { directory: true } : { multiple: true, filters: [{ name: imports.length ? "Documents" : "Markdown, text and Word files", extensions: [...OWN_KINDS, ...imports] }] });
   if (!chosen) return [];
   const read = async (path: string) => new Uint8Array(await invoke<ArrayBuffer>("import_read", { path }));
   if (folder) {
@@ -252,6 +358,9 @@ export async function pickForImport(folder: boolean): Promise<Picked[]> {
 
 /** Files dropped from outside the app, read for import (others left out). */
 export async function droppedForImport(list: FileList): Promise<Picked[]> {
-  const files = Array.from(list).filter((f) => /\.(md|markdown|txt|docx)$/i.test(f.name));
+  // (Read before anything is waited for: a drop's files go when it ends.)
+  const all = Array.from(list);
+  await lookForPandoc();
+  const files = all.filter((f) => /\.(md|markdown|txt|docx)$/i.test(f.name) || forPandoc(f.name));
   return Promise.all(files.map(async (f) => ({ name: f.name, folder: "", bytes: new Uint8Array(await f.arrayBuffer()) })));
 }

@@ -14,6 +14,9 @@
 //   <!-- simplesaurus:not-claims                    sentences marked "Not a claim"
 //   k3j9a 1x0p2
 //   -->
+//   <!-- simplesaurus:sources                       what a source's entry doesn't show (source-details.ts)
+//   {"title":"…","authors":["Lovelace, Ada"],"volume":"3",…}
+//   -->
 //   <!-- simplesaurus:layout a4 -->                 the page layout
 //   <!-- simplesaurus:sync off -->                  kept on this computer: left out of sync (kept.rs)
 //   <!-- simplesaurus:figure fig-x 3f9a1c07 diagram -->  a figure's details (figures.ts)
@@ -42,7 +45,7 @@ import { reviewIn } from "../review/file-form";
 import { applyArchiveBlock } from "./archive";
 import { citedAgain, definitionsToEnd } from "./definitions";
 
-export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "table", "equation", "theorem", "ai", "sync", "export"] as const;
+export const META_KINDS = ["diagram", "archive", "layout", "not-claims", "attachments", "properties", "figure", "table", "equation", "theorem", "ai", "sync", "export", "sources"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
 
 export interface Meta {

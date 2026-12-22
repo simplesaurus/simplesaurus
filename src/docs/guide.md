@@ -114,7 +114,7 @@ Simplesaurus has 33 built-in templates in four groups:
   - Dates and **Contains** work without any words: everything edited today, or every document with unfinished tasks.
   - **Recent** has the last six searches you used, kept on this computer, until you press **Forget**.
 - The list refreshes 250 ms after the library folder changes.
-- **Import…** brings files from outside the library in as documents: Markdown and text files as they are, Word files (`.docx`) turned into Markdown with their images and footnotes, or a whole folder of them, which keeps its folders. The files you chose stay where they were.
+- **Import…** brings files from outside the library in as documents: Markdown and text files as they are, Word files (`.docx`) turned into Markdown with their images and footnotes, or a whole folder of them, which keeps its folders. The files you chose stay where they were. With [Pandoc](https://pandoc.org/installing.html), a free program, installed on this computer, Import also reads OpenDocument (`.odt`), rich text (`.rtf`), EPUB, LaTeX, Typst, HTML, reStructuredText, Org, Jupyter notebooks and more; an imported file can't read anything else on this computer or the network. **Settings → Import & export** says whether Pandoc is found.
 - **Other files.** Opening a Markdown file (`.md` or `.markdown`) with Simplesaurus from the file manager, by double-clicking it or with **Open with**, opens it where it is; it isn't copied into the library. One already in the library opens as that document. Each one opened from outside is added to the top of the **Other files** tab, at the end of the first row of tabs, which appears once there is one. Saving writes to the file itself and never renames it to match its title. Other files have no version history, attachments, sharing, templates or trash, which belong to the library. Pasted images go in an `images` folder beside the file. Their cards show the file's folder. **Show in folder** opens it in the file manager, and **Remove from Other files** takes it off the list without touching the file. The list is kept on this computer only, in `other-files.json` beside the settings.
 
 ### 2.5 The files tree
@@ -609,6 +609,7 @@ The layout button in the top bar sets the document's layout. The file stores it 
 | HTML | A standalone web page in one file, with styles, made from the clean Markdown. It keeps the style's opening: a title block or coloured banner, with the details line under it. |
 | PDF | The pages as previewed. On Linux, **Download PDF** saves them to a file you choose, at the document's paper size. On other systems it opens the print dialog. **Print…** opens the print dialog, for a printer or its Save as PDF. |
 | Word | A `.docx` to edit in Word, Google Docs or Pages: headings, lists, tables, images, citations as footnotes, diagrams in Courier New, and maths as Word equations you can edit (a formula with something Word's equations can't be made from here, such as a matrix, is shown as its TeX). **Paper** sets the page size; **Style** and **Text** set its font, size, line spacing and margins. Maths goes in as its TeX. `simplesaurus export <doc> --format docx --out <file>` makes the same file. |
+| Other formats | Where [Pandoc](https://pandoc.org/installing.html) is installed: EPUB, OpenDocument, rich text, LaTeX, Typst, reStructuredText, Org, AsciiDoc or MediaWiki, chosen under **File type**. Citations are in your citation style. EPUB, OpenDocument and rich text files hold the images from this computer; the others link to them. Front matter is left out. |
 
 Markdown settings (at the top of Settings when Markdown is chosen). **For** says where the Markdown is going and sets the tick boxes it needs; you can change any of them after, and **For** then says *Your own settings*. Only the tick boxes that would change this document are shown.
 
@@ -619,7 +620,7 @@ Markdown settings (at the top of Settings when Markdown is chosen). **For** says
 | Confluence | Diagrams in plain characters, References as a list, Maths as code, Images as links, Leave out the properties. For `sj page-create`, or pasting. |
 | Slack | References as a list, Tick boxes as ☐ and ☑, Maths as code, Images as links, Leave out the properties. For pasting into a message: Slack formats pasted Markdown, and a table becomes a real table. Typing it doesn't; paste it. |
 | Discord | Those, and Tables as lists, Headings to level 3 and Tick boxes as ☐ and ☑: a Discord message shows none of those. The size above the preview says when it's more than one message (2,000 characters). |
-| Pandoc or Quarto | Pandoc or Quarto figures. |
+| Pandoc or Quarto | Citations as [@key], and Pandoc or Quarto figures. |
 
 - **Tables as lists:** each row is a list item: with two columns, `**first**: second`; with more, each cell after the first is named by its column.
 - **References as a list:** the footnotes become a **References** list at the end. With numbered footnotes, a citation is `[1]` and the list is numbered in order of first citing; in an author-date style the in-text citation stays, the marker goes, and the list is alphabetical.
@@ -629,6 +630,7 @@ Markdown settings (at the top of Settings when Markdown is chosen). **For** says
 - **Headings underlined:** level 1 and 2 headings are written as a line of text with a row of `=` or `-` under it, the older way of writing a heading, in place of `#` and `##`. Deeper headings have no such form and stay as they are.
 - **Tick boxes as ☐ and ☑:** a task list's `[ ]` and `[x]`.
 - **Leave out the properties:** the front matter at the top.
+- **Citations as [@key]** (when the document cites sources): each citation is written `[@key]`, or `@key` where the author is part of the sentence, in place of a footnote, so Pandoc, Quarto or LaTeX writes the citations and the reference list in any style. **Sources** says where the sources go: in a `.bib` file (BibTeX) saved beside the Markdown and named in its front matter, or in the file itself. Copy always puts them in the text. A `.bib` file of your own is never replaced. Your own notes stay footnotes. A source found by its address or DOI has its full names, volume, issue and pages; what you change in its entry is used in their place.
 - **Pandoc or Quarto figures** (when the document has figures): figures in Quarto's cross-reference form: each image figure is `![caption](image){#fig-id}`, a diagram figure is a `::: {#fig-id}` block holding the drawing with its caption last, and a reference to a figure is `@fig-id`. Quarto numbers them and writes "Figure N" for each reference. Pandoc on its own makes the figures and captions but reads `@fig-id` as a citation. Citations are the same footnotes either way.
 - **Diagrams in plain characters** (when the document has a diagram): draws diagrams and trees with `. ' - | >` instead of lines and arrows. Turn it on for Confluence, and other sites whose code font lacks the line characters: there they come from another font of a different width, so a line with many of them ends short and the columns after it don't line up. Each character is swapped for one, so the layout stays the same.
 - **Embed images in the text** (when the document has images from this computer): section 4.6.
@@ -854,6 +856,7 @@ Speed on a laptop without a graphics card: a phrase in a second or two at most, 
 | `<!-- simplesaurus:layout NAME -->` | Page layout | Own line, end of file |
 | `<!-- simplesaurus:template name="…" category="…" -->` | A built-in template's name and group (section 2.3) | Own line, under the title |
 | `<!-- simplesaurus:attachments` … `-->` | The document's attachments, one per line (section 6) | Own line, end of file |
+| `<!-- simplesaurus:sources` … `-->` | What was found of each source beyond what its entry shows (full names, volume, pages), for exports with citations as [@key] | Own line, end of file |
 | `<!-- simplesaurus:not-claims` … `-->` | Sentences marked **Not a claim** (section 7.2) | Own line, end of file |
 
 A hidden block is recognised only when its comment starts a line. Examples in inline code, as in this table, are not.
@@ -954,7 +957,7 @@ Simplesaurus is built to work the way a screen reader already works with a web p
 | `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |
 | `simplesaurus open <doc>` | Show the document in the app by writing `.simplesaurus-open`. Says whether it is on screen. If the app isn't running, it says so with exit status 2. The document opens when the app next starts. |
 | `simplesaurus delete <doc>` | Move the document to `.trash/`. |
-| `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--underlined]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds Pandoc or Quarto figures and `--ascii` diagrams in plain characters to any of them. |
+| `simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--bibliography F] [--ascii] [--underlined]` | Print clean Markdown, as in section 14. `S` is `apa`, `harvard`, `chicago`, `mla`, `ieee` or `numbers`. `--for` is the Export window's **For**: `standard`, `obsidian`, `confluence`, `discord` or `pandoc`. `--pandoc` adds citations as [@key] (the sources in the front matter) and Pandoc or Quarto figures; `--bibliography F` writes the sources to `F`, a `.bib` (BibTeX) or `.json` (CSL JSON) file, and names it in the front matter; `--ascii` draws diagrams in plain characters to any of them. |
 | `simplesaurus layout <doc> [NAME]` | Print or set the layout: `page`, `full`, `a4`, `a4-landscape`, `a4-book`. |
 | `simplesaurus sync <doc> [on\|off]` | Print or set whether the document syncs. `off` disables cloud sync for it, so it stays on this computer (section 16.3). New text from `write` never puts a kept document back into sync. |
 

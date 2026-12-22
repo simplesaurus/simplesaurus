@@ -9,6 +9,7 @@
 //   HTML                a standalone web page
 //   PDF                 the web page, printed (the print dialog saves PDFs)
 //   Word                a .docx (word.ts), for Word, Google Docs and Pages
+//   Other formats       EPUB, OpenDocument, LaTeX…, where Pandoc is installed (pandoc.ts)
 //
 // Styles (print.ts) decide the look at export time, the same for every
 // document: Simplesaurus, Academic, School, Report, Book, Compact. Word files
@@ -30,11 +31,13 @@ import { toast, openOverlay, fromHtml, onPress } from "./ui";
 import { isLocal } from "./local-images";
 import { addonBlocksIn } from "./addons/file-form";
 import { pictureSize, placeBlocks, readDrawings, type BlockForm, type DrawBlock, type Drawings } from "./addons/export-blocks";
+import { BIB_MARK } from "./format/csl";
+import { PANDOC_EXPORTS, forPandoc, lookForPandoc, pandocNow } from "./pandoc";
 import { COMPAT_KEYS, TARGETS, applies, compatFor, forTarget, targetOf, type Compat, type Target } from "./format/targets";
 
 export { PRESETS };
 
-export type ExportFormat = "markdown" | "simplesaurus" | "html" | "pdf" | "word";
+export type ExportFormat = "markdown" | "simplesaurus" | "html" | "pdf" | "word" | "other";
 
 /** With Markdown's settings for where it's going (format/targets.ts). */
 export interface ExportOptions extends Compat {
@@ -42,6 +45,11 @@ export interface ExportOptions extends Compat {
   /** Markdown: the target last chosen in For (Obsidian and Standard
    *  Markdown have the same settings, so the settings can't say which). */
   target?: Target;
+  /** Markdown with citations as [@key]: the sources in a .bib file saved
+   *  beside it, or in its own front matter. */
+  sources: "beside" | "inside";
+  /** Other formats: which (pandoc.ts PANDOC_EXPORTS). */
+  other: string;
   style: CitationStyle;
   /** Pending suggestions: as before them, or applied. */
   suggestions: "original" | "accepted";
@@ -92,8 +100,11 @@ export interface ExportSource {
    *  now. A document that stores none uses this computer's last choice. */
   style?: string | null;
   setStyle?: (preset: PresetId) => void;
-  /** Clean Markdown under these options. */
-  markdown(o: ExportOptions): string;
+  /** Clean Markdown under these options. With `citeKeys`, its front matter
+   *  names the sources' file `bibliography`, or (none) holds them. */
+  markdown(o: ExportOptions & { bibliography?: string }): string;
+  /** The document's sources as a BibTeX file (none: they go in the Markdown). */
+  bibtex?(): string;
   /** The file as Simplesaurus saves it. */
   file(): string;
   /** Add-ons that draw blocks: their languages, and how to ask for a
@@ -142,11 +153,12 @@ async function pngOf(svg: string): Promise<string | null> {
 
 /** How each format shows add-ons' blocks (addons/export-blocks.ts): never
  *  as their source, except in the file as Simplesaurus saves it. */
-export const BLOCK_FORM: Record<Exclude<ExportFormat, "simplesaurus">, (o: { addonLinks: boolean }) => BlockForm> = {
+export const BLOCK_FORM: Record<Exclude<ExportFormat, "simplesaurus">, (o: { addonLinks: boolean; /** Other formats: whether the file holds its images. */ embeds?: boolean }) => BlockForm> = {
   markdown: (o) => (o.addonLinks ? "link" : "text"),
   html: () => "svg",
   pdf: () => "svg",
   word: () => "png",
+  other: (o) => (o.embeds === false ? "text" : "png"),
 };
 
 /** Each add-on block's drawing in `md`, with a PNG for every one that has
@@ -198,6 +210,8 @@ export const FORMATS: { id: ExportFormat; name: string; hint: string; ext: strin
   { id: "html", name: "HTML", hint: "A standalone web page.", ext: "html", mime: "text/html" },
   { id: "pdf", name: "PDF", hint: "Download it as a file, or print it.", ext: "pdf", mime: "application/pdf" },
   { id: "word", name: "Word", hint: "A .docx to edit in Word, Google Docs or Pages, with its citations as footnotes.", ext: "docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+  // Shown where Pandoc is installed; the file's own kind is chosen in Settings.
+  { id: "other", name: "Other formats", hint: "EPUB, OpenDocument, LaTeX and more, made by Pandoc.", ext: "", mime: "" },
 ];
 
 /** The bytes of a data address (an image read for export). */
@@ -216,6 +230,7 @@ function base64(bytes: Uint8Array): string {
 /** Markdown's settings for where it's going, each with its tick box's class. */
 const COMPAT: Record<keyof Compat, { cls: string; name: string; hint: string }> = {
   pandoc: { cls: "export-pandoc", name: "Pandoc or Quarto figures", hint: "{#fig-id} on each, references as @fig-id" },
+  citeKeys: { cls: "export-cite-keys", name: "Citations as [@key]", hint: "with the sources as data, in place of footnotes; Pandoc or Quarto writes them in any style" },
   plainDiagrams: { cls: "export-plain", name: "Diagrams in plain characters", hint: ". ' - | &gt; for lines some code fonts lack" },
   tablesAsLists: { cls: "export-tables", name: "Tables as lists", hint: "" },
   footnotesAsList: { cls: "export-notes", name: "References as a list", hint: "at the end, in place of footnotes" },
@@ -239,6 +254,12 @@ const MARKDOWN_OPTIONS = `
     </label>
     <p class="export-target-hint"></p>
     ${COMPAT_KEYS.map((k) => `<label class="check ${COMPAT[k].cls}"><input type="checkbox" class="${COMPAT[k].cls}-input" data-key="${k}"><span>${COMPAT[k].name}${COMPAT[k].hint ? `<small>${COMPAT[k].hint}</small>` : ""}</span></label>`).join("")}
+    <label class="field export-sources" hidden>Sources
+      <select class="export-sources-select">
+        <option value="beside">In a .bib file beside it</option>
+        <option value="inside">In the file itself</option>
+      </select>
+    </label>
     <div class="export-images" hidden>
       <p class="export-images-warning"></p>
       <label class="check"><input type="checkbox" class="export-embed-input"><span>Embed images in the text<small class="export-embed-size"></small></span></label>
@@ -290,8 +311,11 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   }
   // Pandoc or Quarto was a format of its own: a choice remembered from then is Markdown with the option on.
   if ((remembered.format as string) === "pandoc") remembered = { ...remembered, format: "markdown", pandoc: true };
-  const o: ExportOptions = { format: "markdown", suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...compatFor("standard"), ...remembered, style: citations.style, text: typeof remembered.text === "object" && remembered.text ? { ...remembered.text } : {}, paper: "document" };
+  // Citations as [@key] came later than its figures: the target has both.
+  if (remembered.pandoc && remembered.citeKeys === undefined) remembered = { ...remembered, citeKeys: true };
+  const o: ExportOptions = { format: "markdown", sources: "beside", other: "epub", suggestions: "original", pageBreaks: src.paged, preset: "simplesaurus", embedImages: false, ...compatFor("standard"), ...remembered, style: citations.style, text: typeof remembered.text === "object" && remembered.text ? { ...remembered.text } : {}, paper: "document" };
   if (start) o.format = start;
+  const others = () => PANDOC_EXPORTS.filter((x) => pandocNow().exports.includes(x.id));
   if (!FORMATS.some((f) => f.id === o.format)) o.format = "markdown";
   // The document's own style comes before the one last used here.
   if (PRESETS.some((p) => p.id === src.style)) o.preset = src.style as PresetId;
@@ -303,12 +327,15 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
       <header class="dialog-head"><h2>Export</h2></header>
       <div class="export-body">
         <div class="export-options export-formats">
-          <fieldset><legend>Format</legend>${FORMATS.map((f) => `<label class="export-format"><input type="radio" name="format" value="${f.id}"><span><b>${f.name}</b><small>${f.hint}</small></span></label>`).join("")}</fieldset>
+          <fieldset><legend>Format</legend>${FORMATS.map((f) => `<label class="export-format" data-format="${f.id}"><input type="radio" name="format" value="${f.id}"><span><b>${f.name}</b><small>${f.hint}</small></span></label>`).join("")}</fieldset>
         </div>
         <div class="export-options export-settings">
           <div class="export-heading">Settings</div>
           <p class="export-nothing" hidden>Nothing to set: the file is exported exactly as Simplesaurus saves it.</p>
           ${MARKDOWN_OPTIONS}
+          <label class="field export-other">File type
+            <select class="export-other-select"></select>
+          </label>
           <fieldset class="export-presets"><legend>Style</legend><div class="export-preset-list">${PRESETS.map((p) => `<button type="button" class="export-preset" data-preset="${p.id}" title="${esc(p.hint)}"><b>${p.name}</b><small>${esc(p.hint)}</small></button>`).join("")}</div></fieldset>
           <fieldset class="export-text"><legend>Text</legend>
             <div class="export-text-grid">
@@ -358,6 +385,7 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   const frame = $<HTMLIFrameElement>(".export-frame");
   const size = $(".export-size");
   const styleSel = $<HTMLSelectElement>(".export-style-select");
+  const otherSel = $<HTMLSelectElement>(".export-other-select");
   const paperSel = $<HTMLSelectElement>(".export-paper-select");
   const asDocument = paperSel.options[0].textContent ?? "";
   const sugSel = $<HTMLSelectElement>(".export-suggestions-select");
@@ -377,15 +405,25 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     // A Markdown setting: HTML and PDF are made from Markdown too, and
     // Quarto's {#fig-id} and @fig-id would show in the page as written.
     pandoc: o.pandoc && o.format === "markdown",
+    citeKeys: o.citeKeys && o.format === "markdown",
   });
+  const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
+  /** Whether Markdown is saved with its sources in a file beside it. */
+  const beside = () => o.format === "markdown" && o.citeKeys && o.sources === "beside" && !!src.bibtex && shown.has("citeKeys");
+  /** The Markdown for Pandoc to make the chosen file of. */
+  const embeds = () => !!PANDOC_EXPORTS.find((x) => x.id === o.other)?.embeds;
+  const forOther = () => {
+    const { md, images: pictures } = placed(src.markdown(effective()), BLOCK_FORM.other({ ...o, embeds: embeds() }));
+    return forPandoc(md, { authorDate: isAuthorDate(o.style), embeds: embeds(), images: withImages(pictures) });
+  };
   // Images from this computer: read once, then written into HTML and PDF,
   // and into Markdown when asked.
   const first = src.markdown(effective());
   const linked = src.doc ? localImages(first) : [];
   // The settings that would change this document; the others are hidden.
-  const plain = src.markdown({ ...effective(), pandoc: false });
+  const plain = src.markdown({ ...effective(), pandoc: false, citeKeys: false });
   const shown = applies(plain);
-  if (src.markdown({ ...effective(), pandoc: true }) === plain) shown.delete("pandoc");
+  for (const k of ["pandoc", "citeKeys"] as const) if (src.markdown({ ...effective(), pandoc: false, citeKeys: false, [k]: true }) === plain) shown.delete(k);
   let images: Awaited<ReturnType<typeof readImages>> | null = null;
   // Add-ons' drawings, read once like the images: each format shows its
   // blocks as it can (addons/export-blocks.ts), never as their source.
@@ -450,21 +488,22 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     const margins = o.format === "html" ? "" : `, ${marginsText(t.margin ? [t.margin] : p.margins)}`;
     return { text: `${font}, ${size} pt, ${spacing}${margins}.`, warning };
   };
-  const output = (): string => {
+  /** `alone`: text that goes without a file beside it (copied). */
+  const output = (alone = false): string => {
     if (o.format === "simplesaurus") return src.file();
-    const source = src.markdown(effective());
+    const source = src.markdown({ ...effective(), ...(beside() && !alone ? { bibliography: `${base}.bib` } : {}) });
     if (o.format === "markdown") {
       const text = forTarget(placed(source, BLOCK_FORM.markdown(o)).md, o, { authorDate: isAuthorDate(o.style) });
       return images && o.embedImages && !o.imagesAsLinks ? embedImages(text, images.data) : text;
     }
-    const { md, images: pictures } = placed(source, BLOCK_FORM[o.format](o));
+    const { md, images: pictures } = placed(source, BLOCK_FORM[o.format]({ ...o, embeds: embeds() }));
     // PDF: the document lays out its own pages (print.ts); the preview is
     // the same document, so what is printed is what was shown. Word: the
     // page as a guide (Word uses its own fonts and spacing).
-    const preset = o.format === "word" ? "simplesaurus" : o.preset;
+    const preset = o.format === "word" || o.format === "other" ? "simplesaurus" : o.preset;
     // (Word's margins are the file's, not the guide page's.)
     const { margin: _wordMargin, ...wordsText } = wordText();
-    const text: TextSettings = o.format === "word" ? wordsText : o.text;
+    const text: TextSettings = o.format === "word" ? wordsText : o.format === "other" ? {} : o.text;
     const fonts = pageFonts(md, preset, text);
     const page = buildDocument(md, { title: src.title, preset, paper: o.format === "pdf" ? paperFor(o.paper, src.layout, o.preset) : null, authorDate: isAuthorDate(o.style), preview: o.format === "pdf", maths, text, ...(fonts ? { fonts } : {}) });
     // HTML and PDF have their images in them: there's nowhere else to find them.
@@ -479,9 +518,13 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     sugSel.value = o.suggestions;
     breaks.checked = o.pageBreaks;
     // Options that don't apply to the format are hidden.
-    $(".export-style").hidden = o.format === "simplesaurus";
+    $(".export-style").hidden = o.format === "simplesaurus" || (o.format === "markdown" && o.citeKeys);
+    $(".export-other").hidden = o.format !== "other";
+    otherSel.value = o.other;
+    $(".export-sources").hidden = !o.citeKeys || !src.bibtex || !shown.has("citeKeys");
+    $<HTMLSelectElement>(".export-sources-select").value = o.sources;
     $(".export-suggestions").hidden = o.format === "simplesaurus";
-    $(".export-breaks").hidden = o.format === "simplesaurus" || o.format === "word" || !src.paged;
+    $(".export-breaks").hidden = o.format === "simplesaurus" || o.format === "word" || o.format === "other" || !src.paged;
     $(".export-nothing").hidden = o.format !== "simplesaurus";
     // Styles are for the formats that have a look: HTML, PDF and Word.
     const looks = o.format === "html" || o.format === "pdf" || o.format === "word";
@@ -519,7 +562,7 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
       : `(adds about ${sizeText(embeddedSize(images.bytes, images.data.size))} of text${images.missing ? `; ${images.missing} couldn't be read and stay${images.missing === 1 ? "s" : ""} a link` : ""})`;
     dialog.querySelectorAll<HTMLElement>(".export-preset").forEach((b) => b.classList.toggle("chosen", b.dataset.preset === o.preset));
     const text = output();
-    const rendered = o.format === "html" || o.format === "pdf" || o.format === "word";
+    const rendered = o.format === "html" || o.format === "pdf" || o.format === "word" || o.format === "other";
     // Markdown is shown as the raw text that will be written; HTML and PDF
     // as the page.
     pre.hidden = rendered;
@@ -527,11 +570,11 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     // The PDF preview shows the page at the paper's width.
     if (rendered) frame.srcdoc = text;
     else pre.textContent = text;
-    $(".export-preview-title").textContent = o.format === "word" ? "Preview: the content (Word lays out its own pages)" : rendered ? `Preview: the ${f.name === "PDF" ? "page to print" : "web page"}` : "Preview: the file's text";
+    $(".export-preview-title").textContent = o.format === "word" ? "Preview: the content (Word lays out its own pages)" : o.format === "other" ? "Preview: the content (the file has its own look)" : rendered ? `Preview: the ${f.name === "PDF" ? "page to print" : "web page"}` : "Preview: the file's text";
     // Discord: a message holds 2,000 characters (4,000 with Nitro).
     // (A page's length is mostly the fonts it carries, which says nothing of the document.)
     size.textContent = o.format === "word" || rendered ? "" : `${text.length.toLocaleString()} characters${o.format === "markdown" && target === "discord" && text.length > 2000 ? ": more than one Discord message" : ""}`;
-    copyBtn.hidden = o.format === "pdf" || o.format === "word";
+    copyBtn.hidden = o.format === "pdf" || o.format === "word" || o.format === "other";
     copyBtn.textContent = o.format === "html" ? "Copy HTML" : "Copy";
     // PDF: Download PDF (straight to a file) or Print… (the print dialog).
     go.textContent = o.format === "pdf" ? "Download PDF" : "Save as…";
@@ -573,6 +616,8 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
       refresh();
     }),
   );
+  otherSel.addEventListener("change", () => ((o.other = otherSel.value), refresh()));
+  $<HTMLSelectElement>(".export-sources-select").addEventListener("change", (e) => ((o.sources = (e.target as HTMLSelectElement).value as ExportOptions["sources"]), refresh()));
   $<HTMLInputElement>(".export-embed-input").addEventListener("change", (e) => ((o.embedImages = (e.target as HTMLInputElement).checked), refresh()));
   dialog.querySelectorAll<HTMLInputElement>(".export-md input[data-key]").forEach((box) =>
     box.addEventListener("change", () => ((o[box.dataset.key as keyof Compat] = box.checked), refresh())),
@@ -585,7 +630,7 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
 
   copyBtn.addEventListener("click", async () => {
     await reading;
-    await navigator.clipboard.writeText(output());
+    await navigator.clipboard.writeText(output(true));
     toast(o.format === "html" ? "HTML copied" : "Markdown copied");
   });
   // The preview is the page: printing it prints what was shown. The frame
@@ -596,7 +641,22 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
   onPress(go, async () => {
     await reading;
     const f = FORMATS.find((x) => x.id === o.format)!;
-    const base = src.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "document";
+    if (o.format === "other") {
+      go.disabled = true;
+      go.textContent = "Making the file…";
+      try {
+        const path = await invoke<string | null>("pandoc_export", { name: base, title: src.title, format: o.other, markdown: forOther() });
+        if (!path) return;
+        toast(`Exported to ${path}`);
+        close();
+      } catch (e) {
+        note.textContent = String(e);
+      } finally {
+        go.disabled = false;
+        go.textContent = "Save as…";
+      }
+      return;
+    }
     if (o.format === "pdf") {
       const paper = paperFor(o.paper, src.layout, o.preset);
       const { md, images: pictures } = placed(src.markdown(effective()), BLOCK_FORM.pdf(o));
@@ -655,7 +715,7 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
       return;
     }
     try {
-      const path = await invoke<string | null>("save_export", { name: `${base}.${f.ext}`, filter: f.name, extension: f.ext, contents: output() });
+      const path = await invoke<string | null>("save_export", { name: `${base}.${f.ext}`, filter: f.name, extension: f.ext, contents: output(), ...(beside() && src.bibtex ? { beside: { name: `${base}.bib`, contents: src.bibtex(), mark: BIB_MARK } } : {}) });
       if (!path) return;
       toast(`Exported to ${path}`);
       close();
@@ -666,7 +726,24 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
 
   $(".cancel").addEventListener("click", () => close());
   close = openOverlay(dialog, { window: { kind: "export" } });
+  // Other formats are there once Pandoc is known to be.
+  const offerOthers = () => {
+    const list = others();
+    $('[data-format="other"]').hidden = !list.length;
+    otherSel.replaceChildren(...list.map((x) => new Option(x.name, x.id)));
+    if (list.length && !list.some((x) => x.id === o.other)) o.other = list[0]!.id;
+  };
+  offerOthers();
   refresh();
+  const had = others().length;
+  void lookForPandoc().then(() => {
+    if (!dialog.isConnected) return;
+    offerOthers();
+    // Remembered from when Pandoc was here.
+    const gone = o.format === "other" && !others().length;
+    if (gone) o.format = "markdown";
+    if (gone || others().length !== had) refresh();
+  });
   if (src.doc && linked.length) {
     reading = readImages(src.doc, linked).then((r) => {
       images = r;

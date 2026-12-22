@@ -30,6 +30,7 @@ import { commitRef, codeEntry, codeRef, numbered, parseRef, permalink } from "./
 import { pinOrgVersion } from "./org-source";
 import { isPdf, pdfText, pdfWords } from "./pdf";
 import { ORG_KIND, orgCitation, orgText } from "../src/org-cite";
+import { keepSourceDetails } from "../src/format/source-details";
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
 import { STYLES, isAuthorDate, type CitationStyle } from "../src/citestyle";
 import { TARGETS, compatFor, type Target } from "../src/format/targets";
@@ -48,7 +49,7 @@ import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./revi
 import { reviewIn, reviewOut } from "../src/review/file-form";
 import { decide, decisionMarkdown, parseDecisions, parseOptionsText, reopen, upgradeDecisions, type Decision } from "../src/decisions/format";
 import {
-  TREE_SKIP, deleteSection, dropOrphanSources, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown,
+  TREE_SKIP, deleteSection, dropOrphanSources, recordAiUse, replaceAll, replaceMany, createSection, keepFrontMatter, insertAfterParagraph, redrawDiagrams, addNote, checkDocument, entries, replaceText, citedKey, findHeading, outline, readSection, writeSection, appendBlock, archiveMap, citeAfter, diagramBlock, entryText, exportMarkdown, exportSources,
   freeKey, freeName, namedForTitle, keyForUrl, markNotClaim, modelClaims, notClaimHint, sentencesForModel, normalise, setArchive, setEntry, slugify, suggestEdit, suggestInsert, titleOf,
   type Citation,
 } from "./core";
@@ -112,7 +113,7 @@ DOCUMENTS
                                          view, suggest or edit and starts sharing
                                          (exit 2 if the app isn't running)
   simplesaurus delete <doc>                 Move a document to the library's .trash
-  simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--ascii] [--underlined] [--no-addon-links] [--format docx --out F]
+  simplesaurus export <doc> [--style S] [--for T] [--pandoc] [--bibliography F] [--ascii] [--underlined] [--no-addon-links] [--format docx --out F]
                                          Clean Markdown for other tools: no
                                          Simplesaurus metadata, in-text citations.
                                          Add-ons' blocks as web links to their
@@ -125,7 +126,11 @@ DOCUMENTS
                                          reference form: ![caption](image){#fig-id},
                                          a diagram in a ::: {#fig-id} div, and
                                          references as @fig-id (Quarto numbers
-                                         them; citations stay footnotes)
+                                         them); citations as [@key], with their
+                                         sources in the front matter
+                                         --bibliography F: the sources in a file
+                                         of their own, F.bib (BibTeX) or F.json
+                                         (CSL JSON), named in the front matter
                                          --ascii: diagrams drawn with . ' - | >,
                                          which line up in Confluence's code font.
                                          --underlined: # and ## headings as a line
@@ -782,8 +787,15 @@ async function citoid(url: string): Promise<Citation | null> {
       title: s("title"),
       authors,
       container: s("publicationTitle") ?? s("websiteTitle") ?? s("blogTitle") ?? s("bookTitle") ?? s("repository"),
-      publisher: s("publisher") ?? s("institution"),
+      publisher: s("publisher") ?? s("institution") ?? s("university"),
       date: s("date"),
+      type: s("itemType"),
+      volume: s("volume"),
+      issue: s("issue"),
+      pages: s("pages"),
+      isbn: Array.isArray(it.ISBN) ? it.ISBN.find((x): x is string => typeof x === "string") : s("ISBN"),
+      issn: Array.isArray(it.ISSN) ? it.ISSN.find((x): x is string => typeof x === "string") : s("ISSN"),
+      place: s("place"),
       // The address given, not Citoid's canonical one: that may drop a
       // version ("/3.12/" -> "/3/") and so cite a different page.
       url: /^https?:/.test(url) ? url : (s("url") ?? url),
@@ -831,6 +843,12 @@ async function fromPage(url: string): Promise<Citation | null> {
       date: first("citation_publication_date", "citation_date", "dc.date", "article:published_time", "datepublished")?.slice(0, 10),
       url, // as given (og:url may be a canonical page that differs)
       doi: first("citation_doi")?.startsWith("10.") ? first("citation_doi") : undefined,
+      type: first("citation_journal_title") ? "journalArticle" : undefined,
+      volume: first("citation_volume"),
+      issue: first("citation_issue"),
+      pages: [first("citation_firstpage"), first("citation_lastpage")].filter(Boolean).join("-") || undefined,
+      isbn: first("citation_isbn"),
+      issn: first("citation_issn"),
     };
   } catch {
     return null;
@@ -865,6 +883,11 @@ function ensureEntry(md: string, s: Source, citing: string): { key: string; isNe
     : keyForUrl(s.url);
   return { key: flag("key") ?? freeKey(md, base), isNew: true, entry };
 }
+
+/** What is known of a source beyond its entry, kept in the document for
+ *  exports that write sources as data. Not for lines of code, a document
+ *  of the organisation's or an internal record: their entries say it all. */
+const keepDetails = (md: string, s: Source): string => (s.code || s.org || s.entry || s.private ? md : keepSourceDetails(md, s.citation));
 
 /** The Internet Archive's raw copy of an image: an existing capture if
  *  there is one, else a new one. Never a local copy. */
@@ -1406,7 +1429,7 @@ async function main() {
       const target = flag("for");
       if (target !== undefined && !TARGETS.some((t) => t.id === target)) throw new Error(`--for takes ${TARGETS.map((t) => t.id).join(", ")}`);
       const compat = { ...(target ? compatFor(target as Target) : {}) };
-      if (has("pandoc")) compat.pandoc = true;
+      if (has("pandoc")) compat.pandoc = compat.citeKeys = true;
       if (has("ascii")) compat.plainDiagrams = true;
       if (has("underlined")) compat.underlinedHeadings = true;
       // Add-ons' pictures as web links, as Standard Markdown has them, unless asked not to.
@@ -1415,9 +1438,19 @@ async function main() {
       const md = readDoc(doc.file);
       const format = flag("format") ?? "markdown";
       if (format !== "markdown" && format !== "docx") throw new Error("--format takes markdown or docx");
+      const bibliography = flag("bibliography");
+      if (bibliography !== undefined && !/\.(bib|json)$/i.test(bibliography)) throw new Error("--bibliography takes a file ending in .bib (BibTeX) or .json (CSL JSON)");
+      if (bibliography !== undefined && format !== "markdown") throw new Error("--bibliography goes with Markdown (leave out --format)");
+      if (bibliography !== undefined) {
+        compat.citeKeys = true;
+        fs.writeFileSync(bibliography, exportSources(md, /\.bib$/i.test(bibliography) ? "bibtex" : "csl"));
+        process.stderr.write(`Wrote the sources to ${path.resolve(bibliography)}\n`);
+      }
       // Add-ons' blocks drawn (src/addons/export-blocks.ts): a link for Markdown, a PNG for Word.
       const { drawings, languages } = await exportDrawings(md, findAddons(addonsDir()).addons, format === "docx" ? ["png"] : compat.addonLinks ? ["link"] : []);
-      if (format === "markdown") return void process.stdout.write(exportMarkdown(md, citationStyle(), compat, (m) => placeBlocks(m, languages, drawings, compat.addonLinks ? "link" : "text").md));
+      if (format === "markdown") return void process.stdout.write(exportMarkdown(md, citationStyle(), { ...compat, ...(bibliography ? { bibliography: path.basename(bibliography) } : {}) }, (m) => placeBlocks(m, languages, drawings, compat.addonLinks ? "link" : "text").md));
+      // Pandoc's forms are Markdown's: in a Word file they would show as written.
+      compat.pandoc = compat.citeKeys = false;
       const out = flag("out");
       if (!out) throw new Error("--format docx needs --out <file.docx>");
       // A4, turned for an A4 landscape layout; its images from beside it.
@@ -1750,7 +1783,7 @@ async function main() {
       const was = readDoc(doc.file);
       let md = was;
       const { key, isNew, entry } = ensureEntry(md, s, doc.id);
-      md = citeAfter(setEntry(md, key, entry), after, key, has("narrative"));
+      md = keepDetails(citeAfter(setEntry(md, key, entry), after, key, has("narrative")), s);
       save(doc, md, was);
       if (!s.verified) saveSource({ ...s, verified: true });
       if (isNew) process.stderr.write(`Added a bibliography entry [^${key}]: ${entry}\n`);
@@ -1806,7 +1839,7 @@ async function main() {
       const was = readDoc(doc.file);
       let md = was;
       const { key, isNew, entry } = ensureEntry(md, s, doc.id);
-      md = setEntry(md, key, entry);
+      md = keepDetails(setEntry(md, key, entry), s);
       const id = flag("id") ?? figureId(caption, figureIds(md));
       if (figureIds(md).includes(id)) fail(`${doc.id} already has a figure “${id}”`);
       const block = figureMarkdown({ id, source: key, adapted: has("adapted"), original: image.url }, archived, caption, entryTitle(md, key));

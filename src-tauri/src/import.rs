@@ -1,7 +1,8 @@
 //! Import: documents from outside the library (Markdown, text and Word
 //! files, or a folder of them) become documents in it. The window reads
 //! each file (`import_read`), turns a Word file into Markdown (src/import.ts),
-//! and makes the document (`import_doc`). Only these kinds of file are read.
+//! and makes the document (`import_doc`). Only these kinds of file are read,
+//! and those Pandoc adds where it is installed (pandoc.rs).
 
 use crate::library::{free_name, library_dir, slugify, title_of, valid_folder, write_atomic};
 use std::fs;
@@ -10,7 +11,7 @@ use std::path::{Path, PathBuf};
 const KINDS: [&str; 4] = ["md", "markdown", "txt", "docx"];
 
 fn importable(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| KINDS.contains(&e.to_ascii_lowercase().as_str()))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| KINDS.contains(&e.to_ascii_lowercase().as_str())) || crate::pandoc::reads(path)
 }
 
 /// The bytes of a file picked or dropped for import.
@@ -18,7 +19,7 @@ fn importable(path: &Path) -> bool {
 pub fn import_read(path: String) -> Result<tauri::ipc::Response, String> {
     let path = PathBuf::from(path);
     if !importable(&path) {
-        return Err("Only Markdown, text and Word (.docx) files can be imported.".into());
+        return Err("This kind of file can't be imported.".into());
     }
     fs::read(&path).map(tauri::ipc::Response::new).map_err(|e| format!("Couldn't read {}: {e}", path.display()))
 }

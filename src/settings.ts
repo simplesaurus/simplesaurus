@@ -25,6 +25,8 @@ import { calendarStatus, DEFAULT_QUICK_NOTES_FOLDER, refreshCalendar } from "./c
 import { checkForUpdate, showUpdateNotice, updateStatus } from "./updates";
 import { PACKS } from "./word-packs";
 import { hoverHints } from "./a11y/hints";
+import { openExternal } from "./open-external";
+import { PANDOC_PAGE, lookForPandoc } from "./pandoc";
 
 export interface Settings {
   theme: ThemeChoice;
@@ -874,6 +876,38 @@ function updatesBox(whatsNew: () => void): HTMLElement {
   return box;
 }
 
+/** Settings → Import & export: whether Pandoc is here, and where to get it. */
+function pandocBox(): HTMLElement {
+  const box = el("div", "pandoc-box");
+  const status = el("div", "setting-detail pandoc-status", "Looking for Pandoc…");
+  status.setAttribute("role", "status");
+  const get = el("a", "pandoc-get", "How to install Pandoc");
+  get.href = PANDOC_PAGE;
+  get.title = "Opens pandoc.org in your browser";
+  get.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    void openExternal(PANDOC_PAGE);
+  });
+  const again = el("button", "text-button", "Look again");
+  again.title = "Look for Pandoc again, after installing or updating it";
+  const look = async (afresh: boolean) => {
+    again.disabled = true;
+    if (afresh) status.textContent = "Looking for Pandoc…";
+    const p = await lookForPandoc(afresh);
+    const ready = p.version !== null && !p.tooOld;
+    status.textContent = ready ? `Pandoc ${p.version} is installed: the extra formats are in Import and Export.` : p.version ? `Pandoc ${p.version} is installed, but it is too old to use safely: 2.15 or later is needed.` : "Pandoc isn't installed.";
+    get.textContent = p.version ? "How to update Pandoc" : "How to install Pandoc";
+    get.hidden = ready;
+    again.hidden = ready;
+    again.disabled = false;
+  };
+  again.addEventListener("click", () => void look(true));
+  box.append(status, get, again);
+  void look(false);
+  return box;
+}
+
 let rows = 0;
 export function row(title: string, detail: string | null, control: HTMLElement): HTMLElement {
   const el = document.createElement("div");
@@ -1335,6 +1369,12 @@ function buildSettings(section?: string) {
           row("Look up URLs with Citoid", "Sends cited URLs to Wikipedia's citation service for authors, dates and titles. When off, Simplesaurus reads only the page itself.", toggle("useCitoid")),
         ]),
       ],
+    },
+    {
+      id: "import-export",
+      name: "Import & export",
+      intro: "Import… on the home page brings files in as documents; Export in a document's bar makes a file of it. Both work without anything else installed.",
+      groups: [only(() => [row("More formats with Pandoc", "Pandoc is a free program that converts documents. With it installed, Import also reads OpenDocument, rich text, EPUB, LaTeX, HTML and more, and Export also makes EPUB, OpenDocument, LaTeX and more. It runs on this computer; nothing is sent anywhere.", pandocBox())])],
     },
     {
       id: "history",
