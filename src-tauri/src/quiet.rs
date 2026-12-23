@@ -70,10 +70,10 @@ pub fn give_way() {
     }
 }
 
-/// How many threads work behind the window may use on a computer with
-/// `cores`: one is left for the window, and never more than eight.
-pub fn threads_to_use(cores: usize) -> usize {
-    cores.saturating_sub(1).clamp(1, 8)
+/// How many of `threads` (one for each core) work behind the window uses:
+/// one fewer, so that the window has a core.
+pub fn leaving_a_core(threads: usize) -> usize {
+    threads.saturating_sub(1).max(1)
 }
 
 #[cfg(test)]
@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn a_core_is_left_for_the_window() {
-        assert_eq!([1, 2, 4, 9, 64].map(threads_to_use), [1, 1, 3, 8, 8]);
+        assert_eq!([1, 2, 4, 8].map(leaving_a_core), [1, 1, 3, 7]);
     }
 
     /// The niceness of a process or thread, from the system.
