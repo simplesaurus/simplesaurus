@@ -234,8 +234,9 @@ input { font: inherit; color: inherit; }
 .search-panel { --rail: color-mix(in srgb, var(--accent) 7%, var(--surface)); flex: none; width: 256px; overflow: auto; background: var(--rail); border-right: 1px solid color-mix(in srgb, var(--accent) 16%, var(--border)); }
 :root[data-theme="dark"] .search-panel { --rail: var(--canvas); border-color: var(--border); }
 .search-panel:not([hidden]) ~ .desk .desk-side { display: none; }
-/* (Clear of the trash, as the folders are.) */
-.search-panel-inner { display: flex; flex-direction: column; gap: 18px; padding: 10px 12px 60px 16px; }
+/* (The trash floats over this corner, and would cover a setting.) */
+.home:has(.search-panel:not([hidden])) .trash-bin { display: none; }
+.search-panel-inner { display: flex; flex-direction: column; gap: 18px; padding: 10px 12px 20px 16px; }
 .search-top { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin-bottom: -6px; }
 .search-top h2 { margin: 0; font-size: 14px; font-weight: 500; }
 .search-row { display: flex; flex-direction: column; gap: 8px; }
