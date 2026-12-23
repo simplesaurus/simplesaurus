@@ -1,0 +1,8 @@
+[
+  { "onlyIn": [], "notIn": [], "in": ["a.md", "Work/a.md"], "out": [] },
+  { "onlyIn": ["Work"], "notIn": [], "in": ["Work/a.md", "Work/Plans/a.md"], "out": ["a.md", "Workshop/a.md", "Home/Work/a.md"] },
+  { "onlyIn": [], "notIn": ["Work"], "in": ["a.md", "Workshop/a.md"], "out": ["Work/a.md", "Work/Plans/a.md"] },
+  { "onlyIn": ["Work"], "notIn": ["Work/Old"], "in": ["Work/a.md", "Work/Older/a.md"], "out": ["Work/Old/a.md", "Work/Old/2020/a.md", "a.md"] },
+  { "onlyIn": ["Work/Plans"], "notIn": ["Work"], "in": ["Work/Plans/a.md", "Work/Plans/Roof/a.md"], "out": ["Work/a.md", "a.md"] },
+  { "onlyIn": ["Work", "Café notes"], "notIn": [], "in": ["Work/a.md", "Café notes/a.md"], "out": ["Home/a.md"] }
+]

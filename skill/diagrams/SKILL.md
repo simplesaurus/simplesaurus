@@ -17,7 +17,7 @@ printf 'Browser -> API: POST /mask\nAPI -> Worker: enqueue job\nWorker ..> API: 
 
 Put the output in your reply inside a ```` ```text ```` fence, exactly as printed: never retype or touch up the art, since one character out of place breaks a column. Say in a sentence what the diagram shows; the picture supports the explanation and doesn't replace it.
 
-A `warning:` on stderr means part of the drawing was lost. Change the source until there's none.
+A `warning:` on stderr means part of the drawing was lost, or will read badly. Change the source until there's none.
 
 To show two or three versions of one diagram together, add `--compare` and give each version's source after a line `--- Title`. They are drawn side by side when they fit in 80 columns; in a flowchart or state diagram, boxes only in the second version are marked new (+) and those only in the first gone (×, dashed):
 
@@ -48,14 +48,14 @@ One kind per diagram. `simplesaurus diagram --help` has an example of each.
 | `state` | `A -> B: event`, one transition per line; `[*] -> A` is the start, `A -> [*]` an end, `A -> A: event` a loop. Arrows back to earlier states point up; an arrow and its reverse are one two-way line. A status in braces after a box's name marks it, `!4401 {failed: CI}` or `Review {here}` (a double border): for what state each part is in and where things are now. |
 | `sequence` | `A -> B: message`, `A ..> B: reply` (dashed), `A -> A: self call`. Columns follow first mention; list `participant Name` lines first to set the order. |
 | `tree` | One item per line; indent children with spaces. `--from-folder DIR` draws a real folder. |
-| `layers` | One layer per line, top to bottom; split a layer into boxes side by side with `\|`. |
+| `layers` | One layer per line, top to bottom; split a layer into boxes side by side with a `\|` (type it without the backslash). |
 | `timeline` | `when: what`, one event per line, top to bottom. |
 | `events` | `when: what`, one event per line, drawn left to right; keep it to about six events so it stays under 80 columns. `now: 2.4` shows where you are (past event 2, 40% of the way to event 3): solid line done, dotted to come. |
 | `bar` | `Label: value`, one bar per line; a unit after the number is shown (`Postgres: 120 ms`). |
 | `line` | `x: 1, 2, 4`, then one series per line, `Name: y1, y2, y3`. |
 | `heatmap` | `x: Mon, Tue, Wed` for the columns, then one row per line, `Name: v1, v2, v3`; the darker the cell, the larger the number. |
 | `progress` | `Label: 60%` or `Label: 3/5 tasks`, one bar per line, each out of its own total; the value is shown under its bar. |
-| `grid` | `x: 5b3540be, 2a0492d9` for the columns, then one row per line, `Unit tests: done 76, failed 2/67`; `\|` between cells when a cell has a comma. A cell starting with a status (`done`, `failed`, `waiting`, `warning`, `here`, or `-` for not run, and words like `merged`, `yes`, `no`) is drawn as ✓ ✗ ◌ ! ▶ ·, with a key underneath. For results that are words: tests by commit, findings by fix, options by property. |
+| `grid` | `x: 5b3540be, 2a0492d9` for the columns, then one row per line, `Unit tests: done 76, failed 2/67`; a `\|` (without the backslash) between cells when a cell has a comma. A cell starting with a status (`done`, `failed`, `waiting`, `warning`, `here`, or `-` for not run, and words like `merged`, `yes`, `no`) is drawn as ✓ ✗ ◌ ! ▶ ·, with a key underneath. For results that are words: tests by commit, findings by fix, options by property. |
 | `lanes` | One lane per line, `Build: 10:05-10:50, 12:40-13:20`: spans and points (`12:24 failed`) along one time axis; a status after an item makes a point its mark and a waiting span ░, and words after that are written beside it where there is room. Times are clock times, dates or numbers. `x: 10:00-13:30` sets the range, `now: 13:28` marks where you are. For where time went, what ran at once, and gaps between events. |
 | `diff` | One pair per line, `got int => got number`: drawn side by side with the words that changed underlined. For text the user sees, a renamed name, a line of config. |
 | `stack` | One bar per line, `Disk: Docker 40, cargo 23, free 7 GB`: each bar split into its parts, all on one scale, the parts named underneath. `target: 0.954` draws a line where the bars should reach. For what a total is made of (disk use, time by ticket, mistakes by cause) and scores against a goal. |

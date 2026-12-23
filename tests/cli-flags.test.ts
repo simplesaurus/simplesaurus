@@ -25,4 +25,22 @@ describe("flags", () => {
     expect(r.status).toBe(0);
     expect(fs.readFileSync(path.join(lib, "code.md"), "utf8")).toContain("We set `a == b` here.");
   });
+
+  it("search looks in the folders given, as many as there are, and says when one isn't there", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "ss-home-"));
+    const lib = path.join(home, "lib");
+    fs.mkdirSync(homeFor(home).config, { recursive: true });
+    fs.writeFileSync(path.join(homeFor(home).config, "config.json"), JSON.stringify({ library: lib }));
+    for (const id of ["top.md", "Work/plan.md", "Work/Old/plan.md", "Home/roof.md"]) {
+      fs.mkdirSync(path.dirname(path.join(lib, id)), { recursive: true });
+      fs.writeFileSync(path.join(lib, id), "# A page\n\nMend the roof.\n");
+    }
+    const run = (...args: string[]) => spawnSync(process.execPath, [bundle, "search", "roof", "--json", ...args], { env: homeFor(home).env, encoding: "utf8" });
+    const ids = (...args: string[]) => (JSON.parse(run(...args).stdout) as { id: string }[]).map((f) => f.id).sort();
+    expect(ids("--folder", "Work", "--folder", "Home/", "--not-folder", "Work/Old")).toEqual(["Home/roof.md", "Work/plan.md"]);
+    expect(ids("--not-folder=Work")).toEqual(["Home/roof.md", "top.md"]);
+    const wrong = run("--folder", "Wrok");
+    expect(wrong.status).not.toBe(0);
+    expect(wrong.stderr).toContain("no folder “Wrok”");
+  });
 });

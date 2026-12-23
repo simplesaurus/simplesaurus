@@ -70,8 +70,30 @@ pub struct SearchQuery {
     whole_words: bool,
     /// Only documents with all of these in them.
     contains: Vec<Thing>,
+    /// Look only in these folders, and what is inside them; everywhere if empty.
+    only_in: Vec<String>,
+    /// Leave these folders out, and what is inside them.
+    not_in: Vec<String>,
     /// Search the files outside the library instead (outside.rs).
     outside: bool,
+}
+
+impl SearchQuery {
+    /// Is the document `id` in the folders chosen? The nearest choice above
+    /// it counts, as in the window and the command (src/search-folders.ts).
+    fn looks_in(&self, id: &str) -> bool {
+        let mut folder = id;
+        while let Some((above, _)) = folder.rsplit_once('/') {
+            folder = above;
+            if self.not_in.iter().any(|f| f == folder) {
+                return false;
+            }
+            if self.only_in.iter().any(|f| f == folder) {
+                return true;
+            }
+        }
+        self.only_in.is_empty()
+    }
 }
 
 /// A piece of a document's text with what was found in it.
@@ -116,6 +138,8 @@ pub fn search_docs(query: SearchQuery) -> Result<Vec<Found>, String> {
 
 fn search_files(files: &[(String, PathBuf)], query: &SearchQuery, stop: &(dyn Fn() -> bool + Sync)) -> Result<Vec<Found>, String> {
     let wanted = Wanted::new(query)?;
+    // (Chosen before they are shared out, so that each thread has its part.)
+    let files: Vec<_> = files.iter().filter(|(id, _)| query.outside || query.looks_in(id)).collect();
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(8);
     let each = files.len().div_ceil(threads).max(1);
     Ok(std::thread::scope(|s| {
@@ -604,7 +628,7 @@ mod tests {
     use super::*;
 
     fn ask(words: &str) -> SearchQuery {
-        SearchQuery { words: words.into(), how: How::All, place: Place::Everywhere, typos: false, match_case: false, whole_words: false, contains: vec![], outside: false }
+        SearchQuery { words: words.into(), how: How::All, place: Place::Everywhere, typos: false, match_case: false, whole_words: false, contains: vec![], only_in: vec![], not_in: vec![], outside: false }
     }
     fn look(q: &SearchQuery, text: &str) -> Option<Found> {
         Wanted::new(q).unwrap().look_in("a.md", &Doc::new(&crate::library::title_of(text).unwrap_or_default(), text))
@@ -629,6 +653,27 @@ mod tests {
         assert!(hit(&SearchQuery { how: How::Any, ..ask("parcel elephant") }, DOC));
         assert!(!hit(&SearchQuery { how: How::Any, ..ask("lion elephant") }, DOC));
         assert!(!hit(&SearchQuery { how: How::Phrase, ..ask("tomorrow parcel") }, DOC));
+    }
+
+    #[test]
+    fn the_nearest_folder_chosen_says_whether_a_document_is_looked_in() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Case {
+            only_in: Vec<String>,
+            not_in: Vec<String>,
+            r#in: Vec<String>,
+            out: Vec<String>,
+        }
+        let cases: Vec<Case> = serde_json::from_str(include_str!("../../tests/search-folders.json")).unwrap();
+        for c in cases {
+            let q = SearchQuery { only_in: c.only_in, not_in: c.not_in, ..ask("x") };
+            for (ids, yes) in [(&c.r#in, true), (&c.out, false)] {
+                for id in ids {
+                    assert_eq!(q.looks_in(id), yes, "{id}: only {:?}, not {:?}", q.only_in, q.not_in);
+                }
+            }
+        }
     }
 
     #[test]

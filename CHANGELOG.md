@@ -8,6 +8,10 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Choose the folders a search looks in:** the search settings have **Choose folders**, to look only in some folders or leave some out.
+- **The `simplesaurus` command finds its way round a large library:** `search` and `list` take `--folder` and `--not-folder`, as often as you like, and sort and show results a page at a time, with each document's date and length. A search shows the heading each line is under, finds documents that have the words in different lines, and says which word nothing has. `folders --depth 1` lists only the top folders, with how many documents are in each.
+- **The command says when an option isn't one:** `list` with a misspelled option used to list the whole library. `--help` after any command shows that command's help.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.

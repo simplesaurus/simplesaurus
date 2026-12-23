@@ -7,7 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { homeFor } from "./cli-home";
-import { excerpt, nearestDocs, searchDocs } from "../cli/find";
+import { byFolder, excerpt, nearestDocs, searchDocs, searchLibrary } from "../cli/find";
+import { helpFor, pageOf, wrongFlags } from "../cli/args";
 
 const DOCS = [
   { id: "Work/sync-plan.md", title: "Sync plan", text: "---\ntags: [remote]\n---\n# Sync plan\n\nKeep private folders out of the remote.\n\nThe Remote is a git server.\n\n<!-- simplesaurus:diagram flow 3f9a1c07\nprivate -> remote\n-->\n" },
@@ -19,7 +20,7 @@ describe("searching the library", () => {
   it("finds the lines with every word, in any order and case, with the file's line numbers", () => {
     const found = searchDocs(DOCS, "Private remote");
     expect(found.map((f) => [f.id, f.count])).toEqual([["diary.md", 1], ["Work/sync-plan.md", 1]]);
-    expect(found[1].lines).toEqual([{ line: 6, text: "Keep private folders out of the remote." }]);
+    expect(found[1].lines).toEqual([{ line: 6, text: "Keep private folders out of the remote.", heading: "Sync plan" }]);
     // Hidden blocks and front matter aren't what a document says.
     expect(searchDocs(DOCS, "remote").find((f) => f.id === "Work/sync-plan.md")!.count).toBe(2);
   });
@@ -30,6 +31,40 @@ describe("searching the library", () => {
     expect(searchDocs(DOCS, '"remote is slow"').map((f) => f.id)).toEqual(["diary.md"]);
     expect(searchDocs(DOCS, "valkey remote")).toEqual([]);
     expect(searchDocs(DOCS, "  ")).toEqual([]);
+  });
+
+  it("finds words that are in different lines, after those with them in one, and says which word nothing has", () => {
+    const docs = [
+      { id: "a.md", title: "Deploying", text: "# Deploying\n\nWe ship on Tuesdays.\n\n## Undo\n\nRun revert.\n", modified: 1 },
+      { id: "b.md", title: "Other", text: "# Other\n\nShip it, or revert it.\n", modified: 2 },
+    ];
+    const found = searchDocs(docs, "ship revert");
+    expect(found.map((f) => [f.id, f.apart])).toEqual([["b.md", false], ["a.md", true]]);
+    expect(found[1].lines).toEqual([
+      { line: 3, text: "We ship on Tuesdays.", heading: "Deploying" },
+      { line: 7, text: "Run revert.", heading: "Undo" },
+    ]);
+    expect(searchLibrary(docs, "ship rollback").terms).toEqual([{ term: "ship", docs: 2 }, { term: "rollback", docs: 0 }]);
+    // Word for word alike: the newer first.
+    expect(searchDocs([{ ...docs[1], id: "old.md", modified: 1 }, docs[1]], "ship").map((f) => f.id)).toEqual(["b.md", "old.md"]);
+  });
+
+  it("a plural finds its singular; whole words find neither that nor a part of a word", () => {
+    const docs = [{ id: "a.md", title: "A", text: "# A\n\nThe release has a RecvError.\n" }];
+    for (const q of ["releases", "release", "cve", "releas"]) expect(searchDocs(docs, q), q).toHaveLength(1);
+    for (const q of ["releases", "cve", "releas"]) expect(searchDocs(docs, q, { wholeWords: true }), q).toEqual([]);
+    expect(searchDocs(docs, "release", { wholeWords: true })).toHaveLength(1);
+  });
+
+  it("a heading there are two of is given with the one above it", () => {
+    const text = "# Guide\n\n## Editor\n\n### Its job\n\nTyping.\n\n## Sync\n\n### Its job\n\nMerging.\n";
+    expect(searchDocs([{ id: "g.md", title: "Guide", text }], "merging")[0].lines[0].heading).toBe("Guide > Sync > Its job");
+  });
+
+  it("counts by folder, one level at a time", () => {
+    const ids = ["top.md", "A/1.md", "A/B/2.md", "C/3.md"];
+    expect(byFolder(ids)).toEqual([{ folder: "A", count: 2 }, { folder: "C", count: 1 }]);
+    expect(byFolder(ids, "A")).toEqual([{ folder: "A/B", count: 1 }]);
   });
 
   it("cuts a long line around what was found", () => {
@@ -71,14 +106,47 @@ describe("from the command line", () => {
       const r = spawnSync(process.execPath, [bundle, ...args], { env: homeFor(home).env, encoding: "utf8" });
       return { out: r.stdout, err: r.stderr, code: r.status };
     };
-    expect(run("search", "private", "remote").out).toBe("diary.md\tDiary\t1 line\n  3: The remote is slow. Private thoughts.\nWork/sync-plan.md\tSync plan\t1 line\n  6: Keep private folders out of the remote.\n");
-    expect(run("search", "remote", "--folder", "Work").out.split("\n")[0]).toBe("Work/sync-plan.md\tSync plan\t2 lines");
+    expect(run("search", "private", "remote").out).toContain("  3: The remote is slow. Private thoughts.\n");
+    expect(run("search", "remote", "--folder", "Work").out.split("\n")[0]).toMatch(/^Work\/sync-plan\.md\tSync plan\t2 lines\t\d{4}-\d\d-\d\d\t\d+ words$/);
     const none = run("search", "budget");
     expect([none.out, none.code]).toEqual(["", 0]);
     expect(none.err).toContain("Nothing in 3 documents");
+    expect(run("search", "remote", "budget").err).toContain("On their own: remote in 2, budget in 0");
+    // In pages, with where the rest are.
+    const first = run("search", "remote", "--limit", "1");
+    expect([first.out.match(/\.md\t/g)?.length, first.err.includes("1 to 1 of 2 documents. --page 2")]).toEqual([1, true]);
+    expect(run("list", "--folder", "Work").out.split("\n").filter(Boolean)).toHaveLength(1);
+    expect(run("list", "--sort", "title", "--limit", "1").out).toMatch(/^caching-notes/);
+    expect(run("folders", "--depth", "1").out).toBe("Work\t1 document\n");
+    // An option that isn't one is refused where it would mislead, else said.
+    const wrong = run("list", "--fodler", "Work");
+    expect([wrong.out, wrong.code]).toEqual(["", 1]);
+    expect(wrong.err).toContain("doesn't take --fodler");
+    const idle = run("refs", "diary", "--fodler=x");
+    expect([idle.code, idle.err.includes("--fodler did nothing")]).toEqual([0, true]);
+    expect(run("list", "--help").out).toMatch(/^ {2}simplesaurus list/);
     const missing = run("read", "caching");
     expect(missing.code).not.toBe(0);
     expect(missing.err).toContain("Did you mean:\n  caching-notes.md\tCaching notes");
     expect(run("read", "quarterly").err).toContain("simplesaurus search");
+  });
+});
+
+describe("the command's options", () => {
+  it("are checked for the commands that only look", () => {
+    expect(wrongFlags("list", ["folder", "limit"])).toBeNull();
+    expect(wrongFlags("list", ["folder", "size"])).toContain("doesn't take --size");
+    expect(wrongFlags("cite", ["size"])).toBeNull();
+  });
+
+  it("one command's help is its own lines", () => {
+    const help = "DOCS\n  simplesaurus list [--a]  List\n      more about it\n  simplesaurus listing     Other\n\nMORE\n  simplesaurus list two\n";
+    expect(helpFor(help, "list")).toBe("  simplesaurus list [--a]  List\n      more about it\n  simplesaurus list two\n");
+    expect(helpFor(help, "nope")).toBe("");
+  });
+
+  it("a page is part of the list, and no limit is all of it", () => {
+    expect(pageOf([1, 2, 3], 2, 2)).toEqual([3]);
+    expect(pageOf([1, 2, 3], 0, 1)).toEqual([1, 2, 3]);
   });
 });
