@@ -116,7 +116,7 @@ pub fn search_docs(query: SearchQuery) -> Result<Vec<Found>, String> {
 
 fn search_files(files: &[(String, PathBuf)], query: &SearchQuery, stop: &(dyn Fn() -> bool + Sync)) -> Result<Vec<Found>, String> {
     let wanted = Wanted::new(query)?;
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(8);
+    let threads = crate::quiet::threads_to_use(std::thread::available_parallelism().map_or(2, |n| n.get()));
     let each = files.len().div_ceil(threads).max(1);
     Ok(std::thread::scope(|s| {
         let parts: Vec<_> = files
@@ -124,6 +124,7 @@ fn search_files(files: &[(String, PathBuf)], query: &SearchQuery, stop: &(dyn Fn
             .map(|part| {
                 let wanted = &wanted;
                 s.spawn(move || {
+                    crate::quiet::give_way();
                     part.iter()
                         .take_while(|_| !stop())
                         .filter_map(|(id, path)| {

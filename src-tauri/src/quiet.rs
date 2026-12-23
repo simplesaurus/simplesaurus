@@ -28,16 +28,86 @@ pub fn quiet(mut cmd: Command) -> Command {
     cmd
 }
 
+/// How far work behind the window stands back (0 is the window's own
+/// priority, 19 the lowest). The local AI helper gives itself the same.
+#[cfg(unix)]
+const BEHIND: libc::c_int = 10;
+
 /// `cmd`, quiet and at low priority: long work that must not slow the
-/// window (the local AI helper, which lowers its own priority on Linux and
-/// macOS; on Windows the priority is set where it is started).
+/// window (the local AI helper, git's syncing, add-ons' programs). What it
+/// starts in turn has the same priority.
 pub fn background(mut cmd: Command) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
     }
-    #[cfg(not(windows))]
-    let _ = &mut cmd;
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: runs in the new process before the program starts, and
+        // makes one system call: no memory is allocated, no lock is taken.
+        // If it is refused the program runs at the usual priority.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setpriority(libc::PRIO_PROCESS, 0, BEHIND);
+                Ok(())
+            });
+        }
+    }
     cmd
+}
+
+/// This thread gives way to the window. Only for a thread made for one
+/// piece of work: a program can't raise a priority again, so a thread that
+/// is used for something else after would stay slow. (Linux only: elsewhere
+/// the system has no priority for a thread that is set this way.)
+pub fn give_way() {
+    #[cfg(target_os = "linux")]
+    // SAFETY: setpriority on this thread's own id; no memory involved.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, libc::syscall(libc::SYS_gettid) as libc::id_t, BEHIND);
+    }
+}
+
+/// How many threads work behind the window may use on a computer with
+/// `cores`: one is left for the window, and never more than eight.
+pub fn threads_to_use(cores: usize) -> usize {
+    cores.saturating_sub(1).clamp(1, 8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_core_is_left_for_the_window() {
+        assert_eq!([1, 2, 4, 9, 64].map(threads_to_use), [1, 1, 3, 8, 8]);
+    }
+
+    /// The niceness of a process or thread, from the system.
+    #[cfg(target_os = "linux")]
+    fn niceness(stat: &str) -> i32 {
+        // (After the name, which is in brackets: field 19 of the line.)
+        stat.rsplit(')').next().unwrap().split_whitespace().nth(16).unwrap().parse().unwrap()
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn work_behind_the_window_stands_back_and_the_window_does_not() {
+        let here = || niceness(&std::fs::read_to_string("/proc/thread-self/stat").unwrap());
+        let before = here();
+        // (Tests run at a lower priority still keep it: none can be raised.)
+        let behind = before.max(BEHIND);
+        let mut cat = Command::new("cat");
+        cat.arg("/proc/self/stat");
+        let out = background(cat).output().unwrap();
+        assert_eq!(niceness(&String::from_utf8_lossy(&out.stdout)), behind);
+        let thread = std::thread::spawn(move || {
+            give_way();
+            here()
+        });
+        assert_eq!(thread.join().unwrap(), behind);
+        assert_eq!(here(), before);
+    }
 }
