@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { homeFor } from "./cli-home";
-import { byFolder, excerpt, nearestDocs, searchDocs, searchLibrary } from "../cli/find";
+import { brokenLinks, byFolder, excerpt, nearestDocs, searchDocs, searchLibrary } from "../cli/find";
 import { helpFor, pageOf, wrongFlags } from "../cli/args";
 
 const DOCS = [
@@ -40,13 +40,26 @@ describe("searching the library", () => {
     ];
     const found = searchDocs(docs, "ship revert");
     expect(found.map((f) => [f.id, f.apart])).toEqual([["b.md", false], ["a.md", true]]);
-    expect(found[1].lines).toEqual([
-      { line: 3, text: "We ship on Tuesdays.", heading: "Deploying" },
-      { line: 7, text: "Run revert.", heading: "Undo" },
-    ]);
+    expect(found[1].lines).toEqual([{ line: 3, text: "We ship on Tuesdays.", heading: "Deploying" }]);
     expect(searchLibrary(docs, "ship rollback").terms).toEqual([{ term: "ship", docs: 2 }, { term: "rollback", docs: 0 }]);
     // Word for word alike: the newer first.
     expect(searchDocs([{ ...docs[1], id: "old.md", modified: 1 }, docs[1]], "ship").map((f) => f.id)).toEqual(["b.md", "old.md"]);
+  });
+
+  it("offers the nearest when none has every word, and puts one that says it is old last", () => {
+    const docs = [
+      { id: "Archive/ship.md", title: "Ship", text: "# Ship\n\nShip on Friday.\n", modified: 9 },
+      { id: "queue.md", title: "Queue", text: "# Queue\n\nJobs ship by message.\n\nSuperseded by [[Queue again]].\n", modified: 9 },
+      { id: "now.md", title: "Now", text: "# Now\n\nWe ship daily.\n", modified: 1 },
+    ];
+    expect(searchLibrary(docs, "message broker ship").near).toEqual([
+      { id: "queue.md", title: "Queue", has: ["message", "ship"] },
+      { id: "Archive/ship.md", title: "Ship", has: ["ship"] },
+      { id: "now.md", title: "Now", has: ["ship"] },
+    ]);
+    expect(searchDocs(docs, "ship").map((f) => [f.id, f.old])).toEqual([["now.md", false], ["Archive/ship.md", true], ["queue.md", true]]);
+    // Only its title has the word: how it begins.
+    expect(searchDocs([{ id: "n.md", title: "Now", text: "# Now\n\nWe ship daily.\n" }], "now")[0].start).toBe("We ship daily.");
   });
 
   it("a plural finds its singular; whole words find neither that nor a part of a word", () => {
@@ -56,9 +69,9 @@ describe("searching the library", () => {
     expect(searchDocs(docs, "release", { wholeWords: true })).toHaveLength(1);
   });
 
-  it("a heading there are two of is given with the one above it", () => {
+  it("a heading is given with those above it", () => {
     const text = "# Guide\n\n## Editor\n\n### Its job\n\nTyping.\n\n## Sync\n\n### Its job\n\nMerging.\n";
-    expect(searchDocs([{ id: "g.md", title: "Guide", text }], "merging")[0].lines[0].heading).toBe("Guide > Sync > Its job");
+    expect(searchDocs([{ id: "g.md", title: "Guide", text }], "merging")[0].lines[0].heading).toBe("Sync > Its job");
   });
 
   it("counts by folder, one level at a time", () => {
@@ -124,6 +137,11 @@ describe("from the command line", () => {
     expect(wrong.err).toContain("doesn't take --fodler");
     const idle = run("refs", "diary", "--fodler=x");
     expect([idle.code, idle.err.includes("--fodler did nothing")]).toEqual([0, true]);
+    // An id is found as it is; what isn't a document isn't, by any name.
+    fs.mkdirSync(path.join(lib, ".trash"));
+    fs.writeFileSync(path.join(lib, ".trash", "gone.md"), "# Gone\n");
+    expect(run("read", "Work/sync-plan").out).toBe(DOCS[0].text);
+    for (const id of [".trash/gone.md", "Work/../.trash/gone.md", ".trash/gone"]) expect(run("read", id).code, id).toBe(1);
     expect(run("list", "--help").out).toMatch(/^ {2}simplesaurus list/);
     const missing = run("read", "caching");
     expect(missing.code).not.toBe(0);
@@ -149,4 +167,11 @@ describe("the command's options", () => {
     expect(pageOf([1, 2, 3], 2, 2)).toEqual([3]);
     expect(pageOf([1, 2, 3], 0, 1)).toEqual([1, 2, 3]);
   });
+});
+
+it("links that lead nowhere are found, but not pictures, figures or code", () => {
+  const md = "# A\n\n[[B]] [[B#Part]] [[#A]] ![[x.png]] [[plan.pdf]] [[fig:one]] [[C|see]] [[B#Gone]] `[[D]]`\n";
+  const code = md.indexOf("`");
+  const find = (n: string) => (n === "B" ? "# B\n\n## Part\n" : null);
+  expect(brokenLinks(md, [[0, code]], find)).toEqual(["[[C|see]] links to no document in the library", "[[B#Gone]]: that document has no heading “Gone”"]);
 });

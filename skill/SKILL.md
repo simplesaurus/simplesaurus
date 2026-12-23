@@ -12,11 +12,11 @@ Simplesaurus documents are plain `.md` files in a library folder; the app watche
 The library is the user's record of earlier work, so read it before writing or deciding. It can hold thousands of documents, some as long as a book (a synced Confluence space, say), so go from the cheap look to the dear one:
 
 1. **Where:** `simplesaurus folders --depth 1` lists the top folders, with how many documents each has.
-2. **Search there:** `simplesaurus search <words> --folder F` (`--not-folder F` leaves one out; each as often as needed). Two or three plain words that the document itself would use. Nothing found: it says how many documents have each word, so drop or change the one that has none (paternity → parents, rollback → revert or undo). A phrase needs both kinds of quotes: `'"job queue"'`. `--whole-words` stops CVE finding RecvError.
+2. **Search there:** `simplesaurus search <words> --folder F` (`--not-folder F` leaves one out; each as often as needed). One to three plain words that the document itself would use, which may not be the ones you were asked with. Nothing found: it says how many documents have each word and which come closest, so drop or change the one that has none (laptop → computer, sick → illness). A phrase needs both kinds of quotes: `'"job queue"'`. `--whole-words` stops CVE finding RecvError.
 3. **Read only that part:** each line found is under its heading (`§ …`), which `simplesaurus section <doc> "<that heading>"` prints. The length beside each document says whether to `read` it whole (up to about 2,000 words) or go by `simplesaurus outline <doc>`.
-4. **Is it the current one?** Look at the date, the folder (an Archive) and any "superseded by" line before relying on a page, and look for a newer page on the same thing.
+4. **Is it the current one?** A page marked `may be out of date` says so itself or is in an archive, and comes last. Others can be old too: look for dates in the text, and for a newer page on the same thing (the date beside a synced page may only be when it was fetched).
 
-A search shows 20 documents and says how many there are: `--page 2` for the next, `--sort modified` for the newest first. Tell the user which documents an answer came from.
+A search shows 20 documents and says how many there are: `--page 2` for the next, `--sort modified` for the newest first, `--sort words` for the longest (`list` has both too). Tell the user which documents an answer came from.
 
 - **A codebase guide.** Before exploring a repository, look for its guide: `simplesaurus search "codebase guide" <repository name>`, and an `ARCHITECTURE.md` in the repository itself. Its codemap says where each piece is written, which is quicker and more reliable than searching the code cold.
 - **Earlier decisions.** Before putting a choice to the user, search for it: an architecture plan may already record what they chose and why (`simplesaurus decisions <id>` lists a plan's decisions and answers). Follow a decision already made, and say which document it came from. Ask again only when something has changed since.
@@ -46,7 +46,11 @@ If `simplesaurus` is not on the PATH, ask the user to install it: **Settings →
 
 ## Writing a document
 
-Work in this order; each step has a test for done.
+Which way depends on what it rests on:
+
+- **Documents already in the library:** *A report from documents already in the library*, below.
+- **Nothing to look up** (a short note): steps 1, 3 and 6.
+- **Sources** (the web, code, papers, tickets): every step, in this order. Each has a test for done.
 
 1. **Plan.** If you're writing in an existing document, run `simplesaurus attachments <id>`: an assignment brief or rubric attached to it sets the task, word limit, structure and referencing style, so read it in full with `--read` and plan to it. Decide the headings and which claims will need a source. `simplesaurus templates` lists each template with what it is for and what it is not for; if one fits, start from it: `simplesaurus new --title "…" --template <name>`, else `simplesaurus new --title "…"`. Documents can live in folders (`simplesaurus folders`); add `--folder <folder>` when the user keeps related documents together, or move one later with `simplesaurus move <id> --to <folder>` (its images go with it; use the new id it prints). `simplesaurus folder new <path>` makes a folder and `simplesaurus folder rename <path> <name>` renames one. Links between documents (`[[Name]]`, `[text](other/Name.md)`) are kept working when a move, a folder rename or a new title changes a document's path; stderr lists the documents whose links changed. Keep the id it prints. *Done when* the document exists and you know every section you will write.
 2. **Read sources, in full.** For each source: `simplesaurus source add <url|doi|file>` (a PDF too, as a file or an address: its text comes under a `[Page N]` line per page; add `--title`, `--author`, `--date` when the file doesn't say), then `simplesaurus source read <id>` and every further `--page` it names. Collect the `⟦receipt part …⟧` codes as they appear (several per page, spread through the text); together, in order, joined by `-`, they are the source's receipt. *Done when* you hold the full receipt for every source you will cite. A source that won't load (a PDF, a page that needs a browser) cannot be cited: say so in the text instead.
@@ -72,7 +76,7 @@ Shorter than the steps above, as there is nothing to fetch or cite:
 
 1. Find the documents (*Before you start*), and read the parts you need.
 2. `simplesaurus new --title "…" --folder F --stdin`, with the text. Beside each claim, link to the document it came from: `[[Its title]]`, or `[[Its title#Heading]]` for a part of it. Such a link takes the place of a citation, since a document in the user's own library can't be a source.
-3. Add a diagram if it helps (`simplesaurus diagram <kind> --into <id> --section "Heading"`), then `simplesaurus check <id>`.
+3. Add a diagram if it helps (`simplesaurus diagram <kind> --into <id> --section "Heading"`), then `simplesaurus check <id>`, which also finds links that lead nowhere, and `simplesaurus open <id>`. There is no need for `claims`: it asks for citations.
 4. Say what the documents don't tell you, and which of them look out of date.
 
 ## Codebase guides

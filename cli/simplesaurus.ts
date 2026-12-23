@@ -19,9 +19,9 @@ import { carryImages, tidyImages } from "./images";
 import { moveDocument } from "./move";
 import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "./files";
 import { configRoot, documentsRoot } from "./paths";
-import { libraryIds, orgFolder, reanchorLibrary, relinkLibrary, titled, type Titles } from "./links";
+import { libraryIds, openRanges, orgFolder, reanchorLibrary, relinkLibrary, titled, type Titles } from "./links";
 import { Flags, helpFor, pageOf, wrongFlags } from "./args";
-import { byFolder, excerpt, nearestDocs, searchLibrary } from "./find";
+import { brokenLinks, byFolder, excerpt, nearestDocs, searchLibrary } from "./find";
 import { anyFolder, inChosen, type FolderChoice } from "../src/search-folders";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
@@ -169,6 +169,10 @@ DIAGRAMS (box-drawing art, editable in the app)
                                          files' hand-edited ones, whose source
                                          is hidden at the end of the file
   simplesaurus skill diagrams [on|off]
+      Claude Code's skill for diagrams in chat replies (Simplesaurus →
+      Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
+      which; on or off when the user asks. Off removes the skill and keeps it
+      out; sessions already running keep it until they end.
   simplesaurus addons                        The add-ons installed, what each adds
   simplesaurus addon <add-on> skill          What an add-on's blocks and commands do
   simplesaurus addon <add-on> <command> [--doc <doc>] [words…]
@@ -180,10 +184,6 @@ DIAGRAMS (box-drawing art, editable in the app)
                                              Draw its blocks not drawn yet, or edited elsewhere
   simplesaurus addon <add-on> source|set --doc <doc> [n]
                                              A block's source; set: a new one (stdin), drawn
-      Claude Code's skill for diagrams in chat replies (Simplesaurus →
-      Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
-      which; on or off when the user asks. Off removes the skill and keeps it
-      out; sessions already running keep it until they end.
   simplesaurus diagram --help               Source syntax for every kind
 
 SOURCES AND CITATIONS (a source must be read in full before it can be cited)
@@ -592,6 +592,9 @@ function sayMore(total: number, shown: number, { limit, page }: { limit: number;
 
 function resolveDoc(ref: string | undefined, templates = false): Doc {
   if (!ref) fail("which document? (an id, name, title or path)");
+  // By its id, as search and list give it: no need to read the whole library.
+  const at = docAt(ref) ?? docAt(`${ref}.md`);
+  if (at) return at;
   const all = [...listDocs(false), ...listDocs(true)];
   const abs = path.resolve(ref);
   const want = ref.toLowerCase();
@@ -608,6 +611,19 @@ function resolveDoc(ref: string | undefined, templates = false): Doc {
     fail(near.length ? `no document “${ref}”. Did you mean:\n${near.map((d) => `  ${d.id}\t${d.title}`).join("\n")}` : `no document “${ref}” (try: simplesaurus list, or simplesaurus search <words>)`);
   }
   return found;
+}
+
+/** The document whose id is exactly `id`, or null. (Folders are checked as
+ *  `listFolders` does: nothing in .trash, say, is a document.) */
+function docAt(id: string): Doc | null {
+  const parts = id.split("/");
+  const name = parts.pop()!;
+  const folder = parts.join("/");
+  if (path.isAbsolute(id) || (folder && folder !== "Templates" && !(parts.length <= 8 && parts.every((_, i) => validFolder(parts.slice(0, i + 1).join("/")))))) return null;
+  const dir = path.join(library(), folder);
+  if (!docNames(dir).includes(name)) return null;
+  const file = path.join(dir, name);
+  return { id, file, title: titleOf(fs.readFileSync(file, "utf8")) ?? name.replace(/\.md$/, ""), modified: fs.statSync(file).mtimeMs };
 }
 
 /** The Markdown file at `abs`, when it is one that isn't in the library
@@ -1298,7 +1314,8 @@ async function main() {
       const docs = pageOf(every.sort(inOrder[sort]), at.limit, at.page);
       if (has("json")) return console.log(JSON.stringify(docs.map(({ id, title, modified, words }) => ({ id, title, modified: new Date(modified).toISOString(), words })), null, 2));
       if (cmd === "templates") {
-        // Each template's first guide says what it is for: the name to pass
+if (!docs.length) return void process.stderr.write("There are no templates in the library\n");
+                // Each template's first guide says what it is for: the name to pass
         // to `new --template`, then that.
         for (const d of docs) {
           const name = d.id.replace(/^Templates\//, "").replace(/\.md$/, "");
@@ -1349,7 +1366,7 @@ async function main() {
       const where = chosenFolders();
       const sort = sortAsked("best", "modified", "title", "words");
       const at = pageAsked(has("json") ? 0 : 20);
-      const { found, terms, searched } = searchLibrary(eachDoc(false, where), query, { wholeWords: has("whole-words") });
+      const { found, terms, near, searched } = searchLibrary(eachDoc(false, where), query, { wholeWords: has("whole-words") });
       if (sort !== "best") found.sort(inOrder[sort]);
       const shown = pageOf(found, at.limit, at.page);
       if (has("json")) return console.log(JSON.stringify(shown.map((f) => ({ ...f, modified: new Date(f.modified).toISOString() })), null, 2));
@@ -1357,17 +1374,19 @@ async function main() {
         process.stderr.write(`Nothing in ${many(searched, "document")} has all of: ${query}\n`);
         // Which word to change, for the next try.
         if (terms.length > 1) process.stderr.write(`On their own: ${terms.map((t) => `${t.term} in ${t.docs}`).join(", ")}\n`);
+        if (near.length) process.stderr.write(`Closest:\n${near.map((n) => `  ${n.id}\t${n.title}\thas ${n.has.join(", ")}`).join("\n")}\n`);
         return;
       }
       for (const f of shown) {
-        const lines = f.count ? `\t${many(f.count, "line")}${f.apart ? " with some of the words" : ""}` : "";
-        console.log(`${f.id}\t${f.title}${lines}\t${dayOf(f.modified)}\t${many(f.words, "word")}`);
+        const lines = f.count ? `\t${many(f.count, "line")}${f.apart ? ", the words in different ones" : ""}` : "";
+        console.log(`${f.id}\t${f.title}${lines}\t${dayOf(f.modified)}\t${many(f.words, "word")}${f.old ? "\tmay be out of date" : ""}`);
         let under = "";
         for (const l of f.lines) {
           if (l.heading !== under && l.heading !== f.title) console.log(`  § ${l.heading}`);
           under = l.heading;
           console.log(`  ${l.line}: ${excerpt(l.text, query)}`);
         }
+        if (f.start) console.log(`  starts: ${excerpt(f.start, "")}`);
       }
       // Where the rest are, so the next search can be of the right folder.
       const folders = byFolder(found.map((f) => f.id), where.onlyIn.length === 1 ? where.onlyIn[0] : "");
@@ -2151,6 +2170,22 @@ async function main() {
         const source = src.join("\n");
         return diagramWarnings(kind as DiagramKind, source);
       }, { aiStatement: readConfig().claudeAiStatement === true && !aiOff() });
+      // Links to other documents: the evidence of a report from the library.
+      if (!file && doc.id && /\[\[/.test(md)) {
+        let all: Doc[] | null = null;
+        const texts = new Map<string, string | null>();
+        const find = (name: string) => {
+          const key = name.replace(/\.md$/i, "").toLowerCase();
+          if (!texts.has(key)) {
+            all ??= listDocs(false);
+            const named = (d: Doc) => [d.id.slice(0, -3), path.posix.basename(d.id, ".md"), d.title].some((n) => n.toLowerCase() === key);
+            const to = all.find(named);
+            texts.set(key, to ? readDoc(to.file) : null);
+          }
+          return texts.get(key)!;
+        };
+        for (const detail of brokenLinks(md, openRanges(md), find)) problems.push({ kind: "link", detail });
+      }
       if (!problems.length) {
         console.log(`OK: ${doc.id} has no problems.`);
         // (Not a problem: they may be waiting for the person.)

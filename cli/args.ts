@@ -13,9 +13,9 @@ export class Flags extends Map<string, string | true> {
     this.seen.add(k);
     return super.has(k);
   }
-  /** Those given that nothing has looked at. */
+  /** Those given that nothing has looked at. (--help is always answered.) */
   unused(): string[] {
-    return [...this.keys()].filter((k) => !this.seen.has(k));
+    return [...this.keys()].filter((k) => k !== "help" && !this.seen.has(k));
   }
 }
 
