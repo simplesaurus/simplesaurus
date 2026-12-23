@@ -228,6 +228,12 @@ addon({
   History & sync: what was left alone, and why.
 - `secrets` come from the computer's keychain with each request. Don't write
   them to `storage`, in `config` or in the log.
+- `"publish": true` beside `format` makes what is edited here a draft. The
+  open document says **Draft** and has an **Update** button (**Publish** for
+  one that isn't there yet), and `push` is given that document when it is
+  pressed. A sync gives it only documents that were moved without an edit, or
+  deleted. `push` then also gets `publish: true`: refuse without it, since a
+  Simplesaurus from before this gives every edit.
 - `format` is what documents are written for before you get them, as in the
   Export window: `standard`, `confluence`, `obsidian`, ….
 - Documents with suggested edits or notes in them aren't given to you until

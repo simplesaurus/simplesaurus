@@ -270,6 +270,41 @@ pub fn changes(root: &Path, id: &str) -> Result<Vec<Change>, String> {
     Ok(out)
 }
 
+/// A document that differs from what the other side has.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Draft {
+    pub folder: String,
+    pub bridge: Bridge,
+    /// Its path in the folder.
+    pub path: String,
+    /// The other side doesn't have it yet.
+    pub new: bool,
+}
+
+/// Whether a document (its path in the library) has changes the other side
+/// hasn't, as its file is now: asked after each save, before any sync.
+pub fn draft(root: &Path, doc: &str) -> Result<Option<Draft>, String> {
+    let Some((place, bridge)) = places::of(root, doc).and_then(|p| of(root, &p).map(|b| (p, b))) else { return Ok(None) };
+    let path = doc[place.folder.len() + 1..].to_owned();
+    let text = fs::read_to_string(root.join(doc)).map_err(e)?;
+    let was = {
+        let repo = open(root, &place.id)?;
+        let sent = tree_at(&repo, SENT)?;
+        text_in(&repo, &sent, &path)
+    };
+    let new = match was {
+        Some(was) if was == text => return Ok(None),
+        Some(_) => false,
+        // It may have been moved from where the other side has it.
+        None => match changes(root, &place.id)?.into_iter().find(|c| c.path == path) {
+            Some(c) if c.from.is_some() && c.was.as_deref() == Some(text.as_str()) => return Ok(None),
+            Some(c) => c.from.is_none(),
+            None => true,
+        },
+    };
+    Ok(Some(Draft { folder: place.folder, bridge, path, new }))
+}
+
 /// A changed document as it goes to the other side. `was` and `text` are
 /// the document then and now, both written the way that side needs; what
 /// differs between them is put into what that side shows. So where only the
@@ -469,6 +504,33 @@ mod tests {
         fs::remove_file(root.join("Wiki/The plan.md")).unwrap();
         sync(&root);
         assert_eq!(changes(&root, &b.id).unwrap(), vec![Change { path: "The plan.md".into(), from: None, text: None, was: Some(text.into()) }]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_draft_is_what_the_other_side_hasnt_got() {
+        let root = lib("draft");
+        let b = wiki(&root);
+        let text = "# Plan\n\nA paragraph long enough to know it by.\n\nAnd another one.\n";
+        pull(&root, &b.id, "Plan.md", Some(text));
+        sync(&root);
+        let is = |doc: &str| draft(&root, doc).unwrap().map(|d| (d.path, d.new));
+        assert_eq!(is("Wiki/Plan.md"), None);
+        // Said from the file, before any sync.
+        fs::write(root.join("Wiki/Plan.md"), format!("{text}\nMore.\n")).unwrap();
+        fs::write(root.join("Wiki/New.md"), "n\n").unwrap();
+        fs::write(root.join("Other.md"), "o\n").unwrap();
+        assert_eq!(is("Wiki/Plan.md"), Some(("Plan.md".into(), false)));
+        assert_eq!(is("Wiki/New.md"), Some(("New.md".into(), true)));
+        assert_eq!(is("Other.md"), None);
+        // Put back as it was, and moved: nothing to publish. Then edited there.
+        fs::write(root.join("Wiki/Plan.md"), text).unwrap();
+        assert_eq!(is("Wiki/Plan.md"), None);
+        fs::rename(root.join("Wiki/Plan.md"), root.join("Wiki/Moved.md")).unwrap();
+        sync(&root);
+        assert_eq!(is("Wiki/Moved.md"), None);
+        fs::write(root.join("Wiki/Moved.md"), format!("{text}\nMore.\n")).unwrap();
+        assert_eq!(is("Wiki/Moved.md"), Some(("Moved.md".into(), false)));
         fs::remove_dir_all(root).unwrap();
     }
 

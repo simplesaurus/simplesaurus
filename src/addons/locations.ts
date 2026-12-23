@@ -13,6 +13,10 @@
 // What needs a yes (a page deleted, a comment losing its place) is asked
 // when the person pressed Sync now; a sync that runs by itself says that it
 // waits, and leaves it.
+//
+// A kind of location with `publish` keeps what is edited here as a draft:
+// a sync brings changes in, and a document goes out only when its Publish or
+// Update button is pressed (publish-button.ts, publishDocument).
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -25,7 +29,7 @@ import { REVIEW_QUOTE } from "../review/file-form";
 import { cleanMarkdown } from "../format/meta";
 import { openExternal } from "../open-external";
 import { confirm, el, errorText, openOverlay, toast } from "../ui";
-import type { SyncOutcome } from "../sync-locations";
+import { syncSummary, type SyncOutcome } from "../sync-summary";
 
 /** What a folder is connected to (bridges.rs). */
 export interface Bridge {
@@ -150,34 +154,51 @@ export function bringingNote(folder: string, after: string): HTMLElement | null 
   return note;
 }
 
+const kindOf = (b: Bridge) => addonLocations().find((l) => l.addon.manifest.id === b.addon && l.kind.id === b.location)?.kind;
+
+/** Whether changes made here wait to be published, document by document. */
+export const publishes = (b: Bridge) => kindOf(b)?.publish === true;
+
+/** What a sync did, in a sentence. */
+export const bridgeSummary = (b: Bridge, r: SyncOutcome) =>
+  r.result === "pushed" && publishes(b) ? "Synced. Your changes are drafts on this computer until you publish them." : syncSummary(r);
+
+const syncedNow = new Set<() => void>();
+/** Runs `f` after each sync with an add-on; gives what stops it. */
+export function onBridgeSynced(f: () => void): () => void {
+  syncedNow.add(f);
+  return () => void syncedNow.delete(f);
+}
+
 const running = new Map<string, Promise<SyncOutcome>>();
 
 /** Sync a folder that goes through an add-on. `asked`: the person pressed
  *  for it, so a question can be put to them. */
-export function syncBridge(folder: string, b: Bridge, asked: boolean): Promise<SyncOutcome> {
+export function syncBridge(folder: string, b: Bridge, asked: boolean, only?: string): Promise<SyncOutcome> {
   const before = running.get(b.id);
   // One at a time; a press while one runs by itself is another after it.
   if (before && !asked) return before;
-  const run = (before ?? Promise.resolve()).catch(() => {}).then(() => once(folder, b, asked));
+  const run = (before ?? Promise.resolve()).catch(() => {}).then(() => once(folder, b, asked, only));
   running.set(b.id, run);
   const done = () => void (running.get(b.id) === run && running.delete(b.id));
   run.then(done, done);
   return run;
 }
 
-async function once(folder: string, b: Bridge, asked: boolean): Promise<SyncOutcome> {
+async function once(folder: string, b: Bridge, asked: boolean, only?: string): Promise<SyncOutcome> {
   // (Here, not as this file loads: it and app.ts import each other.)
   addonHost.locationProgress = progressed;
   pulling.set(b.id, { folder, b });
   try {
-    return await sync(folder, b, asked);
+    return await sync(folder, b, asked, only);
   } finally {
     pulling.delete(b.id);
     if (bringing.delete(b.id)) changed();
+    syncedNow.forEach((f) => f());
   }
 }
 
-async function sync(folder: string, b: Bridge, asked: boolean): Promise<SyncOutcome> {
+async function sync(folder: string, b: Bridge, asked: boolean, only?: string): Promise<SyncOutcome> {
   await loadAddons();
   const secrets = await invoke<unknown>("bridge_secrets", { id: b.id });
   const about = { id: b.id, location: b.location, config: b.config, secrets };
@@ -199,7 +220,10 @@ async function sync(folder: string, b: Bridge, asked: boolean): Promise<SyncOutc
   if (outcome.result !== "busy") {
     const all = await invoke<Change[]>("bridge_changes", { id: b.id });
     const ready: Change[] = [];
-    for (const c of all) {
+    const { go, drafts, wait } = publishes(b) ? toPublish(all, only) : { go: all, drafts: [], wait: null };
+    if (wait) now.push(wait);
+    if (drafts.length) now.push({ path: null, text: draftsNote(drafts) });
+    for (const c of go) {
       if (c.text !== null && unresolved(c.text)) now.push({ path: c.path, text: "not sent: it has suggestions or notes to resolve first." });
       else ready.push(c);
     }
@@ -209,8 +233,59 @@ async function sync(folder: string, b: Bridge, asked: boolean): Promise<SyncOutc
   return outcome;
 }
 
+const plain = (path: string) => path.replace(/\.md$/, "");
+
+/** Which changes go out where documents are published one by one: `only`, if
+ *  it was pressed for; one moved with its text as it was, which is no edit;
+ *  and at a sync, those deleted here (the add-on asks first). */
+function toPublish(all: Change[], only?: string): { go: Change[]; drafts: Change[]; wait: Said | null } {
+  const moved = (c: Change) => c.text !== null && c.from !== null && c.text === c.was;
+  const drafts = all.filter((c) => c.text !== null && !moved(c) && c.path !== only);
+  let go = all.filter((c) => (c.text === null ? only === undefined : !drafts.includes(c)));
+  // A new page goes under the page whose folder it is in, so after it.
+  const above = only?.includes("/") && go.some((c) => c.path === only && c.was === null) ? `${only.slice(0, only.lastIndexOf("/"))}.md` : null;
+  if (!above || !drafts.some((c) => c.path === above && c.was === null)) return { go, drafts, wait: null };
+  go = go.filter((c) => c.path !== only);
+  return { go, drafts, wait: { path: only!, text: `publish “${plain(above)}” first: this page goes under it.` } };
+}
+
+function draftsNote(drafts: Change[]): string {
+  const names = drafts.slice(0, 5).map((c) => `“${plain(c.path)}”`).join(", ");
+  const more = drafts.length > 5 ? ` and ${drafts.length - 5} more` : "";
+  return `${drafts.length === 1 ? "1 draft isn't" : `${drafts.length} drafts aren't`} published: ${names}${more}. Open a draft to publish it.`;
+}
+
+/** A document whose changes wait to be published (bridges.rs `draft`). */
+export interface Draft {
+  folder: string;
+  bridge: Bridge;
+  /** Its path in the folder. */
+  path: string;
+  /** It isn't on the other side yet. */
+  new: boolean;
+}
+
+/** The draft a document is, or null: nothing to publish, or a folder that
+ *  sends changes by itself. */
+export async function draftOf(doc: string): Promise<Draft | null> {
+  const d = await invoke<Draft | null>("bridge_draft", { id: doc });
+  if (!d) return null;
+  await loadAddons();
+  return publishes(d.bridge) ? d : null;
+}
+
+/** Publish one document. Gives what stopped it, or null: it is there. */
+export async function publishDocument(d: Draft): Promise<string | null> {
+  const r = await syncBridge(d.folder, d.bridge, true, d.path);
+  if (r.result === "busy") return "The document was being saved. Try again in a moment.";
+  const left = await invoke<Change[]>("bridge_changes", { id: d.bridge.id });
+  if (!left.some((c) => c.path === d.path)) return null;
+  const all = locationSaid(d.bridge.id);
+  return all.find((m) => m.path === d.path)?.text ?? all.find((m) => m.path === null && m.text.startsWith("Some changes weren't sent"))?.text ?? "It wasn't published.";
+}
+
 async function push(b: Bridge, about: object, ready: Change[], asked: boolean): Promise<Said[]> {
-  const format = addonLocations().find((l) => l.addon.manifest.id === b.addon && l.kind.id === b.location)?.kind.format ?? "standard";
+  const format = kindOf(b)?.format ?? "standard";
   const send = async (list: Change[], confirmed: boolean) => {
     const out = async (c: Change) => {
       if (c.text === null) return null;
@@ -219,7 +294,7 @@ async function push(b: Bridge, about: object, ready: Change[], asked: boolean): 
       return c.was === null ? text : invoke<string>("bridge_outgoing", { id: b.id, path: c.from ?? c.path, was: asSent(c.was, format), text });
     };
     const changes = await Promise.all(list.map(async (c) => ({ path: c.path, from: c.from, text: await out(c) })));
-    const answer = await addonHost.location<unknown>(b.addon, "push", { ...about, changes, confirmed });
+    const answer = await addonHost.location<unknown>(b.addon, "push", { ...about, changes, confirmed, ...(publishes(b) ? { publish: true } : {}) });
     const taken = new Map((isObj(answer) ? items(answer.taken) : []).map((t) => [t.path, t.shown]));
     const files = list.flatMap((c, i) => {
       if (!taken.has(c.path)) return [];
@@ -323,7 +398,9 @@ export function openBridgeDialog(addon: Addon, kind: LocationKind, settled: () =
   };
   dialog.append(
     el("h2", undefined, `Connect ${kind.title}`),
-    el("p", "dialog-help", `Its documents go in a new folder of your library and are kept in step both ways, through the add-on ${addon.manifest.name}.`),
+    el("p", "dialog-help", kind.publish
+      ? `Its documents go in a new folder of your library, through the add-on ${addon.manifest.name}. Changes made there come in by themselves. Yours are drafts on this computer until you publish them.`
+      : `Its documents go in a new folder of your library and are kept in step both ways, through the add-on ${addon.manifest.name}.`),
   );
   const inputs = kind.fields.map((f) => ({
     f,

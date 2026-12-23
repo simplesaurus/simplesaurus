@@ -122,6 +122,9 @@ export interface LocationKind {
   /** What its documents are written for, as in the Export window
    *  (format/targets.ts): "confluence" has no footnotes, say. */
   format: string;
+  /** Changes made here are drafts until the person publishes that document
+   *  (its Publish or Update button); a sync only brings changes in. */
+  publish: boolean;
   fields: LocationField[];
 }
 
@@ -287,7 +290,7 @@ export function parseManifest(json: string, folder: string): Manifest {
       const said = (k: string) => (typeof f[k] === "string" ? f[k].slice(0, 200) : "");
       return { id: fid, label: text(`${at}.label`, f.label, 60), placeholder: said("placeholder"), help: said("help"), secret: f.secret === true, optional: f.optional === true };
     });
-    return { id: lid, title: text(`contributes.locations[${i}].title`, o.title, 40), hint: typeof o.hint === "string" ? o.hint.slice(0, 120) : "", format: typeof o.format === "string" ? o.format : "standard", fields };
+    return { id: lid, title: text(`contributes.locations[${i}].title`, o.title, 40), hint: typeof o.hint === "string" ? o.hint.slice(0, 120) : "", format: typeof o.format === "string" ? o.format : "standard", publish: o.publish === true, fields };
   });
   return {
     programs,

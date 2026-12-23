@@ -51,6 +51,10 @@
 //                    the document as that side has it now. `ask` ({ title,
 //                    lines, ok }) says what needs a yes first, with nothing
 //                    of those documents sent; asked again with `confirmed`.
+//                    A location with `publish: true` in addon.json is given
+//                    only documents the person published, moved without
+//                    an edit, or deleted; `publish` is then true here too,
+//                    so an add-on can refuse a Simplesaurus from before that.
 //   location/removed { id }                            -> {}
 //
 // While it pulls, the add-on may tell it how many documents it has fetched of

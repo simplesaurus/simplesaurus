@@ -2558,7 +2558,10 @@ body.has-overlay .trash-bin { display: none; }
 .doc-kept-mark { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid var(--border); border-radius: min(9px, var(--corner)); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .doc-kept-mark::before, .doc-kept::before { content: ""; width: 13px; height: 13px; background: currentColor; -webkit-mask: var(--no-sync-icon) center / contain no-repeat; mask: var(--no-sync-icon) center / contain no-repeat; }
 .doc-kept { display: inline-flex; align-items: center; gap: 4px; }
-.doc-kept-mark[hidden] { display: none; }
+.doc-kept-mark[hidden], .doc-draft-mark[hidden], .publish-button[hidden] { display: none; }
+/* Changes that wait to be published (addons/publish-button.ts). */
+.doc-draft-mark { flex: none; padding: 1px 8px; border-radius: min(9px, var(--corner)); background: var(--surface-2); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.publish-button { flex: none; padding: 6px 16px; font-size: 13px; white-space: nowrap; }
 /* A narrow window: the mark alone (its tooltip says what it is). */
 @media (max-width: 1150px) { .doc-kept-mark { padding: 2px 5px; } .doc-kept-mark span { display: none; } }
 /* A folder that syncs with a git location of its own: a cloud. */

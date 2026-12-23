@@ -13,6 +13,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(async () => {}) }))
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { addonHost } from "../src/addons/app";
 import { asSent, bringingNote, locationSaid, openBridgeDialog, syncBridge, type Bridge } from "../src/addons/locations";
+import { publishButton } from "../src/addons/publish-button";
 import { ManifestError, parseManifest } from "../src/addons/manifest";
 
 const manifest = (over: object = {}, location: object = {}) =>
@@ -31,6 +32,7 @@ let answers: Record<string, (p: Record<string, unknown>) => unknown>;
 let sent: { path: string; text: string | null; shown: string | null }[];
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   document.body.replaceChildren();
   onHome();
   log = [];
@@ -182,6 +184,114 @@ describe("what needs a yes", () => {
     (await button("Delete")).click();
     await yes;
     expect(sent).toEqual([{ path: "Old.md", from: null, text: null, shown: null }]);
+  });
+});
+
+describe("a folder whose documents are published one by one", () => {
+  let given: { path: string }[][];
+  let flags: unknown[];
+  beforeEach(() => {
+    const addon = { dir: "/a", manifest: parseManifest(manifest({}, { publish: true }), "wiki") };
+    vi.spyOn(addonHost, "on").mockReturnValue([addon] as never);
+    given = [];
+    flags = [];
+    answers.push = (p) => {
+      const all = p.changes as Change[];
+      given.push(all);
+      flags.push(p.publish);
+      return { taken: all.map((c) => ({ path: c.path, shown: c.text })) };
+    };
+    // What the add-on took is no change any more.
+    const ok = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (cmd, args, o) => {
+      if (cmd === "bridge_sent") changes = changes.filter((c) => !(args as { files: Change[] }).files.some((f) => f.path === c.path));
+      if (cmd === "bridge_outgoing") return (args as { text: string }).text;
+      if (cmd === "bridge_draft") {
+        const path = (args as { id: string }).id.replace("Wiki/", "");
+        const c = changes.find((x) => x.path === path);
+        return c ? { folder: "Wiki", bridge, path, new: c.was === null } : null;
+      }
+      return ok(cmd, args, o);
+    });
+  });
+  const edited = (path: string): Change => ({ path, from: null, text: "new\n", was: "old\n" });
+  const open = (doc: string, save = async () => {}) => {
+    const b = publishButton({ doc: () => doc, save });
+    document.body.append(b.mark, b.button);
+    b.look();
+    return b;
+  };
+
+  it("sends no edit at a sync, pressed for or not, and says which are drafts", async () => {
+    changes = [edited("A.md"), doc("B.md", "b\n")];
+    await syncBridge("Wiki", bridge, false);
+    await syncBridge("Wiki", bridge, true);
+    expect(given).toEqual([]);
+    expect(locationSaid("b1")).toEqual([{ path: null, text: "2 drafts aren't published: “A”, “B”. Open a draft to publish it." }]);
+  });
+
+  it("passes on a move with no edit, and a deletion, which aren't drafts", async () => {
+    changes = [{ path: "New.md", from: "Old.md", text: "t\n", was: "t\n" }, { path: "Gone.md", from: null, text: null, was: "g\n" }, edited("A.md")];
+    await syncBridge("Wiki", bridge, true);
+    expect(given.flat().map((c) => c.path)).toEqual(["New.md", "Gone.md"]);
+  });
+
+  it("publishes the open document alone, saved first, and then has no button", async () => {
+    changes = [edited("A.md"), edited("B.md"), { path: "Gone.md", from: null, text: null, was: "g\n" }];
+    const save = vi.fn(async () => {});
+    const b = open("Wiki/A.md", save);
+    await vi.waitFor(() => expect(b.button.hidden).toBe(false));
+    expect([b.button.textContent, b.mark.hidden]).toEqual(["Update", false]);
+    b.button.click();
+    expect(b.button.getAttribute("aria-busy")).toBe("true");
+    await vi.waitFor(() => expect(b.button.hidden).toBe(true));
+    expect(save).toHaveBeenCalled();
+    expect(given.map((g) => g.map((c) => c.path))).toEqual([["A.md"]]);
+    expect(flags).toEqual([true]);
+    expect(changes.map((c) => c.path)).toEqual(["B.md", "Gone.md"]);
+    expect(document.body.textContent).toContain("Published to Our wiki: Eng.");
+  });
+
+  it("keeps the draft and says why when it can't go out", async () => {
+    changes = [doc("A.md", "a\n")];
+    answers.push = () => ({ taken: [], messages: [{ path: "A.md", text: "someone changed it a moment ago." }] });
+    const b = open("Wiki/A.md");
+    await vi.waitFor(() => expect(b.button.textContent).toBe("Publish"));
+    b.button.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Not published: someone changed it a moment ago."));
+    expect(b.button.hidden).toBe(false);
+  });
+
+  it("asks before what can't be undone, and publishes nothing on Cancel", async () => {
+    changes = [edited("A.md")];
+    answers.push = (p) => (p.confirmed ? { taken: [{ path: "A.md" }] } : { taken: [], ask: { title: "Replace a draft?", lines: ["A"], ok: "Send" } });
+    const b = open("Wiki/A.md");
+    await vi.waitFor(() => expect(b.button.hidden).toBe(false));
+    b.button.click();
+    (await button("Cancel")).click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Not published: Some changes weren't sent"));
+    expect(changes).toHaveLength(1);
+  });
+
+  it("publishes a new page only after the page it goes under", async () => {
+    changes = [doc("A.md", "a\n"), doc("A/B.md", "b\n")];
+    const b = open("Wiki/A/B.md");
+    await vi.waitFor(() => expect(b.button.hidden).toBe(false));
+    b.button.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Not published: publish “A” first"));
+    expect(given).toEqual([]);
+  });
+
+  it("shows no button where changes go by themselves", async () => {
+    vi.mocked(addonHost.on).mockReturnValue([{ dir: "/a", manifest: parseManifest(manifest(), "wiki") }] as never);
+    changes = [edited("A.md")];
+    const b = open("Wiki/A.md");
+    await vi.waitFor(() => expect(vi.mocked(invoke).mock.calls.some(([c]) => c === "bridge_draft")).toBe(true));
+    await new Promise((r) => setTimeout(r));
+    expect(b.button.hidden).toBe(true);
+    await syncBridge("Wiki", bridge, false);
+    expect(given.flat().map((c) => c.path)).toEqual(["A.md"]);
+    expect(flags).toEqual([undefined]);
   });
 });
 
