@@ -86,6 +86,8 @@ Simplesaurus has 33 built-in templates in four groups:
 
 ### 2.4 The home page
 
+**Settings → General → Home page** chooses between two. **All documents** shows every document as a card, and is described first. **Desk and columns** suits a large library, and is at the end of this section.
+
 - **Start a new document** shows Blank document, four templates and **All templates**. The four are those you used most recently, then your own, then Essay, Lecture notes, Meeting notes, Memo, Project plan and Design proposal.
 - **All templates** opens a gallery with a search box, grouped into Your templates, Study, Work, Engineering and Blog. Each card shows a thumbnail of the first 1,500 characters and what the template is for. **Edit** opens the template.
 - **Documents** lists every document, with this documentation's card last. The menu beside the heading sets the order, and the date on each card matches it:
@@ -116,6 +118,18 @@ Simplesaurus has 33 built-in templates in four groups:
 - The list refreshes 250 ms after the library folder changes.
 - **Import…** brings files from outside the library in as documents: Markdown and text files as they are, Word files (`.docx`) turned into Markdown with their images and footnotes, or a whole folder of them, which keeps its folders. The files you chose stay where they were.
 - **Other files.** Opening a Markdown file (`.md` or `.markdown`) with Simplesaurus from the file manager, by double-clicking it or with **Open with**, opens it where it is; it isn't copied into the library. One already in the library opens as that document. Each one opened from outside is added to the top of the **Other files** tab, at the end of the first row of tabs, which appears once there is one. Saving writes to the file itself and never renames it to match its title. Other files have no version history, attachments, sharing, templates or trash, which belong to the library. Pasted images go in an `images` folder beside the file. Their cards show the file's folder. **Show in folder** opens it in the file manager, and **Remove from Other files** takes it off the list without touching the file. The list is kept on this computer only, in `other-files.json` beside the settings.
+
+**Desk and columns:**
+
+- **Desk** is where it starts at each launch: the six documents you opened last, then the folders with the most recent changes, each with its four newest documents. A folder deeper than two levels counts towards the second-level folder it is in.
+- **Your folders** are always at the left, then **Not in a folder** and, if there are any, **Other files**. Press a folder to open it as a column. Each folder pressed in a column opens the next one.
+- **Pressing the folder name** under a document, on the desk or in search results, opens the columns down to that folder with the document chosen.
+- **In a column,** press a document to see its start at the right, and press it again (or **Open**) to open it. A column with more than 30 things in it has a field to filter it by name. The columns are as you left them when you come back from a document.
+- **Back to the desk:** press **Desk** at the top left, or Esc.
+- **Keyboard:** the up and down arrows, Page Up, Page Down, Home and End move in a column, the left and right arrows move between columns, and Enter does what a press does.
+- **Menus and moving:** right-click a document or a folder for its menu, or use **⋮** at the top of a column, which also has the order documents are listed in. Drag a document or a folder onto a folder, or onto the heading of a column, to move it there.
+- **+ New** at the top has a blank document, templates, a new folder and importing. What it makes goes in the folder you are looking at.
+- Search, its settings and the trash work as above, and take the desk's place while they are showing.
 
 ### 2.5 The files tree
 
@@ -765,6 +779,7 @@ The sections are listed at the left of the Settings window. A section with sever
 | Section | Setting | Values |
 | --- | --- | --- |
 | General | Documents folder | Any folder |
+| General | Home page | **All documents** (the default) or **Desk and columns**, for a large library (section 2.4) |
 | General | Interface font | The font of menus, buttons and panels: Inter (the default), Onest, Roboto, Figtree, IBM Plex Sans, Source Sans 3, Atkinson Hyperlegible Next (made to be easy to read with low vision) or Arimo. They all come with Simplesaurus. Letters a font doesn't have are drawn in Inter. Documents and exports have their own fonts |
 | General | Skin | How the window around your documents is drawn. Simplesaurus is the usual look. Workbench has square corners, edged buttons, grey title bars and a plain blue, like laboratory software. It works in light and dark, and a colour scheme's colours go over it. Nothing moves or changes size, and documents and exports stay as they are |
 | General | Theme | System, Light, Dark |

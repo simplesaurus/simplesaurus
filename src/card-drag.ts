@@ -20,6 +20,9 @@ export const dropTargets = {
   peek: (_folder: string) => {},
 };
 
+/** What takes a drop: a folder's tab, and a folder's row or the heading of
+ *  its column on the desk (home-desk.ts). */
+const TARGETS = ".folder-tab[data-folder], .desk-row[data-folder], .desk-head[data-folder]";
 const EDGE = 90; // px from the top or bottom of the scrolling area
 const SPRING = 900; // ms held over a folder before it opens
 
@@ -103,7 +106,7 @@ function begin(card: HTMLElement, item: Dragged, down: PointerEvent, scroller: (
   let over: HTMLElement | null = null;
   let spring = 0;
   const hit = () => {
-    const tab = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>(".folder-tab[data-folder]") ?? null;
+    const tab = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>(TARGETS) ?? null;
     const target = tab && dropTargets.accepts(item, tab) ? tab : null;
     if (target === over) return;
     over?.classList.remove("drop-target");

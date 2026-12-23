@@ -50,6 +50,9 @@ export interface Settings {
   dictionary: string[];
   /** Word packs switched on: a field's words the checker knows (word-packs.ts). */
   wordPacks: string[];
+  /** The home page: every document as a card under folder tabs, or the
+   *  desk and its columns (home-desk.ts), for a large library. */
+  homePage: "cards" | "desk";
   /** How the home page orders documents. */
   sortBy: "edited" | "opened" | "created";
   /** When each document was last opened (id -> ms). */
@@ -166,7 +169,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", uiScale: 100, skin: "simplesaurus", uiFont: "inter", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
+const DEFAULTS: Settings = { theme: "system", uiScale: 100, skin: "simplesaurus", uiFont: "inter", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], homePage: "cards", sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -341,7 +344,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["uiScale", "uiFont", "toolbarLabels", "opened", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["uiScale", "uiFont", "toolbarLabels", "opened", "homePage", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
 
 export async function update(patch: Partial<Settings>) {
   if ("uiScale" in patch) patch = { ...patch, uiScale: uiScale(patch.uiScale) };
@@ -356,6 +359,7 @@ export async function update(patch: Partial<Settings>) {
   // A code block measures itself again when the window's size changes: its
   // gutter and its wrapping change the room its lines have.
   if ("codeLineNumbers" in patch || "codeWrap" in patch) window.dispatchEvent(new Event("resize"));
+  if ("homePage" in patch) window.dispatchEvent(new Event("simplesaurus:home-page"));
   // The side panels and their corner buttons move to their new sides.
   if ("filesSide" in patch || "attachmentsSide" in patch || "sourcesSide" in patch) window.dispatchEvent(new Event("simplesaurus:panel-sides"));
   if ("claudeButton" in patch || "docAgent" in patch || "aiOff" in patch) window.dispatchEvent(new Event("simplesaurus:claude-button"));
@@ -1197,6 +1201,7 @@ function buildSettings(section?: string) {
         only(() => [
           aiRow(),
           row("Documents folder", "Every document is a .md file here. Templates are in its Templates folder.", folder),
+          row("Home page", "All documents shows every document as a card, with your folders as tabs. Desk and columns starts with what you were last working on and opens folders side by side, which suits a large library.", choice("homePage", [["cards", "All documents"], ["desk", "Desk and columns"]])),
           uiScaleRow(),
           uiFontRow(),
           row("Skin", "How the window around your documents is drawn. Workbench looks like laboratory software: square corners, edged buttons, grey title bars.", choice("skin", SKINS.map((s) => [s.id, s.name]))),

@@ -24,6 +24,7 @@ export const ICON = {
   // The files tree (file-tree.ts): its corner button, a folder, a shared
   // folder, and the arrow that opens a folder in it.
   files: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M7 11.5h6M7 15h9"/>'),
+  desk: svg('<path d="M4 11l8-6.5 8 6.5"/><path d="M6 9.5V19.5h12V9.5"/>', 18),
   folder: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/>', 16),
   sharedFolder: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><circle cx="10" cy="12.5" r="1.6"/><circle cx="14.5" cy="12.5" r="1.6"/><path d="M7.5 17c.4-1.3 1.3-2 2.5-2s2.1.7 2.5 2M12.3 15.3c.6-.2 1.3-.3 2.2-.3 1.2 0 2.1.7 2.5 2"/>', 16),
   chevron: svg('<path d="M9.5 6.5l5.5 5.5-5.5 5.5"/>', 14),
