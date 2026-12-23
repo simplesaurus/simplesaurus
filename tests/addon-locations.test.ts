@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(async () => {}) }))
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { addonHost } from "../src/addons/app";
-import { asSent, locationSaid, openBridgeDialog, syncBridge, type Bridge } from "../src/addons/locations";
+import { asSent, bringingNote, locationSaid, openBridgeDialog, syncBridge, type Bridge } from "../src/addons/locations";
 import { ManifestError, parseManifest } from "../src/addons/manifest";
 
 const manifest = (over: object = {}, location: object = {}) =>
@@ -58,6 +58,47 @@ const button = async (name: string) => vi.waitFor(() => {
   const b = [...document.querySelectorAll("button")].find((x) => x.textContent === name);
   expect(b).toBeTruthy();
   return b!;
+});
+
+describe("a folder whose first documents are coming in", () => {
+  it("says how many have come, then that they are being saved, then what an empty folder says", async () => {
+    expect(bringingNote("Wiki", "None yet.")).toBeNull();
+    let fetched!: (v: unknown) => void;
+    let saved!: () => void;
+    answers.pull = () => new Promise((r) => (fetched = r));
+    const ok = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (cmd, args, o) => (cmd === "bridge_pulled" ? new Promise<void>((r) => (saved = r)) : ok(cmd, args, o)));
+    const run = syncBridge("Wiki", bridge, false);
+    await vi.waitFor(() => expect(log).toContain("add-on pull"));
+    // Another add-on, another location, or nonsense changes nothing.
+    addonHost.locationProgress!("other", { id: "b1", done: 1, total: 2 });
+    addonHost.locationProgress!("wiki", { id: "b2", done: 1, total: 2 });
+    addonHost.locationProgress!("wiki", { id: "b1", done: "x", total: 2 });
+    expect(bringingNote("Wiki", "None yet.")).toBeNull();
+    addonHost.locationProgress!("wiki", { id: "b1", done: 300, total: 1424 });
+    const note = bringingNote("Wiki/Under", "None yet.")!;
+    document.body.append(note);
+    expect(note.textContent).toBe("Bringing in documents from Our wiki: Eng… 300 of 1,424");
+    expect(bringingNote("Wikipedia", "")).toBeNull();
+    addonHost.locationProgress!("wiki", { id: "b1", done: 1424, total: 1424 });
+    expect(note.textContent).toContain("1,424 of 1,424");
+    fetched({ files: [{ path: "A.md", text: "a\n" }] });
+    await vi.waitFor(() => expect(note.textContent).toBe("Bringing in documents from Our wiki: Eng… Saving 1 here."));
+    saved();
+    await run;
+    expect(note.textContent).toBe("None yet.");
+    expect(bringingNote("Wiki", "None yet.")).toBeNull();
+  });
+
+  it("stops saying so when the add-on fails", async () => {
+    answers.pull = () => {
+      addonHost.locationProgress!("wiki", { id: "b1", done: 1, total: 9 });
+      document.body.append(bringingNote("Wiki", "None yet.")!);
+      throw new Error("Couldn't reach it.");
+    };
+    await expect(syncBridge("Wiki", bridge, false)).rejects.toThrow("Couldn't reach it.");
+    expect(document.querySelector(".empty")!.textContent).toBe("None yet.");
+  });
 });
 
 describe("one sync", () => {

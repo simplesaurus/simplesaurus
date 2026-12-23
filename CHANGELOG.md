@@ -8,7 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
-- **Add-ons can add cloud locations:** an add-on can now offer a place of its own under **+ Cloud**, beside a Git repository. A folder connected that way is kept in step both ways, and edits made on both sides are merged as for any synced folder. What you type as a password or token is kept in your computer's keychain, and an add-on asks before it does something that can't be undone, such as deleting a page.
+- **Add-ons can add cloud locations:** an add-on can now offer a place of its own under **+ Cloud**, beside a Git repository. A folder connected that way is kept in step both ways, and edits made on both sides are merged as for any synced folder. What you type as a password or token is kept in your computer's keychain, and an add-on asks before it does something that can't be undone, such as deleting a page. While its first documents come in, the folder says how many have.
 - **Add-ons can be kept offline:** an add-on now reaches the internet only if it says it needs to, and each add-on's page in Settings has an **Internet** switch to keep it offline. One that doesn't ask can't connect to anything, on the internet or on this computer. Add-ons installed before this keep the internet unless you turn it off.
 
 ## 0.3.3 (2026-12-20)
