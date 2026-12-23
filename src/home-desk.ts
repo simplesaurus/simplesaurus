@@ -283,7 +283,7 @@ export function deskHome(host: DeskHost): Desk {
       return;
     }
     const panel = (b: (typeof busy)[number]) => {
-      const go = h("button", { class: "desk-panel-head", type: "button" }, h("span", { class: "desk-name", textContent: written(b.path) }), h("span", { class: "desk-of", textContent: b.thisWeek ? `${b.thisWeek.toLocaleString()} changed this week` : many(countOf(b.path)) }));
+      const go = h("button", { class: "desk-panel-head", type: "button" }, h("span", { class: "desk-icon", html: ICON.folder }), h("span", { class: "desk-about" }, h("span", { class: "desk-name", textContent: written(b.path) }), h("span", { class: "desk-of", textContent: b.thisWeek ? `${b.thisWeek.toLocaleString()} changed this week` : many(countOf(b.path)) })));
       const all = h("button", { class: "text-button", type: "button", textContent: `All ${countOf(b.path).toLocaleString()}`, ariaLabel: `All ${many(countOf(b.path))} in ${written(b.path)}` });
       for (const x of [go, all]) x.addEventListener("click", () => enter(b.path));
       return h("section", { class: "desk-panel", ariaLabel: written(b.path) }, go, ...b.newest.map(line), all);
