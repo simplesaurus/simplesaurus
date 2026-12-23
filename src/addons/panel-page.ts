@@ -2,6 +2,14 @@
 // bridge to its add-on (simplesaurus.ask, simplesaurus.onPost), then the
 // add-on's page. No DOM here, so it can be tested on its own.
 
+/** The window's colours a panel page is given, as CSS variables of the same
+ *  names. `--on-accent` is for words on an `--accent` or `--danger` fill. */
+export const PANEL_COLOURS = ["--text", "--muted", "--bg", "--surface", "--border", "--accent", "--on-accent", "--hover", "--danger", "--warning", "--suggest"] as const;
+
+/** Those colours, read from the window's own tokens (`token` gives one's
+ *  value). A panel's `--bg` is the window's `--app-bg`, which is behind it. */
+export const panelColours = (token: (name: string) => string): Record<string, string> => Object.fromEntries(PANEL_COLOURS.map((v) => [v, token(v === "--bg" ? "--app-bg" : v).trim()]));
+
 /** The policy the page runs under, on top of the window's. */
 export const PAGE_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 

@@ -14,9 +14,9 @@
   input { box-sizing: border-box; width: 100%; padding: 5px 7px; font: inherit; color: inherit; background: var(--bg, #fff); border: 1px solid var(--border, #ccc); border-radius: 6px; }
   .row { display: flex; gap: 8px; } .row > div { flex: 1; }
   button { margin-top: 10px; padding: 5px 12px; font: inherit; border-radius: 6px; border: 1px solid var(--border, #ccc); background: var(--surface, #f6f6f6); color: inherit; cursor: pointer; }
-  button.primary { background: var(--accent, #2a6); border-color: var(--accent, #2a6); color: #fff; }
+  button.primary { background: var(--accent, #2a6); border-color: var(--accent, #2a6); color: var(--on-accent, #fff); }
   #status { min-height: 1.4em; margin-top: 8px; color: var(--muted, #777); }
-  #status.error { color: #c33; }
+  #status.error { color: var(--danger, #c33); }
 </style>
 </head>
 <body>

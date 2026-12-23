@@ -174,7 +174,8 @@ addon({
 Data goes through as JSON; a request has 5 minutes. The page's policy
 allows no WebAssembly: run it in the program, where it works. The page gets
 Simplesaurus's colours as CSS variables (`--text`, `--muted`, `--bg`,
-`--surface`, `--border`, `--accent`, `--hover`, `--font`) and
+`--surface`, `--border`, `--accent`, `--on-accent` for words on an accent
+fill, `--hover`, `--danger`, `--warning`, `--suggest` for "good", `--font`) and
 `data-theme="light"` or `"dark"` on its `<html>`. The Gantt example's
 `panel.html` lists the tasks and adds one from a form.
 

@@ -8,6 +8,9 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Buttons that aren't ready look it:** a main button you can't press yet, such as **Add figure** before you've chosen one, is grey until you can.
+- **Add-on pages in dark mode:** add-ons are given the colours for words on a button and for errors, warnings and success, so their pages can be read in dark mode. An add-on needs an update to use them.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.
