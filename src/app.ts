@@ -120,7 +120,8 @@ import { windowControls } from "./window";
 import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, TextSelection, type Transaction } from "@milkdown/kit/prose/state";
-import { startLocations } from "./addons/locations";
+import { onBridgeSynced, startLocations } from "./addons/locations";
+import { publishButton } from "./addons/publish-button";
 import { addonHost, addonMenuItems, drawing, loadAddons, renderAddonBlock, runAddonCommand } from "./addons/app";
 import { addonDiagrams, refreshAddonDiagrams } from "./addons/diagram-plugin";
 import { ERRORS, RpcError } from "./addons/protocol";
@@ -230,6 +231,8 @@ let guest: GuestSession | null = null;
  *  a pause in typing): does it now. */
 let catchUp: (() => void) | null = null;
 let statusEl: HTMLElement | null = null;
+/** Looks again at whether the open document has changes to publish. */
+let lookAtDraft: (() => void) | null = null;
 /** The formatting bar's buttons, by key, in the order they are drawn; and the undo of naming them. */
 let topBarKeys: string[] = [];
 let unnameTopBar: (() => void) | null = null;
@@ -255,6 +258,7 @@ function titleOf(md: string): string {
 const saves = new DocSaves({
   save: async (id, content, base) => {
     const saved = await invoke<{ id: string; found: string | null; gone?: boolean }>("save_doc", { id, content, base });
+    lookAtDraft?.();
     // Headings whose link names changed (a new number): links to them from
     // other documents follow, behind the save (headings.ts, links.rs).
     if (base !== undefined && base !== null && !saved.found && !saved.gone) {
@@ -673,7 +677,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
           host: treeHost,
           outside: outside ? id : null,
           renameBlocked: role === "view" || role === "suggest" ? "Only someone who can edit it can rename it" : false,
-          changed: () => showKept(),
+          changed: () => (showKept(), publish?.look()),
         });
   const statusEl = h("span", { class: "status", textContent: builtIn ? "Read only" : isTemplate ? "Editing a template" : "" });
   const wordsBtn = h("button", { class: "word-count", title: "Word count: what it includes (Ctrl+Shift+C)" });
@@ -686,6 +690,8 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     if (doc && !builtIn && !outside) void invoke<boolean>("doc_kept", { id: doc }).then((kept) => (keptEl.hidden = !kept)).catch(() => {});
   };
   showKept(id);
+  // In a folder whose changes wait to be published (addons/publish-button.ts).
+  const publish = readOnly || guest || isTemplate || outside ? null : publishButton({ doc: () => saves.id, save: flush });
 
   // Who else is in the document (shared documents).
   // An agent editing the document shows there too (agent-edits.ts).
@@ -987,6 +993,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
             statusEl,
             wordsBtn,
             keptEl,
+            publish?.mark ?? null,
           ),
         ),
         h("span", { class: "spacer", dataset: { tauriDragRegion: "" } }),
@@ -995,6 +1002,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         // switch to editing; page layout is the host's (or an editor's).
         ...(claudeBtn ? [claudeBtn.button] : []),
         ...(readOnly ? [] : [citeInput, citeBtn, diagramBtn, commentBtn, h("span", { class: "bar-divider" }), ...(role === "suggest" ? [] : [modeBtn, layoutBtn])]),
+        ...(publish ? [publish.button] : []),
         ...(builtIn || guest || isTemplate || outside ? [] : [shareBtn]),
         exportBtn,
         more,
@@ -1006,7 +1014,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
     );
   // What Zen mode leaves in the bar when it hides the tools (style.css).
   for (const stays of [back, home, more, presence]) stays.classList.add("zen-stays");
-  return { page, claudeBtn, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport };
+  return { page, claudeBtn, publish, root, loading, titleEl, statusEl, wordsBtn, attachBtn, attachCount, bindCollab, showPresence, drawPresence, openExport };
 }
 
 /** A screen made ahead (prepare), for the document it's for. */
@@ -1387,6 +1395,12 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   attachCount();
   // (Stopped when the document closes: each holds this document's screen.)
   whileOpen.push(onAttachmentsChange(attachCount));
+  if (screen.publish) {
+    const { look } = screen.publish;
+    lookAtDraft = look;
+    look();
+    whileOpen.push(onBridgeSynced(look), () => (lookAtDraft = null));
+  }
   // Counts and button states as the document and panels change.
   whileOpen.push(onDocChange(attachCount), onPanelsChange(attachCount), onAgentPresence(drawPresence));
   if (!builtIn && saves.id && wasOpen(saves.id)) {

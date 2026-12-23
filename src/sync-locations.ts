@@ -8,7 +8,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { el, openOverlay, placeholder, toast } from "./ui";
 import { settings, syncSummary, update } from "./settings";
-import { bridgeRemoved, locationSaid, syncBridge, type Bridge } from "./addons/locations";
+import { bridgeRemoved, bridgeSummary, locationSaid, syncBridge, type Bridge } from "./addons/locations";
 
 export interface SyncOutcome { result: string; changed: string[]; with_suggestions: string[] }
 
@@ -48,7 +48,7 @@ export function statusText(l: SyncLocation): string {
   if (l.error) return `Couldn't sync: ${l.error}`;
   if (!l.result || l.at == null) return "Syncs a minute after changes, and every five minutes.";
   const at = new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return `${syncSummary(l.result)} (${at})`;
+  return `${l.bridge ? bridgeSummary(l.bridge, l.result) : syncSummary(l.result)} (${at})`;
 }
 
 const HELP = "A git address: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. Uses this computer's git sign-in.";
@@ -196,7 +196,7 @@ function locationRow(l: SyncLocation, redraw: () => void): HTMLElement {
     now.disabled = true;
     say("Syncing…");
     try {
-      say(syncSummary(l.bridge ? await syncBridge(l.folder, l.bridge, true) : await invoke<SyncOutcome>("sync_location_now", { folder: l.folder })));
+      say(l.bridge ? bridgeSummary(l.bridge, await syncBridge(l.folder, l.bridge, true)) : syncSummary(await invoke<SyncOutcome>("sync_location_now", { folder: l.folder })));
       drawSaid();
     } catch (e) {
       say(String(e), true);

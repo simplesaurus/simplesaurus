@@ -193,7 +193,7 @@ A request has up to 5 minutes. For slow work (network calls), `ctx.post` progres
 
 ## Cloud locations
 
-With API 4 and `location:sync`, an add-on can be what a folder syncs through (a wiki, a notes service). `contributes.locations` lists each kind with the form's `fields`; the program answers `connect`, `pull`, `kept`, `push` and `removed` under `locations` in `addon()`. Simplesaurus merges both sides, and keeps secrets in the keychain. `addons/README.md` in the Simplesaurus repository (Cloud locations) has the whole contract.
+With API 4 and `location:sync`, an add-on can be what a folder syncs through (a wiki, a notes service). `contributes.locations` lists each kind with the form's `fields`; the program answers `connect`, `pull`, `kept`, `push` and `removed` under `locations` in `addon()`. Simplesaurus merges both sides, and keeps secrets in the keychain. With `"publish": true` on the kind, edits stay drafts until the person presses **Publish** or **Update** on the document; leave it out where every edit should go at the next sync. `addons/README.md` in the Simplesaurus repository (Cloud locations) has the whole contract.
 
 ## What it can do on the computer
 

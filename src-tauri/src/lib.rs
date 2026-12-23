@@ -353,6 +353,14 @@ fn bridge_changes(id: String) -> Result<Vec<bridges::Change>, String> {
     bridges::changes(&library_dir()?, &id)
 }
 
+/// The document's changes that aren't on the other side of its folder's
+/// add-on; none for any other document.
+#[tauri::command(async)]
+fn bridge_draft(id: String) -> Result<Option<bridges::Draft>, String> {
+    library::doc_path(&id)?;
+    bridges::draft(&library_dir()?, &id)
+}
+
 #[tauri::command(async)]
 fn bridge_outgoing(id: String, path: String, was: String, text: String) -> Result<String, String> {
     let _one = lock(&HISTORY);
@@ -1085,6 +1093,7 @@ pub fn run() {
             bridge_secrets,
             bridge_pulled,
             bridge_changes,
+            bridge_draft,
             bridge_outgoing,
             bridge_sent,
             history_versions,
