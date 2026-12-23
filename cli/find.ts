@@ -79,7 +79,7 @@ function headingsOver(md: string, lines: number[]): string[] {
     if (i < 0) return "";
     const path = [all[i]!];
     for (let j = i - 1; j >= 0; j--) if (all[j]!.level < path[0]!.level) path.unshift(all[j]!);
-    if (path.length > 1 && path[0] === all[0] && path[0].level === 1) path.shift();
+    if (path.length > 1 && path[0] === all[0] && path[0]!.level === 1) path.shift();
     return path.map((h) => h.text).join(" > ");
   });
 }

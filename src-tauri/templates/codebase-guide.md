@@ -20,7 +20,7 @@
 
 ## 3. The big picture
 
-*The four to seven main parts in one layers diagram, with what calls what. Under it, one line per part: its job and its folder. Use the same names as the diagram and the glossary. About 300 words.*
+*The four to seven main parts in a small diagram: what calls what. If what uses whose code differs, a second one for that. Under them, one line per part: its job and its folder. Use the same names as the diagrams and the glossary. About 300 words.*
 
 ## 4. Follow one request
 

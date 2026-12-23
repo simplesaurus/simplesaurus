@@ -10,6 +10,9 @@ now, in the app's words (STYLE.md: Words).
 
 - **Choose the folders a search looks in:** the search settings have **Choose folders**, to look only in some folders or leave some out.
 - **The `simplesaurus` command finds its way round a large library:** `search` and `list` take `--folder` and `--not-folder`, as often as you like, and sort and show results a page at a time, with each document's date and length. A search shows the heading each line is under, finds documents that have the words in different lines, and says which word nothing has. `folders --depth 1` lists only the top folders, with how many documents are in each.
+- **Searches from the command that find nothing help more:** they name the documents that come closest. A page that says it is out of date, or is in an archive, comes last and is marked.
+- **`simplesaurus check` finds links that lead nowhere:** a `[[link]]` to a document or heading that isn't there.
+- **`simplesaurus section` finds a heading by the words you see:** `0.8.4` finds a changelog's heading that is a link.
 - **The command says when an option isn't one:** `list` with a misspelled option used to list the whole library. `--help` after any command shows that command's help.
 
 ## 0.3.3 (2026-12-20)

@@ -20,7 +20,7 @@ describe("searching the library", () => {
   it("finds the lines with every word, in any order and case, with the file's line numbers", () => {
     const found = searchDocs(DOCS, "Private remote");
     expect(found.map((f) => [f.id, f.count])).toEqual([["diary.md", 1], ["Work/sync-plan.md", 1]]);
-    expect(found[1].lines).toEqual([{ line: 6, text: "Keep private folders out of the remote.", heading: "Sync plan" }]);
+    expect(found[1]!.lines).toEqual([{ line: 6, text: "Keep private folders out of the remote.", heading: "Sync plan" }]);
     // Hidden blocks and front matter aren't what a document says.
     expect(searchDocs(DOCS, "remote").find((f) => f.id === "Work/sync-plan.md")!.count).toBe(2);
   });
@@ -40,10 +40,10 @@ describe("searching the library", () => {
     ];
     const found = searchDocs(docs, "ship revert");
     expect(found.map((f) => [f.id, f.apart])).toEqual([["b.md", false], ["a.md", true]]);
-    expect(found[1].lines).toEqual([{ line: 3, text: "We ship on Tuesdays.", heading: "Deploying" }]);
+    expect(found[1]!.lines).toEqual([{ line: 3, text: "We ship on Tuesdays.", heading: "Deploying" }]);
     expect(searchLibrary(docs, "ship rollback").terms).toEqual([{ term: "ship", docs: 2 }, { term: "rollback", docs: 0 }]);
     // Word for word alike: the newer first.
-    expect(searchDocs([{ ...docs[1], id: "old.md", modified: 1 }, docs[1]], "ship").map((f) => f.id)).toEqual(["b.md", "old.md"]);
+    expect(searchDocs([{ ...docs[1]!, id: "old.md", modified: 1 }, docs[1]!], "ship").map((f) => f.id)).toEqual(["b.md", "old.md"]);
   });
 
   it("offers the nearest when none has every word, and puts one that says it is old last", () => {
@@ -59,7 +59,7 @@ describe("searching the library", () => {
     ]);
     expect(searchDocs(docs, "ship").map((f) => [f.id, f.old])).toEqual([["now.md", false], ["Archive/ship.md", true], ["queue.md", true]]);
     // Only its title has the word: how it begins.
-    expect(searchDocs([{ id: "n.md", title: "Now", text: "# Now\n\nWe ship daily.\n" }], "now")[0].start).toBe("We ship daily.");
+    expect(searchDocs([{ id: "n.md", title: "Now", text: "# Now\n\nWe ship daily.\n" }], "now")[0]!.start).toBe("We ship daily.");
   });
 
   it("a plural finds its singular; whole words find neither that nor a part of a word", () => {
@@ -71,7 +71,7 @@ describe("searching the library", () => {
 
   it("a heading is given with those above it", () => {
     const text = "# Guide\n\n## Editor\n\n### Its job\n\nTyping.\n\n## Sync\n\n### Its job\n\nMerging.\n";
-    expect(searchDocs([{ id: "g.md", title: "Guide", text }], "merging")[0].lines[0].heading).toBe("Sync > Its job");
+    expect(searchDocs([{ id: "g.md", title: "Guide", text }], "merging")[0]!.lines[0]!.heading).toBe("Sync > Its job");
   });
 
   it("counts by folder, one level at a time", () => {
@@ -140,7 +140,7 @@ describe("from the command line", () => {
     // An id is found as it is; what isn't a document isn't, by any name.
     fs.mkdirSync(path.join(lib, ".trash"));
     fs.writeFileSync(path.join(lib, ".trash", "gone.md"), "# Gone\n");
-    expect(run("read", "Work/sync-plan").out).toBe(DOCS[0].text);
+    expect(run("read", "Work/sync-plan").out).toBe(DOCS[0]!.text);
     for (const id of [".trash/gone.md", "Work/../.trash/gone.md", ".trash/gone"]) expect(run("read", id).code, id).toBe(1);
     expect(run("list", "--help").out).toMatch(/^ {2}simplesaurus list/);
     const missing = run("read", "caching");

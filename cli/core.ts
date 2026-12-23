@@ -618,7 +618,14 @@ export function headings(md: string): Heading[] {
   return out;
 }
 
-/** The heading called `name`: its text, or the start of it. Where several
+/** A heading as it is read: a link's words without its address, no marks. */
+const asRead = (text: string) => text.replace(/!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])?/g, "$1").replace(/[*`\\]/g, "").trim().toLowerCase();
+
+/** The first ten of a list in an error, and how many more there are. */
+const firstFew = (lines: string[], more: string) => [...lines.slice(0, 10), ...(lines.length > 10 ? [`… and ${lines.length - 10} more${more}`] : [])].join("\n  ");
+
+/** The heading called `name`: its text, or the start of it, as written or as
+ *  it is read ("0.8.4" for "[v0.8.4](https://…) - 2026-01-02"). Where several
  *  headings share their words (each part's "Its job"), `name` says which by
  *  the headings above it: "Editor > Its job". Two the same all the way up
  *  (an add-on's result inserted twice) are told apart by `nth`, counting
@@ -628,7 +635,14 @@ export function findHeading(md: string, name: string, nth?: number): Heading {
   const clean = (t: string) => t.replace(/^#+\s*/, "").trim().toLowerCase();
   const among = (from: Heading[], want: string) => {
     const exact = from.filter((h) => h.text.toLowerCase() === want);
-    return exact.length ? exact : from.filter((h) => h.text.toLowerCase().startsWith(want));
+    if (exact.length) return exact;
+    const starts = from.filter((h) => h.text.toLowerCase().startsWith(want));
+    if (starts.length || !want) return starts;
+    // Whole words of it: "0.8.4" isn't 0.8.40.
+    return from.filter((h) => {
+      const read = asRead(h.text).replace(/^(?:version\s+|v)(?=\d)/, "");
+      return read.startsWith(want) && !/^[\p{L}\p{N}]|^\.\d/u.test(read.slice(want.length));
+    });
   };
   /** The headings above `h`, outermost first, and `h`. */
   const path = (h: Heading) => [...hs.filter((p) => p.start < h.start && h.start < p.end), h].map((p) => p.text).join(" > ");
@@ -648,12 +662,12 @@ export function findHeading(md: string, name: string, nth?: number): Heading {
   if (found.length) {
     const paths = found.map(path);
     // Told apart by the headings above them; else, by where they are.
-    if (new Set(paths).size === paths.length) throw new Error(`“${name}” matches ${found.length} headings; say which by the heading above it:\n  ${paths.map((p) => `"${p}"`).join("\n  ")}\n(or choose one with --nth N, counting from 1)`);
+    if (new Set(paths).size === paths.length) throw new Error(`“${name}” matches ${found.length} headings; say which by the heading above it:\n  ${firstFew(paths.map((p) => `"${p}"`), "")}\n(or choose one with --nth N, counting from 1)`);
     const body = stripSources(md);
     const lineOf = (at: number) => body.slice(0, at).split("\n").length;
-    throw new Error(`“${name}” matches ${found.length} headings, some the same all the way up:\n  ${found.map((h, i) => `${i + 1}. line ${lineOf(h.start)}: "${paths[i]}"`).join("\n  ")}\nChoose one with --nth N.`);
+    throw new Error(`“${name}” matches ${found.length} headings, some the same all the way up:\n  ${firstFew(found.map((h, i) => `${i + 1}. line ${lineOf(h.start)}: "${paths[i]}"`), "")}\nChoose one with --nth N.`);
   }
-  throw new Error(`no heading “${name}”. Headings:\n  ${hs.map((h) => `${"#".repeat(h.level)} ${h.text}`).join("\n  ")}`);
+  throw new Error(`no heading “${name}”. Headings:\n  ${firstFew(hs.map((h) => `${"#".repeat(h.level)} ${h.text}`), ": simplesaurus outline lists them all")}`);
 }
 
 /** The outline: one line per heading, indented, with its word count. */
