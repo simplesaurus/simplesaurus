@@ -2901,94 +2901,140 @@ body.dragging-tree, body.dragging-tree * { cursor: grabbing !important; }
 @media print { .files-panel { display: none; } }
 
 /* The home page as a desk and columns (home-desk.ts, pick-list.ts). */
-/* Three layers, so that each part stands apart: the ground, tinted; what lies
-   on it, white and raised; and a tinted strip that heads each of those. */
-.desk { --ground: color-mix(in srgb, var(--accent) 11%, var(--canvas)); --strip: color-mix(in srgb, var(--accent) 6%, var(--surface)); --rule: color-mix(in srgb, var(--accent) 18%, var(--border)); flex: 1; min-height: 0; display: flex; }
-:root[data-theme="dark"] .desk { --ground: var(--canvas); --strip: var(--surface-2); --rule: var(--border); }
+/* Two grounds keep the parts apart: getting around (the folders at the left,
+   the columns on the way) is tinted, what was come for is white. */
+.desk { --rail: color-mix(in srgb, var(--accent) 7%, var(--surface)); --rule: color-mix(in srgb, var(--accent) 16%, var(--border)); flex: 1; min-height: 0; display: flex; background: var(--surface); }
+:root[data-theme="dark"] .desk { --rail: var(--canvas); --rule: var(--border); }
 .desk[hidden], .home-scroll[hidden], .desk [hidden] { display: none; }
 .app-bar-end:has(.desk-new) { display: flex; align-items: center; }
 .desk-new { padding: 7px 16px; margin-right: 8px; white-space: nowrap; }
-.desk-side { flex: none; width: 264px; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: 1px solid var(--rule); }
 /* (Clear of the trash, which floats over the bottom left corner.) */
-.desk-side .desk-column { width: auto; border: 0; padding-bottom: 54px; }
-.desk-button { flex: none; display: flex; align-items: center; gap: 10px; height: 34px; margin: 8px 6px; padding: 0 8px; border-radius: min(6px, var(--corner)); font-weight: 500; text-align: left; }
+.desk-side { flex: none; width: 256px; display: flex; flex-direction: column; min-height: 0; padding: 10px 0 54px; background: var(--rail); border-right: 1px solid var(--rule); }
+.desk-top { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 8px; }
+.desk-button { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: min(6px, var(--corner)); font-weight: 500; text-align: left; }
 .desk-button svg { color: var(--muted); }
 .desk-button:hover, .desk-line:hover { background: var(--hover); }
-.desk-panel-head:hover { box-shadow: inset 0 0 0 100vmax var(--hover); }
-.desk-button[aria-current="true"], .desk-button[aria-current="true"] svg { background: var(--accent-soft); color: var(--accent); }
-.desk-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.desk-back { display: none; }
-.desk-columns { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
-.desk-column { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-.desk-columns .desk-column { flex: none; width: 264px; background: var(--surface); border-right: 1px solid var(--rule); }
-.desk-head { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; margin-bottom: 6px; padding: 0 6px 0 14px; font-weight: 500; background: var(--strip); border-bottom: 1px solid var(--rule); }
-.desk-side .desk-head { border-top: 1px solid var(--rule); }
+.desk-button[aria-current="true"], .desk-row[aria-selected="true"], .desk-used .desk-row[aria-current="true"] { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); font-weight: 500; }
+.desk-button[aria-current="true"] svg { color: var(--accent); }
+.desk-head { flex: none; display: flex; align-items: center; height: 32px; margin: 12px 8px 0; padding: 0 0 0 10px; border-radius: min(6px, var(--corner)); font-size: 12px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.desk-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
 .desk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desk-of { flex: none; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-.desk-filter { flex: none; height: 30px; margin: 0 10px 8px; padding: 0 10px; border: 1px solid var(--border); border-radius: min(6px, var(--corner)); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
-.desk-none { padding: 8px 14px; font-size: 13px; color: var(--muted); }
-.desk-naming { flex: none; display: flex; padding: 0 10px 8px; }
+.desk-about { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* A long name goes on to a second line (home-desk.ts `linesFor` knows how tall that makes a row). */
+.desk-row .desk-name, .desk-line .desk-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
+.desk-about .desk-name { flex: none; }
+.desk-within { min-width: 0; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+.desk-icon, .desk-into { flex: none; display: flex; color: var(--muted); }
+
+/* The path to the folder looked at, and what is done with its list. */
+.desk-bar { flex: none; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--rule); }
+.desk-path { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; }
+.desk-crumb { flex: 0 1 auto; min-width: 28px; margin: 0; padding: 4px 6px; border-radius: min(6px, var(--corner)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--muted); }
+button.desk-crumb:hover { background: var(--hover); color: var(--text); }
+h2.desk-crumb { flex-shrink: 0.2; font-size: 16px; font-weight: 500; color: var(--text); }
+.desk-home { display: none; }
+.desk-path .folder-new { flex: 1; min-width: 0; margin: 0; }
+.desk-filter { flex: 0 1 230px; min-width: 110px; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: min(6px, var(--corner)); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.desk-tools { flex: none; display: flex; align-items: center; }
+.desk-tools .sort-button { white-space: nowrap; }
+
+.desk-columns { flex: 1; min-height: 0; display: flex; }
+.desk-column { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.desk-side .desk-column { min-height: 120px; }
+/* On the way to the folder looked at: folders only, as many columns as fit. */
+.desk-columns .desk-column:not(.last) { flex: none; width: 220px; background: var(--rail); border-right: 1px solid var(--rule); }
+.desk-columns .desk-column:nth-last-child(n+4) { display: none; }
+.desk-column:not(.last) .desk-into, .desk-columns .desk-column:not(.last) .desk-of { display: none; }
+.desk-column.last { padding-top: 8px; }
+.desk-column.last > .desk-head { display: none; }
+.desk-columns .desk-head { margin: 8px 8px 4px; font-size: 13px; letter-spacing: 0; text-transform: none; }
+.desk-none { padding: 12px 22px; font-size: 13px; color: var(--muted); }
+.desk-naming { flex: none; display: flex; padding: 4px 12px 8px; }
 .desk-naming .folder-new { flex: 1; min-width: 0; margin: 0; }
+.pick-list:focus-visible { outline: none; }
 .pick-list { flex: 1; min-height: 0; overflow-y: auto; outline: none; }
 .pick-rows { position: relative; }
-.pick-rows > * { position: absolute; left: 0; right: 0; }
-.desk-row { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; font-size: 13.5px; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.pick-rows > * { position: absolute; left: 8px; right: 8px; }
+.desk-row { display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: min(6px, var(--corner)); font-size: 13.5px; text-align: left; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.desk-used { flex: none; }
+.desk-used .desk-row { width: calc(100% - 16px); min-height: 32px; padding: 7px 10px; margin: 0 8px; }
 .desk-row:hover { background: var(--hover); }
-.desk-row[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; box-shadow: inset 3px 0 0 var(--accent); }
 .pick-list:focus-visible .desk-row.current { outline: 2px solid var(--accent); outline-offset: -2px; }
-.desk-icon, .desk-into { flex: none; display: flex; color: var(--muted); }
-.desk-row[aria-selected="true"] .desk-icon, .desk-row[aria-selected="true"] .desk-into { color: inherit; }
+.desk-row[aria-selected="true"] .desk-icon, .desk-row[aria-selected="true"] .desk-into, .desk-row[aria-current="true"] .desk-icon { color: inherit; }
+.last .desk-of { min-width: 62px; text-align: right; }
 .desk-row .folder-tab-kept { margin: 0; }
 .desk-row .folder-new { flex: 1; min-width: 0; margin: 0; padding: 2px 6px; }
-.desk-row.drop-target, .desk-head.drop-target { background: var(--accent-soft); color: var(--accent); }
-.desk-row.drag-ghost { border-radius: min(8px, var(--corner)); background: var(--surface); }
+.desk-row.drop-target, .desk-head.drop-target, .desk-crumb.drop-target { background: var(--accent-soft-strong); color: var(--text); }
+.desk-row.drag-ghost { background: var(--surface); }
 .desk-row.drag-placeholder { opacity: 0.35; }
-.desk-preview { flex: 1; min-width: 300px; display: flex; flex-direction: column; padding: 20px; overflow: auto; background: var(--ground); }
-.desk-sheet { flex: 1; min-height: 160px; max-height: 720px; width: 100%; max-width: 560px; margin: 0 auto; display: flex; background: var(--page); box-shadow: var(--shadow-page); cursor: pointer; }
+
+/* Minimised: a strip with its name on it, which opens it again. */
+.desk-strip { display: none; flex: 1; min-height: 0; flex-direction: column; align-items: center; gap: 10px; width: 100%; padding: 12px 0; border-radius: 0; color: var(--muted); font-size: 13px; font-weight: 500; }
+.desk-strip span { min-height: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; writing-mode: vertical-rl; }
+.desk-strip:hover { background: var(--hover); color: var(--text); }
+.desk .is-small > .desk-strip { display: flex; }
+.desk .is-small > :not(.desk-strip):not(.desk-top), .desk-side.is-small .desk-top > :not(.desk-button), .desk-side.is-small .desk-button span { display: none; }
+.desk .desk-columns > .is-small:not(.last) { display: flex; width: 36px; padding: 0; }
+.desk-side.is-small { width: 48px; }
+/* (Trash floats over the strip, so it is as narrow as that.) */
+.home:has(.desk:not([hidden]) > .desk-side.is-small) .trash-bin { left: 4px; padding: 8px 11px; }
+.home:has(.desk:not([hidden]) > .desk-side.is-small) .trash-bin span { display: none; }
+.desk-side.is-small .desk-top { margin: 0 6px 4px; }
+.desk-side.is-small .desk-button { justify-content: center; padding: 0; }
+
+/* The start of the document pointed at. */
+.desk-preview { flex: none; width: 34%; max-width: 460px; display: flex; flex-direction: column; background: var(--rail); border-left: 1px solid var(--rule); }
+.desk-preview-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 20px 20px; }
+.desk-previewed { flex: none; display: flex; align-items: flex-start; gap: 8px; }
+.desk-previewed > span { flex: 1; padding-top: 4px; font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.desk-sheet { flex: 1; min-height: 0; max-height: 640px; display: flex; background: var(--page); box-shadow: var(--shadow-page); cursor: pointer; }
 .thumb-preview { flex: 1; }
-.thumb-preview .thumb-inner { width: 142.8%; transform: scale(0.7); }
-.desk-facts { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; max-width: 560px; margin: 14px auto 0; }
-.desk-about { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.desk-about .desk-name { flex: none; font-weight: 500; }
-.desk-facts .primary { padding: 7px 18px; }
-.desk-label { margin: 0 10px 8px; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-.desk-line { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; flex: none; padding: 0 10px; border-radius: min(6px, var(--corner)); font-size: 13px; text-align: left; }
-.desk-page { flex: 1; min-height: 0; overflow-y: scroll; container-type: inline-size; background: var(--ground); padding: 20px max(18px, calc((100% - 1080px) / 2)) 40px; }
-.desk-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-bottom: 10px; }
-.desk-title h2 { margin: 0; font-size: 16px; font-weight: 500; }
+.thumb-preview .thumb-inner { width: 166.7%; transform: scale(0.6); }
+
+/* The desk itself. */
+.desk-page { flex: 1; min-height: 0; overflow-y: scroll; padding: 24px max(28px, calc((100% - 980px) / 2)) 40px; }
+.desk-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-bottom: 14px; }
+.desk-title h2 { margin: 0; font-size: 20px; font-weight: 500; }
 .desk-title .secondary { padding: 5px 14px; font-size: 13px; }
-.desk-cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin-bottom: 32px; }
-.desk-cards .doc-card, .desk-panel { background: var(--surface); border-color: var(--rule); box-shadow: var(--shadow-page); }
-.desk-cards .doc-card { contain-intrinsic-size: auto 200px; }
-.desk-cards .doc-card .thumb { height: 140px; }
-.desk-cards .doc-meta { padding: 8px 4px 4px 10px; }
-.desk-cards .doc-title { font-size: 13px; }
-/* Little room: the folder, or the date of a document in none. */
+.desk-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: 14px; }
+.desk-cards .doc-card { contain-intrinsic-size: auto 250px; border-color: var(--rule); box-shadow: var(--shadow-page); }
+.desk-cards .doc-card .thumb { height: 160px; }
+.desk-cards .doc-meta { padding: 10px 4px 4px 12px; }
+/* Two lines for a name, so that it can be read. */
+.desk-cards .doc-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2.8em; line-height: 1.4; font-size: 13.5px; white-space: normal; }
+/* (The folder, or the date of a document in none.) */
 .desk-cards .doc-icon, .desk-cards .doc-folder + span { display: none; }
 .desk-cards .doc-sub { min-height: 30px; }
 .desk-cards .doc-sub > :nth-child(2) { flex: 1; }
 button.doc-folder { min-width: 0; max-width: none; padding: 2px 0; background: none; font-size: 12px; color: var(--muted); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.doc-folder:hover { color: var(--accent); text-decoration: underline; }
-.desk-panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.desk-panel { min-width: 0; padding: 0 6px 6px; overflow: hidden; border: 1px solid var(--rule); border-radius: min(10px, var(--corner)); }
-.desk-panel-head { display: flex; align-items: center; gap: 10px; width: calc(100% + 12px); margin: 0 -6px 6px; padding: 9px 14px; background: var(--strip); border-bottom: 1px solid var(--rule); text-align: left; }
-.desk-panel-head > .desk-icon { color: var(--accent); }
-.desk-panel-head .desk-name { flex: none; font-weight: 500; }
-.desk-panel .text-button { margin: 2px 0 0 2px; font-size: 13px; }
-@container (max-width: 860px) {
-  .desk-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .desk-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@container (max-width: 520px) {
+.desk-group { margin: 0 -10px; padding-top: 18px; }
+.desk-group h3 { margin: 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--rule); font-size: 13px; font-weight: 500; color: var(--muted); }
+.desk-line { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 9px 10px; border-radius: min(6px, var(--corner)); font-size: 14px; text-align: left; }
+.desk-line .desk-within { flex: 0 0 26%; }
+.desk-line .desk-of { width: 72px; text-align: right; }
+
+@container (min-width: 1240px) { .desk-columns .desk-column:nth-last-child(4) { display: flex; } }
+@container (min-width: 1460px) { .desk-columns .desk-column:nth-last-child(5) { display: flex; } }
+@container (max-width: 860px) { .desk-preview { display: none; } }
+@container (max-width: 640px) {
+  .desk-columns .desk-column:not(.last) { display: none; }
   .desk-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .desk-panels { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
-  /* No room beside each other: the desk with the folders under it, then the columns. */
+  /* No room beside each other: the desk with the folders under it, then the folder looked at. */
   .desk.at-desk { flex-direction: column-reverse; }
-  .desk.at-desk .desk-side { width: auto; height: 40%; border-right: 0; border-top: 1px solid var(--border); }
-  .desk.at-desk .desk-button, .desk:not(.at-desk) .desk-side { display: none; }
-  .desk:not(.at-desk) .desk-back { flex: none; display: flex; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
-  .desk-preview { min-width: 85vw; }
+  .desk.at-desk .desk-side { width: auto; height: 40%; padding-top: 0; border-right: 0; border-top: 1px solid var(--rule); }
+  .desk.at-desk .desk-button, .desk-used, .desk:not(.at-desk) .desk-side { display: none; }
+  .desk-home { display: flex; }
+  .desk-page { padding: 16px 16px 24px; }
+  /* (Stacked, there is no width to save.) */
+  .desk-side.is-small .desk-column { display: flex; }
+  .desk .desk-side > .desk-strip, .desk-top { display: none; }
+  .desk-bar { height: auto; flex-wrap: wrap; padding: 8px 10px; }
+  .desk-path { flex: 1 0 100%; }
+  .desk-filter { flex: 1; }
+  .desk-line .desk-within { display: none; }
   .desk-new span { display: none; }
 }

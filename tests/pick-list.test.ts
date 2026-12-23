@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A list to pick from, of any length (src/pick-list.ts).
 import { expect, it, vi } from "vitest";
-import { pickList, ROW } from "../src/pick-list";
+import { LINE, pickList, ROW } from "../src/pick-list";
 
 const numbers = (n: number) => Array.from({ length: n }, (_, i) => i);
 function make(n: number) {
@@ -47,4 +47,16 @@ it("keeps the keyboard's row when the items change around it, and shows the one 
   list.set([]);
   expect(current()).toBeUndefined();
   press("Enter");
+});
+
+it("gives a row of two lines its room, and puts the rows after it below", () => {
+  const list = pickList<number>({ label: "Numbers", key: String, row: () => document.createElement("div"), lines: (i) => (i % 2 ? 2 : 1), pick: vi.fn() });
+  document.body.replaceChildren(list.el);
+  list.set(numbers(10_000));
+  const at = (i: number) => ((r) => [r.style.top, r.style.height])(list.rowOf(String(i))!);
+  expect([at(0), at(1), at(2)]).toEqual([["0px", `${ROW}px`], [`${ROW}px`, `${ROW + LINE}px`], [`${2 * ROW + LINE}px`, `${ROW}px`]]);
+  // Far down, what is on the page is still what is in view.
+  list.choose("9001", true);
+  expect(at(9001)).toEqual([`${9001 * ROW + 4500 * LINE}px`, `${ROW + LINE}px`]);
+  expect(list.el.querySelectorAll('[role="option"]').length).toBeLessThan(60);
 });

@@ -1,7 +1,7 @@
 // What the desk and columns show (src/home-tree.ts).
 import fc from "fast-check";
 import { expect, it } from "vitest";
-import { busyFolders, libraryTree, recentDocs } from "../src/home-tree";
+import { byDay, libraryTree, namedInside, recentDocs, usedFolders } from "../src/home-tree";
 
 const DAY = 864e5;
 const NOW = 1.8e12;
@@ -39,9 +39,26 @@ it("goes back to the documents opened last, then those changed last", () => {
   expect(recentDocs(docs, {}, 2).map((d) => d.id)).toEqual(["new.md", "old.md"]);
 });
 
-it("puts the folders with the most recent work first, two levels deep", () => {
-  const docs = [doc("Clients/Acme/Reports/1.md", 1), doc("Clients/Acme/Notes/2.md", 2), doc("Work/3.md", 1), doc("Old/4.md", 900), doc("5.md")];
-  const busy = busyFolders(docs, NOW, 9, 1);
-  expect(busy.map((b) => [b.path, b.thisWeek])).toEqual([["Clients/Acme", 2], ["Work", 1], ["Old", 0]]);
-  expect(busy[0]!.newest.map((d) => d.id)).toEqual(["Clients/Acme/Reports/1.md"]);
+it("puts the folders gone to most first, whatever has changed, and not those always on screen", () => {
+  const docs = [doc("Clients/Acme/1.md", 300), doc("Clients/Acme/2.md", 300), doc("Clients/Beta/3.md", 300), doc("Work/4.md"), ...Array.from({ length: 50 }, (_, i) => doc(`Synced/All/${i}.md`))];
+  const opened = { "Clients/Beta/3.md": NOW - DAY, "Clients/Acme/1.md": NOW - 2 * DAY, "Clients/Acme/2.md": NOW - 3 * DAY, "Work/4.md": NOW };
+  expect(usedFolders(docs, opened, NOW, 9)).toEqual(["Clients/Acme", "Clients/Beta"]);
+  expect(usedFolders(docs, opened, NOW, 1)).toEqual(["Clients/Acme"]);
+  expect(usedFolders(docs, {}, NOW, 9)).toEqual([]);
+});
+
+it("says when documents were opened, those never opened last", () => {
+  const noon = new Date(2026, 11, 23, 12).getTime();
+  const docs = ["a", "b", "c", "d", "e"].map((id) => doc(id));
+  const opened = { a: noon - 1, b: noon - DAY, c: noon - 3 * DAY, d: noon - 90 * DAY };
+  expect(byDay(docs, opened, noon).map((g) => [g.name, g.docs.map((d) => d.id).join()])).toEqual([["Today", "a"], ["Yesterday", "b"], ["Earlier this week", "c"], ["Before that", "d"], ["Changed lately", "e"]]);
+});
+
+it("finds what is named inside a folder, however deep, and nothing beside it", () => {
+  const docs = ["A/Plan.md", "A/B/C/Site plan.md", "A/B/Other.md", "AB/Plan.md", "Plan.md"].map((id) => ({ ...doc(id), title: id.split("/").pop()!.replace(".md", "") }));
+  const tree = libraryTree(["A/B/Plans", "A/B/C"], docs);
+  const found = namedInside(tree, docs, "A", "plan");
+  expect(found.folders).toEqual(["A/B/Plans"]);
+  expect(found.docs.map((d) => d.id)).toEqual(["A/Plan.md", "A/B/C/Site plan.md"]);
+  expect(namedInside(tree, docs, "A", "PLAN site").docs.map((d) => d.id)).toEqual(["A/B/C/Site plan.md"]);
 });

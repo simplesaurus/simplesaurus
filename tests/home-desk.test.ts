@@ -8,7 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { renderHome, setNav } from "../src/home";
 import { currentFolder } from "../src/folder-tabs";
 import { closeMenu } from "../src/ui";
-import { update } from "../src/settings";
+import { settings, update } from "../src/settings";
 import { onHome } from "./on-screen";
 
 const doc = (id: string, modified: number) => ({ id, title: id.split("/").pop()!.replace(".md", ""), preview: "", head: `# ${id}`, modified, created: modified, kept: false });
@@ -30,34 +30,70 @@ beforeEach(async () => {
   setNav({ open, home, guide: async () => {} });
   open.mockClear();
   onHome();
-  await update({ homePage: "desk", opened: { "Work/Budget.md": 9 } });
+  await update({ homePage: "desk", deskSmall: [], opened: { "Work/Budget.md": 9 } });
   await home();
 });
 
-it("starts at the desk: the document opened last first, and the folders being worked in", () => {
+it("starts at the desk: the document opened last first, and the rest in a list", () => {
   expect(q(".desk-cards .doc-title").map((t) => t.textContent)[0]).toBe("Budget");
-  expect(q(".desk-panel-head .desk-name").map((t) => t.textContent)).toContain("Clients › Acme");
-  expect(columns()).toEqual(["All documents"]);
-  expect(q(".desk-side .desk-row .desk-name").map((n) => n.textContent)).toEqual(["Clients", "Work", "Not in a folder"]);
+  expect(columns()).toEqual(["All folders"]);
+  expect(q(".desk-side .desk-column .desk-row .desk-name").map((n) => n.textContent)).toEqual(["Clients", "Work", "Not in a folder"]);
   expect(visible(".doc-grid")).toBe(false);
 });
 
 it("opens a column for each folder down to a document, from the folder on its card", () => {
-  q("button.doc-folder").find((b) => b.title === "Show in Clients/Acme/Reports")!.click();
+  q("button.doc-folder").find((b) => b.title === "Show in Clients › Acme › Reports")!.click();
   expect(currentFolder()).toBe("Clients/Acme/Reports");
-  expect(columns()).toEqual(["All documents", "Clients", "Acme", "Reports"]);
+  expect(columns()).toEqual(["All folders", "Clients", "Acme", "Reports"]);
   expect(chosen()).toEqual(["Clients", "Acme", "Reports", "Findings"]);
-  expect(q(".desk-facts .desk-name")[0]!.textContent).toBe("Findings");
+  expect(q(".desk-previewed span")[0]!.textContent).toBe("Findings");
   expect(open).not.toHaveBeenCalled();
 });
 
-it("shows a document at the first press and opens it at the second", () => {
+it("opens a document at one press, and marks it for coming back", () => {
   row("Work").click();
   row("Budget").click();
-  expect(open).not.toHaveBeenCalled();
-  expect(chosen()).toEqual(["Work", "Budget"]);
-  row("Budget").click();
   expect(open).toHaveBeenCalledWith("Work/Budget.md");
+  expect(chosen()).toEqual(["Work", "Budget"]);
+});
+
+it("lists documents in the folder looked at, and only folders on the way to it", () => {
+  row("Clients").click();
+  row("Acme").click();
+  expect(row("Plan")).toBeTruthy();
+  row("Reports").click();
+  expect(row("Plan")).toBeUndefined();
+  expect(row("Findings")).toBeTruthy();
+});
+
+it("filters by name through every folder inside the one looked at", () => {
+  row("Clients").click();
+  const filter = q(".desk-filter")[0] as HTMLInputElement;
+  filter.value = "find";
+  filter.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(q(".last .desk-row .desk-name").map((n) => n.textContent)).toEqual(["Findings"]);
+  expect(q(".last .desk-within")[0]!.textContent).toBe("Acme › Reports");
+  // Another folder: all of it.
+  row("Work").click();
+  expect(filter.value).toBe("");
+});
+
+it("minimises a column to its name and opens it again, and remembers it", async () => {
+  row("Clients").click();
+  row("Acme").click();
+  const column = () => q(".desk-columns .desk-column")[0]!;
+  column().querySelector<HTMLElement>('[aria-label="Minimise Clients"]')!.click();
+  expect(column().classList.contains("is-small")).toBe(true);
+  expect(document.activeElement?.textContent).toBe("Clients");
+  expect(settings.deskSmall).toEqual(["Clients"]);
+  // Looked at itself, it is shown whole; on the way to another, small again.
+  row("Clients").click();
+  expect(column().classList.contains("is-small")).toBe(false);
+  row("Acme").click();
+  expect(column().classList.contains("is-small")).toBe(true);
+  column().querySelector<HTMLElement>(".desk-strip")!.click();
+  expect(column().classList.contains("is-small")).toBe(false);
+  expect(settings.deskSmall).toEqual([]);
 });
 
 it("goes back to the desk with Escape", () => {
@@ -67,7 +103,7 @@ it("goes back to the desk with Escape", () => {
   expect(visible(".desk-page")).toBe(true);
 });
 
-it("keeps the columns, and the filter typed in one, when the library changes", async () => {
+it("keeps the columns, when the library changes", async () => {
   row("Work").click();
   const before = q(".desk-column")[1];
   docs = [...docs, doc("Work/New one.md", 6e11)];
@@ -79,7 +115,7 @@ it("keeps the columns, and the filter typed in one, when the library changes", a
   folders = folders.filter((f) => f !== "Work");
   await home();
   expect(currentFolder()).toBe("");
-  expect(columns()).toEqual(["All documents"]);
+  expect(columns()).toEqual(["All folders"]);
 });
 
 it("has the same cards after a search has shown them in its results", async () => {

@@ -121,13 +121,17 @@ Simplesaurus has 33 built-in templates in four groups:
 
 **Desk and columns:**
 
-- **Desk** is where it starts at each launch: the six documents you opened last, then the folders with the most recent changes, each with its four newest documents. A folder deeper than two levels counts towards the second-level folder it is in.
-- **Your folders** are always at the left, then **Not in a folder** and, if there are any, **Other files**. Press a folder to open it as a column. Each folder pressed in a column opens the next one.
-- **Pressing the folder name** under a document, on the desk or in search results, opens the columns down to that folder with the document chosen.
-- **In a column,** press a document to see its start at the right, and press it again (or **Open**) to open it. A column with more than 30 things in it has a field to filter it by name. The columns are as you left them when you come back from a document.
+- **Desk** is where it starts at each launch: the four documents you opened last as pages, then the 24 before them as a list, under the day you opened them. Each shows the folder it is in.
+- **Folders you use**, at the left, are the five folders whose documents you open most, however deep they are. Folders at the top of your library aren't repeated there.
+- **All folders**, under them, has your library's own folders, then **Not in a folder** and, if there are any, **Other files**. Press a folder to look in it. The path to it is at the top: press a folder in the path to go back to it. A name too long for its line goes on to a second.
+- **Columns.** The folder you are looking at has the most room. The folders on the way to it are columns to its left, as many as fit.
+- **Minimising a column:** press **«** at its top to make it a thin strip with its name on it, and press the strip to open it again. The folders at the left and the preview (**»**) minimise too. Each stays as you left it, at the next launch as well.
+- **Opening a document** takes one press, on the desk and in a folder. Rest the pointer on one, or go to it with the arrow keys, to see its start at the right. In a narrow window there is no preview.
+- **Filter** finds documents and folders by name in the folder you are looking at and in every folder inside it.
+- **Pressing the folder name** under a page on the desk, or in search results, goes to that folder with the document marked.
 - **Back to the desk:** press **Desk** at the top left, or Esc.
 - **Keyboard:** the up and down arrows, Page Up, Page Down, Home and End move in a column, the left and right arrows move between columns, and Enter does what a press does.
-- **Menus and moving:** right-click a document or a folder for its menu, or use **⋮** at the top of a column, which also has the order documents are listed in. Drag a document or a folder onto a folder, or onto the heading of a column, to move it there.
+- **Menus and moving:** right-click a document or a folder for its menu, or use **⋮** at the top right for the folder you are looking at. The order documents are listed in is beside it. Drag a document or a folder onto a folder, or onto a folder in the path, to move it there.
 - **+ New** at the top has a blank document, templates, a new folder and importing. What it makes goes in the folder you are looking at.
 - Search, its settings and the trash work as above, and take the desk's place while they are showing.
 

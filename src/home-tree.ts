@@ -1,6 +1,7 @@
 // What the "Desk and columns" home page (home-desk.ts) shows, worked out
 // from the lists of folders and documents: the library as a tree, the
-// documents to go back to, and the folders being worked in. No drawing here.
+// documents to go back to, the folders gone to most, and what a folder has
+// inside it by name. No drawing here.
 
 /** A document, as far as this needs to know one (home.ts `DocSummary`). */
 export interface TreeDoc {
@@ -62,34 +63,53 @@ export function recentDocs<D extends TreeDoc>(docs: readonly D[], opened: Readon
   return [...docs].sort((a, b) => (opened[b.id] ?? 0) - (opened[a.id] ?? 0) || b.modified - a.modified).slice(0, most);
 }
 
-export interface Busy<D> {
-  path: string;
-  /** Its documents changed last, in it or in folders inside it. */
-  newest: D[];
-  /** How many changed in the last seven days. */
-  thisWeek: number;
+/** Documents under a heading that says when they were opened. */
+export interface Group<D> {
+  name: string;
+  docs: D[];
 }
 
 const DAY = 24 * 60 * 60 * 1000;
-/** A folder deeper than this counts towards the one this deep that it is
- *  in: "Clients/Acme" and not each of the folders inside it. */
-const DEEP = 2;
 
-/** The folders being worked in, busiest first: every change counts, and
- *  counts for less the longer ago it was (about a third after a week). */
-export function busyFolders<D extends TreeDoc>(docs: readonly D[], now: number, most: number, each: number): Busy<D>[] {
-  const found = new Map<string, Busy<D> & { score: number }>();
-  for (const d of [...docs].sort((a, b) => b.modified - a.modified)) {
-    const path = folderOf(d.id).split("/").slice(0, DEEP).join("/");
-    if (!path) continue;
-    let f = found.get(path);
-    if (!f) found.set(path, (f = { path, newest: [], thisWeek: 0, score: 0 }));
-    const days = Math.max(0, now - d.modified) / DAY;
-    f.score += Math.exp(-days / 7);
-    if (days < 7) f.thisWeek++;
-    if (f.newest.length < each) f.newest.push(d);
+/** `docs` (as recentDocs gives them) by when each was opened. Those never
+ *  opened, which come last, are there because they changed. */
+export function byDay<D extends TreeDoc>(docs: readonly D[], opened: Readonly<Record<string, number>>, now: number): Group<D>[] {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const groups: Group<D>[] = [];
+  for (const d of docs) {
+    const at = opened[d.id];
+    const name = !at ? "Changed lately" : at >= midnight ? "Today" : at >= midnight - DAY ? "Yesterday" : at >= midnight - 6 * DAY ? "Earlier this week" : "Before that";
+    const last = groups.at(-1);
+    if (last?.name === name) last.docs.push(d);
+    else groups.push({ name, docs: [d] });
   }
-  // (Level scores, as of folders untouched for years: the one changed last,
-  // which is the order they were found in.)
-  return [...found.values()].sort((a, b) => b.score - a.score).slice(0, most).map(({ path, newest, thisWeek }) => ({ path, newest, thisWeek }));
+  return groups;
+}
+
+/** The folders gone to most, by the documents opened in them: each counts
+ *  for less the longer ago it was (about a third after a week). By what was
+ *  opened and not by what changed, or a sync that rewrites a thousand files
+ *  would fill the list. Those at the top of the library are left out: they
+ *  are always on screen. */
+export function usedFolders(docs: readonly TreeDoc[], opened: Readonly<Record<string, number>>, now: number, most: number): string[] {
+  const score = new Map<string, number>();
+  for (const d of docs) {
+    const at = opened[d.id];
+    const folder = folderOf(d.id);
+    if (!at || !folder.includes("/")) continue;
+    score.set(folder, (score.get(folder) ?? 0) + Math.exp(-Math.max(0, now - at) / DAY / 7));
+  }
+  return [...score].sort((a, b) => b[1] - a[1] || byName.compare(a[0], b[0])).slice(0, most).map(([path]) => path);
+}
+
+/** Everything inside `folder`, however deep, with `words` in its name:
+ *  folders by path, then documents in the order they were given. */
+export function namedInside<D extends TreeDoc & { title: string }>(tree: ReadonlyMap<string, Folder<D>>, docs: readonly D[], folder: string, words: string): { folders: string[]; docs: D[] } {
+  const inside = folder ? `${folder}/` : "";
+  const want = words.toLowerCase().split(/\s+/).filter(Boolean);
+  const has = (name: string) => ((n) => want.every((w) => n.includes(w)))(name.toLowerCase());
+  return {
+    folders: [...tree.keys()].filter((p) => p !== folder && p.startsWith(inside) && has(p.slice(p.lastIndexOf("/") + 1))).sort(byName.compare),
+    docs: docs.filter((d) => d.id.startsWith(inside) && has(d.title)),
+  };
 }

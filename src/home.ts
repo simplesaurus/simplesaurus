@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { commands } from "./bindings";
 import { h, iconButton, toast, showMenu, whenPointerRests, scrolling, type MenuItem } from "./ui";
 import { ICON } from "./icons";
-import { openSettings, prepareSettings, setSortBy, settings } from "./settings";
+import { openSettings, prepareSettings, setDeskSmall, setSortBy, settings } from "./settings";
 import { forgetAhead, loadAhead } from "./ahead";
 import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
@@ -544,7 +544,8 @@ const otherMenu = (d: DocSummary, at: HTMLElement | { x: number; y: number }) =>
  *  columns open there, with the document chosen. */
 function folderLabel(d: DocSummary, text: string, path: string): HTMLElement {
   if (!onDesk()) return h("span", { class: "doc-folder", textContent: text, title: path });
-  const b = h("button", { class: "doc-folder", type: "button", textContent: text, title: `Show in ${path}` });
+  // (The folder's own name: with the path before it, a card has no room for it.)
+  const b = h("button", { class: "doc-folder", type: "button", textContent: folderName(path), title: `Show in ${path.split("/").join(" › ")}` });
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     // (From a search: its words go, or its results would stay in the way.)
@@ -894,7 +895,10 @@ const makeDesk = (): Desk =>
     drop: dropInto,
     when: sortedBy,
     date: (d) => (sortedBy(d) ? edited(sortedBy(d)) : "Not yet"),
-    dated: cardDate,
+    lastSeen: (d) => edited(settings.opened[d.id] || d.modified),
+    sorter: sortMenu,
+    small: () => settings.deskSmall,
+    setSmall: (keys) => void setDeskSmall(keys),
     shared: (f) => f === settings.org?.folder,
     kept: (f) => !!keptIn(f),
     now: () => {

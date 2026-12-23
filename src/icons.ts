@@ -27,6 +27,9 @@ export const ICON = {
   desk: svg('<path d="M4 11l8-6.5 8 6.5"/><path d="M6 9.5V19.5h12V9.5"/>', 18),
   folder: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/>', 16),
   sharedFolder: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><circle cx="10" cy="12.5" r="1.6"/><circle cx="14.5" cy="12.5" r="1.6"/><path d="M7.5 17c.4-1.3 1.3-2 2.5-2s2.1.7 2.5 2M12.3 15.3c.6-.2 1.3-.3 2.2-.3 1.2 0 2.1.7 2.5 2"/>', 16),
+  /** Minimise a column, to the left or the right (home-desk.ts). */
+  foldLeft: svg('<path d="M18 7l-5 5 5 5M11 7l-5 5 5 5"/>', 16),
+  foldRight: svg('<path d="M6 7l5 5-5 5M13 7l5 5-5 5"/>', 16),
   chevron: svg('<path d="M9.5 6.5l5.5 5.5-5.5 5.5"/>', 14),
   newFolder: svg('<path d="M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M12 10.5v6M9 13.5h6"/>', 18),
   newDoc: svg('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10.5A.5.5 0 0 1 6.5 20V4a.5.5 0 0 1 .5-.5z"/><path d="M12 10.5v6M9 13.5h6"/>', 18),

@@ -8,7 +8,7 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
-- **A home page for large libraries:** Settings → General → **Home page** → **Desk and columns**. It starts with the documents you opened last and the folders you are working in. Your folders stay at the left: press one, or the folder name under a document, and each folder on the way opens as a column, with a preview of the document at the end. Press **Desk** or Esc to go back. **All documents**, the page as it was, stays the default.
+- **A home page for large libraries:** Settings → General → **Home page** → **Desk and columns**. It starts with the documents you opened last, and keeps the folders you use most at the left, however deep they are. Press a folder to look in it: the folders on the way to it are columns beside it, which you can minimise, and its filter finds names in every folder inside it. Press **Desk** or Esc to go back. **All documents**, the page as it was, stays the default.
 - **Large libraries are quicker:** the home page shows the first documents at once and brings the rest as you scroll, so a folder with thousands of documents no longer slows it.
 
 ## 0.3.3 (2026-12-20)

@@ -55,6 +55,9 @@ export interface Settings {
   homePage: "cards" | "desk";
   /** How the home page orders documents. */
   sortBy: "edited" | "opened" | "created";
+  /** What is minimised on the desk (home-desk.ts): columns by folder, ""
+   *  for the folders at the left, ":preview" for the preview. */
+  deskSmall: string[];
   /** When each document was last opened (id -> ms). */
   opened: Record<string, number>;
   useCitoid: boolean;
@@ -169,7 +172,7 @@ export const SEA_LEVELS = ["Off", "Shallows", "Reef", "Open sea", "Deep sea", "T
  *  list has, or 0. */
 export const seaLevel = (v: unknown) => Math.min(SEA_LEVELS.length - 1, Math.max(0, Math.round(Number(v)) || 0));
 
-const DEFAULTS: Settings = { theme: "system", uiScale: 100, skin: "simplesaurus", uiFont: "inter", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], homePage: "cards", sortBy: "edited", opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
+const DEFAULTS: Settings = { theme: "system", uiScale: 100, skin: "simplesaurus", uiFont: "inter", schemes: [], scheme: null, wordPacks: [], addons: [], docFont: "sans", fontScale: 1, useCitoid: true, citationStyle: "apa", grammar: true, wordCompletion: true, dialect: "british", dictionary: [], homePage: "cards", sortBy: "edited", deskSmall: [], opened: {}, shareName: "", history: true, historyRemote: "", serverUrl: "", serverKey: "", org: null, aiTextPrediction: false, aiCitationPrediction: false, aiSourceEvaluator: false, aiEvaluatorAccurate: false, countCitations: true, countReferences: false, autoUpdate: true, minimap: true, minimapOnce: false, wholeDocument: false, hoverHints: true, toolbarLabels: true, minimapTitles: true, minimapSide: "right", filesSide: "left", attachmentsSide: "left", sourcesSide: "right", minimapSize: "normal", minimapMarks: true, minimapFade: false, lineSpacing: "normal", textWidth: "normal", codeLineNumbers: false, codeWrap: false, figurePreview: true, claudeButton: true, docAgent: "", claudeDecisions: true, claudeAiUse: true, claudeAiStatement: false, aiOff: false, zen: false, zenKeeps: [], defaultLayout: "page", seaTheme: 0, devLayout: false, devContent: false, devSpeed: false, calendarUrl: "", quickNotesFolder: "Quick Notes" };
 
 /** The settings that turn an AI feature on. */
 export const AI_FEATURES = ["aiTextPrediction", "aiCitationPrediction", "aiSourceEvaluator", "claudeButton", "claudeDecisions", "claudeAiUse", "claudeAiStatement"] as const satisfies readonly (keyof Settings)[];
@@ -287,6 +290,10 @@ export async function docMoved(from: string, to: string | null) {
   if (opened) await update({ opened });
 }
 
+export async function setDeskSmall(deskSmall: string[]) {
+  await update({ deskSmall });
+}
+
 export async function setSortBy(sortBy: Settings["sortBy"]) {
   await update({ sortBy });
 }
@@ -344,7 +351,7 @@ function watchOrgSync() {
 /** Settings an open document doesn't draw: writing only these doesn't make
  *  it check and measure itself again (a save that renames the file records
  *  the new id in `opened`). A new setting redraws unless listed here. */
-const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["uiScale", "uiFont", "toolbarLabels", "opened", "homePage", "sortBy", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
+const QUIET: ReadonlySet<string> = new Set<keyof Settings>(["uiScale", "uiFont", "toolbarLabels", "opened", "homePage", "sortBy", "deskSmall", "org", "serverUrl", "serverKey", "historyRemote", "minimap", "minimapOnce", "minimapTitles", "minimapSide", "minimapSize", "minimapMarks", "minimapFade", "filesSide", "attachmentsSide", "sourcesSide", "figurePreview", "claudeButton", "docAgent", "claudeDecisions", "claudeAiUse", "claudeAiStatement", "seaTheme", "devLayout", "devContent", "devSpeed", "calendarUrl", "quickNotesFolder"]);
 
 export async function update(patch: Partial<Settings>) {
   if ("uiScale" in patch) patch = { ...patch, uiScale: uiScale(patch.uiScale) };

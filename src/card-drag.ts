@@ -20,9 +20,9 @@ export const dropTargets = {
   peek: (_folder: string) => {},
 };
 
-/** What takes a drop: a folder's tab, and a folder's row or the heading of
- *  its column on the desk (home-desk.ts). */
-const TARGETS = ".folder-tab[data-folder], .desk-row[data-folder], .desk-head[data-folder]";
+/** What takes a drop: a folder's tab, and a folder's row or its name
+ *  in the path on the desk (home-desk.ts). */
+const TARGETS = ".folder-tab[data-folder], .desk-row[data-folder], .desk-head[data-folder], .desk-crumb[data-folder]";
 const EDGE = 90; // px from the top or bottom of the scrolling area
 const SPRING = 900; // ms held over a folder before it opens
 

@@ -1,6 +1,6 @@
 // A list to pick from that may be any length: only the rows near the view
-// are on the page, so ten thousand cost what forty do. Every row is as tall
-// as the next.
+// are on the page, so ten thousand cost what forty do. How tall each row is
+// is known before it is made (`lines`), so that every row's place is.
 //
 // To the keyboard and a screen reader it is a listbox: one stop for Tab,
 // the arrow keys, Home, End and Page Up and Down move the current row, and
@@ -9,7 +9,9 @@
 
 import { h } from "./ui";
 
+/** How tall a row of one line is, and what each line more adds. */
 export const ROW = 32;
+export const LINE = 18;
 /** Rows kept ready above and below the view. */
 const SPARE = 12;
 
@@ -23,6 +25,8 @@ export interface PickList<T> {
   /** The list was taken off the page and put back, which loses its scroll. */
   restore: () => void;
   focus: () => void;
+  /** Back to the first row: what is listed is another thing now. */
+  toTop: () => void;
   /** The row on the page for an item, if it is near the view. */
   rowOf: (key: string) => HTMLElement | null;
 }
@@ -34,10 +38,15 @@ export function pickList<T>(o: {
   key: (item: T) => string;
   /** What is in an item's row; the list places the row and gives it its role. */
   row: (item: T) => HTMLElement;
+  /** How many lines an item takes in a list this wide (px); one, if not
+   *  said. Asked of every item, so it must be cheap. */
+  lines?: (item: T, width: number) => number;
   /** Pressed, or Enter on it. */
   pick: (item: T) => void;
   /** Its menu asked for: a right click, or the menu key. */
   menu?: (item: T, at: { x: number; y: number }) => void;
+  /** The arrow keys came to this item. */
+  reached?: (item: T) => void;
   /** Any other key, with the current item. */
   onKey?: (e: KeyboardEvent, item: T | undefined) => void;
 }): PickList<T> {
@@ -53,6 +62,29 @@ export function pickList<T>(o: {
   /** The row the keyboard is on. */
   let current = 0;
   let top = 0;
+  /** Where each row starts, and at the end where the last one stops. */
+  let starts: number[] = [0];
+  /** The width the rows were placed for. */
+  let wide = 0;
+  const place = () => {
+    wide = box.clientWidth;
+    starts = [0];
+    for (const item of items) starts.push(starts.at(-1)! + ROW + LINE * ((o.lines?.(item, wide) ?? 1) - 1));
+    inner.style.height = `${starts.at(-1)!}px`;
+    for (const row of live.values()) row.remove();
+    live = new Map();
+  };
+  const start = (i: number) => starts[Math.max(0, Math.min(i, items.length))]!;
+  /** The row at this height in the list. */
+  const rowAt = (y: number) => {
+    let [low, high] = [0, items.length];
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (starts[mid + 1]! <= y) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
 
   const at = (key: string | null) => (key === null ? -1 : items.findIndex((i) => o.key(i) === key));
   const mark = (row: HTMLElement, i: number) => {
@@ -61,8 +93,8 @@ export function pickList<T>(o: {
     row.classList.toggle("current", i === current);
   };
   const draw = () => {
-    const first = Math.max(0, Math.floor(top / ROW) - SPARE);
-    const last = Math.min(items.length, Math.ceil((top + (box.clientHeight || 800)) / ROW) + SPARE);
+    const first = Math.max(0, rowAt(top) - SPARE);
+    const last = Math.min(items.length, rowAt(top + (box.clientHeight || 800)) + 1 + SPARE);
     const next = new Map<number, HTMLElement>();
     for (let i = first; i < last; i++) {
       const item = items[i];
@@ -74,8 +106,8 @@ export function pickList<T>(o: {
         row.setAttribute("role", "option");
         row.setAttribute("aria-setsize", String(items.length));
         row.setAttribute("aria-posinset", String(i + 1));
-        row.style.top = `${i * ROW}px`;
-        row.style.height = `${ROW}px`;
+        row.style.top = `${start(i)}px`;
+        row.style.height = `${start(i + 1) - start(i)}px`;
         row.dataset.at = String(i);
         inner.append(row);
       }
@@ -88,18 +120,20 @@ export function pickList<T>(o: {
     else box.removeAttribute("aria-activedescendant");
   };
   const scrollTo = (to: number) => {
-    top = Math.max(0, Math.min(to, items.length * ROW - box.clientHeight));
+    top = Math.max(0, Math.min(to, start(items.length) - box.clientHeight));
     box.scrollTop = top;
   };
   const show = (i: number) => {
     const tall = box.clientHeight || 800;
-    if (i * ROW < top) scrollTo(i * ROW);
-    else if ((i + 1) * ROW > top + tall) scrollTo((i + 1) * ROW - tall);
+    if (start(i) < top) scrollTo(start(i));
+    else if (start(i + 1) > top + tall) scrollTo(start(i + 1) - tall);
   };
   const go = (i: number) => {
     current = Math.max(0, Math.min(items.length - 1, i));
     show(current);
     draw();
+    const item = items[current];
+    if (item !== undefined) o.reached?.(item);
   };
 
   box.addEventListener("scroll", () => {
@@ -108,7 +142,17 @@ export function pickList<T>(o: {
     top = box.scrollTop;
     draw();
   }, { passive: true });
-  if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => box.isConnected && draw()).observe(box);
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => {
+    if (!box.isConnected) return;
+    // Another width: names wrap elsewhere. The row at the top stays there.
+    if (box.clientWidth && box.clientWidth !== wide) {
+      const first = rowAt(top);
+      const into = top - start(first);
+      place();
+      scrollTo(start(first) + into);
+    }
+    draw();
+  }).observe(box);
 
   const itemAt = (e: Event) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>("[data-at]");
@@ -155,9 +199,7 @@ export function pickList<T>(o: {
       const key = was === undefined ? null : o.key(was);
       items = next;
       current = Math.max(0, at(key));
-      inner.style.height = `${items.length * ROW}px`;
-      for (const row of live.values()) row.remove();
-      live = new Map();
+      place();
       scrollTo(top);
       draw();
     },
@@ -175,6 +217,11 @@ export function pickList<T>(o: {
       draw();
     },
     focus: () => box.focus({ preventScroll: true }),
+    toTop: () => {
+      current = 0;
+      scrollTo(0);
+      draw();
+    },
     rowOf: (key) => live.get(at(key)) ?? null,
   };
 }
