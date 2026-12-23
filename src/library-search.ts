@@ -5,6 +5,7 @@
 // already has.
 
 import { commands, type Found, type SearchQuery, type Thing } from "./bindings";
+import { inChosen } from "./search-folders";
 
 export type DateOf = "edited" | "created" | "opened";
 export const UNITS = ["hours", "days", "weeks", "months", "years"] as const;
@@ -18,7 +19,7 @@ export interface Search extends Omit<SearchQuery, "outside"> {
   when: When;
 }
 
-export const emptySearch = (): Search => ({ words: "", how: "all", place: "everywhere", typos: false, matchCase: false, wholeWords: false, contains: [], dateOf: "edited", when: { kind: "any" } });
+export const emptySearch = (): Search => ({ words: "", how: "all", place: "everywhere", typos: false, matchCase: false, wholeWords: false, contains: [], onlyIn: [], notIn: [], dateOf: "edited", when: { kind: "any" } });
 
 export const THINGS: Record<Thing, string> = { notes: "Notes and suggestions", tasks: "Unfinished tasks", citations: "Citations", images: "Images", tables: "Tables", diagrams: "Diagrams", code: "Code" };
 const DATES: Record<DateOf, string> = { edited: "edited", created: "created", opened: "opened" };
@@ -69,13 +70,22 @@ export function spanOf(when: When, now = new Date()): { from: number; to: number
 
 /** Does the backend have to look inside the documents? */
 export const looksInside = (s: Search) => !!s.words.trim() || s.contains.length > 0;
-/** Are documents left out by anything but the words? */
+/** Are documents left out by anything but the words? (Folders only say where
+ *  a search looks: choosing them doesn't start one, so they can stay chosen
+ *  between searches.) */
 export const isFiltered = (s: Search) => s.contains.length > 0 || spanOf(s.when) !== null;
+/** Whether the built-in documentation is no answer to it. (home.ts uses it as
+ *  isFiltered only on this branch, to fit with home-many-documents.) */
+export const leavesOutGuide = (s: Search) => isFiltered(s) || s.onlyIn.length > 0;
 export const isSearching = (s: Search) => looksInside(s) || isFiltered(s);
 /** Is anything under the bar other than as it starts? */
 export const isChanged = (s: Search) => JSON.stringify({ ...s, words: "" }) !== JSON.stringify(emptySearch());
 
 const day = (s: string) => dayOf(s)?.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) ?? "";
+
+/** The search as it is for the files outside the library, which are in none
+ *  of its folders. */
+export const outsideLibrary = (s: Search): Search => ({ ...s, onlyIn: [], notIn: [] });
 
 /** What the documents shown have in common, in words: "edited in the last
  *  7 days, with images". Empty when only words are searched for. */
@@ -87,6 +97,8 @@ export function described(s: Search): string {
     said.push(`${DATES[s.dateOf]} ${on}`);
   }
   if (s.contains.length) said.push(`with ${s.contains.map((t) => THINGS[t].toLowerCase()).join(" and ")}`);
+  if (s.onlyIn.length) said.push(`in ${s.onlyIn.join(" and ")}`);
+  if (s.notIn.length) said.push(`not in ${s.notIn.join(" or ")}`);
   return said.join(", ");
 }
 
@@ -130,6 +142,7 @@ export function matching<D extends Dated>(docs: D[], s: Search, answer: Answer |
   const date = (d: D) => (s.dateOf === "created" ? d.created : s.dateOf === "opened" ? opened[d.id] : d.modified);
   return docs.filter((d) => {
     if (answer && !answer.found.has(d.id)) return false;
+    if (!inChosen(d.id, s)) return false;
     if (!span) return true;
     const at = date(d);
     return at !== undefined && at >= span.from && at < span.to;

@@ -26,7 +26,7 @@ import { docId, folderPath } from "./layout/kinds";
 import { documentMenu, folderMenu, type MenuPlace } from "./library-menus";
 import type { Menu } from "./layout/layout";
 import { searchBar } from "./search-bar";
-import { described, isFiltered, isSearching, look, looksInside, matching, type Answer } from "./library-search";
+import { described, leavesOutGuide as isFiltered, isSearching, look, looksInside, matching, outsideLibrary, type Answer } from "./library-search";
 import type { Excerpt, Found } from "./bindings";
 import { createFolder, deleteFolder as deleteFolderNow, moveDocument, moveFolder as moveFolderNow, renameDocument, renameFolder as renameFolderTo, trashDocument } from "./library-actions";
 
@@ -160,7 +160,8 @@ function searchAgain() {
   }
   // Without words typed there is nothing on screen to keep.
   if (!answer) redrawList();
-  void look(s, currentFolder() === OTHER).then((a) => {
+  const outside = currentFolder() === OTHER;
+  void look(outside ? outsideLibrary(s) : s, outside).then((a) => {
     if (mine !== looking) return;
     answer = a;
     redrawList();
@@ -574,6 +575,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   for (let f = currentFolder(); f && f !== NEW && f !== OTHER && !folders.includes(f); f = currentFolder()) send({ kind: "folderGone", path: folderPath(f) });
   if (currentFolder() === OTHER && !others.length) send({ kind: "otherFilesEmptied" });
   homeFolders = folders;
+  searcher.folders(folders);
   keepCards(docs);
   // Nothing changed since it was drawn, and it's what's on screen: kept as it is.
   const shown = JSON.stringify([docs, others, templates, folders, inTrash, currentFolder(), settings.sortBy, settings.sortBy === "opened" ? settings.opened : 0, onNow()]);
@@ -585,14 +587,14 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   /** The documents that answer the search; null when nothing is searched for. */
   let found: DocSummary[] | null = null;
   const renderGrid = () => {
-    const s = searcher.now();
+    const folder = currentFolder();
+    const s = folder === OTHER ? outsideLibrary(searcher.now()) : searcher.now();
     const words = s.words.trim();
     const searching = isSearching(s);
     if (!words) bestFirst = true;
     const when = (d: DocSummary) =>
       settings.sortBy === "created" ? d.created : settings.sortBy === "opened" ? (settings.opened[d.id] ?? 0) : d.modified;
     const score = (d: DocSummary) => (words && bestFirst ? (answer?.found.get(d.id)?.score ?? 0) : 0);
-    const folder = currentFolder();
     found = searching ? matching(folder === OTHER ? others : docs, s, answer, settings.opened) : null;
     const shown = (found ?? (folder === OTHER ? others : docs))
       .filter((d) => inFolder(d.id, folder))

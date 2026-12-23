@@ -19,8 +19,10 @@ import { carryImages, tidyImages } from "./images";
 import { moveDocument } from "./move";
 import { Changed, moveToTrash, sideFilesMoved, writeWhole } from "./files";
 import { configRoot, documentsRoot } from "./paths";
-import { libraryIds, orgFolder, reanchorLibrary, relinkLibrary, titled, type Titles } from "./links";
-import { excerpt, nearestDocs, searchDocs } from "./find";
+import { libraryIds, openRanges, orgFolder, reanchorLibrary, relinkLibrary, titled, type Titles } from "./links";
+import { Flags, helpFor, pageOf, wrongFlags } from "./args";
+import { brokenLinks, byFolder, excerpt, nearestDocs, searchLibrary } from "./find";
+import { anyFolder, inChosen, type FolderChoice } from "../src/search-folders";
 import { checkAddress, checkPublic, isDocumentLink, isPrivate, workspace } from "./public-check";
 import dns from "node:dns/promises";
 import { diagramCaption, dropDeletedFigures, entryTitle, figureId, figureIds, figureMarkdown, figuresIn, rawArchived, readFigures, tieFigure } from "../src/figures";
@@ -67,22 +69,29 @@ library works too: it is read and changed where it is and keeps its name.
 
 DOCUMENTS
   simplesaurus path                         Print the library folder
-  simplesaurus list [--templates] [--json]  List documents (newest first)
+  simplesaurus list [--folder F]… [--not-folder F]… [--sort modified|title|words]
+      [--limit N] [--page N] [--templates] [--json]
+                                         List documents, newest first: id, title, the day
+                                         it last changed and its length
   simplesaurus home --json                  The library at a glance, for an editor's home
                                          page: each document with its open notes,
                                          suggestions and decisions, the folders, and
                                          the files opened from outside the library
   simplesaurus templates                    List templates, each with what it is for
-  simplesaurus search <words> [--folder F] [--json]
+  simplesaurus search <words> [--folder F]… [--not-folder F]… [--whole-words]
+      [--sort best|modified|title|words] [--limit N] [--page N] [--json]
                                          Which documents say something, and where:
-                                         each document with a line holding every
-                                         word (any order, capitals ignored; "in
-                                         quotes" as a phrase), best first, with
-                                         its first lines found and their numbers.
+                                         those with every word (any order, capitals
+                                         ignored; '"in quotes"' as a phrase), best
+                                         first, with the first lines found, their
+                                         numbers and the heading each is under (for
+                                         section). 20 to a page; the folders with the
+                                         most are listed at the end. --json: them all.
                                          Look here before writing: the library may
                                          already hold a plan, guide or decision
   simplesaurus read <doc>                   Print a document's Markdown
-  simplesaurus folders                      List the library's folders
+  simplesaurus folders [--depth N] [--json]  List the library's folders. --depth 1: only the
+                                         top ones, with how many documents are in each
   simplesaurus folder new <path>            Make a folder ("Clients/Acme": parents too);
                                          prints its path
   simplesaurus folder rename <path> <name>  Rename a folder (its last part); prints its
@@ -160,6 +169,10 @@ DIAGRAMS (box-drawing art, editable in the app)
                                          files' hand-edited ones, whose source
                                          is hidden at the end of the file
   simplesaurus skill diagrams [on|off]
+      Claude Code's skill for diagrams in chat replies (Simplesaurus →
+      Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
+      which; on or off when the user asks. Off removes the skill and keeps it
+      out; sessions already running keep it until they end.
   simplesaurus addons                        The add-ons installed, what each adds
   simplesaurus addon <add-on> skill          What an add-on's blocks and commands do
   simplesaurus addon <add-on> <command> [--doc <doc>] [words…]
@@ -171,10 +184,6 @@ DIAGRAMS (box-drawing art, editable in the app)
                                              Draw its blocks not drawn yet, or edited elsewhere
   simplesaurus addon <add-on> source|set --doc <doc> [n]
                                              A block's source; set: a new one (stdin), drawn
-      Claude Code's skill for diagrams in chat replies (Simplesaurus →
-      Settings → Agents → Diagrams in chat): on unless turned off. Bare, says
-      which; on or off when the user asks. Off removes the skill and keeps it
-      out; sessions already running keep it until they end.
   simplesaurus diagram --help               Source syntax for every kind
 
 SOURCES AND CITATIONS (a source must be read in full before it can be cited)
@@ -385,7 +394,10 @@ REVIEW (shown in the app as Google-Docs-style margin cards)
 // ----------------------------------------------------------------- args
 
 const argv = process.argv.slice(2);
-const flags = new Map<string, string | true>();
+const flags = new Flags();
+/** Every value given for a flag that may be given more than once. */
+const given = new Map<string, string[]>();
+const give = (k: string, v: string) => void (flags.set(k, v), given.set(k, [...(given.get(k) ?? []), v]));
 const positional: string[] = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -401,9 +413,9 @@ for (let i = 0; i < argv.length; i++) {
     const k = eq < 0 ? a.slice(2) : a.slice(2, eq);
     const v = eq < 0 ? undefined : a.slice(eq + 1);
     const next = argv[i + 1];
-    if (v !== undefined) flags.set(k, v);
-    else if (next !== undefined && !next.startsWith("--") && !["now", "templates", "json", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all", "delete"].includes(k)) {
-      flags.set(k, next);
+    if (v !== undefined) give(k, v);
+    else if (next !== undefined && !next.startsWith("--") && !["now", "templates", "json", "whole-words", "stdin", "hidden", "narrative", "no-citoid", "help", "confirm-public", "force", "private", "create", "accurate", "wait", "all", "delete"].includes(k)) {
+      give(k, next);
       i++;
     } else flags.set(k, true);
   } else positional.push(a);
@@ -499,27 +511,90 @@ function listFolders(dir = library(), prefix = "", depth = 0): string[] {
     .flatMap((e) => [prefix + e.name, ...listFolders(path.join(dir, e.name), `${prefix}${e.name}/`, depth + 1)]);
 }
 
-function listDocs(templates = false): Doc[] {
+/** Each document with its text, one at a time: a library can be larger than
+ *  the memory. `where`: only those in these folders are read. */
+function* eachDoc(templates = false, where: FolderChoice = anyFolder()): Generator<Doc & { text: string }> {
   const root = library();
   const dirs = templates ? [["Templates", "Templates/"]] : [["", ""], ...listFolders().map((f) => [f, `${f}/`])];
-  return dirs
-    .flatMap(([rel, prefix]) => {
-      const dir = path.join(root, rel);
-      if (!fs.existsSync(dir)) return [];
-      return fs
+  for (const [rel, prefix] of dirs) {
+    if (!inChosen(`${prefix}x.md`, where)) continue;
+    const dir = path.join(root, rel);
+    for (const name of docNames(dir)) {
+      const file = path.join(dir, name);
+      const text = fs.readFileSync(file, "utf8");
+      yield { id: prefix + name, file, title: titleOf(text) ?? name.replace(/\.md$/, ""), modified: fs.statSync(file).mtimeMs, text };
+    }
+  }
+}
+
+/** The names of the documents in a folder itself. */
+const docNames = (dir: string) =>
+  !fs.existsSync(dir)
+    ? []
+    : fs
         .readdirSync(dir, { withFileTypes: true })
         .filter((e) => e.isFile() && e.name.endsWith(".md") && !e.name.startsWith("."))
-        .map((e) => {
-          const file = path.join(dir, e.name);
-          const text = fs.readFileSync(file, "utf8");
-          return { id: prefix + e.name, file, title: titleOf(text) ?? e.name.replace(/\.md$/, ""), modified: fs.statSync(file).mtimeMs };
-        });
-    })
-    .sort((a, b) => b.modified - a.modified);
+        .map((e) => e.name);
+
+function listDocs(templates = false): Doc[] {
+  const out: Doc[] = [];
+  for (const { id, file, title, modified } of eachDoc(templates)) out.push({ id, file, title, modified });
+  return out.sort((a, b) => b.modified - a.modified);
+}
+
+/** The folders chosen with --folder and --not-folder, as many as given. */
+function chosenFolders(): FolderChoice {
+  const chosen = (k: string) => {
+    if (flags.get(k) === true) fail(`--${k} needs a folder (simplesaurus folders lists them)`);
+    return (given.get(k) ?? []).map((f) => f.replace(/^\/+|\/+$/g, "")).filter(Boolean);
+  };
+  const where = { onlyIn: chosen("folder"), notIn: chosen("not-folder") };
+  const asked = [...where.onlyIn, ...where.notIn];
+  // Said, or a name spelled wrong reads as "nothing was found".
+  const folders = asked.length ? new Set(listFolders()) : new Set<string>();
+  for (const f of asked) if (!folders.has(f)) fail(`no folder “${f}” (simplesaurus folders lists them)`);
+  return where;
+}
+
+/** --limit and --page (from 1). A limit of 0 is no limit. */
+function pageAsked(limit: number): { limit: number; page: number } {
+  const whole = (k: string, least: number, otherwise: number) => {
+    if (!has(k)) return otherwise;
+    const n = Number(flag(k));
+    return Number.isInteger(n) && n >= least ? n : fail(`--${k} is a whole number from ${least}`);
+  };
+  return { limit: whole("limit", 0, limit), page: whole("page", 1, 1) };
+}
+
+/** --sort, one of `kinds` (the first unless given). */
+function sortAsked<K extends string>(...kinds: K[]): K {
+  const s = has("sort") ? flag("sort") : kinds[0];
+  return kinds.find((k) => k === s) ?? fail(`--sort is one of: ${kinds.join(", ")}`);
+}
+const inOrder = {
+  modified: (a: { modified: number }, b: { modified: number }) => b.modified - a.modified,
+  title: (a: { title: string }, b: { title: string }) => a.title.localeCompare(b.title),
+  words: (a: { words: number }, b: { words: number }) => b.words - a.words,
+};
+const dayOf = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** What wasn't shown, and how to see it; nothing when all of it was. */
+function sayMore(total: number, shown: number, { limit, page }: { limit: number; page: number }) {
+  if (shown >= total) return;
+  if (!shown) return void process.stderr.write(`Page ${page} is past the end: there are ${many(total, "document")}, ${limit} to a page\n`);
+  const from = (page - 1) * limit + 1;
+  const to = from + shown - 1;
+  process.stderr.write(`${from} to ${to} of ${many(total, "document")}.${to < total ? ` --page ${page + 1} for the next, --limit 0 for all.` : ""}\n`);
 }
 
 function resolveDoc(ref: string | undefined, templates = false): Doc {
   if (!ref) fail("which document? (an id, name, title or path)");
+  // By its id, as search and list give it: no need to read the whole library.
+  const at = docAt(ref) ?? docAt(`${ref}.md`);
+  if (at) return at;
   const all = [...listDocs(false), ...listDocs(true)];
   const abs = path.resolve(ref);
   const want = ref.toLowerCase();
@@ -536,6 +611,19 @@ function resolveDoc(ref: string | undefined, templates = false): Doc {
     fail(near.length ? `no document “${ref}”. Did you mean:\n${near.map((d) => `  ${d.id}\t${d.title}`).join("\n")}` : `no document “${ref}” (try: simplesaurus list, or simplesaurus search <words>)`);
   }
   return found;
+}
+
+/** The document whose id is exactly `id`, or null. (Folders are checked as
+ *  `listFolders` does: nothing in .trash, say, is a document.) */
+function docAt(id: string): Doc | null {
+  const parts = id.split("/");
+  const name = parts.pop()!;
+  const folder = parts.join("/");
+  if (path.isAbsolute(id) || (folder && folder !== "Templates" && !(parts.length <= 8 && parts.every((_, i) => validFolder(parts.slice(0, i + 1).join("/")))))) return null;
+  const dir = path.join(library(), folder);
+  if (!docNames(dir).includes(name)) return null;
+  const file = path.join(dir, name);
+  return { id, file, title: titleOf(fs.readFileSync(file, "utf8")) ?? name.replace(/\.md$/, ""), modified: fs.statSync(file).mtimeMs };
 }
 
 /** The Markdown file at `abs`, when it is one that isn't in the library
@@ -1204,6 +1292,10 @@ async function main() {
   // A document that stores no layout has the one chosen in Settings.
   setDefaultLayout(readConfig().defaultLayout);
   const [cmd, ...rest] = positional;
+  // (`diagram --help` is its own, and an add-on's options are the add-on's.)
+  if (cmd && cmd !== "help" && cmd !== "diagram" && cmd !== "addon" && has("help")) return void process.stdout.write(helpFor(HELP, cmd) || HELP);
+  const wrong = cmd ? wrongFlags(cmd, [...flags.keys()]) : null;
+  if (wrong) fail(wrong);
   switch (cmd) {
     case undefined:
     case "help":
@@ -1214,10 +1306,16 @@ async function main() {
 
     case "list":
     case "templates": {
-      const docs = listDocs(cmd === "templates" || has("templates"));
-      if (has("json")) return console.log(JSON.stringify(docs.map(({ id, title, modified }) => ({ id, title, modified: new Date(modified).toISOString() })), null, 2));
+      const templates = cmd === "templates" || has("templates");
+      const at = pageAsked(0);
+      const sort = sortAsked("modified", "title", "words");
+      const every: (Doc & { words: number })[] = [];
+      for (const { id, file, title, modified, text } of eachDoc(templates, templates ? anyFolder() : chosenFolders())) every.push({ id, file, title, modified, words: wordsIn(text) });
+      const docs = pageOf(every.sort(inOrder[sort]), at.limit, at.page);
+      if (has("json")) return console.log(JSON.stringify(docs.map(({ id, title, modified, words }) => ({ id, title, modified: new Date(modified).toISOString(), words })), null, 2));
       if (cmd === "templates") {
-        // Each template's first guide says what it is for: the name to pass
+if (!docs.length) return void process.stderr.write("There are no templates in the library\n");
+                // Each template's first guide says what it is for: the name to pass
         // to `new --template`, then that.
         for (const d of docs) {
           const name = d.id.replace(/^Templates\//, "").replace(/\.md$/, "");
@@ -1226,8 +1324,8 @@ async function main() {
         }
         return;
       }
-      for (const d of docs) console.log(`${d.id}\t${d.title}`);
-      return;
+      for (const d of docs) console.log(`${d.id}\t${d.title}\t${dayOf(d.modified)}\t${many(d.words, "word")}`);
+      return sayMore(every.length, docs.length, at);
     }
 
     case "home": {
@@ -1264,22 +1362,36 @@ async function main() {
 
     case "search": {
       const query = rest.join(" ").trim();
-      if (!query) fail("search <words> [--folder F] [--json]");
-      const folder = flag("folder")?.replace(/^\/+|\/+$/g, "");
-      const docs = listDocs(false).filter((d) => !folder || d.id.startsWith(`${folder}/`));
-      const found = searchDocs(docs.map((d) => ({ id: d.id, title: d.title, text: fs.readFileSync(d.file, "utf8") })), query);
-      if (has("json")) return console.log(JSON.stringify(found, null, 2));
+      if (!query) fail("search <words> [--folder F]… [--not-folder F]… [--whole-words] [--sort best|modified|title|words] [--limit N] [--page N] [--json]");
+      const where = chosenFolders();
+      const sort = sortAsked("best", "modified", "title", "words");
+      const at = pageAsked(has("json") ? 0 : 20);
+      const { found, terms, near, searched } = searchLibrary(eachDoc(false, where), query, { wholeWords: has("whole-words") });
+      if (sort !== "best") found.sort(inOrder[sort]);
+      const shown = pageOf(found, at.limit, at.page);
+      if (has("json")) return console.log(JSON.stringify(shown.map((f) => ({ ...f, modified: new Date(f.modified).toISOString() })), null, 2));
       if (!found.length) {
-        process.stderr.write(`Nothing in ${docs.length} document${docs.length === 1 ? "" : "s"} has all of: ${query}\n`);
+        process.stderr.write(`Nothing in ${many(searched, "document")} has all of: ${query}\n`);
+        // Which word to change, for the next try.
+        if (terms.length > 1) process.stderr.write(`On their own: ${terms.map((t) => `${t.term} in ${t.docs}`).join(", ")}\n`);
+        if (near.length) process.stderr.write(`Closest:\n${near.map((n) => `  ${n.id}\t${n.title}\thas ${n.has.join(", ")}`).join("\n")}\n`);
         return;
       }
-      const MOST = 20;
-      for (const f of found.slice(0, MOST)) {
-        console.log(`${f.id}\t${f.title}${f.count ? `\t${f.count} line${f.count === 1 ? "" : "s"}` : ""}`);
-        for (const l of f.lines) console.log(`  ${l.line}: ${excerpt(l.text, query)}`);
+      for (const f of shown) {
+        const lines = f.count ? `\t${many(f.count, "line")}${f.apart ? ", the words in different ones" : ""}` : "";
+        console.log(`${f.id}\t${f.title}${lines}\t${dayOf(f.modified)}\t${many(f.words, "word")}${f.old ? "\tmay be out of date" : ""}`);
+        let under = "";
+        for (const l of f.lines) {
+          if (l.heading !== under && l.heading !== f.title) console.log(`  § ${l.heading}`);
+          under = l.heading;
+          console.log(`  ${l.line}: ${excerpt(l.text, query)}`);
+        }
+        if (f.start) console.log(`  starts: ${excerpt(f.start, "")}`);
       }
-      if (found.length > MOST) process.stderr.write(`${found.length - MOST} more documents: add a word to narrow it\n`);
-      return;
+      // Where the rest are, so the next search can be of the right folder.
+      const folders = byFolder(found.map((f) => f.id), where.onlyIn.length === 1 ? where.onlyIn[0] : "");
+      if (found.length > shown.length && folders.length > 1) process.stderr.write(`By folder: ${folders.slice(0, 8).map((f) => `${f.folder} ${f.count}`).join(", ")}${folders.length > 8 ? `, and ${folders.length - 8} more folders` : ""}\n`);
+      return sayMore(found.length, shown.length, at);
     }
 
     case "read":
@@ -1309,9 +1421,26 @@ async function main() {
       return console.log(id);
     }
 
-    case "folders":
-      for (const f of listFolders()) console.log(f);
+    case "folders": {
+      const all = listFolders();
+      if (!has("depth") && !has("json")) return all.forEach((f) => console.log(f));
+      const depth = has("depth") ? Number(flag("depth")) : Infinity;
+      if (!(depth >= 1)) fail("--depth is a number from 1");
+      // How many documents are in each, and in the folders inside it.
+      const inside = new Map<string, number>();
+      for (const f of all) {
+        const n = docNames(path.join(library(), f)).length;
+        for (let up = f; ; up = up.slice(0, up.lastIndexOf("/"))) {
+          inside.set(up, (inside.get(up) ?? 0) + n);
+          if (!up.includes("/")) break;
+        }
+      }
+      const shown = all.filter((f) => f.split("/").length <= depth).map((f) => ({ path: f, documents: inside.get(f) ?? 0 }));
+      if (has("json")) return console.log(JSON.stringify(shown, null, 2));
+      for (const f of shown) console.log(`${f.path}\t${many(f.documents, "document")}`);
+      if (shown.length < all.length) process.stderr.write(`${many(all.length - shown.length, "folder")} inside these: a larger --depth lists them\n`);
       return;
+    }
 
     case "folder": {
       const [what, folder, name] = rest;
@@ -2041,7 +2170,29 @@ async function main() {
         const source = src.join("\n");
         return diagramWarnings(kind as DiagramKind, source);
       }, { aiStatement: readConfig().claudeAiStatement === true && !aiOff() });
-      if (!problems.length) return console.log(`OK: ${doc.id} has no problems.`);
+      // Links to other documents: the evidence of a report from the library.
+      if (!file && doc.id && /\[\[/.test(md)) {
+        let all: Doc[] | null = null;
+        const texts = new Map<string, string | null>();
+        const find = (name: string) => {
+          const key = name.replace(/\.md$/i, "").toLowerCase();
+          if (!texts.has(key)) {
+            all ??= listDocs(false);
+            const named = (d: Doc) => [d.id.slice(0, -3), path.posix.basename(d.id, ".md"), d.title].some((n) => n.toLowerCase() === key);
+            const to = all.find(named);
+            texts.set(key, to ? readDoc(to.file) : null);
+          }
+          return texts.get(key)!;
+        };
+        for (const detail of brokenLinks(md, openRanges(md), find)) problems.push({ kind: "link", detail });
+      }
+      if (!problems.length) {
+        console.log(`OK: ${doc.id} has no problems.`);
+        // (Not a problem: they may be waiting for the person.)
+        const open = reviewItems(md).length;
+        if (open) console.log(`${many(open, "note or suggestion").replace("note or suggestions", "notes or suggestions")} still open in it: simplesaurus review ${doc.id}`);
+        return;
+      }
       for (const p of problems) console.log(`- ${p.kind}: ${p.detail}`);
       process.exit(1);
     }
@@ -2256,7 +2407,10 @@ async function main() {
   }
 }
 
-main().catch((e) => {
+main().then(() => {
+  const unused = flags.unused();
+  if (unused.length) process.stderr.write(`warning: ${unused.map((k) => `--${k}`).join(", ")} did nothing: simplesaurus ${positional[0] ?? ""} ${unused.length === 1 ? "doesn't use it" : "doesn't use them"} here (simplesaurus ${positional[0] ?? ""} --help)\n`);
+}).catch((e) => {
   // No helper or no model: exit 2, so it isn't mistaken for "problems found".
   if (e instanceof Unavailable) {
     process.stderr.write(`simplesaurus: ${e.message}\n`);
