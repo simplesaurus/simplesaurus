@@ -831,9 +831,8 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
         searcher.bar,
         h("div", { class: "app-bar-end", dataset: { tauriDragRegion: "" } }, desk && newButton(templates), guideButton(), settingsButton(), windowControls()),
       ),
-      searcher.panel,
-      ...(desk ? [desk.el] : []),
-      scroller,
+      // The search's settings take the place of the desk's folders.
+      h("div", { class: "home-body" }, searcher.panel, desk && desk.el, scroller),
       bin,
     );
   // Files dropped on the home page from outside the app are imported.

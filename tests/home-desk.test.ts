@@ -142,3 +142,12 @@ it("is drawn as cards again as soon as the setting says so", async () => {
   expect(q(".desk")).toHaveLength(0);
   expect(q(".start-band")).toHaveLength(1);
 });
+
+it("has the search's settings beside the desk, until they are closed", () => {
+  const panel = q(".home-body > .search-panel")[0]!;
+  page.querySelector<HTMLElement>(".search input")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  expect(panel.hidden).toBe(false);
+  expect(panel.parentElement).toBe(q(".desk")[0]!.parentElement);
+  panel.querySelector<HTMLElement>('[aria-label="Close search settings"]')!.click();
+  expect(panel.hidden).toBe(true);
+});

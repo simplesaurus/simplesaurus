@@ -1,16 +1,17 @@
-// The home page's search bar, and the settings that open under it when it
+// The home page's search bar, and the settings that open at the left when it
 // is pressed: how the words are matched, dates, and what a document has in
 // it. Made once and moved to each home page drawn (home.ts draws it again
 // whenever the library changes), so what is being typed, and the cursor,
 // stay as they were.
 //
-// The settings are in the page, above the documents, not over them: they
-// stay open while something is searched for, and the results are under
-// them. With nothing searched for, a click elsewhere puts them away (once
+// The settings are a sidebar beside the documents, not over them: on the desk
+// they take the place of the folders (home-desk.ts), at the same width, so
+// nothing moves. They stay open while something is searched for, and the
+// results are beside them. With nothing searched for, a click elsewhere puts them away (once
 // it has done what it was for, so what was pressed doesn't move first).
 
 import { ICON } from "./icons";
-import { el, h } from "./ui";
+import { el, h, iconButton } from "./ui";
 import { emptySearch, forgetSearches, isChanged, isSearching, keepSearch, recentSearches, THINGS, UNITS, type DateOf, type Search, type Unit, type When } from "./library-search";
 import type { How, Place, Thing } from "./bindings";
 
@@ -56,11 +57,17 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
     b.addEventListener("click", press);
     return b;
   };
+  /** One of a list of things that are on or off. */
+  const toggle = (label: string, title: string, press: () => void) => {
+    const b = chip(label, title, press);
+    b.className = "search-toggle";
+    return b;
+  };
   const how = select("Which words", HOW, (k) => set({ how: k }));
   const place = select("Where to look", PLACES, (k) => set({ place: k }));
-  const typos = chip("Allow typos", "Find words spelled nearly the same: “recieve” finds “receive”", () => set({ typos: !search.typos }));
-  const matchCase = chip("Match case", "Capitals must be the same", () => set({ matchCase: !search.matchCase }));
-  const wholeWords = chip("Whole words", "“plan” doesn't find “planning”", () => set({ wholeWords: !search.wholeWords }));
+  const typos = toggle("Allow typos", "Find words spelled nearly the same: “recieve” finds “receive”", () => set({ typos: !search.typos }));
+  const matchCase = toggle("Match case", "Capitals must be the same", () => set({ matchCase: !search.matchCase }));
+  const wholeWords = toggle("Whole words", "“plan” doesn't find “planning”", () => set({ wholeWords: !search.wholeWords }));
 
   const dateOf = select("Which date", DATES, (k) => set({ dateOf: k }));
   // Going from one kind of date to another and back keeps what was typed.
@@ -109,10 +116,17 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
   const recent = h("div", { class: "search-row" });
   const row = (label: string, ...controls: Node[]) => h("div", { class: "search-row" }, h("span", { class: "search-label", textContent: label }), h("div", { class: "search-controls" }, ...controls));
   const hint = h("span", { class: "search-hint" });
+  const close = iconButton("✕", "Close search settings", () => {
+    show(false);
+    // (Coming to the box opens them: the keyboard goes to what opens them.)
+    fold.focus();
+  });
+  close.classList.add("small");
   panel.append(
     h(
       "div",
       { class: "search-panel-inner" },
+      h("div", { class: "search-top" }, h("h2", { textContent: "Search settings" }), close),
       recent,
       row("Match", how, place, typos, matchCase, wholeWords),
       row("Date", dateOf, when, lastPart, betweenPart),
@@ -148,6 +162,12 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
     fold.classList.toggle("on", isChanged(search));
     drawRecent();
   }
+  const recentRow = (w: string) => {
+    const b = chip(w, `Search for ${w} again`, () => (set({ words: w }), box.focus()));
+    b.className = "search-again";
+    b.prepend(h("span", { class: "search-icon", html: ICON.search }));
+    return b;
+  };
   function drawRecent() {
     const words = search.words ? [] : recentSearches();
     recent.hidden = !words.length;
@@ -159,7 +179,7 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
     });
     recent.replaceChildren(
       el("span", "search-label", "Recent"),
-      h("div", { class: "search-controls" }, ...words.map((w) => chip(w, `Search for ${w} again`, () => (set({ words: w }), box.focus()))), forget),
+      h("div", { class: "search-controls" }, ...words.map((w) => recentRow(w)), forget),
     );
   }
 
