@@ -13,6 +13,7 @@ import { thumbnail } from "./thumb";
 import { makeDraggable } from "./card-drag";
 import { showTrash, BIN_ICON } from "./trash-view";
 import { cloudLocationsMenu } from "./cloud-locations-menu";
+import { bringingNote } from "./addons/locations";
 import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { makeQuickNote, onNow, quickNoteText } from "./calendar";
@@ -607,7 +608,9 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     if (!shown.length && !(searching && looksInside(s) && !answer)) {
       const empty = problem ? `${problem}.` : searching ? `No documents ${folder ? "here " : ""}match${words ? ` “${words}”` : ""}${words && described(s) ? ", " : " "}${described(s)}`.trimEnd() + "." : folder === OTHER ? "No other files. Markdown files you open with Simplesaurus from outside your library are listed here." : folder === NEW ? "Nothing unsorted: every document is in a folder. New documents start here." : folder ? "No documents in this folder yet. Start one above: it will be made here." : docs.length ? "" : "No documents of your own yet. Start one above.";
       if (empty && !guideShown) {
-        const box = h("div", { class: "empty", textContent: empty });
+        // A folder just connected: its documents are on their way.
+        const coming = !searching && !problem && folder && folder !== OTHER && folder !== NEW ? bringingNote(folder, empty) : null;
+        const box = coming ?? h("div", { class: "empty", textContent: empty });
         if (elsewhere && !problem) {
           const all = h("button", { class: "text-button", type: "button", textContent: `Show ${elsewhere} in all files` });
           all.addEventListener("click", () => (setCurrentFolder(""), renderGrid()));

@@ -96,6 +96,8 @@
 //     removed: async ({ id }) => {},
 //   } } })
 // `secrets` come from the computer's keychain each time: don't write them down.
+// `pull` also gets `progress(done, total)`: call it as documents are fetched,
+// and a folder still empty says how far it has come.
 //
 // An add-on runs sandboxed: it can read its own folder, read and write
 // `storage` (also given to `init`), and reach the network if its addon.json
@@ -107,7 +109,7 @@ import { createInterface } from "node:readline";
 
 export const API = 4;
 /** Counted up with each option or method added (Simplesaurus SDK_VERSION). */
-export const SDK_VERSION = 4;
+export const SDK_VERSION = 5;
 
 let askHost = null; // set by addon(): a request to Simplesaurus
 const programs = new Map(); // handle -> { onOutput, end }
@@ -247,7 +249,8 @@ export function addon({ blocks = {}, commands = {}, locations = {}, panel, init 
     if (p.location) kindOf.set(p.id, p.location);
     const kind = locations[p.location ?? kindOf.get(p.id)] ?? (Object.keys(locations).length === 1 ? Object.values(locations)[0] : null);
     if (!kind) throw Object.assign(new Error(`this add-on has no location ${p.location ?? ""}`), { code: -32602 });
-    return (await kind[name]?.({ ...p, storage })) ?? {};
+    const progress = (done, total) => write({ method: "location/progress", params: { id: p.id, done, total } });
+    return (await kind[name]?.({ ...p, storage, progress })) ?? {};
   };
   const methods = {
     "location/connect": location("connect"),

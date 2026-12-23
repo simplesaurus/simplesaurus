@@ -96,6 +96,60 @@ export function asSent(text: string, format: string): string {
   return forTarget(cleanMarkdown(held), compatFor(format as Target)).replaceAll(EMPTY, "");
 }
 
+// ---------------------------------------------- documents on their way in
+
+/** A pull that brings documents in: how many of how many are fetched, as the
+ *  add-on counts them (location/progress), then `saving` them here. */
+interface Bringing {
+  addon: string;
+  folder: string;
+  from: string;
+  done: number;
+  total: number;
+  saving: boolean;
+}
+const bringing = new Map<string, Bringing>();
+const watching = new Set<() => void>();
+const changed = () => watching.forEach((f) => f());
+
+function startBringing(folder: string, b: Bridge) {
+  const from = addonLocations().find((l) => l.addon.manifest.id === b.addon && l.kind.id === b.location)?.kind.title ?? b.title;
+  bringing.set(b.id, { addon: b.addon, folder, from, done: 0, total: 0, saving: false });
+  changed();
+}
+
+/** Pulls under way, by location: what a count that arrives is about. */
+const pulling = new Map<string, { folder: string; b: Bridge }>();
+function progressed(addon: string, params: unknown) {
+  if (!isObj(params) || typeof params.id !== "string") return;
+  const now = pulling.get(params.id);
+  const [done, total] = [Number(params.done), Number(params.total)];
+  // (An add-on speaks only of its own.)
+  if (now?.b.addon !== addon || !(total > 0) || !(done >= 0)) return;
+  if (!bringing.has(params.id)) startBringing(now.folder, now.b);
+  Object.assign(bringing.get(params.id)!, { done: Math.min(Math.floor(done), Math.floor(total)), total: Math.floor(total) });
+  changed();
+}
+
+/** What an empty folder says while its first documents come in, kept up to
+ *  date; null when none are on their way. `after` is what it says if they
+ *  stop coming and it is still empty. */
+export function bringingNote(folder: string, after: string): HTMLElement | null {
+  const mine = () => [...bringing.values()].find((x) => folder === x.folder || folder.startsWith(`${x.folder}/`));
+  if (!mine()) return null;
+  const note = el("div", "empty");
+  const draw = () => {
+    const x = mine();
+    const n = (v: number) => v.toLocaleString("en");
+    note.textContent = !x ? after : `Bringing in documents from ${x.from}…${x.saving ? ` Saving ${n(x.total)} here.` : x.total ? ` ${n(x.done)} of ${n(x.total)}` : ""}`;
+    // (Until then even off the screen: the home page is put away and brought back.)
+    if (!x) watching.delete(draw);
+  };
+  watching.add(draw);
+  draw();
+  return note;
+}
+
 const running = new Map<string, Promise<SyncOutcome>>();
 
 /** Sync a folder that goes through an add-on. `asked`: the person pressed
@@ -112,6 +166,18 @@ export function syncBridge(folder: string, b: Bridge, asked: boolean): Promise<S
 }
 
 async function once(folder: string, b: Bridge, asked: boolean): Promise<SyncOutcome> {
+  // (Here, not as this file loads: it and app.ts import each other.)
+  addonHost.locationProgress = progressed;
+  pulling.set(b.id, { folder, b });
+  try {
+    return await sync(folder, b, asked);
+  } finally {
+    pulling.delete(b.id);
+    if (bringing.delete(b.id)) changed();
+  }
+}
+
+async function sync(folder: string, b: Bridge, asked: boolean): Promise<SyncOutcome> {
   await loadAddons();
   const secrets = await invoke<unknown>("bridge_secrets", { id: b.id });
   const about = { id: b.id, location: b.location, config: b.config, secrets };
@@ -120,6 +186,11 @@ async function once(folder: string, b: Bridge, asked: boolean): Promise<SyncOutc
   const got = await addonHost.location<unknown>(b.addon, "pull", about);
   now.push(...saidIn(got));
   const files = filesIn(got);
+  const x = bringing.get(b.id);
+  if (x && files.length) {
+    Object.assign(x, { saving: true, total: files.length });
+    changed();
+  }
   if (files.length) await invoke("bridge_pulled", { id: b.id, files });
   // Only now: had that failed, the next pull must give them again.
   await addonHost.location(b.addon, "kept", { id: b.id, location: b.location });
@@ -290,6 +361,8 @@ export function openBridgeDialog(addon: Addon, kind: LocationKind, settled: () =
         const a = isObj(r) ? r : {};
         const folder = (name.value.trim() || str(a.folder, 80) || kind.title).replace(/^\/+|\/+$/g, "");
         const bridge = await invoke<Bridge>("bridge_add", { folder, secrets, bridge: { addon: addon.manifest.id, location: kind.id, title: str(a.title, 120) || kind.title, config: a.config ?? {} } });
+        // Before the folder is shown, so it never says it has no documents.
+        startBringing(folder, bridge);
         close();
         settled();
         toast(`Bringing in ${bridge.title}…`);

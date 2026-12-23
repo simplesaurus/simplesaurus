@@ -214,6 +214,8 @@ addon({
 });
 ```
 
+- `pull` is also given `progress(done, total)`. Call it as documents are
+  fetched: a folder with none yet says how far it has come.
 - Simplesaurus does the merging. Give each document as it is there now, and
   never try to merge it yourself.
 - **Only list in `taken` what was really saved there.** Anything else is

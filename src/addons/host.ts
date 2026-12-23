@@ -112,6 +112,8 @@ class Process {
       (method, params) => {
         // To its panel page, if open (panel.ts).
         if (method === "panel/post") this.host.panelPosted(id, (params as { data?: unknown }).data);
+        // How far a pull has come (locations.ts).
+        else if (method === "location/progress") this.host.locationProgress?.(id, params);
       },
     );
     this.connection = c;
@@ -253,6 +255,9 @@ export class AddonHost {
       if (this.panels.get(id) === to) this.panels.delete(id);
     };
   }
+
+  /** Told how far an add-on's pull has come (locations.ts). */
+  locationProgress: ((id: string, params: unknown) => void) | null = null;
 
   panelPosted(id: string, data: unknown) {
     this.panels.get(id)?.(data);

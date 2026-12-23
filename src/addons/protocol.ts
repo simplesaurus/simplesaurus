@@ -51,6 +51,9 @@
 //                    of those documents sent; asked again with `confirmed`.
 //   location/removed { id }                            -> {}
 //
+// While it pulls, the add-on may tell it how many documents it has fetched of
+// those there are: location/progress { id, done, total } (a notification).
+//
 // `messages` are [{ path?, text }], shown with the location in Settings.
 //
 // Offsets in edits count UTF-16 code units of the document's text, as
