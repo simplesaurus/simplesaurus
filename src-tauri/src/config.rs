@@ -172,7 +172,7 @@ pub(crate) fn update_config(change: impl FnOnce(&mut Value)) -> Result<(), Strin
 
 /// App preferences (theme, fonts, ...). Opaque to the backend except for
 /// `useCitoid`; the library folder is stored alongside but set separately.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_settings() -> Value {
     let mut v = read_config();
     v.as_object_mut().map(|o| o.remove("library"));

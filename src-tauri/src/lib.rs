@@ -1167,18 +1167,18 @@ mod tests {
     }
 
     /// Commands that may run on the main thread. A command that isn't
-    /// `async` runs there, and a write or a program it waits for freezes the
-    /// window (MAINTENANCE.md, "Commands that write to disk are async"). A
+    /// `async` runs there, and a file or a program it waits for freezes the
+    /// window (MAINTENANCE.md, "Commands that use the disk are async"). A
     /// new command is async unless it is added here, with its reason.
     const MAIN_THREAD: &[&str] = &[
         // Quick calls on views that exist already. (Making a view or a
         // window is async: `commands_that_make_a_view_or_window_are_async`.)
         "live_bounds", "live_hide", "live_url", "update_restart",
-        // Quick reads, or state in memory; launch_mark writes one short line
-        // once per launch, take_open_request removes one small file.
-        "kept_baseline", "library_path", "take_open_request", "read_doc", "skill_text", "update_status",
-        "open_attachment", "launch_mark", "saved_source", "share_stop", "get_settings", "ai_supported", "ai_models", "ai_cancel", "ai_unload",
-        "first_run",
+        // State in memory only. Nothing that reads a file is quick enough:
+        // on a busy disk any read can take seconds. Nor is
+        // a lock that is held while a file is written, as the settings' is.
+        // (launch_mark hands its one write to a thread.)
+        "skill_text", "update_status", "launch_mark", "share_stop", "ai_supported", "first_run",
     ];
 
     /// The names of `#[tauri::command]`s that are neither `async fn` nor

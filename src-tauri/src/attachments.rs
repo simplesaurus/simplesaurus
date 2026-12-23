@@ -102,7 +102,7 @@ pub fn save_attachment_text(path: String, text: String) -> Result<(), String> {
 }
 
 /// Open it in the computer's own app for that kind of file.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_attachment(app: tauri::AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let file = resolve(&crate::library::library_dir()?, &path)?;

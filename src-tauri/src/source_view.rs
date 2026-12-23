@@ -260,7 +260,7 @@ fn same_address(a: &str, b: &str) -> bool {
 }
 
 /// The newest text kept by `simplesaurus source add` for this address.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn saved_source(url: String) -> Option<Saved> {
     let dir = dirs::cache_dir()?.join("simplesaurus/sources");
     let mut best: Option<Saved> = None;

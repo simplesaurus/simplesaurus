@@ -156,7 +156,7 @@ pub struct ModelStatus {
     partial: u64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_models(state: tauri::State<'_, LocalAi>) -> Result<Vec<ModelStatus>, String> {
     let dir = models_dir()?;
     let downloads = lock(&state.downloads);
@@ -283,7 +283,7 @@ pub async fn ai_download(app: tauri::AppHandle, state: tauri::State<'_, LocalAi>
 }
 
 /// Pause a download (it resumes where it stopped).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_cancel(state: tauri::State<'_, LocalAi>, id: String) {
     if let Some(stop) = lock(&state.downloads).get(&id) {
         stop.store(true, Ordering::Relaxed);
@@ -320,7 +320,7 @@ pub async fn ai_warm(state: tauri::State<'_, LocalAi>, id: String) -> Result<(),
 }
 
 /// Free a model's memory (no tool that's on uses it any more).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_unload(state: tauri::State<'_, LocalAi>, id: String) {
     state.unload(&id);
 }
