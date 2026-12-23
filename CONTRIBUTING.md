@@ -19,8 +19,10 @@ something that won't be merged. [ROADMAP.md](ROADMAP.md) has what's planned.
 
 1. Build and run the app: the [README](README.md#build-it-from-source) says
    how.
-2. Make the change. Changes to the interface follow [STYLE.md](STYLE.md):
-   its colours, its five kinds of button and its plain words.
+2. Make the change. Assume every task is slow and every input huge:
+   [PHILOSOPHY.md](PHILOSOPHY.md) says what that asks of the code. Changes
+   to the interface follow [STYLE.md](STYLE.md): its colours, its five kinds
+   of button and its plain words.
 3. Add a test for it in `tests/` (the window) or beside the Rust code it
    changes. A fix for a fault comes with the rule that would have caught
    it: a type, where a type can say it, so the compiler refuses the

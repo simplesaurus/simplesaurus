@@ -183,6 +183,9 @@ is on under it.
 
 ## Loading
 
+Assume whatever is loading is huge and slow to come
+([PHILOSOPHY.md](PHILOSOPHY.md)).
+
 - A click changes the screen at once: the new screen's frame (bars,
   buttons, panels) appears straight away, and grey placeholder bars
   (`placeholder()` in `ui.ts`) stand where its content is still coming.

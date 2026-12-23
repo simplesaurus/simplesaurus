@@ -808,6 +808,10 @@ Typing waits for a pause of 0.7 seconds before saving (`PAUSE_MS` in `src/doc-sa
 
 ## 7. Things that cut across
 
+### Plan for the worst
+
+Every task is assumed to be slow and every input huge: 10,000 documents in a folder, 200,000 words in a document, a network that barely works. No work starts without knowing how long it will take: code finds out the size first, or takes a small step with a limit and goes on from what it finds. [PHILOSOPHY.md](PHILOSOPHY.md) has the rules.
+
 ### Safe writes, and never writing over what you haven't seen
 
 Every writer replaces a file atomically: a hidden temporary file, then a rename[^library-124-133]. Every writer also checks the file still holds what it last read. The Editor's saves carry `base`, and the command's `writeWhole` carries `seen`[^files-25-53]. This is what lets you, Claude and sync all change the same file without losing anyone's words.
