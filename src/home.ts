@@ -10,6 +10,7 @@ import { openSettings, prepareSettings, setSortBy, settings } from "./settings";
 import { forgetAhead, loadAhead } from "./ahead";
 import guide from "./docs/guide.md?raw";
 import { thumbnail } from "./thumb";
+import { fillInPieces, PIECE } from "./in-pieces";
 import { makeDraggable } from "./card-drag";
 import { showTrash, BIN_ICON } from "./trash-view";
 import { cloudLocationsMenu } from "./cloud-locations-menu";
@@ -582,6 +583,10 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
 
   const home = h("div", { class: "home" });
   const grid = h("div", { class: "doc-grid" });
+  /** How much of which list is drawn: the same list drawn again (a document
+   *  changed) keeps its length, so the page doesn't move under the reader. */
+  let drawnOf = "";
+  let drawnCount = 0;
   /** The documents that answer the search; null when nothing is searched for. */
   let found: DocSummary[] | null = null;
   const renderGrid = () => {
@@ -599,7 +604,10 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
       .sort((a, b) => score(b) - score(a) || when(b) - when(a) || b.modified - a.modified);
     // The built-in documentation, always last (it isn't a file in the folder).
     const guideShown = !folder && (!searching || (!!words && !isFiltered(s) && s.how !== "pattern" && s.place !== "title" && guide.toLowerCase().includes(words.toLowerCase())));
-    grid.replaceChildren(...shown.map((d) => asFound(folder === OTHER ? otherCard(d) : cardFor(d, folder), d)), ...(guideShown ? [guideCard()] : []));
+    const of = JSON.stringify([folder, s, settings.sortBy]);
+    const start = of === drawnOf ? drawnCount : PIECE;
+    drawnOf = of;
+    fillInPieces(grid, guideShown ? [...shown, null] : shown, (d) => (d ? asFound(folder === OTHER ? otherCard(d) : cardFor(d, folder), d) : guideCard()), { start, drawn: (n) => (drawnCount = n) });
     // Results are to be read, so the start of a new document makes way.
     home.classList.toggle("searching", searching);
     const elsewhere = folder && folder !== OTHER ? (found?.length ?? 0) : 0;

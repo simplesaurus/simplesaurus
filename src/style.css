@@ -307,6 +307,7 @@ input { font: inherit; color: inherit; }
 .doc-sub { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .doc-sub span:nth-child(2) { flex: 1; }
 .doc-icon { display: inline-flex; }
+.more-below { grid-column: 1 / -1; text-align: center; padding: 8px 0; }
 .empty { grid-column: 1 / -1; color: var(--muted); padding: 48px 0; text-align: center; }
 
 /* Page thumbnails: a document rendered small. */
