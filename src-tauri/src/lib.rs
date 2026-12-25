@@ -45,6 +45,7 @@ mod sync;
 mod source_view;
 mod figures;
 mod table_import;
+mod touch;
 mod public_check;
 mod quiet;
 mod search;
@@ -1019,6 +1020,8 @@ pub fn run() {
                 // Its web process, lost, is started again (the window is
                 // drawn by its page: without it there is nothing to close).
                 web_process::recover(&main);
+                touch::ask_only(&main);
+                touch::no_pinch_zoom(&main);
             }
             // Version history: a commit once the library has been quiet, and
             // with a remote, a sync after it and every few minutes.
@@ -1069,6 +1072,7 @@ pub fn run() {
             freeze_log::freeze_note,
             freeze_log::record_watch,
             freeze_log::record_note,
+            touch::show_touch_keyboard,
             updates::update_status,
             updates::update_check,
             updates::update_install,

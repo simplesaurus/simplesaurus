@@ -48,6 +48,8 @@ now, in the app's words (STYLE.md: Words).
 - **Wide tables fit:** a table wider than the text scrolls sideways in its own box instead of running off the page, its columns wide enough to read; on A4 pages its text is smaller so it fits. Agents are told when they write a table too wide for the page, and `simplesaurus check` lists it, so they make narrower ones.
 - **The files tree starts with its folders closed:** each folder a document had ever been opened from stayed open, so the tree came up with most of them open. Now only the folders down to the open document are, and the ones you open stay open until Simplesaurus closes.
 - **Find marks matches inside code blocks:** the find bar counted them but didn't show them, and going to one showed nothing. They are highlighted like the rest, and going to one scrolls to it.
+- **On-screen keyboard on Linux tablets:** it comes up when you tap in a document or a text box, the first time you tap, and stays away when you press buttons and move around the app.
+- **No accidental zooming on Linux:** pinching no longer scales the whole window. To change its size, use Settings → UI scale.
 
 ## 0.3.3 (2026-12-20)
 
