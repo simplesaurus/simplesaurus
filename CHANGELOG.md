@@ -9,6 +9,9 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - **The minimap ends where its picture does:** in a short document, the empty space under the minimap no longer acts as part of it. Pressing or scrolling there does what it does anywhere else beside the page.
+- **Live editing keeps your last words:** what you typed just before a live document's connection dropped is saved even if you leave the document straight away. Before, it could be lost.
+- **Opening a document always opens it:** a file changed by Claude, sync or another program just before you opened a document could put you back on the home page.
+- **Organisation documents have no Share button:** everyone in the organisation can open them already, and people you shared one with on your network saw nothing you typed. To share one with someone else, make a copy outside the organisation's folder.
 
 ## 0.3.3 (2026-12-20)
 

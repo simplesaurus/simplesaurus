@@ -1055,6 +1055,11 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   openWordCount = () => wordsBtn.click();
   presenceFor = showPresence;
   openExportNow = openExport;
+  // The organisation's documents are open live with its members already,
+  // and an editor is in one live document at a time: shared as well, guests
+  // would see nothing of what is typed. (Taken off here, since a new
+  // document's screen is made before its folder is known.)
+  if (!builtIn && !guest && inOrgFolder(id)) screen.page.querySelector(".share-button")?.remove();
   parkHome(app);
   // Until its text is read, laid out as the default layout: the loading
   // placeholder is the shape the document most likely has.
@@ -1285,14 +1290,13 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     $prose(
       (ctx) =>
         new Plugin({
-          view: () => ({
-            update: (view, prev) => {
-              if (view.state.doc.eq(prev.doc)) return;
-              // Turning the document into file text takes a while in a long
-              // one: done in a pause, not between keystrokes. But not put
-              // off for ever: someone typing without a 0.7 s pause still
-              // has their words saved every ten seconds, where a crash
-              // would otherwise take everything since the last pause.
+          view: (view) => {
+            // Turning the document into file text takes a while in a long
+            // one: done in a pause, not between keystrokes. But not put
+            // off for ever: someone typing without a 0.7 s pause still
+            // has their words saved every ten seconds, where a crash
+            // would otherwise take everything since the last pause.
+            const inAPause = () => {
               clearTimeout(changeTimer);
               unsavedSince ??= performance.now();
               catchUp = () => {
@@ -1302,13 +1306,22 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
                 if (!view.isDestroyed) changed(ctx, view.state.doc);
               };
               changeTimer = window.setTimeout(catchUp, pauseBeforeSaving(performance.now() - unsavedSince));
-            },
-            destroy: () => {
-              clearTimeout(changeTimer);
-              catchUp = null;
-              unsavedSince = null;
-            },
-          }),
+            };
+            // Joining a live room or dropping out of one makes the
+            // editor's plugins again, this one too: what was typed just
+            // before is still to be saved.
+            if (unsavedSince !== null) inAPause();
+            return {
+              update: (_view, prev) => {
+                if (!view.state.doc.eq(prev.doc)) inAPause();
+              },
+              // (`unsavedSince` stays, for the plugin made in its place.)
+              destroy: () => {
+                clearTimeout(changeTimer);
+                catchUp = null;
+              },
+            };
+          },
         }),
     ),
   );
@@ -1355,6 +1368,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     // document into file text, in a long one a moment's work, for nothing).
     clearTimeout(changeTimer);
     catchUp = null;
+    unsavedSince = null;
     if (!readOnly) {
       me.setReadonly(false);
       setStatus("");
@@ -1883,6 +1897,10 @@ function noteProblem(text: string, error: unknown) {
 // Agents (the `simplesaurus` command), text editors and sync tools write to the
 // library folder; the backend watches it.
 let homeRefresh = 0;
+/** Whether the home page is what the person is looking at, with nothing
+ *  over it. (A document on its way has no editor yet, but the layout moved
+ *  to it at the press: drawing the home page then would take its place.) */
+const homeInView = () => !crepe && layoutNow().screen.kind === "home" && !layoutNow().windows.length && !layoutNow().menu;
 async function onLibraryChanged(ids: string[]) {
   // A file changed: what was read ahead of opening one may be the old text.
   forgetAhead("text");
@@ -1891,7 +1909,7 @@ async function onLibraryChanged(ids: string[]) {
     // Home page: refresh the lists (debounced: one change is often several events).
     clearTimeout(homeRefresh);
     homeRefresh = window.setTimeout(() => {
-      if (!crepe && !layoutNow().windows.length && !layoutNow().menu) void showHome();
+      if (homeInView()) void showHome();
     }, 250);
     return;
   }
@@ -1961,7 +1979,7 @@ void listen<string[]>("library-changed", (e) => void onLibraryChanged(e.payload)
 // An event on the calendar started or ended: the home page's note for it
 // comes or goes (calendar.ts).
 window.addEventListener("simplesaurus:calendar", () => {
-  if (!crepe && !layoutNow().windows.length && !layoutNow().menu) void showHome();
+  if (homeInView()) void showHome();
 });
 // Background syncs: say when documents came in from elsewhere, or when
 // overlapping edits became suggestions; say a failure once, not every time.
@@ -2004,6 +2022,7 @@ void listen<string>("ask-share", async (e) => {
   await openEditor(e.payload);
   const share = document.querySelector<HTMLButtonElement>("button.share-button");
   if (share) share.click();
+  else if (settings.org && inOrgFolder(e.payload)) toast(`This document is shared already, with everyone in ${settings.org.organisation}. To share it on your network, make a copy outside the organisation's folder.`);
   else toast("This document can't be shared: templates, the built-in guides and files outside the library aren't.");
 });
 
@@ -2042,7 +2061,7 @@ export async function start() {
   if (settings.serverUrl && settings.serverKey) {
     const before = JSON.stringify(settings.org);
     void refreshOrg().then(
-      (org) => (JSON.stringify(org) !== before && !crepe ? void showHome() : undefined),
+      (org) => (JSON.stringify(org) !== before && !crepe && layoutNow().screen.kind === "home" ? void showHome() : undefined),
       () => {},
     );
   }
