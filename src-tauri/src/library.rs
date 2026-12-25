@@ -790,7 +790,8 @@ fn preview_of(markdown: &str) -> String {
     for line in markdown.lines() {
         let stripped = if line.trim_start().starts_with("<!--") && !line.contains("-->") { line.to_owned() } else { strip_inline_comments(line) };
         let line = stripped.trim();
-        if line.is_empty() {
+        // (An empty line kept by the editor is a line of only <br />.)
+        if line.is_empty() || line == "<br />" {
             continue;
         }
         // Code blocks (including diagrams) and HTML comments (diagram
@@ -1742,6 +1743,7 @@ mod tests {
 
     #[test]
     fn preview_skips_code_comments_and_footnotes() {
+        assert_eq!(preview_of("# T\n\n<br />\n\nWords.\n\n<br />\n"), "Words.");
         let md = "# T\n\nIntro text.\n\n```text\n┌─┐\n```\n\nMore[^a].\n\n[^a]: Source\n\n<!-- simplesaurus:diagram flow 00\nA -> B\n-->\n";
         assert_eq!(preview_of(md), "Intro text. More[^a].");
     }

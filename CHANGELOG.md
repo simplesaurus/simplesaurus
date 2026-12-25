@@ -56,6 +56,8 @@ now, in the app's words (STYLE.md: Words).
 - **Neovim:** the home page no longer says “yesterday” for a document changed today between midnight and 1 am, where summer time is on.
 - **Draw by hand:** **Drawing** in the top bar (or **/** then Drawing) opens paper with no edges to sketch a diagram on, with a pen, a finger or a mouse; it goes in cut to what you drew and sized to fit. It asks which to make: **Handwriting** is written on a page of ruled lines that gets longer as you write, with guides for the height of letters (**Guides** turns them off); **Equation** turns what you write into LaTeX as you write it, set as maths underneath to check and put right (it downloads a 40 MB model the first time, then works offline); **Diagram** is a sketch. Two fingers move and zoom it; once you use a pen, only the pen draws, so your hand can rest on the screen. With a mouse, hold Ctrl to move the paper and turn the wheel with Ctrl to zoom. A drawing has a name, and becomes a numbered figure you can refer to. It is kept in the document as text, with a preview other editors show, and is drawn smoothly in PDFs, web pages and Word files.
 - **Zen mode can be left with a finger:** on a tablet that also takes a mouse or trackpad, the bar with the ⋮ menu stayed hidden. It now stays in sight while you use the touchscreen.
+- **Cards show drawings, not their code:** the small picture of a document on the home page no longer shows the source under a diagram, or `<br />` for an empty line.
+- **Words in lists you choose from are whole** in the Export and Figure windows on Linux: the tails of letters were cut off.
 
 ## 0.3.3 (2026-12-20)
 

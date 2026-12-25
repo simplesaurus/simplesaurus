@@ -19,7 +19,7 @@ export interface NameOptions {
   /** What is done to the open document (app.ts). */
   host: TreeHost;
   /** The file's path, when it is outside the library. */
-  outside: string | null;
+  outside: (() => string) | null;
   /** Why it can't be renamed here, if it can't. */
   renameBlocked: string | false;
   /** Something in the menu changed the document's place or syncing. */
@@ -91,7 +91,7 @@ export function documentName(o: NameOptions): HTMLButtonElement {
 
   const items = (at: At): MenuItem[] => {
     if (o.outside) {
-      const path = o.outside;
+      const path = o.outside();
       const say = (e: unknown) => toast(errorText(e));
       return [
         { label: "Copy path", run: () => void navigator.clipboard.writeText(path).then(() => toast("Path copied"), say) },

@@ -7,6 +7,7 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onResized:
 import { invoke } from "@tauri-apps/api/core";
 import { renderHome, setNav } from "../src/home";
 import { currentFolder } from "../src/folder-tabs";
+import { setLinked } from "../src/linked";
 import { closeMenu } from "../src/ui";
 import { settings, update } from "../src/settings";
 import { onHome } from "./on-screen";
@@ -150,4 +151,19 @@ it("has the search's settings beside the desk, until they are closed", () => {
   expect(panel.parentElement).toBe(q(".desk")[0]!.parentElement);
   panel.querySelector<HTMLElement>('[aria-label="Close search settings"]')!.click();
   expect(panel.hidden).toBe(true);
+});
+
+it("a local folder's document has the name of its folder on its card, and its own menu", async () => {
+  const none = { roots: [], missing: [], folders: [], docs: [], cut: false };
+  setLinked({ ...none, roots: ["/data/uni"], folders: ["/data/uni/notes"], docs: [doc("/data/uni/notes/Lecture.md", 9e11)] });
+  await update({ opened: { "/data/uni/notes/Lecture.md": 99 } });
+  await home();
+  const card = q(".desk-cards .doc-card").find((c) => c.textContent!.includes("Lecture"))!;
+  expect(card.querySelector(".doc-folder")!.textContent).toBe("uni › notes");
+  card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  const items = [...document.querySelectorAll(".menu-item")].map((m) => m.textContent);
+  expect(items).toContain("New document here");
+  expect(items.join()).not.toContain("trash");
+  closeMenu();
+  setLinked(none);
 });

@@ -21,4 +21,14 @@ describe("thumbnail HTML", () => {
     expect(html).not.toMatch(/tags:|<img|example\.com/);
     expect(html).toContain("x^2");
   });
+
+  it("shows a drawing without its source, and no empty lines kept by the editor", () => {
+    const block = "```drawing\n⢀⡜⠙\n── source ──\npen black 5: 1,2 3,4\n```\n";
+    const html = thumbHtml(`# T\n\n${block}\nAfter.\n\n<br />\n`);
+    expect(html).toContain("⢀⡜⠙");
+    expect(html).toContain("After.");
+    expect(html).not.toMatch(/source|pen black|br \//);
+    // Cut off in the middle of the source, as a long one is.
+    expect(thumbHtml(`# T\n\n${block.slice(0, -12)}`)).not.toMatch(/source|pen black/);
+  });
 });

@@ -680,7 +680,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       : documentName({
           title: o.title,
           host: treeHost,
-          outside: outside ? id : null,
+          outside: outside ? () => saves.id ?? id : null,
           renameBlocked: role === "view" || role === "suggest" ? "Only someone who can edit it can rename it" : false,
           changed: () => (showKept(), publish?.look()),
         });
@@ -904,7 +904,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
       !zenHides("minimap") && { label: settings.minimap ? "Hide minimap" : "Show minimap", run: () => void updateSettings({ minimap: !settings.minimap }) },
       { label: settings.zen ? "Leave Zen mode" : "Zen mode", hint: "Ctrl+Alt+Z", run: toggleZen },
       owns && !outside && { label: "Version history…", run: () => void showHistory() },
-      outside && { label: "Show in folder", run: () => void revealItemInDir(id).catch((e) => toast(errorText(e))) },
+      outside && { label: "Show in folder", run: () => void revealItemInDir(saves.id ?? id).catch((e) => toast(errorText(e))) },
       edits && "sep",
       // Nothing is stored: the first heading says so (headings.ts).
       edits && (headingsNumbered(editorView().state.doc)
@@ -1043,16 +1043,18 @@ let prepared: (Made & { screen: ReturnType<typeof buildScreen> }) | null = null;
  *  on its card. Only from the home page; one at a time. */
 export function prepare(id: string, title: string, builtIn = false) {
   if (crepe || guestToken || (prepared?.id === id && prepared.builtIn === builtIn)) return;
-  prepared = { id, builtIn, role: roleFor(id, null), screen: buildScreen(id, { builtIn, guest: null, title }) };
+  prepared = { id, builtIn, role: roleFor(id, null), outside: isOutside(id), screen: buildScreen(id, { builtIn, guest: null, title }) };
 }
 
 /** A new document's screen, shown at once while its file is made: the
- *  next document opened takes it on (whatever its id turns out to be). */
-export function showOpening(title: string, template = false) {
+ *  next document opened takes it on (whatever its id turns out to be).
+ *  `folder` is where it is being made. */
+export function showOpening(title: string, template = false, folder = "") {
   if (crepe || guestToken) return;
-  // (Built for a template's id when it's a template: its own badge and buttons.)
-  const madeFor = template ? "Templates/new" : "";
-  prepared = { id: "*", builtIn: false, role: roleFor(madeFor, null), screen: buildScreen(madeFor, { builtIn: false, guest: null, title }) };
+  // (Built for a template's id when it's a template: its own badge and
+  // buttons; and for one outside the library in a local folder.)
+  const madeFor = template ? "Templates/new" : isOutside(folder) ? `${folder}/new.md` : "";
+  prepared = { id: "*", builtIn: false, role: roleFor(madeFor, null), outside: isOutside(madeFor), screen: buildScreen(madeFor, { builtIn: false, guest: null, title }) };
   parkHome(app);
   assumeDefaultLayout();
   app.append(prepared.screen.page);
@@ -1073,7 +1075,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   // (Only one built for this role: a new document's is made before its
   // folder is known, and in the organisation's folder a member who may
   // only suggest or view gets their own bar, not an owner's.)
-  const ready = prepared && screenFits(prepared, { id, builtIn: !!builtIn, role, guest: !!guest }) ? prepared.screen : null;
+  const ready = prepared && screenFits(prepared, { id, builtIn: !!builtIn, role, outside: isOutside(id), guest: !!guest }) ? prepared.screen : null;
   // One made ahead and not used was put on the page by showOpening.
   if (prepared && !ready) prepared.screen.page.remove();
   prepared = null;
@@ -2047,6 +2049,9 @@ function showLinked() {
   else if (isFilesOpen()) refreshFiles();
 }
 onLinked(showLinked);
+// One that wasn't there may be back (its drive plugged in again): looked for
+// when the person comes back to the window.
+window.addEventListener("focus", () => void (linked().missing.length && readLinked()));
 void listen<string[]>("library-changed", (e) => void onLibraryChanged(e.payload));
 // An event on the calendar started or ended: the home page's note for it
 // comes or goes (calendar.ts).
