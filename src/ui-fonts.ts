@@ -1,4 +1,4 @@
-// The interface's fonts (Settings → General → Interface font). Each is
+// The interface's fonts (Settings → Appearance → Interface font). Each is
 // drawn at a scale (`size-adjust`) at which the interface's words take no
 // more room than they do in Inter, which everything is laid out for: so a
 // label that fits in Inter fits in all of them. scripts/ui-font-check.mjs
@@ -39,18 +39,3 @@ export const uiFontFamily = (id: UiFontId): string => (id === "inter" ? "Inter V
 
 /** The font's files loaded, in the weights the interface uses. */
 export const loadUiFont = (id: UiFontId): Promise<unknown> => Promise.all([400, 500, 600].map((w) => document.fonts.load(`${w} 1em "${uiFontFamily(id)}"`)));
-
-let newest = 0;
-/** Draw the interface in a font once its files are in, so it never shows
- *  in another meanwhile (of two choices close together, the newer wins).
- *  Says whether the font changed. */
-export async function applyUiFont(id: UiFontId): Promise<boolean> {
-  const mine = ++newest;
-  const root = document.documentElement;
-  if ((root.dataset.uiFont ?? "inter") === id) return false;
-  // (No document.fonts: the tests' page.)
-  if (document.fonts) await loadUiFont(id).catch(() => {});
-  if (mine !== newest) return false;
-  root.dataset.uiFont = id;
-  return true;
-}

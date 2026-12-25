@@ -33,7 +33,7 @@ afterEach(() => {
 
 describe("the Settings window's tree", () => {
   it("opens every section there was before the tree by its old name", async () => {
-    for (const [id, name] of Object.entries({ general: "General", writing: "Writing", citations: "Citations", history: "History & sync", sharing: "Sharing", organisation: "Organisation", "local-ai": "Local AI", updates: "Updates", "whats-new": "What's new", help: "Help", agents: "Agents" })) {
+    for (const [id, name] of Object.entries({ general: "General", appearance: "Appearance", writing: "Writing", citations: "Citations", history: "History & sync", sharing: "Sharing", organisation: "Organisation", "local-ai": "Local AI", updates: "Updates", "whats-new": "What's new", help: "Help", agents: "Agents" })) {
       await openSettings(id);
       expect(dialog().querySelector(".settings-pane-title")?.textContent, id).toBe(name);
       document.body.replaceChildren();
@@ -124,7 +124,7 @@ describe("searching Settings", () => {
     expect(current().map((b) => b.textContent)).toEqual(["Minimap"]);
     expect(dialog().querySelector<HTMLInputElement>(".settings-search")!.value).toBe("");
     // The same rows, back on their page with the rest.
-    expect(titles()).toEqual(expect.arrayContaining(["Document font", "Fade when not in use", "Preview figures"]));
+    expect(titles()).toEqual(expect.arrayContaining(["Text size", "Fade when not in use", "Preview figures"]));
     type("fade");
     type("");
     expect(dialog().querySelector(".settings-pane-title")?.textContent).toBe("Editor");

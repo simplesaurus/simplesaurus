@@ -28,11 +28,11 @@ describe("application UI scale", () => {
     expect(uiScale(200)).toBe(200);
   });
 
-  it("restores the saved scale and saves a change from the labelled General control", async () => {
+  it("restores the saved scale and saves a change from the labelled Appearance control", async () => {
     await loadSettings();
     expect(setZoom).toHaveBeenCalledWith(1.25);
     onDocument();
-    await openSettings("general");
+    await openSettings("appearance");
     const title = [...document.querySelectorAll(".settings-pane .setting-title")].find((t) => t.textContent === "UI scale")!;
     const pick = document.querySelector<HTMLSelectElement>(`select[aria-labelledby="${title.id}"]`)!;
     expect(document.getElementById(pick.getAttribute("aria-describedby")!)?.textContent).toContain("Document zoom");

@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { UI_FONTS, applyUiFont, uiFont, type UiFont } from "../src/ui-fonts";
+import { UI_FONTS, uiFont, type UiFont } from "../src/ui-fonts";
+import { applyUiFont } from "../src/font-switch";
 import { loadSettings, openSettings, update } from "../src/settings";
 import { onDocument } from "./on-screen";
 // @ts-expect-error: a script, without types
@@ -40,12 +41,12 @@ describe("the interface's fonts", () => {
     expect(uiFont("plex")).toBe("plex");
   });
 
-  it("restores the saved font, and saves one chosen in General", async () => {
+  it("restores the saved font, and saves one chosen in Appearance", async () => {
     vi.mocked(invoke).mockImplementation(async (cmd) => (cmd === "get_settings" ? { uiFont: "roboto" } : cmd === "library_path" ? "/library" : []));
     await loadSettings();
     expect(root.dataset.uiFont).toBe("roboto");
     onDocument();
-    await openSettings("general");
+    await openSettings("appearance");
     const title = [...document.querySelectorAll(".settings-pane .setting-title")].find((t) => t.textContent === "Interface font")!;
     const pick = document.querySelector<HTMLSelectElement>(`select[aria-labelledby="${title.id}"]`)!;
     expect(pick.value).toBe("roboto");

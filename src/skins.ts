@@ -1,4 +1,4 @@
-// Skins (Settings → General → Skin): the window around a document drawn
+// Skins (Settings → Appearance → Skin): the window around a document drawn
 // another way. Each is a stylesheet in skins/, under
 // `:root[data-skin="<id>"]`, that only paints (STYLE.md: Skins). To add
 // one: its stylesheet, its import in main.ts, and a line here.

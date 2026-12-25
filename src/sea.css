@@ -1,4 +1,4 @@
-/* The sea theme (sea.ts; Settings → General → Sea theme). Loaded with
+/* The sea theme (sea.ts; Settings → Appearance → Sea theme). Loaded with
    sea.ts, only when the level is above 0. Every rule hangs on
    :root[data-sea] (the level, 1 to 5) or on the .sea layer, so with the
    theme off nothing here applies.
