@@ -41,8 +41,10 @@ says what it may do in Simplesaurus.
 
 In **Settings → Add-ons**:
 
-- **Find add-ons** lists the add-ons on the add-on list, and updates to the
-  ones you have. Install downloads it, checks it is the exact file the list
+- **Installed** has each add-on's switch and a way to its page, and an
+  **Update** button when the add-on list has a newer version.
+- **Find add-ons** lists the add-ons on the add-on list that you don't have.
+  Install downloads it, checks it is the exact file the list
   gives (by its SHA-256), says what it adds and may do, and turns it on.
 - **Install from a file…** installs a package you have (a `.zip`), and
   **Install from a folder…** an add-on's folder (one you are writing, say),

@@ -37,6 +37,7 @@ now, in the app's words (STYLE.md: Words).
 - **Add-ons can be kept offline:** an add-on now reaches the internet only if it says it needs to, and each add-on's page in Settings has an **Internet** switch to keep it offline. One that doesn't ask can't connect to anything, on the internet or on this computer. Add-ons installed before this keep the internet unless you turn it off.
 - **More formats with Pandoc:** with [Pandoc](https://pandoc.org/installing.html), a free program, installed on your computer, **Import…** also reads OpenDocument, rich text, EPUB, LaTeX, Typst, HTML, reStructuredText, Org, Jupyter notebooks and more, and **Export** has **Other formats**: EPUB, OpenDocument, rich text, LaTeX, Typst, reStructuredText, Org, AsciiDoc and MediaWiki. Settings → **Import & export** says whether it is found and links to where to get it. Without it, nothing changes.
 - **Citations for Pandoc, Quarto and LaTeX:** Export → Markdown → For → **Pandoc or Quarto** writes citations as `[@key]`, with the sources in a `.bib` file beside the Markdown (or in the file itself), so your paper's own citation style can be used. Zotero and JabRef open the `.bib` file too. Sources you add from now on keep their full names, volume, issue and pages for it.
+- **A clearer Add-ons page:** Settings → Add-ons is now in three parts: the add-ons you have, those you can install, and installing your own from this computer. An update shows beside the add-on it is for, and **Look again** also looks for new versions.
 
 ## 0.3.3 (2026-12-20)
 
