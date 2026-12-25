@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Live editing keeps your last words:** what you typed just before a live document's connection dropped is saved even if you leave the document straight away. Before, it could be lost.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.

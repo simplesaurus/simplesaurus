@@ -1285,14 +1285,13 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     $prose(
       (ctx) =>
         new Plugin({
-          view: () => ({
-            update: (view, prev) => {
-              if (view.state.doc.eq(prev.doc)) return;
-              // Turning the document into file text takes a while in a long
-              // one: done in a pause, not between keystrokes. But not put
-              // off for ever: someone typing without a 0.7 s pause still
-              // has their words saved every ten seconds, where a crash
-              // would otherwise take everything since the last pause.
+          view: (view) => {
+            // Turning the document into file text takes a while in a long
+            // one: done in a pause, not between keystrokes. But not put
+            // off for ever: someone typing without a 0.7 s pause still
+            // has their words saved every ten seconds, where a crash
+            // would otherwise take everything since the last pause.
+            const inAPause = () => {
               clearTimeout(changeTimer);
               unsavedSince ??= performance.now();
               catchUp = () => {
@@ -1302,13 +1301,22 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
                 if (!view.isDestroyed) changed(ctx, view.state.doc);
               };
               changeTimer = window.setTimeout(catchUp, pauseBeforeSaving(performance.now() - unsavedSince));
-            },
-            destroy: () => {
-              clearTimeout(changeTimer);
-              catchUp = null;
-              unsavedSince = null;
-            },
-          }),
+            };
+            // Joining a live room or dropping out of one makes the
+            // editor's plugins again, this one too: what was typed just
+            // before is still to be saved.
+            if (unsavedSince !== null) inAPause();
+            return {
+              update: (_view, prev) => {
+                if (!view.state.doc.eq(prev.doc)) inAPause();
+              },
+              // (`unsavedSince` stays, for the plugin made in its place.)
+              destroy: () => {
+                clearTimeout(changeTimer);
+                catchUp = null;
+              },
+            };
+          },
         }),
     ),
   );
@@ -1355,6 +1363,7 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
     // document into file text, in a long one a moment's work, for nothing).
     clearTimeout(changeTimer);
     catchUp = null;
+    unsavedSince = null;
     if (!readOnly) {
       me.setReadonly(false);
       setStatus("");

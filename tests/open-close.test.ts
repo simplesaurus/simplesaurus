@@ -426,16 +426,13 @@ describe("a live room in the organisation's folder", () => {
     expect(files["Acme/plan.md"]).toBe(PLAN);
   });
 
-  // Disconnecting makes the editor's plugins again, and the one that turns
-  // typing into file text forgets what it was waiting to do (its `destroy`
-  // in app.ts).
-  it.fails("words typed just before the connection drops are saved, though the document is then left", async () => {
+  it("words typed just before the connection drops are saved, though the document is then left", async () => {
     await join();
     type(" Kept.");
     sockets[0]!.close();
     goHome();
     await until(atHome);
-    await until(() => files["Acme/plan.md"]!.includes("Kept."), 2000);
+    await until(() => files["Acme/plan.md"]!.includes("Kept."));
   });
 
   it("a connection that drops leaves the words on screen, and isn't tried again once the document is left", async () => {
