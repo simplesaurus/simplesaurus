@@ -10,15 +10,15 @@
 //! (`ready`), so a search keeps up with typing. Dates and folders are the
 //! window's to choose by, since it has them already.
 
-use crate::library::{doc_files, library_dir, read_text, shown_title, without_front_matter};
+use crate::file_cache::FileCache;
+use crate::library::{doc_files, library_dir, shown_title, without_front_matter};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
-use std::time::SystemTime;
+use std::sync::{Arc, LazyLock};
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Deserialize, Clone, Copy, PartialEq, specta::Type)]
@@ -108,9 +108,7 @@ pub fn search_docs(query: SearchQuery) -> Result<Vec<Found>, String> {
     let mine = NEWEST.fetch_add(1, Ordering::Relaxed) + 1;
     let files = if query.outside { crate::outside::files() } else { doc_files(&library_dir()?) };
     let found = search_files(&files, &query, &|| NEWEST.load(Ordering::Relaxed) != mine);
-    if crate::lock(&READY).len() > files.len() + 200 {
-        forget_gone();
-    }
+    READY.tidy(files.len());
     found
 }
 
@@ -167,28 +165,12 @@ impl Doc {
     }
 }
 
-type Kept = HashMap<PathBuf, ((SystemTime, u64), Arc<Doc>)>;
-static READY: LazyLock<Mutex<Kept>> = LazyLock::new(Default::default);
+static READY: LazyLock<FileCache<Doc>> = LazyLock::new(Default::default);
 
 /// The document at `path`, from when it was last searched if its file is
-/// the same (by its time and size) as it was then.
+/// the same as it was then (file_cache.rs).
 fn ready(path: &Path) -> Option<Arc<Doc>> {
-    let meta = std::fs::metadata(path).ok()?;
-    let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
-    if let Some((was, doc)) = crate::lock(&READY).get(path) {
-        if *was == stamp {
-            return Some(doc.clone());
-        }
-    }
-    let text = read_text(path).ok()?;
-    let doc = Arc::new(Doc::new(&shown_title(&text, path), &text));
-    crate::lock(&READY).insert(path.to_owned(), (stamp, doc.clone()));
-    Some(doc)
-}
-
-/// Forget the documents that aren't there any more.
-fn forget_gone() {
-    crate::lock(&READY).retain(|path, _| path.exists());
+    READY.get(path, |text| Doc::new(&shown_title(text, path), text))
 }
 
 // ------------------------------------------------------- what is asked for

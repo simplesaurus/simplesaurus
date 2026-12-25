@@ -7,6 +7,7 @@
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, type EditorState } from "@milkdown/kit/prose/state";
 import { DecorationSet } from "@milkdown/kit/prose/view";
+import type { Node as PMNode } from "@milkdown/kit/prose/model";
 import { invoke } from "@tauri-apps/api/core";
 import { widget } from "./a11y/widgets";
 
@@ -22,6 +23,19 @@ const MIN_REST = 2;
 
 const WORD = /\p{L}[\p{L}\p{M}'’-]*\p{L}/gu;
 const TYPED = /\p{L}[\p{L}\p{M}'’-]*$/u;
+
+/** A block's words worth suggesting, with how often it has each. */
+const wordsOf = (() => {
+  const seen = new WeakMap<PMNode, Map<string, number>>();
+  return (block: PMNode): Map<string, number> => {
+    let counts = seen.get(block);
+    if (!counts) {
+      seen.set(block, (counts = new Map()));
+      for (const [w] of block.textBetween(0, block.content.size, "\n", " ").matchAll(WORD)) if ([...w].length >= MIN_WORD) counts.set(w, (counts.get(w) ?? 0) + 1);
+    }
+    return counts;
+  };
+})();
 
 /** Words and how much weight each has. */
 export class Vocabulary {
@@ -42,13 +56,52 @@ export class Vocabulary {
     this.extra = new Map(words.filter((w) => [...w].length >= MIN_WORD).map((w) => [w, 3]));
     this.dirty = true;
   }
-  setDocument(text: string) {
-    const counts = new Map<string, number>();
-    for (const m of text.matchAll(WORD)) if ([...m[0]].length >= MIN_WORD) counts.set(m[0], (counts.get(m[0]) ?? 0) + 1);
-    this.doc = counts;
-    this.docAnyCase = new Map();
-    for (const [w, n] of counts) this.docAnyCase.set(w.toLowerCase(), (this.docAnyCase.get(w.toLowerCase()) ?? 0) + n);
-    this.dirty = true;
+  /** The document's top-level blocks as last counted. */
+  private blocks: readonly PMNode[] = [];
+
+  /** This document's words now. Only the blocks that aren't the ones
+   *  counted last time are read: it runs at each pause in typing, and all
+   *  of a long document (or sorting every word again) held the window up. */
+  setDocument(doc: PMNode) {
+    const [was, now] = [this.blocks, doc.children];
+    let from = 0;
+    while (from < was.length && from < now.length && was[from] === now[from]) from++;
+    let end = 0;
+    while (end < was.length - from && end < now.length - from && was[was.length - 1 - end] === now[now.length - 1 - end]) end++;
+    this.blocks = now;
+    // (Added first, so a word that stays never leaves the sorted list.)
+    for (const b of now.slice(from, now.length - end)) for (const [w, n] of wordsOf(b)) this.count(w, n);
+    for (const b of was.slice(from, was.length - end)) for (const [w, n] of wordsOf(b)) this.count(w, -n);
+  }
+
+  private count(w: string, by: number) {
+    const before = this.doc.get(w) ?? 0;
+    const add = (to: Map<string, number>, k: string) => {
+      const n = (to.get(k) ?? 0) + by;
+      if (n > 0) to.set(k, n);
+      else to.delete(k);
+    };
+    add(this.doc, w);
+    add(this.docAnyCase, w.toLowerCase());
+    // A word that comes or goes: its place in the sorted list. (Many at
+    // once, as a document opens: sorted together, when next asked.)
+    if (this.dirty || this.library.has(w) || this.extra.has(w) || before > 0 === this.doc.has(w)) return;
+    let at = this.from(w.toLowerCase());
+    if (before === 0) return void this.sorted.splice(at, 0, w);
+    while (at < this.sorted.length && this.sorted[at] !== w) at++;
+    this.sorted.splice(at, 1);
+  }
+
+  /** Where the first word at or after `lower` is in the sorted list. */
+  private from(lower: string): number {
+    let lo = 0;
+    let hi = this.sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.sorted[mid]!.toLowerCase() < lower) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
   }
 
   private score(w: string) {
@@ -67,13 +120,7 @@ export class Vocabulary {
     }
     const lower = typed.toLowerCase();
     // The first word at or after `typed`, then every word that starts with it.
-    let lo = 0;
-    let hi = this.sorted.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.sorted[mid].toLowerCase() < lower) lo = mid + 1;
-      else hi = mid;
-    }
+    const lo = this.from(lower);
     let best: string | null = null;
     let bestScore = 0;
     // A likelier word that's nearly typed already ("databas" → "database")
@@ -208,7 +255,7 @@ export function wordCompletion(options: () => { enabled: boolean; phrases: boole
           // dictionary). Guests have no library: their document is enough.
           const load = () => {
             vocab.setExtra(options().dictionary);
-            vocab.setDocument(view.state.doc.textBetween(0, view.state.doc.content.size, "\n", " "));
+            vocab.setDocument(view.state.doc);
             docSeen = view.state.doc;
             invoke<[string, number][]>("library_words")
               .then((w) => vocab.setLibrary(w ?? []))
@@ -270,7 +317,7 @@ export function wordCompletion(options: () => { enabled: boolean; phrases: boole
               if (v.state.doc === docSeen) return;
               docSeen = v.state.doc;
               clearTimeout(docTimer);
-              docTimer = window.setTimeout(() => !v.isDestroyed && vocab.setDocument(v.state.doc.textBetween(0, v.state.doc.content.size, "\n", " ")), 800);
+              docTimer = window.setTimeout(() => !v.isDestroyed && vocab.setDocument(v.state.doc), 800);
             },
             destroy() {
               clearTimeout(docTimer);

@@ -1,6 +1,6 @@
 # Simplesaurus Server in one container. Build from the repository's top folder:
 #   docker build -f server/Dockerfile -t simplesaurus-server .
-#   docker run -d --name simplesaurus -p 8080:8080 -v simplesaurus-data:/data \
+#   docker run -d --name simplesaurus -p 127.0.0.1:8080:8080 -v simplesaurus-data:/data \
 #     -e SIMPLESAURUS_PUBLIC_URL=https://simplesaurus.example.nz simplesaurus-server
 #   docker exec simplesaurus simplesaurus-server setup "Organisation" "Your name"
 

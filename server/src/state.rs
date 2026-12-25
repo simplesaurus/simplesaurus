@@ -77,6 +77,10 @@ pub struct Key {
     /// admin's key, whatever the member is.
     #[serde(default)]
     pub agent: bool,
+    /// Given out by an organisation admin, who may have kept a copy: it is
+    /// switched off when the member gains rights that admin doesn't have.
+    #[serde(default)]
+    pub by_org_admin: bool,
 }
 
 fn yes() -> bool {
@@ -168,6 +172,8 @@ struct Data {
 pub struct Store {
     file: PathBuf,
     data: Mutex<Data>,
+    /// Held while the file is written, so an older state never lands on a newer.
+    saving: Mutex<()>,
     /// `last_seen` changed since the last save (saved at most once a minute).
     seen: Mutex<bool>,
 }
@@ -207,6 +213,17 @@ fn free_label(m: &Member, wanted: &str) -> String {
     (2..).map(|n| format!("{wanted} {n}")).find(|l| !taken(l)).unwrap_or_default()
 }
 
+/// Someone's access is being cut (a key switched off, removed or replaced):
+/// the links that would give it back go too, those for them and those they made.
+fn drop_links(d: &mut Data, name: &str) {
+    d.invites.retain(|i| i.name != name && i.made_by != name);
+}
+
+/// Switch off the keys an organisation admin gave out.
+fn org_admins_keys_off(m: &mut Member) {
+    m.keys.iter_mut().filter(|k| k.by_org_admin).for_each(|k| k.enabled = false);
+}
+
 /// The label a server's first key gets.
 pub const ADMIN_KEY: &str = "Admin key";
 
@@ -239,7 +256,7 @@ impl Store {
         };
         let mut state = state;
         let upgraded = upgrade(&mut state);
-        let store = Store { file, data: Mutex::new(state), seen: Mutex::new(false) };
+        let store = Store { file, data: Mutex::new(state), saving: Mutex::new(()), seen: Mutex::new(false) };
         if upgraded && !old.exists() {
             store.save()?;
         }
@@ -256,6 +273,7 @@ impl Store {
 
     /// Write the state (beside, then moved into place: a crash never loses it).
     pub fn save(&self) -> Result<(), String> {
+        let _one = self.saving.lock().unwrap_or_else(|e| e.into_inner());
         let text = serde_json::to_string_pretty(&*self.lock()).map_err(|e| e.to_string())?;
         *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = false;
         if let Some(dir) = self.file.parent() {
@@ -377,7 +395,7 @@ impl Store {
                 return Err(format!("There is already a member called {name}."));
             }
             let t = now();
-            d.members.push(Member { id: random_hex(16), name, org: org.id, keys: vec![Key { id: random_hex(4), label, sha256: sha256(&key), enabled: true, created: t, last_used: 0, agent: false }], key_sha256: None, role, org_admin, server_admin, created: t, last_seen: 0 });
+            d.members.push(Member { id: random_hex(16), name, org: org.id, keys: vec![Key { id: random_hex(4), label, sha256: sha256(&key), enabled: true, created: t, last_used: 0, agent: false, by_org_admin: false }], key_sha256: None, role, org_admin, server_admin, created: t, last_seen: 0 });
             Ok(())
         })?;
         Ok(key)
@@ -386,8 +404,10 @@ impl Store {
     pub fn remove_member(&self, name: &str) -> Result<(), String> {
         self.change(|d| {
             let before = d.members.len();
-            // (A link waiting for another of their computers goes with them.)
-            d.invites.retain(|i| i.name != name);
+            // (A link waiting for another of their computers goes with them,
+            // and so do the invitations they made: they may hold the links.)
+            let org = d.members.iter().find(|m| m.name == name).map(|m| m.org.clone());
+            d.invites.retain(|i| !(i.name == name && Some(&i.org) == org.as_ref()) && i.made_by != name);
             d.members.retain(|m| m.name != name);
             if d.members.len() == before {
                 return Err(format!("There is no member called {name}."));
@@ -415,7 +435,7 @@ impl Store {
             if m.keys.iter().any(|k| k.label.eq_ignore_ascii_case(&label)) {
                 return Err(format!("{name} already has a key called {label}."));
             }
-            let k = Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: now(), last_used: 0, agent };
+            let k = Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: now(), last_used: 0, agent, by_org_admin: false };
             m.keys.push(k.clone());
             Ok(k)
         })?;
@@ -439,7 +459,11 @@ impl Store {
             if let Some(l) = label {
                 k.label = l;
             }
-            Ok(k.clone())
+            let k = k.clone();
+            if !k.enabled {
+                drop_links(d, name);
+            }
+            Ok(k)
         })
     }
 
@@ -449,6 +473,7 @@ impl Store {
             let m = find(d, name)?;
             let id = find_key(m, key)?.id.clone();
             m.keys.retain(|k| k.id != id);
+            drop_links(d, name);
             Ok(())
         })
     }
@@ -460,10 +485,22 @@ impl Store {
         let label = clean_name(label.unwrap_or("Key 1"), "key")?;
         self.change(|d| {
             let m = find(d, name)?;
-            m.keys = vec![Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: now(), last_used: 0, agent: false }];
+            m.keys = vec![Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: now(), last_used: 0, agent: false, by_org_admin: false }];
+            drop_links(d, name);
             Ok(())
         })?;
         Ok(secret)
+    }
+
+    /// `key` was given out by an organisation admin (see `Key::by_org_admin`).
+    pub fn given_by_org_admin(&self, key: &str) -> Result<(), String> {
+        let hash = sha256(key);
+        self.change(|d| {
+            for k in d.members.iter_mut().flat_map(|m| m.keys.iter_mut()).filter(|k| k.sha256 == hash) {
+                k.by_org_admin = true;
+            }
+            Ok(())
+        })
     }
 
     /// An invitation for `name` to organisation `org` (its id or name),
@@ -525,7 +562,8 @@ impl Store {
             if !d.orgs.iter().any(|o| o.id == i.org) {
                 return Err("This invitation's organisation is no longer on the server.".into());
             }
-            let key = |label: String| Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: t, last_used: 0, agent: false };
+            let by_org_admin = d.members.iter().any(|m| m.name == i.made_by && !m.server_admin);
+            let key = |label: String| Key { id: random_hex(4), label, sha256: sha256(&secret), enabled: true, created: t, last_used: 0, agent: false, by_org_admin };
             // For a member, the link is for them as they were when it was
             // made: not for someone of that name in another organisation,
             // nor for rights they have gained since.
@@ -553,7 +591,7 @@ impl Store {
     }
 
     /// Move a member to another organisation (its id or name). They keep
-    /// their keys and their own library's backup; they are no longer an
+    /// their keys (but those an organisation admin gave out are switched off) and their own library's backup; they are no longer an
     /// admin of the organisation they left.
     pub fn move_member(&self, name: &str, org: &str) -> Result<Member, String> {
         let org = self.org(org).or_else(|| self.org_by_name(org)).ok_or(format!("There is no organisation {org}."))?;
@@ -563,6 +601,7 @@ impl Store {
             if m.org != org.id {
                 m.org = org.id;
                 m.org_admin = false;
+                org_admins_keys_off(m);
             }
             Ok(m.clone())
         })
@@ -593,9 +632,16 @@ impl Store {
                 m.org_admin = a;
             }
             if let Some(a) = server_admin {
+                if a && !m.server_admin {
+                    org_admins_keys_off(m);
+                }
                 m.server_admin = a;
             }
-            Ok(m.clone())
+            let m = m.clone();
+            if org_admin == Some(false) || server_admin == Some(false) {
+                d.invites.retain(|i| i.made_by != name);
+            }
+            Ok(m)
         })
     }
 }
@@ -634,7 +680,7 @@ fn upgrade(d: &mut Data) -> bool {
             }
             if m.keys.is_empty() {
                 let label = if i == 0 && m.server_admin { ADMIN_KEY } else { "Key 1" };
-                m.keys.push(Key { id: random_hex(4), label: label.into(), sha256: hash, enabled: true, created: m.created, last_used: m.last_seen, agent: false });
+                m.keys.push(Key { id: random_hex(4), label: label.into(), sha256: hash, enabled: true, created: m.created, last_used: m.last_seen, agent: false, by_org_admin: false });
             }
             changed = true;
         }
@@ -870,6 +916,30 @@ mod tests {
         assert!(m[0].server_admin && !m[1].server_admin && m[0].org == m[1].org);
         assert!(!dir.join("members.json").exists() && dir.join("members.json.migrated").exists());
         assert_eq!(Store::open(&dir).unwrap().members(None).len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn links_go_when_the_access_they_came_from_does() {
+        let dir = temp("links-go");
+        let s = Store::open(&dir).unwrap();
+        s.setup("Acme", "Ollie").unwrap();
+        s.add_org("Globex").unwrap();
+        s.add_member("Ada", "Acme", Role::Edit, true, false, None).unwrap();
+        let (own, _) = s.invite("Ada", "Acme", Role::Edit, false, "Ada").unwrap();
+        let (friend, _) = s.invite("Fay", "Acme", Role::Edit, true, "Ada").unwrap();
+        let (kim, _) = s.invite("Kim", "Acme", Role::Edit, false, "Ollie").unwrap();
+        // A leaked key replaced: a link made with it gives nothing back.
+        s.new_member_key("Ada", None).unwrap();
+        assert!(s.accept_invite(&own, "x").is_err() && s.accept_invite(&friend, "x").is_err());
+        // Removed: the invitations they made go; a namesake's elsewhere stays.
+        let (friend, _) = s.invite("Fay", "Acme", Role::Edit, true, "Ada").unwrap();
+        let (namesake, _) = s.invite("Lee", "Globex", Role::Edit, false, "Ollie").unwrap();
+        s.add_member("Lee", "Acme", Role::Edit, false, false, None).unwrap();
+        s.remove_member("Lee").unwrap();
+        s.remove_member("Ada").unwrap();
+        assert!(s.accept_invite(&friend, "x").is_err());
+        assert!(s.accept_invite(&namesake, "x").is_ok() && s.accept_invite(&kim, "x").is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

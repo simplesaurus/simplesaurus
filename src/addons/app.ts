@@ -130,7 +130,7 @@ export function addonMenuItems(): { key: string; label: string; block?: BlockKin
 
 // --------------------------------------------------------------- Settings
 
-const SANDBOX = "It runs on this computer in a sandbox: it can reach the internet and keep files in a folder of its own, and can't read or change anything else on your computer. It can send what you let it read to the internet, so install add-ons from people you trust.";
+const SANDBOX = "It runs on this computer with limits: it can reach the internet and keep files in a folder of its own, and can't open your other files. The limits don't stop an add-on made to do harm from reaching other programs on your computer, and it can send what you let it read to the internet, so only install add-ons from people you trust.";
 
 const may = (m: Manifest) => m.permissions.map((p) => PERMISSIONS[p].toLowerCase()).join(", ");
 const adds = (m: Manifest) => [...m.blocks.map((b) => `${b.title} blocks`), ...m.commands.map((c) => c.title)];

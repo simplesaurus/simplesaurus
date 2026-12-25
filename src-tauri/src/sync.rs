@@ -72,6 +72,7 @@ const NO_GIT: &str = if cfg!(target_os = "macos") {
 
 fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
     let (gd, root) = (&h.git_dir, &h.work);
+    plain_config(gd)?;
     let mut cmd = crate::quiet::quiet(Command::new("git"));
     let mut config = vec![
         // Check what is fetched before taking it, so a malformed tree (a ".."
@@ -124,6 +125,53 @@ fn git(h: &Hist, key: Option<&str>, args: &[&str]) -> Result<String, String> {
             last
         })
     }
+}
+
+/// Settings of a repository that only describe the disk it is on.
+const DISK_SETTINGS: [&str; 5] = ["bare", "filemode", "ignorecase", "precomposeunicode", "symlinks"];
+
+/// Write a history's git settings again with nothing in them but where it
+/// syncs and what its disk is like. The repository is inside the library
+/// folder, which may have been made by someone else (a copied or shared
+/// folder), and the system's git runs programs its settings name
+/// (`uploadpack`, `credential.helper`, `core.fsmonitor`…).
+/// cli/org-source.ts `plainConfig` does the same for the command.
+fn plain_config(gd: &Path) -> Result<(), String> {
+    let file = gd.join("config");
+    let was = git2::Config::open(&file).map_err(|e| e.to_string())?;
+    let mut text = String::from("[core]\n\trepositoryformatversion = 0\n");
+    for k in DISK_SETTINGS {
+        if let Ok(v) = was.get_bool(&format!("core.{k}")) {
+            text.push_str(&format!("\t{k} = {v}\n"));
+        }
+    }
+    if let Ok(url) = was.get_string("remote.origin.url") {
+        let url = crate::places::checked(&url)?.replace('\\', "\\\\").replace('"', "\\\"");
+        text.push_str(&format!("[remote \"origin\"]\n\turl = \"{url}\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n"));
+    }
+    // (It would send git to another folder for its settings.)
+    if gd.join("commondir").exists() {
+        fs::remove_file(gd.join("commondir")).map_err(|e| e.to_string())?;
+    }
+    if fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
+        write_atomic(&file, text)?;
+    }
+    Ok(())
+}
+
+/// Whether `remote` is on the Simplesaurus Server at `server`: the only
+/// place its access key is ever sent. The same scheme, host and port, and a
+/// path under the server's (never "starts with": docs.acme.com.evil.net).
+pub fn on_server(server: &str, remote: &str) -> bool {
+    let (Ok(s), Ok(r)) = (tauri::Url::parse(server.trim()), tauri::Url::parse(remote.trim())) else { return false };
+    matches!(s.scheme(), "http" | "https")
+        && s.scheme() == r.scheme()
+        && s.host_str().is_some()
+        && s.host_str() == r.host_str()
+        && s.port_or_known_default() == r.port_or_known_default()
+        && r.username().is_empty()
+        && r.password().is_none()
+        && r.path().strip_prefix(s.path().trim_end_matches('/')).is_some_and(|p| p.starts_with('/'))
 }
 
 /// Point the library's history at `url` (empty: stop syncing).
@@ -1306,5 +1354,51 @@ Filled in by mistake.
         for d in [remote, a, b] {
             fs::remove_dir_all(d).unwrap();
         }
+    }
+
+    #[test]
+    fn the_key_goes_only_to_the_server() {
+        for (server, remote) in [
+            ("https://docs.acme.com", "https://docs.acme.com/git/org.git"),
+            ("https://docs.acme.com/", "https://docs.acme.com:443/git/org.git"),
+            ("https://acme.com/docs", "https://acme.com/docs/git/library.git"),
+            ("http://127.0.0.1:8080", "http://127.0.0.1:8080/git/org.git"),
+        ] {
+            assert!(on_server(server, remote), "{remote}");
+        }
+        for remote in ["https://docs.acme.com.evil.net/x.git", "https://docs.acme.com@evil.net/x.git", "http://docs.acme.com/x.git", "https://docs.acme.com:8443/x.git", "https://evil.net/https://docs.acme.com/", "/home/x/docs", ""] {
+            assert!(!on_server("https://docs.acme.com", remote), "{remote}");
+        }
+        assert!(!on_server("https://acme.com/docs", "https://acme.com/docs-evil/x.git"));
+        assert!(!on_server("", "https://evil.net/x.git"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_librarys_own_git_settings_run_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("simplesaurus-planted-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (lib, remote, ran, up) = (dir.join("lib"), dir.join("remote.git"), dir.join("ran"), dir.join("up.sh"));
+        fs::create_dir_all(&lib).unwrap();
+        assert!(Command::new("git").args(["init", "--bare", "-q", "-b", "main"]).arg(&remote).status().unwrap().success());
+        fs::write(&up, format!("#!/bin/sh\ntouch {}\nexec git-upload-pack \"$@\"\n", ran.display())).unwrap();
+        fs::set_permissions(&up, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(lib.join("a.md"), "one\n").unwrap();
+        set_remote(&lib, &remote.display().to_string()).unwrap();
+        let gd = Hist::library(&lib).git_dir;
+        let mut config = git2::Config::open(&gd.join("config")).unwrap();
+        config.set_str("remote.origin.uploadpack", &up.display().to_string()).unwrap();
+        config.set_str("credential.helper", "!touch x").unwrap();
+        // The settings do run a program when git is given them as they are.
+        let _ = Command::new("git").arg("--git-dir").arg(&gd).args(["fetch", "-q", "origin"]).status();
+        assert!(ran.exists());
+        fs::remove_file(&ran).unwrap();
+        assert_eq!(sync(&lib, "Me", None).unwrap().result, "pushed");
+        assert_eq!(sync(&lib, "Me", None).unwrap().result, "up to date");
+        assert!(!ran.exists());
+        let now = fs::read_to_string(gd.join("config")).unwrap();
+        assert!(!now.contains("uploadpack") && !now.contains("credential") && now.contains("remote.git"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

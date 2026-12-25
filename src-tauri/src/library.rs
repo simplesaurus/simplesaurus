@@ -6,12 +6,13 @@
 //! Deleted files are moved to `.trash/` rather than removed.
 
 use crate::config::{read_config, update_config};
+use crate::file_cache::FileCache;
 use crate::{images, trash, watch};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::io::Write;
-use std::sync::{PoisonError, RwLock};
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize)]
@@ -27,8 +28,6 @@ pub struct DocSummary {
     created: u64,
     /// Kept on this computer: left out of sync (kept.rs).
     kept: bool,
-    #[serde(skip)]
-    text: String,
 }
 
 const TEMPLATES: &str = "Templates";
@@ -302,7 +301,10 @@ fn each_doc(dir: &Path, prefix: &str, depth: usize, found: &mut impl FnMut(Strin
         if name.starts_with('.') {
             continue;
         }
-        if path.is_dir() {
+        // (What the folder's listing says it is, without asking the disk
+        // about each file; a link is followed.)
+        let is_dir = entry.file_type().map_or(false, |t| if t.is_symlink() { path.is_dir() } else { t.is_dir() });
+        if is_dir {
             if depth < 8 && !(prefix.is_empty() && name == TEMPLATES) && valid_folder(&format!("{prefix}{name}")) {
                 each_doc(&path, &format!("{prefix}{name}/"), depth + 1, found);
             }
@@ -337,42 +339,59 @@ pub(crate) fn shown_title(text: &str, path: &Path) -> String {
 /// A document's card on the home page: its title (its file's name without
 /// one), the start of its text, and its times.
 pub(crate) fn summary_of(id: &str, path: &Path) -> DocSummary {
-    let text = read_text(path).unwrap_or_default();
+    let card = |text: &str| Card { title: shown_title(text, path), preview: preview_of(text), head: without_front_matter(text).chars().take(1500).collect() };
+    let of = CARDS.get(path, card).unwrap_or_else(|| Arc::new(card("")));
     DocSummary {
         id: id.to_owned(),
-        title: shown_title(&text, path),
-        preview: preview_of(&text),
-        head: without_front_matter(&text).chars().take(1500).collect(),
+        title: of.title.clone(),
+        preview: of.preview.clone(),
+        head: of.head.clone(),
         modified: modified_ms(path),
         created: created_ms(path),
         kept: false,
-        text,
     }
 }
 
+/// What a document's card says of its text.
+struct Card {
+    title: String,
+    preview: String,
+    head: String,
+}
+
+static CARDS: LazyLock<FileCache<Card>> = LazyLock::new(Default::default);
+/// Each document's words (`words_in`).
+static WORDS: LazyLock<FileCache<Vec<(String, u32)>>> = LazyLock::new(Default::default);
+
 /// The words of the whole library with how often each is used, most used
-/// first: what word completion suggests from. Words of five letters or more
-/// (shorter ones aren't worth completing), outside hidden comments and links.
+/// first: what word completion suggests from.
 #[tauri::command(async)]
 pub fn library_words() -> Result<Vec<(String, u32)>, String> {
-    let mut docs = Vec::new();
-    collect_docs(&library_dir()?, "", 0, &mut docs);
-    let comments = regex::Regex::new(r"(?s)<!--.*?-->|\]\([^)]*\)|<https?://[^>]*>|https?://\S+|`[^`\n]*`").unwrap();
-    let word = regex::Regex::new(r"\p{L}[\p{L}\p{M}'’-]*\p{L}").unwrap();
-    let mut counts: std::collections::HashMap<String, u32> = Default::default();
-    for d in docs {
-        let text = comments.replace_all(&d.text, " ");
-        for w in word.find_iter(&text) {
-            let w = w.as_str();
-            if w.chars().count() >= 5 && w.chars().count() <= 40 {
-                *counts.entry(w.to_owned()).or_default() += 1;
-            }
-        }
+    let files = doc_files(&library_dir()?);
+    WORDS.tidy(files.len());
+    let docs: Vec<_> = files.iter().filter_map(|(_, path)| WORDS.get(path, words_in)).collect();
+    let mut counts: std::collections::HashMap<&str, u32> = Default::default();
+    for (w, n) in docs.iter().flat_map(|d| d.iter()) {
+        *counts.entry(w).or_default() += n;
     }
     let mut out: Vec<_> = counts.into_iter().collect();
-    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     out.truncate(20_000);
-    Ok(out)
+    Ok(out.into_iter().map(|(w, n)| (w.to_owned(), n)).collect())
+}
+
+/// A document's words and how often it has each: those of five letters or
+/// more (shorter ones aren't worth completing), outside hidden comments and
+/// links.
+fn words_in(text: &str) -> Vec<(String, u32)> {
+    static SKIP: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?s)<!--.*?-->|\]\([^)]*\)|<https?://[^>]*>|https?://\S+|`[^`\n]*`").unwrap());
+    static WORD: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\p{L}[\p{L}\p{M}'’-]*\p{L}").unwrap());
+    let text = SKIP.replace_all(text, " ");
+    let mut counts: std::collections::HashMap<&str, u32> = Default::default();
+    for w in WORD.find_iter(&text).map(|w| w.as_str()).filter(|w| (5..=40).contains(&w.chars().count())) {
+        *counts.entry(w).or_default() += 1;
+    }
+    counts.into_iter().map(|(w, n)| (w.to_owned(), n)).collect()
 }
 
 /// Every folder in the library (relative paths, parents before children),
@@ -406,8 +425,10 @@ pub fn list_folders() -> Result<Vec<String>, String> {
 /// folder on disk isn't the one asked for) and not a name Windows keeps for
 /// a device (CON, NUL, COM1, …, with or without an extension). Folders
 /// already in a library stay usable whatever their names (`valid_folder`).
+/// The names Windows keeps for devices.
+const DEVICES: [&str; 22] = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
+
 fn portable_name(part: &str) -> bool {
-    const DEVICES: [&str; 22] = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
     let stem = part.split('.').next().unwrap_or(part).trim_end().to_ascii_lowercase();
     !part.chars().any(|c| c.is_control() || "<>:\"|?*\\".contains(c)) && !part.ends_with(['.', ' ']) && !DEVICES.contains(&stem.as_str())
 }
@@ -456,7 +477,10 @@ fn rename_folder_in(root: &Path, path: &str, name: &str) -> Result<String, Strin
 /// what is kept beside it (side files), and the links to its documents.
 /// Both paths are valid folder paths; `to` is refused if something is there.
 fn relocate_folder(root: &Path, path: &str, to: &str) -> Result<String, String> {
-    if to != path && root.join(to).exists() {
+    // (Where case makes no difference, "notes" is there when "Notes" is
+    // being renamed to it: the folder itself.)
+    let itself = || root.join(to).canonicalize().is_ok_and(|a| root.join(path).canonicalize().is_ok_and(|b| a == b));
+    if to != path && root.join(to).exists() && !itself() {
         let name = to.rsplit('/').next().unwrap_or(to);
         return Err(format!("There is already a folder called {name} there."));
     }
@@ -809,7 +833,8 @@ pub(crate) fn slugify(title: &str) -> String {
         }
     }
     let slug: String = slug.trim_end_matches('-').chars().take(60).collect();
-    if slug.is_empty() { "untitled".into() } else { slug }
+    // Windows keeps some names for devices: git there can't add "con.md".
+    if DEVICES.contains(&slug.as_str()) { format!("{slug}-1") } else if slug.is_empty() { "untitled".into() } else { slug }
 }
 
 /// A free `<slug>.md` name, appending `-2`, `-3`, ... on collision.
@@ -834,7 +859,8 @@ pub(crate) fn named_for_title(current: &str, was: Option<&str>) -> bool {
     let stem = current.strip_suffix(".md").unwrap_or(current);
     // (The number the app adds counts up from 2: "notes-2024" is a name
     // someone chose.)
-    stem == slug || stem.strip_prefix(slug.as_str()).and_then(|r| r.strip_prefix('-')).is_some_and(|n| !n.starts_with('0') && n.parse::<u32>().is_ok_and(|n| (2..100).contains(&n)))
+    // ("con.md": named before slugs left devices' names alone.)
+    stem == slug || (DEVICES.contains(&stem) && format!("{stem}-1") == slug) || stem.strip_prefix(slug.as_str()).and_then(|r| r.strip_prefix('-')).is_some_and(|n| !n.starts_with('0') && n.parse::<u32>().is_ok_and(|n| (2..100).contains(&n)))
 }
 
 /// Where the page maps are, one `<id with / as __>.json` per document.
@@ -947,6 +973,9 @@ pub fn list_docs(templates: bool) -> Result<Vec<DocSummary>, String> {
         collect_docs(&root.join(TEMPLATES), "Templates/", 0, &mut docs);
     } else {
         collect_docs(&root, "", 0, &mut docs);
+    }
+    if !templates {
+        CARDS.tidy(docs.len());
     }
     let kept = crate::kept::Kept::of(&root);
     for d in &mut docs {
@@ -1273,6 +1302,23 @@ mod folder_tests {
         collect_folders(&d, "", 0, &mut folders);
         assert_eq!(folders, ["2026", "2026/feb", "2026/jan", "Empty"]);
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_title_windows_keeps_for_a_device_gets_a_name_every_system_can_hold() {
+        for t in ["CON", "nul", "Aux", "LPT9"] {
+            let low = t.to_lowercase();
+            assert_eq!(slugify(t), format!("{low}-1"));
+            assert!(named_for_title(&format!("{low}-1.md"), Some(t)) && named_for_title(&format!("{low}.md"), Some(t)));
+        }
+        assert_eq!((slugify("console").as_str(), slugify("COM10").as_str()), ("console", "com10"));
+    }
+
+    #[test]
+    fn a_documents_words_are_counted_outside_links_and_comments() {
+        let mut w = words_in("Caching caching Caching <!--hidden-->[linked](https://a.example/address) `inline` tiny");
+        w.sort();
+        assert_eq!(w, [("Caching".into(), 2), ("caching".into(), 1), ("linked".into(), 1)]);
     }
 
     fn library(tag: &str) -> PathBuf {

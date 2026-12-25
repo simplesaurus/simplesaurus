@@ -528,6 +528,10 @@ async fn serve(args: &[String], data: PathBuf) {
     let final_save = app.relay.clone();
     let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("couldn't listen on {listen}: {e}"));
     println!("Simplesaurus Server {} listening on {listen}", env!("CARGO_PKG_VERSION"));
+    let here_only = listener.local_addr().is_ok_and(|a| a.ip().is_loopback());
+    if !here_only {
+        eprintln!("Other computers can reach this address over plain HTTP, which shows access keys and documents to anyone on the way. Put HTTPS in front, and let only that reach the server: --listen 127.0.0.1:8080, or with Docker -p 127.0.0.1:8080:8080 (README.md, HTTPS).");
+    }
     axum::serve(listener, router(app))
         .with_graceful_shutdown(async {
             // Ctrl+C, or a stop from Docker or systemd (SIGTERM).

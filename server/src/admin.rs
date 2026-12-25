@@ -330,12 +330,13 @@ struct NewMember {
 
 async fn add_member(State(app): State<App>, headers: HeaderMap, Json(req): Json<NewMember>) -> Response {
     let (me, scope) = admin_or_return!(app, headers);
-    let org = match scope {
+    let org = match &scope {
         Scope::Server => req.org.unwrap_or(me.org),
-        Scope::Org(o) => o,
+        Scope::Org(o) => o.clone(),
     };
     match app.store.add_member(&req.name, &org, req.role, req.org_admin, false, req.label.as_deref()) {
         Ok(key) => {
+            given(&app, &scope, &key);
             // (Filed under the organisation's id, whichever of id or name was sent.)
             // (Found by name, not by key: a key looked up is noted as used.)
             let m = crate::state::member_name(&req.name).ok().and_then(|n| app.store.member(&n));
@@ -344,6 +345,20 @@ async fn add_member(State(app): State<App>, headers: HeaderMap, Json(req): Json<
         }
         Err(e) => refuse(StatusCode::BAD_REQUEST, &e),
     }
+}
+
+/// Note a key just given out, if an organisation admin gave it.
+fn given(app: &App, scope: &Scope, key: &str) {
+    if matches!(scope, Scope::Org(_)) {
+        let _ = app.store.given_by_org_admin(key);
+    }
+}
+
+/// Some of a member's access has ended or changed: the live documents of
+/// their organisation close, since a room's address is all the relay checks.
+/// Everyone else's app asks for a new address, and is back in seconds.
+fn close_live_of(app: &App, m: &Member) {
+    app.relay.close_all(&format!("org:{}:", m.org));
 }
 
 /// The member `name`, if this admin may manage them. An organisation admin
@@ -387,7 +402,14 @@ async fn update_member(State(app): State<App>, headers: HeaderMap, Path(name): P
     }
     match app.store.update_member(&name, req.role, req.org_admin, req.server_admin) {
         Ok(m) => {
+            if m.role != was.role || m.org != was.org {
+                close_live_of(&app, &was);
+            }
             let mut changes = Vec::new();
+            let off = m.keys.iter().filter(|k| !k.enabled && was.keys.iter().any(|w| w.id == k.id && w.enabled)).count();
+            if off > 0 {
+                changes.push(format!("switched off {off} of their keys, given out by an organisation admin"));
+            }
             if m.role != was.role {
                 changes.push(format!("role to {}", m.role.as_str()));
             }
@@ -539,6 +561,8 @@ async fn new_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<St
     };
     match app.store.new_member_key(&name, None) {
         Ok(key) => {
+            given(&app, &scope, &key);
+            close_live_of(&app, &m);
             app.store.note(&me.name, &m.org, format!("replaced all of {name}'s keys with a new one"));
             Json(serde_json::json!({ "key": key })).into_response()
         }
@@ -563,6 +587,7 @@ async fn add_key(State(app): State<App>, headers: HeaderMap, Path(name): Path<St
     };
     match app.store.add_key_of(&name, req.label.as_deref(), req.agent) {
         Ok((key, k)) => {
+            given(&app, &scope, &key);
             app.store.note(&me.name, &m.org, format!("added {} for {name}: {}", if k.agent { "an agent's key" } else { "a key" }, k.label));
             Json(serde_json::json!({ "key": key, "id": k.id, "label": k.label, "agent": k.agent })).into_response()
         }
@@ -593,6 +618,9 @@ async fn update_key(State(app): State<App>, headers: HeaderMap, Path((name, id))
     match app.store.set_key(&name, &id, req.enabled, req.label.as_deref()) {
         Ok(k) => {
             if let Some(on) = req.enabled {
+                if !on {
+                    close_live_of(&app, &m);
+                }
                 app.store.note(&me.name, &m.org, format!("switched {name}'s key {} {}", k.label, if on { "on" } else { "off" }));
             }
             Json(KeyInfo::from(&k)).into_response()
@@ -616,6 +644,7 @@ async fn remove_key(State(app): State<App>, headers: HeaderMap, Path((name, id))
     let label = m.keys.iter().find(|k| k.id == id).map(|k| k.label.clone()).unwrap_or(id.clone());
     match app.store.remove_key(&name, &id) {
         Ok(()) => {
+            close_live_of(&app, &m);
             app.store.note(&me.name, &m.org, format!("removed {name}'s key {label}"));
             StatusCode::NO_CONTENT.into_response()
         }
@@ -634,6 +663,9 @@ async fn remove_member(State(app): State<App>, headers: HeaderMap, Path(name): P
     }
     match app.store.remove_member(&name) {
         Ok(()) => {
+            close_live_of(&app, &m);
+            // And the documents they shared by link.
+            app.relay.close_all(&format!("{}\0", m.id));
             app.store.note(&me.name, &m.org, format!("removed {name}"));
             StatusCode::NO_CONTENT.into_response()
         }
@@ -899,5 +931,46 @@ mod tests {
         assert_eq!(ask(&app, &ollie, Method::DELETE, &format!("/api/admin/live/{id}"), None).await.0, StatusCode::NO_CONTENT);
         assert!(app.relay.room_keys().is_empty());
         std::fs::remove_dir_all(&app.data).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_key_an_organisation_admin_kept_gains_no_rights() {
+        let (app, [ollie, ada, sam, _gus]) = app("kept-key");
+        let (_, made) = ask(&app, &ada, Method::POST, "/api/v1/admin/members/Sam/keys", Some(serde_json::json!({ "label": "Kept" }))).await;
+        let kept = made["key"].as_str().unwrap().to_owned();
+        assert!(app.store.member_by_key(&kept).is_some());
+        // Sam becomes a server admin: the key Ada gave out stops, Sam's own doesn't.
+        assert_eq!(ask(&app, &ollie, Method::PATCH, "/api/v1/admin/members/Sam", Some(serde_json::json!({ "server_admin": true }))).await.0, StatusCode::OK);
+        assert_eq!(ask(&app, &kept, Method::GET, "/api/v1/admin/members", None).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(ask(&app, &sam, Method::GET, "/api/v1/admin/members", None).await.0, StatusCode::OK);
+        // The same for a member moved to another organisation, and for a link an organisation admin made.
+        let (_, added) = ask(&app, &ada, Method::POST, "/api/v1/admin/members", Some(serde_json::json!({ "name": "Lee" }))).await;
+        let first = added["key"].as_str().unwrap().to_owned();
+        let (_, link) = ask(&app, &ada, Method::POST, "/api/v1/admin/invites", Some(serde_json::json!({ "name": "Lee" }))).await;
+        let (second, _) = app.store.accept_invite(link["link"].as_str().unwrap().split('#').nth(1).unwrap(), "x").unwrap();
+        assert!(app.store.member_by_key(&first).is_some() && app.store.member_by_key(&second).is_some());
+        assert_eq!(ask(&app, &ollie, Method::PATCH, "/api/v1/admin/members/Lee", Some(serde_json::json!({ "org": "Globex" }))).await.0, StatusCode::OK);
+        assert!(app.store.member_by_key(&first).is_none() && app.store.member_by_key(&second).is_none());
+    }
+
+    #[tokio::test]
+    async fn live_documents_close_when_someone_loses_access() {
+        let (app, [ollie, _ada, _sam, _gus]) = app("live-cut");
+        let sam = app.store.member("Sam").unwrap();
+        let (doc, other, link) = (format!("org:{}:Plan.md", sam.org), "org:elsewhere:Plan.md", format!("{}\0Notes.md", sam.id));
+        let open = || {
+            app.relay.open_members(&doc, "");
+            app.relay.open_members(other, "");
+            app.relay.open(&link, "");
+        };
+        let is_open = |k: &str| app.relay.room_keys().iter().any(|r| r == k);
+        open();
+        assert_eq!(ask(&app, &ollie, Method::PATCH, "/api/v1/admin/members/Sam", Some(serde_json::json!({ "org_admin": false }))).await.0, StatusCode::OK);
+        assert!(is_open(&doc), "nothing they lost");
+        assert_eq!(ask(&app, &ollie, Method::PATCH, "/api/v1/admin/members/Sam", Some(serde_json::json!({ "role": "view" }))).await.0, StatusCode::OK);
+        assert!(!is_open(&doc) && is_open(other) && is_open(&link));
+        open();
+        assert!(ask(&app, &ollie, Method::DELETE, "/api/v1/admin/members/Sam", None).await.0.is_success());
+        assert!(!is_open(&doc) && !is_open(&link) && is_open(other));
     }
 }

@@ -38,8 +38,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 
 /// Lock a mutex, carrying on if a thread panicked while holding it: one
 /// room's mishap mustn't stop every room.
@@ -82,7 +83,58 @@ struct Peer {
     code: String,
     /// Their session key, once let in: it goes when they do.
     session: Option<String>,
+    /// Their pass to a kept room: it goes if the host removes them.
+    pass: Option<String>,
+    tx: Out,
+}
+
+/// The most that waits to be sent to one person, in bytes. Someone whose
+/// connection takes nothing (or who stops reading on purpose) is dropped
+/// when more would wait; their app joins again and asks for the document.
+const MAX_WAITING: usize = 8 << 20;
+
+/// The biggest cursor-and-name message: they are a few hundred bytes.
+const MAX_AWARENESS: usize = 64 << 10;
+
+/// Where messages to one person wait to be sent.
+#[derive(Clone)]
+struct Out {
     tx: mpsc::UnboundedSender<Message>,
+    waiting: Arc<AtomicUsize>,
+    /// Told when too much waits: the connection is to end.
+    over: Arc<Notify>,
+}
+
+fn size(m: &Message) -> usize {
+    match m {
+        Message::Binary(b) => b.len(),
+        Message::Text(t) => t.len(),
+        _ => 0,
+    }
+}
+
+impl Out {
+    fn new() -> (Out, mpsc::UnboundedReceiver<Message>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Out { tx, waiting: Default::default(), over: Default::default() }, rx)
+    }
+
+    /// Queue a message; false when it can't be. (One message is always
+    /// taken when none waits, however big the document it carries.)
+    fn send(&self, m: Message) -> bool {
+        let n = size(&m);
+        let before = self.waiting.fetch_add(n, Ordering::Relaxed);
+        if before > 0 && before + n > MAX_WAITING {
+            self.waiting.fetch_sub(n, Ordering::Relaxed);
+            self.over.notify_one();
+            return false;
+        }
+        self.tx.send(m).is_ok()
+    }
+
+    fn sent(&self, n: usize) {
+        self.waiting.fetch_sub(n, Ordering::Relaxed);
+    }
 }
 
 struct Room {
@@ -158,7 +210,7 @@ pub fn allowed(role: Role, msg: &[u8]) -> bool {
             Some(1 | 2) => role != Role::View,
             _ => false,
         },
-        Some(1) => true, // awareness: cursors and names
+        Some(1) => msg.len() <= MAX_AWARENESS, // awareness: cursors and names
         _ => false,
     }
 }
@@ -181,7 +233,7 @@ fn find(inner: &Inner, tok: &str) -> Option<(String, Role)> {
     inner.rooms.iter().find_map(|(k, r)| r.tokens.get(tok).map(|role| (k.clone(), *role)))
 }
 
-fn send_text(tx: &mpsc::UnboundedSender<Message>, v: serde_json::Value) {
+fn send_text(tx: &Out, v: serde_json::Value) {
     let _ = tx.send(Message::Text(v.to_string().into()));
 }
 
@@ -316,6 +368,13 @@ impl Relay {
     /// Call `f` with a room's key whenever one closes.
     pub fn on_close(&self, f: impl Fn(&str) + Send + Sync + 'static) {
         *lock(&self.on_close) = Some(Arc::new(f));
+    }
+
+    /// Close every room whose key starts with `prefix`.
+    pub fn close_all(&self, prefix: &str) {
+        for key in self.room_keys().into_iter().filter(|k| k.starts_with(prefix)) {
+            self.close(&key);
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -472,6 +531,9 @@ async fn ws_upgrade(State(ctx): State<Ctx>, Path(tok): Path<String>, Query(join)
 /// The "you're in" message; in a kept room, a guest also gets a pass.
 fn admitted(room: &mut Room, role: Role, id: u64) -> serde_json::Value {
     let pass = if role != Role::Host && !room.members { room.kept.as_mut().map(|k| k.new_pass()) } else { None };
+    if let Some(p) = room.peers.get_mut(&id) {
+        p.pass = pass.clone();
+    }
     let session = new_session(room, id);
     // A members' room starts empty: the first person in who may change it
     // fills it. Anyone else let in while it is empty is told so ("empty"),
@@ -519,7 +581,7 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
         let _ = sink.send(Message::Text(serde_json::json!({ "type": "full" }).to_string().into())).await;
         return;
     }
-    let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
+    let (tx, mut rx) = Out::new();
     let id = {
         let mut inner = lock(&share.inner);
         inner.next_peer += 1;
@@ -531,7 +593,7 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
         let returning = !pass.is_empty() && room.kept.as_ref().is_some_and(|k| k.passes.contains(&pass));
         let open = host || returning || !room.verify.contains(&role);
         let code = if open { String::new() } else { new_code(room) };
-        room.peers.insert(id, Peer { name: name.clone(), role, admitted: open, code: code.clone(), session: None, tx: tx.clone() });
+        room.peers.insert(id, Peer { name: name.clone(), role, admitted: open, code: code.clone(), session: None, pass: returning.then(|| pass.clone()), tx: tx.clone() });
         if open {
             let msg = if returning {
                 let session = new_session(room, id);
@@ -551,15 +613,23 @@ async fn peer(share: Relay, key: String, role: Role, name: String, pass: String,
         announce_peers(room);
         id
     };
+    let over = tx.over.clone();
     let writer = tokio::spawn(async move {
         while let Some(m) = rx.recv().await {
-            let close = matches!(m, Message::Close(_));
+            let (close, n) = (matches!(m, Message::Close(_)), size(&m));
             if sink.send(m).await.is_err() || close {
                 break;
             }
+            tx.sent(n);
         }
     });
-    while let Some(Ok(msg)) = stream.next().await {
+    loop {
+        let msg = tokio::select! {
+            m = stream.next() => m,
+            // Too much waits for them: they are dropped.
+            _ = over.notified() => break,
+        };
+        let Some(Ok(msg)) = msg else { break };
         match msg {
             Message::Binary(bytes) => {
                 let mut inner = lock(&share.inner);
@@ -658,6 +728,11 @@ fn host_command(share: &Relay, key: &str, text: &str) {
         }
         Some("remove") => {
             if let Some(p) = leave(room, id) {
+                // Their pass would let them straight back in.
+                if let (Some(pass), Some(kept)) = (&p.pass, room.kept.as_mut()) {
+                    kept.passes.remove(pass);
+                    kept.dirty = true;
+                }
                 send_text(&p.tx, serde_json::json!({ "type": "removed" }));
                 let _ = p.tx.send(Message::Close(None));
             }
@@ -708,17 +783,17 @@ mod tests {
             let code = new_code(&room);
             assert_eq!(code.len(), 2);
             assert!(room.peers.values().all(|p| p.code != code));
-            let (tx, _rx) = mpsc::unbounded_channel();
-            room.peers.insert(i, Peer { name: String::new(), role: Role::Edit, admitted: false, code, session: None, tx });
+            let (tx, _rx) = Out::new();
+            room.peers.insert(i, Peer { name: String::new(), role: Role::Edit, admitted: false, code, session: None, pass: None, tx });
         }
     }
 
     #[test]
     fn a_guests_session_goes_when_they_do() {
         let mut room = Room { title: String::new(), created: std::time::Instant::now(), tokens: HashMap::new(), peers: HashMap::new(), verify: vec![], kept: None, sessions: Default::default(), members: false, seeded: false, seeder: None };
-        let (tx, _rx) = mpsc::unbounded_channel();
+        let (tx, _rx) = Out::new();
         for id in [1, 2] {
-            room.peers.insert(id, Peer { name: String::new(), role: Role::Edit, admitted: true, code: String::new(), session: None, tx: tx.clone() });
+            room.peers.insert(id, Peer { name: String::new(), role: Role::Edit, admitted: true, code: String::new(), session: None, pass: None, tx: tx.clone() });
         }
         let session = |m: serde_json::Value| m["session"].as_str().unwrap().to_owned();
         let (one, two) = (session(admitted(&mut room, Role::Edit, 1)), session(admitted(&mut room, Role::Edit, 2)));
@@ -741,4 +816,44 @@ mod tests {
         assert_ne!(a, token());
     }
 
+    #[tokio::test]
+    async fn someone_who_reads_nothing_is_dropped_before_much_waits() {
+        let (tx, mut rx) = Out::new();
+        // One message is taken however big, and then no more than the most.
+        assert!(tx.send(Message::Binary(vec![0; MAX_WAITING + 1].into())));
+        assert!(!tx.send(Message::Binary(vec![0; 10].into())));
+        tokio::time::timeout(std::time::Duration::from_secs(1), tx.over.notified()).await.expect("told to end");
+        assert_eq!(tx.waiting.load(Ordering::Relaxed), MAX_WAITING + 1);
+        // Sent: there is room again.
+        tx.sent(size(&rx.recv().await.unwrap()));
+        assert!(tx.send(Message::Binary(vec![0; 10].into())));
+    }
+
+    #[test]
+    fn a_cursor_message_has_a_size_limit() {
+        let mut msg = vec![1u8; MAX_AWARENESS];
+        assert!(allowed(Role::View, &msg));
+        msg.push(1);
+        assert!(!allowed(Role::View, &msg) && !allowed(Role::Host, &msg));
+    }
+
+    #[test]
+    fn a_removed_guests_pass_goes_with_them() {
+        let relay = Relay::default();
+        relay.open("doc", "Doc");
+        let pass = {
+            let mut inner = lock(&relay.inner);
+            let room = inner.rooms.get_mut("doc").unwrap();
+            room.kept = Some(Default::default());
+            for id in [1, 2] {
+                room.peers.insert(id, Peer { name: String::new(), role: Role::Edit, admitted: true, code: String::new(), session: None, pass: None, tx: Out::new().0 });
+            }
+            admitted(room, Role::Edit, 2);
+            admitted(room, Role::Edit, 1)["pass"].as_str().unwrap().to_owned()
+        };
+        host_command(&relay, "doc", r#"{"type":"remove","id":1}"#);
+        let inner = lock(&relay.inner);
+        let passes = &inner.rooms["doc"].kept.as_ref().unwrap().passes;
+        assert!(!passes.contains(&pass) && passes.len() == 1);
+    }
 }
