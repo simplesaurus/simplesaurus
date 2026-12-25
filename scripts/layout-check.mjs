@@ -95,7 +95,7 @@ try {
   await press('.home [title="Settings"]');
   let f = await same("Settings opens over the home page");
   check(f.layout.windows === 1, "the layout has Settings as its one window");
-  await page.locator(".settings-dialog nav button").nth(2).click();
+  await page.locator(".settings-dialog nav button:not([data-group])").nth(2).click();
   await same("another section of Settings");
   check((await layout()).windows[0].section !== "general", "the layout's Settings window has the section chosen");
   await page.keyboard.press("Escape");

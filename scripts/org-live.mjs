@@ -20,6 +20,7 @@
 // Exit status 1 if a check fails. Not part of `npm test`: it needs the
 // server built and takes a browser.
 
+import { EMPTY_LISTS } from "../perf/lib.mjs";
 import { build, preview } from "vite";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -85,7 +86,7 @@ async function member(name, role, doc, file, synced = null) {
     return r.json();
   });
   await page.addInitScript(
-    ({ name, role, doc, file, synced }) => {
+    ({ name, role, doc, file, synced, emptyLists }) => {
       const org = { organisation: "Acme", folder: "Acme", role, org_admin: false, server_admin: false };
       const id = `Acme/${doc}`;
       // The file on this computer, and what the server last had.
@@ -117,12 +118,14 @@ async function member(name, role, doc, file, synced = null) {
             here.disk = args.content;
             return { id: args.id, found: null };
           }
-          if (["list_trash", "library_words", "ai_models"].includes(cmd)) return [];
+          if (emptyLists.includes(cmd)) return [];
+          // The system's folders (the home page asks for the home folder).
+          if (cmd.startsWith("plugin:path|")) return "/home/you";
           return null;
         },
       };
     },
-    { name, role, doc, file, synced },
+    { name, role, doc, file, synced, emptyLists: EMPTY_LISTS },
   );
   await page.goto(url);
   await page.click(".doc-card:not(.guide-card) >> nth=0");
