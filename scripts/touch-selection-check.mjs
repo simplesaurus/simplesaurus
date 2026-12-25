@@ -140,6 +140,21 @@ try {
   check((await selected()).trim() === "bravo", "a double-click with a mouse selects a word", await selected());
   check((await handles()).every((h) => !h), "without handles", await handles());
   check(errors.length === before, "no new errors in the page", errors.slice(before));
+
+  // Zen mode's bar, with the only way out of it, on a computer that has a
+  // mouse as well (this one: its `hover` is true).
+  await page.keyboard.press("Control+Alt+z");
+  await page.mouse.move(600, 500);
+  await page.waitForTimeout(400);
+  const bar = () => page.evaluate(() => Number(getComputedStyle(document.querySelector(".doc-bar")).opacity));
+  check((await bar()) === 0, "Zen mode hides the bar from a mouse", await bar());
+  await fire("pointerdown", 600, 500);
+  await fire("pointerup", 600, 500);
+  await page.waitForTimeout(400);
+  check((await bar()) === 1, "a finger brings it back", await bar());
+  await page.waitForTimeout(300);
+  await page.locator(".doc-bar").getByRole("button", { name: "More", exact: true }).click();
+  check((await page.locator(".menu-item", { hasText: "Leave Zen mode" }).count()) === 1, "with the menu that leaves Zen mode");
 } finally {
   await browser.close();
   await server.close();

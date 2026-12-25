@@ -3,7 +3,8 @@
 // where it is needed. scripts/touch-selection-check.mjs does the dragging,
 // in a real browser.
 import { expect, it } from "vitest";
-import { Finger, drawsNone } from "../src/touch-selection";
+import { Finger, watchFinger } from "../src/finger";
+import { drawsNone } from "../src/touch-selection";
 
 const at = (pointerType: string, timeStamp: number, pointerId = 1) => ({ pointerType, timeStamp, pointerId });
 
@@ -43,4 +44,22 @@ it("handles are drawn only where the web engine draws none", () => {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1",
   ])
     expect(drawsNone(has), has).toBe(false);
+});
+
+it("the page says a finger is being used once it lifts, until a mouse really is", () => {
+  watchFinger();
+  const fire = (type: string, pointerType: string, timeStamp: number) => {
+    const e = new MouseEvent(type, { bubbles: true });
+    for (const [k, value] of Object.entries({ pointerType, timeStamp, pointerId: pointerType === "touch" ? 1 : 2 })) Object.defineProperty(e, k, { value });
+    document.body.dispatchEvent(e);
+    return document.documentElement.hasAttribute("data-touch");
+  };
+  expect(fire("pointermove", "mouse", 500)).toBe(false);
+  expect(fire("pointerdown", "touch", 1000)).toBe(false);
+  expect(fire("pointerup", "touch", 1080)).toBe(true);
+  // The tap's own.
+  expect(fire("pointermove", "mouse", 1090)).toBe(true);
+  expect(fire("pointerdown", "mouse", 1091)).toBe(true);
+  expect(fire("pointerup", "mouse", 1092)).toBe(true);
+  expect(fire("pointermove", "mouse", 3000)).toBe(false);
 });
