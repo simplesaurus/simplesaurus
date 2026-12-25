@@ -160,6 +160,8 @@ vi.mock("../src/crepe", async (original) => {
 let openEditor: (id: string) => Promise<void>;
 let showOpening: (title: string) => void;
 let editorViewCtx: unknown;
+/** The home page once the app had started. */
+let atStart = "";
 const view = () => editors.at(-1)!.editor.action((ctx: { get: (c: unknown) => unknown }) => ctx.get(editorViewCtx)) as EditorView;
 /** Type at the end of the first paragraph after the title. */
 function type(words: string) {
@@ -186,12 +188,19 @@ console.warn = (...a: unknown[]) => void (String(a[0]).startsWith("[prosemirror-
 beforeAll(async () => {
   standIns();
   document.body.innerHTML = '<div id="app"></div>';
+  // The home page drawn before the app's code is in has read them (main.ts).
+  const { setLinked } = await import("../src/linked");
+  const none = { roots: [], missing: [], folders: [], docs: [], cut: false };
+  setLinked({ ...none, roots: ["/data/uni"], folders: ["/data/uni/2026"] });
   const app = await import("../src/app");
   ({ editorViewCtx } = await import("@milkdown/kit/core"));
   openEditor = (id) => app.openEditor(id);
   showOpening = app.showOpening;
   await (await import("../src/settings")).loadSettings();
   await app.start();
+  await vi.waitFor(() => expect(document.querySelector(".home")).toBeTruthy(), { timeout: 5000 }).catch(() => {});
+  atStart = document.querySelector(".home")?.textContent ?? "";
+  setLinked(none);
 }, 120000);
 
 beforeEach(() => {
@@ -211,6 +220,10 @@ afterEach(async () => {
 });
 
 // --------------------------------------------------------------- the tests
+
+it("local folders read before the app's code was in are on the home page once it has started", () => {
+  expect(atStart).toContain("uni");
+});
 
 describe("leaving while a save is under way", () => {
   it("words typed just before going home are in the file, though no save had begun", async () => {
