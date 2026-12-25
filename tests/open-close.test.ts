@@ -66,8 +66,6 @@ async function backend(cmd: string, a: Record<string, unknown>): Promise<unknown
       return { id, found: null };
     case "org_live":
       return { socket: "ws://server/room", role: "edit" };
-    case "share_start":
-      return { host: "h", edit: "e", suggest: "s", view: "v", port: 9, urls: ["http://x"], addresses: ["x"] };
     case "org_base":
       return files[`Acme/${a.path as string}`] ?? null;
     case "merge_text":
@@ -97,11 +95,7 @@ class Socket {
   constructor(readonly url: string) {
     sockets.push(this);
   }
-  /** How many messages the window has sent. */
-  sent = 0;
-  send() {
-    this.sent++;
-  }
+  send() {}
   close() {
     if (this.readyState === 3) return;
     this.readyState = 3;
@@ -164,6 +158,7 @@ vi.mock("../src/crepe", async (original) => {
 });
 
 let openEditor: (id: string) => Promise<void>;
+let showOpening: (title: string) => void;
 let editorViewCtx: unknown;
 const view = () => editors.at(-1)!.editor.action((ctx: { get: (c: unknown) => unknown }) => ctx.get(editorViewCtx)) as EditorView;
 /** Type at the end of the first paragraph after the title. */
@@ -194,6 +189,7 @@ beforeAll(async () => {
   const app = await import("../src/app");
   ({ editorViewCtx } = await import("@milkdown/kit/core"));
   openEditor = (id) => app.openEditor(id);
+  showOpening = app.showOpening;
   await (await import("../src/settings")).loadSettings();
   await app.start();
 }, 120000);
@@ -501,21 +497,28 @@ describe("a live room in the organisation's folder", () => {
     }
   });
 
-  // Share is offered there too, but the editor stays bound to the room
-  // (Milkdown's `connect` does nothing when connected already): sharing
-  // says it is on, and the people shared with see nothing more.
-  it.fails("shared on the network as well, what is typed reaches both the room and the people it is shared with", async () => {
+  // (An editor is in one live document at a time: Milkdown's `connect` does
+  // nothing when connected already, so guests would see nothing typed.)
+  it("Share isn't offered in the organisation's folder, and is outside it", async () => {
+    const share = () => document.querySelector("button.share-button");
     await join();
-    document.querySelector<HTMLElement>("button.share-button")!.click();
-    const start = () => [...document.querySelectorAll<HTMLElement>(".dialog-overlay button")].find((b) => b.textContent === "Start sharing");
-    await until(start);
-    start()!.click();
-    await until(() => sockets.length === 2);
-    await wait(100);
-    const [room, shared] = sockets.map((c) => c.sent);
-    type(" For everyone.");
-    await wait(100);
-    document.querySelectorAll(".dialog-overlay").forEach((d) => d.remove());
-    expect({ room: sockets[0]!.sent > room!, shared: sockets[1]!.sent > shared! }).toEqual({ room: true, shared: true });
+    expect(share()).toBeNull();
+    await openEditor("a.md");
+    expect(share()).not.toBeNull();
+  });
+
+  it("nor for a new document there, whose screen was made before its folder was known", async () => {
+    showOpening("Plan");
+    await join();
+    expect(shown()).toContain("Start here.");
+    expect(document.querySelector("button.share-button")).toBeNull();
+  });
+
+  it("asked to share one from a terminal, it says why not", async () => {
+    emit("ask-share", "Acme/plan.md");
+    await until(() => sockets.length === 1);
+    sockets[0]!.admit();
+    await until(() => [...document.querySelectorAll(".toast")].some((t) => t.textContent!.includes("everyone in Acme")));
+    expect(sent("share_start")).toHaveLength(0);
   });
 });

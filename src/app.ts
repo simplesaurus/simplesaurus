@@ -1055,6 +1055,11 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
   openWordCount = () => wordsBtn.click();
   presenceFor = showPresence;
   openExportNow = openExport;
+  // The organisation's documents are open live with its members already,
+  // and an editor is in one live document at a time: shared as well, guests
+  // would see nothing of what is typed. (Taken off here, since a new
+  // document's screen is made before its folder is known.)
+  if (!builtIn && !guest && inOrgFolder(id)) screen.page.querySelector(".share-button")?.remove();
   parkHome(app);
   // Until its text is read, laid out as the default layout: the loading
   // placeholder is the shape the document most likely has.
@@ -2017,6 +2022,7 @@ void listen<string>("ask-share", async (e) => {
   await openEditor(e.payload);
   const share = document.querySelector<HTMLButtonElement>("button.share-button");
   if (share) share.click();
+  else if (settings.org && inOrgFolder(e.payload)) toast(`This document is shared already, with everyone in ${settings.org.organisation}. To share it on your network, make a copy outside the organisation's folder.`);
   else toast("This document can't be shared: templates, the built-in guides and files outside the library aren't.");
 });
 

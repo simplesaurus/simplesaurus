@@ -673,7 +673,7 @@ The clean formats leave out notes, figure and diagram metadata and layout tags; 
 - **After stopping**, the links stop working. For 30 minutes after the last share stops, opening one on this network shows a page saying the document isn't shared any more. Simplesaurus then stops its sharing server. Sharing again gives new links, on the same port if it's free.
 - **Changes from outside** while sharing, from the `simplesaurus` command or another editor, reach everyone as one change.
 - Guests can use editing, notes, suggestions, citations (looked up through your computer), diagrams, spelling and Export. Spelling uses their own dictionary, kept in their browser. They can't use the library, settings, archiving or saving files.
-- **Across networks**, use your organisation's shared folder on a Simplesaurus Server (section 17). Its documents are in everyone's Simplesaurus and are edited together live.
+- **Across networks**, use your organisation's shared folder on a Simplesaurus Server (section 17). Its documents are in everyone's Simplesaurus and are edited together live, so they have no **Share** button. To share one with someone outside the organisation, make a copy outside the shared folder.
 - **On a phone**, the link works in the browser. On a screen under 760 px wide, the text fits the screen width; the document's page layout is kept. The top bar and the formatting bar each fit on one row that scrolls sideways. The source panel fills the screen. Tap a citation or an underlined word to open its card; tap elsewhere to close it.
 - **Security.**
   - Links are long random addresses that work only while you share. Codes keep out people who have only seen a link. The sharing server enforces view-only links.
