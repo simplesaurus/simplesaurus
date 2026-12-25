@@ -64,6 +64,18 @@ local function run()
   local home = require("simplesaurus.home")
   eq("when: today", home.when(os.date("!%Y-%m-%dT%H:%M:%S.000Z")), "today")
   eq("when: days ago", home.when(os.date("!%Y-%m-%dT%H:%M:%S.000Z", os.time() - 3 * 86400)), "3 days ago")
+  -- At any hour, in summer time and out of it.
+  local wrong = {}
+  for _, month in ipairs({ 1, 7 }) do
+    for hour = 0, 23 do
+      local t = os.time({ year = 2026, month = month, day = 15, hour = hour, min = 20 })
+      local said = home.when(os.date("!%Y-%m-%dT%H:%M:%S.000Z", t), t)
+      if said ~= "today" then
+        wrong[#wrong + 1] = month .. "/15 " .. hour .. ":20 " .. said
+      end
+    end
+  end
+  eq("when: today, at every hour", table.concat(wrong, ", "), "")
   -- (The date where this computer is, which can be the day either side.)
   check("when: long ago", home.when("2020-06-15T12:00:00.000Z"):match("^2020%-06%-1[456]$"))
   local data = {
