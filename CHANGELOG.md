@@ -44,6 +44,7 @@ now, in the app's words (STYLE.md: Words).
 - **Settings → Appearance** holds the theme, colour scheme, fonts, UI scale, skin and sea theme, which were in General.
 - **More text sizes and margins in Export:** Text → **Size** runs from 8 to 18 pt, with 10.5 and 11.5, and **Margins** from 1 cm to 4 cm, with Word's ½ inch, ¾ inch, 1 inch, 1¼ inch and 2 inches.
 - **Diagrams open on the form:** the Diagram window starts on Form every time, with Text a click away. It used to remember Text once picked, and every diagram opened as text after that.
+- **A code block's Copy button works,** and says "Code copied": pressing it was taken for the start of a drag across code blocks, so the button never heard its click.
 
 ## 0.3.3 (2026-12-20)
 
