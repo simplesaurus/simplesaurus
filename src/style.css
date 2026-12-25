@@ -2509,6 +2509,19 @@ body.has-overlay .trash-bin { display: none; }
 .corner-button[data-count]:not([data-count=""])::after { top: 0; right: -2px; }
 @media print { .corner-button { display: none; } }
 
+/* The ends of a selection made with a finger (touch-selection.ts): a drop
+   under each end of the text, in a box big enough to press. */
+.touch-handle { position: absolute; z-index: 5; width: 44px; height: 40px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.touch-handle.start { transform: translateX(-34px); }
+.touch-handle.end { transform: translateX(-10px); }
+.touch-handle::before { content: ""; position: absolute; top: 0; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); }
+.touch-handle.start::before { right: 10px; border-top-right-radius: 0; }
+.touch-handle.end::before { left: 10px; border-top-left-radius: 0; }
+.touch-handle[hidden] { display: none; }
+/* (Under the finger they would be what is found there, not the text.) */
+.selecting-by-touch .touch-handle { pointer-events: none; }
+@media print { .touch-handle { display: none; } }
+
 /* The minimap (minimap.ts): beside the scrollbar, right of the page, above
    the citations button. Placed by its script, which hides it when there's no
    room; never on a phone. Its picture is a canvas; the box over the part on

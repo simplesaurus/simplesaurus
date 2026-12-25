@@ -199,6 +199,7 @@ The tree of your documents and folders sits beside the open document, as a code 
 - **→** at the end of a paragraph leaves bold, italic, strikethrough, inline code or a suggested insertion. A grey underscore after the cursor shows that the next characters will be unformatted.
 - **Clicking below the last block** puts the cursor at the end of the document.
 - **Selected text** is marked in yellow, one highlighter stroke per line. This adds nothing to the document.
+- **Selecting with a finger**, on a Linux touchscreen: press and hold a word to select it, then drag the handle at either end. Near the top or bottom of the window, the page scrolls as you drag. Press and hold the selected text for its menu. In code blocks, use a mouse or the keyboard.
 - **Highlights from other editors** (`<mark>…</mark>`) are shown and kept unchanged. Simplesaurus has no tool for adding them.
 - **Code blocks** are plain text with syntax colouring; formatting doesn't apply inside them.
 - **A diff** (a code block with the language `diff`) tints the lines starting with `+` green and those starting with `-` red.
