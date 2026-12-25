@@ -159,7 +159,8 @@ it("a local folder's document has the name of its folder on its card, and its ow
   await update({ opened: { "/data/uni/notes/Lecture.md": 99 } });
   await home();
   const card = q(".desk-cards .doc-card").find((c) => c.textContent!.includes("Lecture"))!;
-  expect(card.querySelector(".doc-folder")!.textContent).toBe("uni › notes");
+  expect(card.querySelector(".doc-folder")!.textContent).toBe("notes");
+  expect(card.textContent).not.toContain("/data");
   card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   const items = [...document.querySelectorAll(".menu-item")].map((m) => m.textContent);
   expect(items).toContain("New document here");
