@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) })
 import { Editor, rootCtx, defaultValueCtx, editorViewCtx } from "@milkdown/kit/core";
 import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
-import { MAX_SCALE, fit, scrollTopAt, sectionAt, shapesOf, stripWidth, viewBox, yAt } from "../src/minimap";
+import { MAX_SCALE, fit, pictureHeight, scrollTopAt, sectionAt, shapesOf, stripWidth, viewBox, yAt } from "../src/minimap";
 import { settings, update } from "../src/settings";
 
 async function docOf(markdown: string) {
@@ -95,6 +95,12 @@ describe("the minimap's scale and the box on it", () => {
     expect(fit(40000, 800)).toBeCloseTo(0.02);
     expect(fit(1000, 800)).toBe(MAX_SCALE);
     expect(fit(0, 800)).toBe(MAX_SCALE);
+  });
+
+  it("is as tall as its picture: a short document's leaves the rest of the side alone", () => {
+    expect(pictureHeight(1000, 800)).toBe(Math.ceil(1000 * MAX_SCALE));
+    expect(pictureHeight(40000, 800)).toBe(800);
+    expect(pictureHeight(0, 800)).toBe(0);
   });
 
   it("marks the part on screen", () => {
