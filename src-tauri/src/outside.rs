@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::library::{read_text, summary_of, DocSummary, Saved, Staged, DOC_WRITES};
+use crate::library::{summary_of, DocSummary, Saved, Staged, DOC_WRITES};
 
 /// At most this many are remembered; the oldest go first.
 const KEEP: usize = 200;
@@ -109,21 +109,54 @@ pub fn forget_other_doc(id: String) -> Result<(), String> {
     store(&list, &ids)
 }
 
+/// A file's text as the window has it: no byte-order mark, and "\n" line
+/// endings (cli/text-file.ts does the same for the command).
+pub(crate) fn plain(text: &str) -> String {
+    text.strip_prefix('\u{feff}').unwrap_or(text).replace("\r\n", "\n")
+}
+
+/// `text` (plain) in the form of `file`, the text it replaces: its mark, and
+/// "\r\n" where most of its lines end so. Other programs, and Git, have the
+/// file too: an edit changes only what it edits.
+fn like_file(text: &str, file: &str) -> String {
+    let crlf = file.matches("\r\n").count() * 2 > file.matches('\n').count();
+    let mark = if file.starts_with('\u{feff}') { "\u{feff}" } else { "" };
+    format!("{mark}{}", if crlf { text.replace('\n', "\r\n") } else { text.to_owned() })
+}
+
+/// The new contents of a file that isn't Simplesaurus's own (an outside one,
+/// or one in a linked folder), ready to go over it: in the form it has, with
+/// its permissions. Renaming over a file takes no leave to write it, so one
+/// that is read-only is refused here.
+pub(crate) fn staged_like(file: &Path, content: &str) -> Result<Staged, String> {
+    let content = plain(content);
+    let was = fs::read(file).ok();
+    let was = was.as_deref().map(String::from_utf8_lossy).unwrap_or_default();
+    let permissions = fs::metadata(file).ok().map(|m| m.permissions());
+    if permissions.as_ref().is_some_and(fs::Permissions::readonly) {
+        return Err("the file is read-only".into());
+    }
+    let staged = Staged::new(file, like_file(&content, &was).as_bytes(), true)?;
+    if let Some(p) = permissions {
+        let _ = fs::set_permissions(&staged.tmp, p);
+    }
+    Ok(staged)
+}
+
 /// Save an outside file where it is, under the same name. As a library
 /// save does, nothing is written when the file changed since the window
-/// last saw it (`found`) or has gone (`gone`). It keeps its permissions.
+/// last saw it (`found`) or has gone (`gone`). It keeps its permissions
+/// and its line endings.
 pub(crate) fn save(file: &Path, id: &str, content: String, base: Option<&str>) -> Result<Saved, String> {
-    let staged = Staged::new(file, content.as_bytes(), true)?;
-    if let Ok(meta) = fs::metadata(file) {
-        let _ = fs::set_permissions(&staged.tmp, meta.permissions());
-    }
+    let staged = staged_like(file, &content)?;
     let _one = crate::lock(&DOC_WRITES);
     if base.is_some() && !file.exists() {
         return Ok(Saved { id: id.into(), found: None, gone: true });
     }
     if let (Some(base), Ok(found)) = (base, fs::read(file)) {
-        if found != base.as_bytes() && found != content.as_bytes() {
-            return Ok(Saved { id: id.into(), found: Some(String::from_utf8_lossy(&found).into_owned()), gone: false });
+        let found = plain(&String::from_utf8_lossy(&found));
+        if found != plain(base) && found != plain(&content) {
+            return Ok(Saved { id: id.into(), found: Some(found), gone: false });
         }
     }
     staged.finish()?;
@@ -132,7 +165,11 @@ pub(crate) fn save(file: &Path, id: &str, content: String, base: Option<&str>) -
 
 /// An outside file's text.
 pub(crate) fn read(id: &str) -> Result<String, String> {
-    read_text(&path(id)?).map_err(|e| e.to_string())
+    match fs::read_to_string(path(id)?) {
+        Ok(text) => Ok(plain(&text)),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Err("its text isn't UTF-8. Save it as UTF-8 in the program it came from, then open it again".into()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -163,6 +200,33 @@ mod tests {
         assert_eq!(list_in(&list).len(), 1);
         assert_eq!(load(&list), [ida, idb]);
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_save_keeps_the_files_line_endings_and_mark_and_leaves_a_read_only_one_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("Notes.md");
+        let on_disk = || fs::read_to_string(&f).unwrap();
+        // The window has it plain; the file isn't taken for changed by that.
+        fs::write(&f, "\u{feff}# Old\r\n\r\nOne.\r\n").unwrap();
+        let s = save(&f, "x", "# Old\n\nOne, two.\n".into(), Some("# Old\n\nOne.\n")).unwrap();
+        assert!(s.found.is_none());
+        assert_eq!(on_disk(), "\u{feff}# Old\r\n\r\nOne, two.\r\n");
+        // And again, from what was just saved.
+        assert!(save(&f, "x", "# Old\n".into(), Some("# Old\n\nOne, two.\n")).unwrap().found.is_none());
+        // Changed by something else: told, in the window's form.
+        fs::write(&f, "# Old\r\n\r\nTheirs.\r\n").unwrap();
+        assert_eq!(save(&f, "x", "# Mine\n".into(), Some("# Old\n")).unwrap().found.as_deref(), Some("# Old\n\nTheirs.\n"));
+        // A few such lines in a file of the other kind don't make it one.
+        fs::write(&f, "a\r\nb\nc\nd\n").unwrap();
+        save(&f, "x", "a\nb\n".into(), Some("a\nb\nc\nd\n")).unwrap();
+        assert_eq!(on_disk(), "a\nb\n");
+        let mut p = fs::metadata(&f).unwrap().permissions();
+        p.set_readonly(true);
+        fs::set_permissions(&f, p).unwrap();
+        assert!(save(&f, "x", "new\n".into(), Some("a\nb\n")).err().unwrap().contains("read-only"));
+        assert_eq!(on_disk(), "a\nb\n");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

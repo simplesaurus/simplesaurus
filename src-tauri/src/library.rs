@@ -1135,7 +1135,7 @@ pub fn save_doc(id: String, content: String, base: Option<String>) -> Result<Sav
     if let Some((root, rel)) = crate::outside::is_outside(&id).then(|| crate::linked::doc(&id)).flatten() {
         // In a linked folder: named from its title as a library document
         // is, or every note started there would stay "untitled" (linked.rs).
-        let saved = save_doc_now(&root, &rel, content, base.as_deref())?;
+        let saved = save_doc_now(&root, &rel, content, base.as_deref(), true)?;
         return Ok(Saved { id: crate::linked::id_of(&root, &saved.id), ..saved });
     }
     if crate::outside::is_outside(&id) {
@@ -1163,7 +1163,7 @@ fn save_doc_in(root: &Path, id: &str, content: String, base: Option<&str>) -> Re
     // Its title as it was: links written with it are kept working too.
     let titled = read_text(&root.join(id)).ok().and_then(|t| title_of(&t));
     let now = title_of(&content);
-    let saved = save_doc_now(root, id, content, base)?;
+    let saved = save_doc_now(root, id, content, base, false)?;
     if saved.found.is_none() && !saved.gone {
         // A new title: links to the document keep working (links.rs), those
         // by its file's name when that changed with it, and those written
@@ -1177,7 +1177,9 @@ fn save_doc_in(root: &Path, id: &str, content: String, base: Option<&str>) -> Re
     Ok(saved)
 }
 
-fn save_doc_now(root: &Path, id: &str, content: String, base: Option<&str>) -> Result<Saved, String> {
+/// `theirs`: a file other programs have too, which keeps its line endings and
+/// permissions (outside.rs).
+fn save_doc_now(root: &Path, id: &str, content: String, base: Option<&str>, theirs: bool) -> Result<Saved, String> {
     if !valid_id(id) {
         return Err(format!("invalid document id: {id}"));
     }
@@ -1195,7 +1197,7 @@ fn save_doc_now(root: &Path, id: &str, content: String, base: Option<&str>) -> R
     let new_name = if named_for_title(&current, was.as_deref()) || (base.is_some() && named_for_title(&current, seen.as_deref())) { free_name(&dir, &slug, Some(&current)) } else { current.clone() };
     let new = dir.join(&new_name);
     let new_id = format!("{}{new_name}", folder_of(id));
-    let staged = Staged::new(&old, content.as_bytes(), true)?;
+    let staged = if theirs { crate::outside::staged_like(&old, &content)? } else { Staged::new(&old, content.as_bytes(), true)? };
     let _one = crate::lock(&DOC_WRITES);
     // Changed since the window saw it (an agent, sync, a text editor): not
     // written over; the window merges what's there with its own.
@@ -1205,8 +1207,11 @@ fn save_doc_now(root: &Path, id: &str, content: String, base: Option<&str>) -> R
         return Ok(Saved { id: id.into(), found: None, gone: true });
     }
     if let (Some(base), Ok(found)) = (base, fs::read(&old)) {
-        if found != base.as_bytes() && found != content.as_bytes() {
-            return Ok(Saved { id: id.into(), found: Some(String::from_utf8_lossy(&found).into_owned()), gone: false });
+        let same = |text: &str| if theirs { crate::outside::plain(&String::from_utf8_lossy(&found)) == crate::outside::plain(text) } else { found == text.as_bytes() };
+        if !same(base) && !same(&content) {
+            let text = String::from_utf8_lossy(&found);
+            let text = if theirs { crate::outside::plain(&text) } else { text.into_owned() };
+            return Ok(Saved { id: id.into(), found: Some(text), gone: false });
         }
     }
     staged.finish()?;
@@ -1838,6 +1843,34 @@ mod tests {
         assert_eq!(fs::metadata(d.join("config")).unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"serverKey":"k"}"#);
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_linked_folders_document_keeps_its_line_endings_and_permissions_and_a_librarys_is_as_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        fs::write(d.join("plan.md"), "# Plan\r\n\r\nOne.\r\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(d.join("plan.md"), fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        // A new title renames it too.
+        let s = save_doc_now(d, "plan.md", "# Goals\n\nOne.\n".into(), Some("# Plan\n\nOne.\n"), true).unwrap();
+        assert_eq!((s.id.as_str(), s.found), ("goals.md", None));
+        assert_eq!(fs::read_to_string(d.join("goals.md")).unwrap(), "# Goals\r\n\r\nOne.\r\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(d.join("goals.md")).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // A new one has nothing to be like.
+        save_doc_now(d, "new.md", "# New\n".into(), None, true).unwrap();
+        assert_eq!(fs::read_to_string(d.join("new.md")).unwrap(), "# New\n");
+        // The library's own: written as it is given.
+        fs::write(d.join("own.md"), "# Own\r\n").unwrap();
+        save_doc_now(d, "own.md", "# Own\n\nx\n".into(), Some("# Own\r\n"), false).unwrap();
+        assert_eq!(fs::read_to_string(d.join("own.md")).unwrap(), "# Own\n\nx\n");
     }
 
     #[test]

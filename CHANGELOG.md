@@ -9,6 +9,7 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - **Folders outside your library, beside it:** **+ → Add local folder…**, after the folder tabs, shows a folder on this computer on the home page, in the files tree and in searches, and you can start documents and folders in it. Your files stay where they are, so another app can go on syncing them. It replaces **+ Cloud → Add synced folder…**, which opened one file at a time; folders added there are shown too.
+- **Files other programs use too are saved as they were:** a document opened from outside your library keeps its line endings (Windows files) and its permissions, and one that is read-only is left alone, with a message saying why it can't be saved.
 - **The minimap ends where its picture does:** in a short document, the empty space under the minimap no longer acts as part of it. Pressing or scrolling there does what it does anywhere else beside the page.
 - **Live editing keeps your last words:** what you typed just before a live document's connection dropped is saved even if you leave the document straight away. Before, it could be lost.
 - **Opening a document always opens it:** a file changed by Claude, sync or another program just before you opened a document could put you back on the home page.
