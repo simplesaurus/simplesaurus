@@ -188,6 +188,9 @@ export function findAll(doc: PMNode, query: string, o: FindOptions): Match[] {
   const out: Match[] = [];
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
+    // A drawing made by hand is dots and the pen's places: nothing to find
+    // by its words, and a number replaced there would spoil it.
+    if (node.type.name === "code_block" && node.attrs.language === "drawing") return false;
     const { text, offsetOf } = readable(node);
     for (const m of matchText(text, query, o)) out.push({ from: pos + 1 + offsetOf(m.from), to: pos + 2 + offsetOf(m.to - 1), groups: m.groups });
     return false;

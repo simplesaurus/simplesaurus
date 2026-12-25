@@ -3,11 +3,23 @@
 // whose source was changed outside Simplesaurus.
 import { describe, expect, it } from "vitest";
 import { diagramBlock, findHeading, normalise, redrawDiagrams, replaceAll, replaceMany } from "../cli/core";
+import { diagramFence } from "../src/diagrams/chart-file";
+import { INK_EXAMPLE } from "../src/diagrams/ink";
 import { chartsIn } from "../src/diagrams/chart-file";
 import { render } from "../src/diagrams/render";
 
 const flow = diagramBlock("flow", "Offload CLI -> Offload daemon\nOffload daemon -> EC2");
 const DOC = normalise(`# Offload\n\nOffload runs builds on EC2. Offload is configured per repository.\n\n${flow.markdown}\n\nThe \`offload\` command stays the same.\n`);
+
+it("replacing everywhere changes a hand-made drawing's name, and never its strokes", () => {
+  const block = diagramFence("drawing", INK_EXAMPLE);
+  const doc = `# T\n\nA black tank, 380 litres.\n\n${block}\n`;
+  const ink = (md: string) => md.slice(md.indexOf("```"));
+  expect(replaceAll(doc, "black", "dark")).toEqual({ md: doc.replace("A black", "A dark"), count: 1 });
+  expect(ink(replaceAll(doc, "380", "400").md)).toBe(ink(doc));
+  expect(ink(replaceAll(doc, "pump", "valve").md)).toBe(ink(doc).replace("Tank and pump", "Tank and valve"));
+  expect(() => replaceAll(doc, "pen", "ink")).toThrow(/Couldn't find/);
+});
 
 describe("replace --all", () => {
   it("renames in the prose and in diagrams, which stay tied to their sources", () => {

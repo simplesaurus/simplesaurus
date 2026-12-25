@@ -3,7 +3,7 @@
 // No files or network here: the command reads the library and passes it in.
 
 import { stripMeta, withoutFrontMatter } from "../src/format/meta";
-import { wordsIn } from "../src/format/words";
+import { withoutInk, wordsIn } from "../src/format/words";
 import { headingsIn } from "../src/headings";
 
 export interface Found {
@@ -116,7 +116,8 @@ export function searchLibrary(docs: Iterable<Searched>, query: string, { perDoc 
     if (!terms.length) continue;
     // Most documents end here, before the work of taking out what is hidden.
     const title = fold(d.title);
-    const whole = fold(d.text);
+    const own = withoutInk(d.text);
+    const whole = fold(own);
     const has = terms.flatMap((t, i) => (t.has(whole) || t.has(title) ? [i] : []));
     for (const i of has) seen[i]!++;
     if (has.length < terms.length) {
@@ -125,7 +126,7 @@ export function searchLibrary(docs: Iterable<Searched>, query: string, { perDoc 
     }
 
     // Line numbers are the file's: what is left out is blanked, not removed.
-    const said = stripMeta(withoutFrontMatter(d.text)).split("\n");
+    const said = stripMeta(withoutFrontMatter(own)).split("\n");
     const kept = new Set(said);
     const inTitle = terms.every((t) => t.has(title));
     const full: { line: number; text: string }[] = [];
@@ -160,7 +161,7 @@ export function searchLibrary(docs: Iterable<Searched>, query: string, { perDoc 
       lines: lines.map((l, i) => ({ line: l.line, text: l.text, heading: over[i]! })),
       start: lines.some((l) => !/^\s*#/.test(l.text)) ? "" : startOf(said),
       old: isOld(d.id, d.text),
-      words: wordsIn(d.text),
+      words: wordsIn(own),
       modified: d.modified ?? 0,
     });
   }

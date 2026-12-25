@@ -535,17 +535,23 @@ macro_rules! re {
 
 /// A document's words, a line for each of its lines: no front matter,
 /// hidden comments, link addresses or Markdown marks, and without its title,
-/// which is searched by itself. Code is as written.
+/// which is searched by itself. Code is as written, but for a drawing made
+/// by hand (src/diagrams/ink.ts): dots, and the pen's places as numbers.
 fn said(markdown: &str) -> String {
     let text = re!(r"(?s)[\u{200b}\u{2060}]?<!--.*?-->").replace_all(without_front_matter(markdown), "");
     let mut out = String::with_capacity(text.len());
     let mut fence: Option<char> = None;
+    let mut ink = false;
     let mut titled = false;
     for line in text.lines() {
         let bare = line.trim();
         let mark = bare.chars().next().filter(|c| (*c == '`' || *c == '~') && bare.starts_with(&c.to_string().repeat(3)));
         if mark.is_some() && (fence.is_none() || fence == mark) {
             fence = if fence.is_none() { mark } else { None };
+            ink = fence.is_some() && bare.trim_start_matches(['`', '~']).trim() == "drawing";
+            continue;
+        }
+        if ink {
             continue;
         }
         if fence.is_some() {
@@ -728,6 +734,10 @@ mod tests {
 
     #[test]
     fn a_diagrams_words_are_found_without_its_boxes() {
+        // One made by hand has no words, only the pen's places.
+        let ink = "# T\n\nBefore.\n\n```drawing\n⢀⡜\n── source ──\npen black 5: 1,2 3,4\n```\n\nBlack after.\n";
+        assert_eq!(look(&ask("black"), ink).unwrap().excerpts.len(), 1);
+        assert!(look(&ask("pen"), ink).is_none());
         let drawing = "# T\n\n```\n┌─────────┐    ┌───────┐\n│ Request │───▶│ Cache │\n└─────────┘    └───────┘\nlet a  = b;\n```\n";
         let e = &look(&ask("cache"), drawing).unwrap().excerpts[0];
         assert_eq!((e.before.as_str(), e.found.as_str(), e.after.as_str()), ("Request ", "Cache", ""));

@@ -17,6 +17,17 @@ const DOCS = [
 ];
 
 describe("searching the library", () => {
+  it("a drawing made by hand has no words: not found, not counted, and lines after it keep their numbers", () => {
+    const text = "# T\n\n```drawing\n⢀⡜\n── source ──\npen black 5: 1,2 3,4\n```\n\nBlack after.\n";
+    const [found] = searchDocs([{ id: "a.md", title: "T", text }], "black");
+    expect(found!.lines.map((l) => [l.line, l.text])).toEqual([[9, "Black after."]]);
+    expect(found!.words).toBe(3);
+    expect(searchDocs([{ id: "a.md", title: "T", text }], "pen")).toEqual([]);
+    // One never closed, and a block of another kind.
+    expect(searchDocs([{ id: "a.md", title: "T", text: text.slice(0, 60) }], "pen")).toEqual([]);
+    expect(searchDocs([{ id: "a.md", title: "T", text: text.replace("drawing", "flow") }], "pen")).toHaveLength(1);
+  });
+
   it("finds the lines with every word, in any order and case, with the file's line numbers", () => {
     const found = searchDocs(DOCS, "Private remote");
     expect(found.map((f) => [f.id, f.count])).toEqual([["diary.md", 1], ["Work/sync-plan.md", 1]]);

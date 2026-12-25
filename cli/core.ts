@@ -16,7 +16,7 @@ import { chartsIn, diagramFence, diagramMarkdown, hasTable, redrawCharts, upgrad
 import { forTarget, type Compat } from "../src/format/targets";
 import { guideProblems } from "./guide-check";
 import { cleanMarkdown, keepHere, keptHere, metaBlocks, metaToEnd, readMeta, setMeta, splitFrontMatter, stripMeta as stripSources, withoutFrontMatter } from "../src/format/meta";
-import { wordsIn } from "../src/format/words";
+import { withoutInk, wordsIn } from "../src/format/words";
 import { refsTail } from "../src/format/insert";
 import { bibtex, cslJson, pandocCitations } from "../src/format/csl";
 import { AI_LINE, aiEntry, aiKey, aiSessionsBody, aiStatement, authorsPart, parseAiSessions, recordSession } from "../src/format/ai-use";
@@ -507,8 +507,11 @@ export function replaceAll(md: string, old: string, next: string): { md: string;
   for (const c of chartsIn(out).reverse()) {
     // With its source in view: renamed in its source, and drawn again.
     if (c.sourced) {
-      if (!c.source.includes(old)) continue;
-      out = out.slice(0, c.start) + diagramFence(c.kind, c.source.split(old).join(next)) + out.slice(c.end);
+      // (Of a drawing made by hand, only its name is words: the rest is the
+      // pen's colours and places, and "black" made "dark" there draws nothing.)
+      const source = c.kind === "drawing" ? c.source.replace(/^name:.*$/m, (l) => l.split(old).join(next)) : c.source.split(old).join(next);
+      if (source === c.source) continue;
+      out = out.slice(0, c.start) + diagramFence(c.kind, source) + out.slice(c.end);
       count++;
       continue;
     }
@@ -712,7 +715,7 @@ export function outline(md: string): string {
   return headings(md)
     .map((h, i, all) => {
       const own = body.slice(h.bodyStart, all[i + 1]?.start ?? h.end);
-      const words = wordsIn(stripReview(own));
+      const words = wordsIn(stripReview(withoutInk(own)));
       return `${"  ".repeat(h.level - 1)}${"#".repeat(h.level)} ${h.text}  (${words} words)`;
     })
     .join("\n");

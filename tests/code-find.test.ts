@@ -14,7 +14,7 @@ const schema = new Schema({
     doc: { content: "block+" },
     paragraph: { group: "block", content: "text*" },
     blockquote: { group: "block", content: "block+" },
-    code_block: { group: "block", content: "text*", code: true },
+    code_block: { group: "block", content: "text*", code: true, attrs: { language: { default: "" } } },
     text: {},
   },
 });
@@ -29,6 +29,13 @@ describe("matches in code blocks", () => {
 
   it("are found with the rest", () => {
     expect(all).toHaveLength(4);
+  });
+
+  it("aren't looked for in a drawing made by hand, where Replace would move the pen", () => {
+    const ink = (language: string) => schema.node("doc", null, [p("A black cat."), schema.node("code_block", { language }, [schema.text("⢀⡜\n── source ──\npen black 5: 1,2 3,4")]), p("Black.")]);
+    expect(findAll(ink("drawing"), "black", plain)).toHaveLength(2);
+    expect(findAll(ink("drawing"), "4", plain)).toHaveLength(0);
+    expect(findAll(ink("flow"), "black", plain)).toHaveLength(3);
   });
 
   it("are given to their block by their place in its text, with the current one marked", () => {

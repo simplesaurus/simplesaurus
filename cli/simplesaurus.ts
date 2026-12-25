@@ -46,7 +46,7 @@ import { diagramSkillOn, setDiagramSkill } from "./skills";
 import { markdownToWord } from "../src/word";
 import { Unavailable, claimChances, evaluateText, evaluationText } from "./local-ai";
 import { LAYOUTS, isLayout, setDefaultLayout, keepHere, keptHere, layoutBlock, metaBlocks, parseAttachments, parseLayout, readMeta, setMeta, splitFrontMatter, withoutFrontMatter } from "../src/format/meta";
-import { wordsIn } from "../src/format/words";
+import { withoutInk, wordsIn } from "../src/format/words";
 import { sessionUrl } from "../src/format/ai-use";
 import { writingModel } from "./ai-session";
 import { describeItem, resolveNote, reviewItems, settleSuggestion } from "./review";
@@ -1379,7 +1379,7 @@ async function main() {
       const at = pageAsked(0);
       const sort = sortAsked("modified", "title", "words");
       const every: (Doc & { words: number })[] = [];
-      for (const { id, file, title, modified, text } of eachDoc(templates, templates ? anyFolder() : chosenFolders())) every.push({ id, file, title, modified, words: wordsIn(text) });
+      for (const { id, file, title, modified, text } of eachDoc(templates, templates ? anyFolder() : chosenFolders())) every.push({ id, file, title, modified, words: wordsIn(withoutInk(text)) });
       const docs = pageOf(every.sort(inOrder[sort]), at.limit, at.page);
       if (has("json")) return console.log(JSON.stringify(docs.map(({ id, title, modified, words }) => ({ id, title, modified: new Date(modified).toISOString(), words })), null, 2));
       if (cmd === "templates") {
@@ -1564,7 +1564,7 @@ if (!docs.length) return void process.stderr.write("There are no templates in th
       const text = input();
       if (!text.trim()) fail("nothing to write (give the Markdown on stdin or with --file)");
       const id = save(doc, keepFrontMatter(readDoc(doc.file), text));
-      const words = wordsIn(withoutFrontMatter(text).replace(/<!--[\s\S]*?-->/g, ""));
+      const words = wordsIn(withoutFrontMatter(withoutInk(text)).replace(/<!--[\s\S]*?-->/g, ""));
       process.stderr.write(`Wrote ${words} words to ${id}\n`);
       return console.log(id);
     }
