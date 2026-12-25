@@ -107,6 +107,9 @@ function rightPanelNeeds(doc: DocId, right: RightPanel | null): ContentKey[] {
   }
 }
 
+/** What the files tree is made from (and the linked folders: linked.ts). */
+const treeNeeds: ContentKey[] = [{ kind: "documentList" }, { kind: "folderList" }, { kind: "keptFolders" }, { kind: "syncLocations" }];
+
 function screenNeeds(layout: LibraryLayout): ContentKey[] {
   const screen = layout.screen;
   switch (screen.kind) {
@@ -132,9 +135,11 @@ function screenNeeds(layout: LibraryLayout): ContentKey[] {
             { kind: "keptMark", doc: screen.doc },
             ...(screen.left === null ? [] : [{ kind: "attachments", doc: screen.doc } as const]),
             // The tree is made from the library's lists, as the home page is.
-            ...(screen.files === null ? [] : [{ kind: "documentList" } as const, { kind: "folderList" } as const, { kind: "keptFolders" } as const, { kind: "syncLocations" } as const]),
+            ...(screen.files === null ? [] : treeNeeds),
             ...rightPanelNeeds(screen.doc, screen.right),
           ];
+        case "linked":
+          return [text, ...(screen.files === null ? [] : treeNeeds), ...rightPanelNeeds(screen.doc, screen.right)];
         case "outside":
           return [text, ...rightPanelNeeds(screen.doc, screen.right)];
         default: {

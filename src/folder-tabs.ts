@@ -4,6 +4,7 @@ import { guestToken } from "./guest-shim";
 import { layoutNow, onLayout, putLayout, send } from "./layout-driver";
 import { folderPath } from "./layout/kinds";
 import { initialLayout, type FolderTab } from "./layout/layout";
+import { chainOf, isLinked, isWhole, linked, nameOf, parentOf, trail } from "./linked";
 
 // Folders on the home page, as tabs along the top of the document list, the
 // way tabs stick up from folders in a filing cabinet:
@@ -72,28 +73,29 @@ onLayout((now) => {
 /** Is this document a file outside the library? Its id is then its full
  *  path ("/home/ann/notes.md", "C:\\Users\\ann\\notes.md"); a library
  *  document's id is relative to the library. */
-export const isOutside = (id: string) => id.startsWith("/") || id.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(id);
+export const isOutside = isWhole;
 
 /** Is document `id` in `folder` (or a folder inside it)? */
 export const inFolder = (id: string, folder: string) =>
-  folder === OTHER ? isOutside(id) : isOutside(id) ? false : folder === NEW ? !id.includes("/") : !folder || id.startsWith(`${folder}/`);
+  folder === OTHER ? isOutside(id) && !isLinked(id) : isOutside(id) && !isLinked(id) ? false : folder === NEW ? !id.includes("/") : !folder || id.startsWith(`${folder}/`);
 
 /** The folders directly inside `parent` ("" = the library). */
 export function childrenOf(folders: string[], parent: string): string[] {
-  return folders.filter((f) => (parent ? f.startsWith(`${parent}/`) && !f.slice(parent.length + 1).includes("/") : !f.includes("/")));
+  return folders.filter((f) => parentOf(f) === parent);
 }
 
-export const name = (folder: string) => folder.slice(folder.lastIndexOf("/") + 1);
+export const name = nameOf;
 
 
-/** The folder a folder is in ("" for the library itself). */
-export const parentOf = (folder: string) => folder.slice(0, Math.max(0, folder.lastIndexOf("/")));
+export { parentOf };
 
 /** Where something dropped on a tab goes: the tab's folder ("All of 2026":
  *  2026 itself; New and All files: the library itself, out of every
  *  folder); null where a tab isn't a place for it. */
 export function dropPlace(item: Dragged, tab: { folder: string; all: boolean }): string | null {
-  if (tab.folder === OTHER) return null;
+  // Nothing moves between the library and a linked folder, or inside one:
+  // its files are another program's to keep.
+  if (tab.folder === OTHER || isLinked(tab.folder) || isLinked(item.kind === "doc" ? item.id : item.path)) return null;
   if (item.kind === "doc") {
     // (All files shows every document: it isn't a place to put one.)
     if (tab.all && !tab.folder) return null;
@@ -108,10 +110,16 @@ export function dropPlace(item: Dragged, tab: { folder: string; all: boolean }):
 }
 
 /** The rows of tabs for `current`, given every folder in the library. */
+/** Sent to a row's +: ask for a new folder's name in its place. */
+export const NAME_FOLDER = "name-folder";
+
 export function folderTabs(opts: {
   folders: string[];
   current: string;
   addCloud: (anchor: HTMLElement) => void;
+  /** What the first row's + offers: a new folder (`name` asks for its
+   *  name in the +'s place), or one on this computer. */
+  add: (anchor: HTMLElement, name: () => void) => void;
   counts: (folder: string) => number;
   choose: (folder: string) => void;
   create: (parent: string, name: string) => Promise<void>;
@@ -146,7 +154,7 @@ export function folderTabs(opts: {
   // The chain of chosen folders: "" then "2026" then "2026/jan"…
   const chain = [""];
   const pseudo = current === NEW || current === OTHER;
-  for (const part of current && !pseudo ? current.split("/") : []) chain.push(chain.length > 1 ? `${chain[chain.length - 1]}/${part}` : part);
+  if (!pseudo) chain.push(...chainOf(current));
 
   chain.forEach((parent, level) => {
     const kids = childrenOf(folders, parent);
@@ -179,7 +187,16 @@ export function folderTabs(opts: {
         mark.setAttribute("aria-label", "Not synced");
         b.querySelector(".folder-tab-name")!.before(mark);
       }
-      b.title = shared ? `Shared with everyone in ${opts.shared!.organisation}` : all ? (folder ? `Everything in ${folder}, including its folders` : "Every document, in every folder") : folder === NEW ? "Documents not in a folder yet: new documents start here" : folder === OTHER ? "Markdown files outside your library that you opened with Simplesaurus. They stay where they are and have no version history." : folder;
+      b.title = shared ? `Shared with everyone in ${opts.shared!.organisation}` : all ? (folder ? `Everything in ${trail(folder)}, including its folders` : "Every document, in every folder") : folder === NEW ? "Documents not in a folder yet: new documents start here" : folder === OTHER ? "Markdown files outside your library that you opened with Simplesaurus. They stay where they are and have no version history." : folder;
+      const outside = !all && isLinked(folder);
+      if (outside && linked().roots.includes(folder)) {
+        b.classList.add("linked");
+        const mark = el("span", "folder-tab-linked");
+        mark.setAttribute("role", "img");
+        mark.setAttribute("aria-label", "Local folder");
+        b.querySelector(".folder-tab-name")!.before(mark);
+        b.title = `${folder}: a folder outside your library. Its documents stay where they are and have no version history.`;
+      }
       if (kept) b.title = `${name(folder)}: cloud sync is disabled, so it stays on this computer`;
       const place = !all && folder !== NEW && folder !== OTHER && !shared && !kept ? opts.place?.(folder) : undefined;
       if (place) {
@@ -214,7 +231,7 @@ export function folderTabs(opts: {
       b.dataset.spring = String(!all && !active && folder !== NEW && folder !== OTHER);
       if (!all && folder !== NEW && folder !== OTHER && !shared) {
         // Dragged onto another tab, it goes into that folder (card-drag.ts).
-        makeDraggable(b, { kind: "folder", path: folder }, () => null);
+        if (!outside) makeDraggable(b, { kind: "folder", path: folder }, () => null);
         b.addEventListener("contextmenu", (e) => {
           e.preventDefault();
           opts.menu(folder, b);
@@ -222,7 +239,7 @@ export function folderTabs(opts: {
         // The chosen folder shows its menu button.
         if (active) {
           const more = el("span", "folder-tab-more", "⋯");
-          more.title = `Rename or delete ${name(folder)}`;
+          more.title = outside ? `More actions for ${name(folder)}` : `Rename or delete ${name(folder)}`;
           more.setAttribute("role", "button");
           more.addEventListener("click", (e) => {
             e.stopPropagation();
@@ -236,14 +253,26 @@ export function folderTabs(opts: {
     row.append(tab(parent ? `All of ${name(parent)}` : "All files", parent, chosen === null, true));
     if (level === 0) row.append(tab("New", NEW, chosen === NEW));
     for (const k of kids) row.append(tab(name(k), k, chosen === k));
+    // Local folders that aren't there now: a press says so, and offers to
+    // look again or to remove it.
+    for (const f of level === 0 ? linked().missing : []) {
+      const b = el("button", "folder-tab linked missing");
+      const mark = el("span", "folder-tab-linked");
+      b.append(mark, el("span", "folder-tab-name", name(f)), el("span", "folder-tab-count", "Not available"));
+      b.title = `${f} isn't available now. Is its drive connected?`;
+      b.setAttribute("aria-haspopup", "menu");
+      b.addEventListener("click", () => opts.menu(f, b));
+      b.addEventListener("contextmenu", (e) => (e.preventDefault(), opts.menu(f, b)));
+      row.append(b);
+    }
     // Files from outside the library, once there are any.
     if (level === 0 && (opts.counts(OTHER) || current === OTHER)) row.append(tab("Other files", OTHER, chosen === OTHER));
     // New folder, inside the folder the last row belongs to.
     if (last) {
       const add = el("button", "folder-tab folder-add", "+");
-      add.title = parent ? `New folder in ${parent}` : "New folder";
+      add.title = parent ? `New folder in ${trail(parent)}` : "Add a folder";
       add.setAttribute("aria-label", add.title);
-      add.addEventListener("click", () => {
+      const nameNew = () => {
         const input = el("input", "folder-new");
         input.placeholder = "Folder name";
         input.setAttribute("aria-label", "New folder name");
@@ -262,7 +291,11 @@ export function folderTabs(opts: {
           if (e.key === "Escape") void finish(false);
         });
         input.addEventListener("blur", () => void finish(true));
-      });
+      };
+      // At the top there is a choice; inside a folder, only a new one.
+      if (!parent) add.setAttribute("aria-haspopup", "menu");
+      add.addEventListener("click", () => (parent ? nameNew() : opts.add(add, nameNew)));
+      add.addEventListener(NAME_FOLDER, nameNew);
       row.append(add);
     }
     // A cloud location is the library's, whichever folder is open: always at

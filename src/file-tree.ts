@@ -26,6 +26,8 @@ import { loadFor, orElse } from "./content-driver";
 import { el, errorText, placeholder, scrolling, showMenu, toast, type MenuItem } from "./ui";
 import { ICON } from "./icons";
 import { settings } from "./settings";
+import { addLocalFolder } from "./local-folder";
+import { isLinked, linked, readLinked, trail } from "./linked";
 import { createFolder, deleteFolder, holdsShared, moveDocument, moveFolder, renameDocument, renameFolder, trashDocument } from "./library-actions";
 import { dropFolder, folderMayGo, folderName, folderOfDoc, movedOpen, parentFolder, rowKey, rows, toReveal, within, workspaceFor, workspaceIn, type Row, type TreeDoc } from "./file-tree-model";
 
@@ -139,7 +141,14 @@ export function openFiles(focus = false) {
     return b;
   };
   tool(ICON.newDoc, "New document in the workspace", () => host?.newDocument(workspace));
-  tool(ICON.newFolder, "New folder in the workspace", () => newFolderIn(workspace));
+  // (In the whole library, a folder on this computer can be added too.)
+  const addFolder = tool(ICON.newFolder, "Add a folder to the workspace", () => {
+    if (workspace) return newFolderIn(workspace);
+    showMenu({ kind: "fileTree" }, addFolder, [
+      { label: "New folder", run: () => newFolderIn("") },
+      { label: "Add local folder…", hint: "Its files stay where they are", run: () => void addLocalFolder((id) => host?.open(id), (folder) => void (openFolders.add(folder), reload())) },
+    ]);
+  });
   tool(ICON.collapse, "Close all folders", () => {
     openFolders = new Set([workspace]);
     draw();
@@ -178,7 +187,7 @@ export function openFiles(focus = false) {
     tree.replaceChildren(...shown.map((r) => rowEl(r, openId)));
     if (had) focusRow(focusKey, false);
     title.textContent = workspace ? folderName(workspace) : "Files";
-    title.title = workspace ? `Workspace: ${workspace}` : "Workspace: the whole library";
+    title.title = workspace ? `Workspace: ${trail(workspace)}` : "Workspace: the whole library";
   };
 
   const rowEl = (r: Row, openId: string | null): HTMLElement => {
@@ -202,11 +211,11 @@ export function openFiles(focus = false) {
       row.setAttribute("aria-expanded", String(r.open));
       twisty.innerHTML = ICON.chevron;
       if (r.kind === "folder") {
-        icon.innerHTML = r.shared ? ICON.sharedFolder : ICON.folder;
+        icon.innerHTML = r.shared ? ICON.sharedFolder : linked().roots.includes(r.path) ? ICON.linkedFolder : ICON.folder;
         row.title = r.shared && settings.org ? `${r.path}: shared with everyone in ${settings.org.organisation}` : r.path;
         if (r.shared) row.classList.add("shared");
       } else {
-        row.title = r.path ? `Workspace: ${r.path}. Right click to widen it.` : "Workspace: the whole library";
+        row.title = r.path ? `Workspace: ${trail(r.path)}. Right click to widen it.` : "Workspace: the whole library";
       }
     }
     if (dropAt === key) row.classList.add("drop-target");
@@ -254,7 +263,8 @@ export function openFiles(focus = false) {
       if (!lists) tree.replaceChildren(el("p", "files-empty", `Couldn't read the library: ${errorText(docs.is === "failed" ? docs.error : (folders as { error: unknown }).error)}`));
       return;
     }
-    lists = { folders: folders.value ?? [], docs: docs.value.map((d) => ({ id: d.id, title: d.title })) };
+    const more = linked();
+    lists = { folders: [...(folders.value ?? []), ...more.roots, ...more.folders], docs: [...docs.value, ...more.docs].map((d) => ({ id: d.id, title: d.title })) };
     draw();
   };
 
@@ -321,6 +331,7 @@ export function openFiles(focus = false) {
   // ------------------------------------------------------- what changes
 
   const trash = async (r: Row) => {
+    if (isLinked(r.kind === "doc" ? r.id : r.path)) return;
     if (r.kind === "doc") {
       if (r.id === host?.openId()) return host.trashOpen();
       if (await trashDocument(r.id, r.title)) void reload();
@@ -363,7 +374,7 @@ export function openFiles(focus = false) {
   };
 
   const startRename = (r: Row) => {
-    if (r.kind === "root" || (r.kind === "folder" && holdsShared(r.path))) return;
+    if (r.kind === "root" || isLinked(r.kind === "doc" ? r.id : r.path) || (r.kind === "folder" && holdsShared(r.path))) return;
     const row = elOf(rowKey(r));
     if (!row) return;
     if (r.kind === "doc") {
@@ -543,14 +554,14 @@ export function openFiles(focus = false) {
     if (down.button !== 0 || down.pointerType === "touch" || renaming) return;
     const rowElem = (down.target as HTMLElement).closest<HTMLElement>(".ft-row");
     const r = rowOf(rowElem?.dataset.key ?? null);
-    if (!r || r.kind === "root" || (r.kind === "folder" && holdsShared(r.path))) return;
+    if (!r || r.kind === "root" || isLinked(r.kind === "doc" ? r.id : r.path) || (r.kind === "folder" && holdsShared(r.path))) return;
     let ghost: HTMLElement | null = null;
     let into: string | null = null;
     let spring = 0;
     let springKey: string | null = null;
     let scrollBy = 0;
     let frame = 0;
-    const mayGo = (folder: string) => (r.kind === "doc" ? folder !== r.folder : folderMayGo(r.path, folder));
+    const mayGo = (folder: string) => (r.kind === "doc" ? folder !== r.folder && !isLinked(folder) : folderMayGo(r.path, folder));
     const target = (x: number, y: number) => {
       const over = document.elementFromPoint(x, y)?.closest<HTMLElement>(".ft-row");
       const t = over && tree.contains(over) ? rowOf(over.dataset.key ?? null) : null;
@@ -628,6 +639,8 @@ export function openFiles(focus = false) {
   });
 
   current = { reload, draw, reveal };
+  // (Drawn again when they come, if they changed: app.ts `onLinked`.)
+  void readLinked();
   // What the window already knows, at once; then the library as it is now.
   reveal();
   if (focus) focusRow(focusKey);
@@ -650,7 +663,7 @@ onLayout((now, was, by) => {
   const doc = screen ? String(screen.doc) : null;
   if (doc === shownDoc) return;
   shownDoc = doc;
-  if (screen?.place === "library" && doc) {
+  if ((screen?.place === "library" || screen?.place === "linked") && doc) {
     const browsed = doc === fromTree || by.kind === "documentRenamed" || (by.kind === "documentCreated" && was.screen.kind === "document");
     const to = workspaceFor(doc, workspace, browsed ? "browsed" : "opened");
     if (to !== workspace) {

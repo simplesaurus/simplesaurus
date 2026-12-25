@@ -12,25 +12,27 @@ vi.mock("../src/settings", () => ({ settings: { org: null }, openSettings: vi.fn
 vi.mock("../src/sync-locations", () => ({ openLocationDialog: vi.fn() }));
 
 it("puts cloud setup beside the root plus and opens the chosen connection flow", async () => {
-  vi.mocked(invoke).mockResolvedValue({ vaults: [], providers: [{ name: "Dropbox", path: "/Dropbox" }], folders: [{ path: "/missing", available: false }] });
+  vi.mocked(invoke).mockResolvedValue({ vaults: [], providers: [{ name: "Dropbox", path: "/Dropbox" }], folders: [{ path: "/missing", available: false, vault: true }, { path: "/data/uni", available: true, vault: false }] });
   onHome();
   const change = { pressed: vi.fn(), settled: vi.fn() };
-  const tabs = (current: string) => folderTabs({ folders: ["Work", "Work/2026"], current, counts: () => 0, choose: vi.fn(), create: vi.fn(), drop: vi.fn(), peek: vi.fn(), menu: vi.fn(), addCloud: (b) => cloudLocationsMenu(b, change, vi.fn()) });
+  const tabs = (current: string) => folderTabs({ folders: ["Work", "Work/2026"], current, counts: () => 0, choose: vi.fn(), create: vi.fn(), drop: vi.fn(), peek: vi.fn(), menu: vi.fn(), add: vi.fn(), addCloud: (b) => cloudLocationsMenu(b, change, vi.fn()) });
   document.body.append(tabs(""));
-  const cloud = document.querySelector<HTMLButtonElement>('[aria-label="New folder"] + [aria-label="Add cloud location"]')!;
+  const cloud = document.querySelector<HTMLButtonElement>('[aria-label="Add a folder"] + [aria-label="Add cloud location"]')!;
   const choose = async (text: string) => {
     cloud.click();
     await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull());
     expect(document.querySelector('[role="menu"]')?.textContent).toContain("Dropbox folder…");
     expect(document.querySelector('[role="menu"]')?.textContent).not.toContain("OneDrive folder…");
-    expect(document.querySelector('[role="menuitem"]:disabled')?.textContent).toContain("Location unavailable");
+    expect(document.querySelector('[role="menuitem"]:disabled')?.textContent).toContain("Not available");
+    // A local folder is on the home page, and added with the +: not here.
+    expect(document.querySelector('[role="menu"]')?.textContent).not.toMatch(/\/data\/uni|local folder/i);
     [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.firstElementChild?.textContent === text)!.click();
   };
   await choose("Connect an organisation…");
   expect(openSettings).toHaveBeenCalledWith("organisation");
   await choose("Git repository…");
   expect(openLocationDialog).toHaveBeenCalledWith("", "", change);
-  await choose("Forget a saved location…");
+  await choose("Remove a vault…");
   const missing = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.firstElementChild?.textContent === "/missing")!;
   expect(missing.disabled).toBe(false);
   missing.click();

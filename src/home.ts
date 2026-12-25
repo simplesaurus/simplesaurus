@@ -16,13 +16,15 @@ import { makeDraggable, type Dragged } from "./card-drag";
 import { showTrash, BIN_ICON } from "./trash-view";
 import { cloudLocationsMenu } from "./cloud-locations-menu";
 import { bringingNote } from "./addons/locations";
-import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, isOutside, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
+import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, isOutside, NEW, OTHER, renameInPlace, name as folderName, NAME_FOLDER } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { makeQuickNote, onNow, quickNoteText } from "./calendar";
 import type { Happening } from "./ics";
 import { openTemplateGallery, stripTemplates, templateInfo, noteTemplateUse } from "./template-gallery";
 import { windowControls } from "./window";
 import { importFiles, importSummary, pickForImport, droppedForImport, cantImport, type Picked } from "./import";
+import { addLocalFolder } from "./local-folder";
+import { isLinked, isWhole, linked, linkedRead, readLinked, trail } from "./linked";
 import { layoutNow, send } from "./layout-driver";
 import { loadFor, orElse } from "./content-driver";
 import { docId, folderPath } from "./layout/kinds";
@@ -418,7 +420,14 @@ let redrawTabs = () => {};
 
 /** "Add cloud location": from the tabs, or the library's menu on the desk. */
 const cloudMenu = (anchor: HTMLElement) =>
-  cloudLocationsMenu(anchor, { pressed: (f, url) => ((places = withChange(places, f, url)), redrawTabs()), settled: () => void nav.home() }, (id) => void nav.open(id));
+  cloudLocationsMenu(anchor, { pressed: (f, url) => ((places = withChange(places, f, url)), redrawTabs()), settled: () => void nav.home() }, (id) => void nav.open(id), showFolder);
+
+const showFolder = (folder: string) => {
+  setCurrentFolder(folder);
+  void nav.home();
+};
+/** A folder on this computer, shown with the library's. */
+const localFolder = (): MenuItem => ({ label: "Add local folder…", hint: "Its files stay where they are", run: () => void addLocalFolder((id) => void nav.open(id), showFolder) });
 
 /** The home page as a place menus are opened from (library-menus.ts). */
 const menuPlace = (submenu: Menu): MenuPlace => ({
@@ -433,7 +442,7 @@ const menuPlace = (submenu: Menu): MenuPlace => ({
     if (onDesk()) return desk?.nameFolder(parent, (label) => renameInPlace(label, "", "New folder name").then((name) => (name ? addFolder(parent, name.replace(/\//g, "-")) : undefined)));
     // The folder's row of tabs, and its + made ready to type in.
     setCurrentFolder(parent);
-    void nav.home().then(() => document.querySelector<HTMLElement>(".home:not(.parked) .folder-row:last-child .folder-add")?.click());
+    void nav.home().then(() => document.querySelector<HTMLElement>(".home:not(.parked) .folder-row:last-child .folder-add")?.dispatchEvent(new Event(NAME_FOLDER)));
   },
 });
 
@@ -487,7 +496,7 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
   // The whole card opens the document, and says so wherever the pointer rests on it (its picture too).
   const card = h("article", { class: "doc-card", tabIndex: 0, title: `Open “${d.title}”`, role: "button", ariaLabel: `Open ${d.title}` });
   // Drag a card onto a folder tab to move it there.
-  makeDraggable(card, { kind: "doc", id: d.id }, () => document.querySelector<HTMLElement>(".home:not(.parked) .home-scroll"));
+  if (!isLinked(d.id)) makeDraggable(card, { kind: "doc", id: d.id }, () => document.querySelector<HTMLElement>(".home:not(.parked) .home-scroll"));
   const here = d.id.includes("/") ? d.id.slice(0, d.id.lastIndexOf("/")) : "";
   // The card's menu: from its ⋮ button, or a right-click on the card.
   const menu = (at: HTMLElement | { x: number; y: number }) => docMenu(d, at, () => card.querySelector<HTMLElement>(".doc-title"));
@@ -513,7 +522,7 @@ function docCard(d: DocSummary, viewing = ""): HTMLElement {
         { class: "doc-sub" },
         h("span", { class: "doc-icon", html: ICON.doc }),
         // Which folder it is in, when that isn't the one being looked at.
-        here && here !== viewing ? folderLabel(d, (viewing && viewing !== NEW ? here.slice(viewing.length + 1) : here).split("/").join(" › "), here) : null,
+        here && here !== viewing ? folderLabel(d, trail(here).slice(viewing && viewing !== NEW ? trail(viewing).length + 3 : 0), here) : null,
         h("span", { textContent: cardDate(d) }),
         more,
       ),
@@ -547,7 +556,7 @@ const otherMenu = (d: DocSummary, at: HTMLElement | { x: number; y: number }) =>
 function folderLabel(d: DocSummary, text: string, path: string): HTMLElement {
   if (!onDesk()) return h("span", { class: "doc-folder", textContent: text, title: path });
   // (The folder's own name: with the path before it, a card has no room for it.)
-  const b = h("button", { class: "doc-folder", type: "button", textContent: folderName(path), title: `Show in ${path.split("/").join(" › ")}` });
+  const b = h("button", { class: "doc-folder", type: "button", textContent: folderName(path), title: `Show in ${trail(path)}` });
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     // (From a search: its words go, or its results would stay in the way.)
@@ -623,11 +632,18 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   // nothing to draw, and why is said by whoever asked for the page.
   if (gotDocs.is === "failed") throw gotDocs.error;
   if (gotTemplates.is === "failed") throw gotTemplates.error;
-  const [folders, trash, kept, others, synced] = [orElse(gotFolders, []), orElse(gotTrash, []), orElse(gotKept, []), orElse(gotOthers, []), orElse(gotSynced, [])];
+  const [libraryFolders, trash, kept, allOthers, synced] = [orElse(gotFolders, []), orElse(gotTrash, []), orElse(gotKept, []), orElse(gotOthers, []), orElse(gotSynced, [])];
   // Left before it arrived (or the trash is showing in its place): the
   // home page stays as it was drawn.
-  if (gotDocs.is === "dropped" || gotTemplates.is === "dropped" || !folders || !trash || !kept || !others || !synced) return;
-  const [docs, templates] = [gotDocs.value, gotTemplates.value];
+  if (gotDocs.is === "dropped" || gotTemplates.is === "dropped" || !libraryFolders || !trash || !kept || !allOthers || !synced) return;
+  // The linked folders with the library's, as last read; read again behind
+  // the page, which is drawn afresh if they changed (app.ts `onLinked`).
+  const more = linked();
+  void readLinked();
+  const [docs, templates] = [[...gotDocs.value, ...more.docs], gotTemplates.value];
+  const folders = [...libraryFolders, ...more.roots, ...more.folders];
+  // (One opened before its folder was linked is on that list too.)
+  const others = allOthers.filter((d) => !isLinked(d.id));
   keptFolders = kept ?? [];
   places = synced;
   listed?.();
@@ -637,13 +653,19 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
   started = true;
   const inTrash = trash.length;
   // The chosen folder, unless it has gone (renamed or removed outside).
-  for (let f = currentFolder(); f && f !== NEW && f !== OTHER && !folders.includes(f); f = currentFolder()) send({ kind: "folderGone", path: folderPath(f) });
+  // (A linked folder may only not be read yet; one whose drive has gone has
+  // no folder above it to show.)
+  for (let f = currentFolder(); f && f !== NEW && f !== OTHER && !folders.includes(f); f = currentFolder()) {
+    if (isWhole(f) && !linkedRead()) break;
+    if (isWhole(f) && !isLinked(f)) setCurrentFolder("");
+    else send({ kind: "folderGone", path: folderPath(f) });
+  }
   if (currentFolder() === OTHER && !others.length) send({ kind: "otherFilesEmptied" });
   homeFolders = folders;
   searcher.folders(folders);
   keepCards(docs);
   // Nothing changed since it was drawn, and it's what's on screen: kept as it is.
-  const shown = JSON.stringify([docs, others, templates, folders, inTrash, currentFolder(), settings.homePage, settings.sortBy, settings.sortBy === "opened" || onDesk() ? settings.opened : 0, onNow()]);
+  const shown = JSON.stringify([docs, others, templates, folders, linked().missing, inTrash, currentFolder(), settings.homePage, settings.sortBy, settings.sortBy === "opened" || onDesk() ? settings.opened : 0, onNow()]);
   if (shown === lastShown && lastHome?.parentElement === app && !lastHome.inert && app.children.length === 1) return;
   lastShown = shown;
 
@@ -670,7 +692,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
       home.classList.remove("searching");
       drawnOf = "";
       grid.replaceChildren();
-      desk?.update({ docs, others, folders, current: currentFolder(), opened: settings.opened });
+      desk?.update({ docs, others, folders: [...folders, ...linked().missing], current: currentFolder(), opened: settings.opened });
       if (back) desk?.restore();
       return;
     }
@@ -703,7 +725,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
         grid.append(box);
       }
     }
-    heading.textContent = searching ? "Search results" : folder === NEW ? "New" : folder === OTHER ? "Other files" : folder ? folder.split("/").join(" › ") : "Documents";
+    heading.textContent = searching ? "Search results" : folder === NEW ? "New" : folder === OTHER ? "Other files" : folder ? trail(folder) : "Documents";
     // What was searched for, and how many have it, said aloud too.
     const count = `${shown.length} document${shown.length === 1 ? "" : "s"}`;
     const about = !searching || problem ? "" : looksInside(s) && !answer ? "Searching…" : [answer?.near && words ? `Nothing is spelled “${words}”: close matches` : "", count, described(s)].filter(Boolean).join(" · ");
@@ -718,6 +740,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
         folders,
         current: folder,
         addCloud: cloudMenu,
+        add: (anchor, name) => showMenu({ kind: "folder", path: folderPath("") }, anchor, [{ label: "New folder", run: name }, localFolder()]),
         shared: settings.org
           ? {
               folder: settings.org.folder,
@@ -878,7 +901,7 @@ const makeDesk = (): Desk =>
       const org = settings.org;
       const extra: MenuItem[] = [
         ...(org && f === org.folder && (org.org_admin || org.server_admin) ? [{ label: `Administer ${org.organisation}…`, run: () => void import("./admin").then((a) => a.openAdmin()) }] : []),
-        ...(f ? [] : [{ label: "Add cloud location…", run: () => cloudMenu(at instanceof HTMLElement ? at : (label() ?? document.body)) }]),
+        ...(f ? [] : [localFolder(), { label: "Add cloud location…", run: () => cloudMenu(at instanceof HTMLElement ? at : (label() ?? document.body)) }]),
         ...sortItems(),
       ];
       showMenu(
@@ -928,6 +951,7 @@ function newButton(templates: DocSummary[]): HTMLElement {
       { label: `All templates (${templates.length})…`, run: () => openTemplateGallery(templates, (id) => void newDocument(id), (id) => void nav.open(id)) },
       "sep",
       { label: "New folder", run: () => menuPlace({ kind: "new" }).newFolder(into) },
+      localFolder(),
       { label: "New template", run: () => void newDocument(null, true) },
       "sep",
       { label: "Import files…", run: () => void pickForImport(false).then(bringIn) },
@@ -963,11 +987,14 @@ export async function bringIn(files: Picked[]) {
   if (!files.length) return;
   const folder = currentFolder();
   toast(files.length === 1 ? `Importing ${files[0].name}…` : `Importing ${files.length} files…`);
-  const r = await importFiles(files, folder === NEW ? "" : folder || "");
+  // (Into the library, not a linked folder: the pictures and history of
+  // what is brought in are kept there.)
+  const away = isLinked(folder);
+  const r = await importFiles(files, folder === NEW || away ? "" : folder || "");
   toast(importSummary(r));
   if (r.ids.length === 1 && files.length === 1) return void nav.open(r.ids[0]);
   // The desk doesn't list them: where they went does.
-  if (onDesk() && !folder) setCurrentFolder(NEW);
+  if (away || (onDesk() && !folder)) setCurrentFolder(NEW);
   nav.home();
 }
 

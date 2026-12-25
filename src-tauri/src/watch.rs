@@ -78,7 +78,7 @@ pub fn answer(root: &Path, id: &str, outcome: Result<serde_json::Value, String>)
 static WATCHER: Mutex<Option<notify::RecommendedWatcher>> = Mutex::new(None);
 
 /// The id of a document path inside `root`, if it is one.
-fn id_of(root: &Path, path: &Path) -> Option<String> {
+pub(crate) fn id_of(root: &Path, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(root).ok()?;
     let parts: Vec<_> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     // Nothing hidden (.trash, .git, the open request).

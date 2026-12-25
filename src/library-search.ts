@@ -6,6 +6,7 @@
 
 import { commands, type Found, type SearchQuery, type Thing } from "./bindings";
 import { inChosen } from "./search-folders";
+import { trail } from "./linked";
 
 export type DateOf = "edited" | "created" | "opened";
 export const UNITS = ["hours", "days", "weeks", "months", "years"] as const;
@@ -94,8 +95,8 @@ export function described(s: Search): string {
     said.push(`${DATES[s.dateOf]} ${on}`);
   }
   if (s.contains.length) said.push(`with ${s.contains.map((t) => THINGS[t].toLowerCase()).join(" and ")}`);
-  if (s.onlyIn.length) said.push(`in ${s.onlyIn.join(" and ")}`);
-  if (s.notIn.length) said.push(`not in ${s.notIn.join(" or ")}`);
+  if (s.onlyIn.length) said.push(`in ${s.onlyIn.map(trail).join(" and ")}`);
+  if (s.notIn.length) said.push(`not in ${s.notIn.map(trail).join(" or ")}`);
   return said.join(", ");
 }
 

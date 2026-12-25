@@ -23,6 +23,8 @@ pub struct Shortcut {
 pub struct Location {
     path: PathBuf,
     available: bool,
+    /// An Obsidian vault: its notes are opened one at a time.
+    vault: bool,
 }
 #[derive(Serialize)]
 pub struct Locations {
@@ -54,6 +56,18 @@ impl Bookmark {
             .is_file()
             && fs::read_dir(&self.folder).is_ok()
     }
+}
+/// The local folders added whose documents are shown with the library's
+/// (linked.rs), but for Obsidian vaults: those that are there now, and those
+/// that aren't.
+pub(crate) fn there_or_not() -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (there, not): (Vec<_>, Vec<_>) = load().unwrap_or_default().into_iter().filter(|b| !b.vault).partition(Bookmark::available);
+    let folders = |all: Vec<Bookmark>| all.into_iter().map(|b| b.folder).collect();
+    (folders(there), folders(not))
+}
+/// Those that are there now.
+pub(crate) fn shown() -> Vec<PathBuf> {
+    there_or_not().0
 }
 // Also catches an unmounted volume whose empty mountpoint still exists.
 // Never create a directory, recreate a marker, or interpret absence as deletion.
@@ -242,6 +256,7 @@ pub fn synced_folder_choices() -> Result<Locations, String> {
             .into_iter()
             .map(|b| Location {
                 available: b.available(),
+                vault: b.vault,
                 path: b.folder,
             })
             .collect(),
@@ -251,10 +266,12 @@ pub fn synced_folder_choices() -> Result<Locations, String> {
 // delete the folder, notes or marker (it may have synced to another machine).
 fn forget_at(config: &Path, folder: &Path) -> Result<(), String> {
     let mut all = load_at(config)?;
-    if !all.iter().any(|b| b.folder == folder) {
+    // (As it was linked, or as the window writes it: linked.rs.)
+    let is = |b: &Bookmark| b.folder == folder || crate::linked::written(&b.folder) == folder.to_string_lossy();
+    if !all.iter().any(is) {
         return Ok(());
     }
-    all.retain(|b| b.folder != folder);
+    all.retain(|b| !is(b));
     crate::library::write_private(config, serde_json::to_vec(&all).map_err(|e| e.to_string())?)
 }
 #[tauri::command(async)]
@@ -270,7 +287,7 @@ pub fn choose_synced_folder(
     let mut picker = app
         .dialog()
         .file()
-        .set_title("Choose a synced folder to link to Simplesaurus");
+        .set_title("Choose a folder to add to Simplesaurus");
     if let Some(start) = start {
         picker = picker.set_directory(start);
     }
@@ -288,7 +305,7 @@ pub fn choose_synced_folder(
     if root.starts_with(&folder)
         || (folder.starts_with(&root) && !folder.join(".obsidian").is_dir())
     {
-        return Err("Choose a synced folder separate from your Simplesaurus library".into());
+        return Err("Choose a folder outside your Simplesaurus library".into());
     }
     let _lock = crate::lock(&LOCK);
     let mut all = load()?;
@@ -301,7 +318,7 @@ pub fn choose_synced_folder(
     }
     let marker = format!("{:032x}", rand::random::<u128>());
     fs::File::create_new(folder.join(format!(".simplesaurus-location-{marker}")))
-        .map_err(|e| format!("Couldn't mark this synced folder: {e}"))?;
+        .map_err(|e| format!("Couldn't add this folder: {e}"))?;
     all.push(Bookmark {
         folder: folder.clone(),
         marker,

@@ -69,13 +69,15 @@ export type PlainRightPanel = Exclude<RightPanel, { kind: "history" }>;
 export type GuestRightPanel = Exclude<PlainRightPanel, { kind: "addon" }>;
 
 /** Where a document lives. A template is a library document that can't be
- *  shared. A file outside the library has no history and no attachments. */
-export type Place = "library" | "template" | "outside";
+ *  shared. A file outside the library has no history and no attachments; one
+ *  in a linked folder (linked.ts) shows in the files tree. */
+export type Place = "library" | "template" | "linked" | "outside";
 
 /** An open document of the person's own. */
 export type DocumentScreen =
   | { kind: "document"; place: "library"; doc: DocId; saves: Saves; sharing: Sharing; files: FilesPanel | null; left: LeftPanel | null; right: RightPanel | null }
   | { kind: "document"; place: "template"; doc: DocId; saves: Saves; files: FilesPanel | null; left: LeftPanel | null; right: RightPanel | null }
+  | { kind: "document"; place: "linked"; doc: DocId; saves: Saves; files: FilesPanel | null; right: PlainRightPanel | null }
   | { kind: "document"; place: "outside"; doc: DocId; saves: Saves; right: PlainRightPanel | null };
 
 export type LibraryScreen = HomeScreen | CreatingScreen | GuideScreen | DocumentScreen | ClosedScreen;

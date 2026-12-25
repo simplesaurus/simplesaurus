@@ -3,6 +3,8 @@
 // documents to go back to, the folders gone to most, and what a folder has
 // inside it by name. No drawing here.
 
+import { chainOf, isWhole } from "./linked";
+
 /** A document, as far as this needs to know one (home.ts `DocSummary`). */
 export interface TreeDoc {
   id: string;
@@ -24,7 +26,7 @@ const folderOf = (id: string) => (id.includes("/") ? id.slice(0, id.lastIndexOf(
 
 /** A folder and each one holding it, from the outside in, without the
  *  library itself: "a/b" gives "a", "a/b". */
-export const chain = (path: string): string[] => (path ? path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")) : []);
+export const chain = chainOf;
 
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
@@ -53,7 +55,7 @@ export function libraryTree<D extends TreeDoc>(folders: readonly string[], docs:
     at(folder).docs.push(d);
     for (const p of ["", ...chain(folder)]) tree.get(p)!.count++;
   }
-  for (const f of tree.values()) f.folders.sort(byName.compare);
+  for (const f of tree.values()) f.folders.sort((a, b) => Number(isWhole(a)) - Number(isWhole(b)) || byName.compare(a, b));
   return tree;
 }
 
@@ -96,7 +98,7 @@ export function usedFolders(docs: readonly TreeDoc[], opened: Readonly<Record<st
   for (const d of docs) {
     const at = opened[d.id];
     const folder = folderOf(d.id);
-    if (!at || !folder.includes("/")) continue;
+    if (!at || chain(folder).length < 2) continue;
     score.set(folder, (score.get(folder) ?? 0) + Math.exp(-Math.max(0, now - at) / DAY / 7));
   }
   return [...score].sort((a, b) => b[1] - a[1] || byName.compare(a[0], b[0])).slice(0, most).map(([path]) => path);
