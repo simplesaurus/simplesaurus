@@ -437,6 +437,18 @@ const NOT_A_FOLDER_NAME: &str = "A folder name can't be empty, start with a dot,
 
 #[tauri::command(async)]
 pub fn create_folder(path: String) -> Result<String, String> {
+    // In a linked folder (linked.rs): its parent is there already.
+    if crate::outside::is_outside(&path) {
+        let path = path.trim().trim_end_matches('/');
+        let (parent, name) = path.rsplit_once('/').ok_or(NOT_A_FOLDER_NAME)?;
+        if !portable_name(name) || name.starts_with('.') {
+            return Err(NOT_A_FOLDER_NAME.into());
+        }
+        let (root, within) = crate::linked::folder(parent)?;
+        crate::linked::folder(path)?;
+        fs::create_dir_all(root.join(within).join(name)).map_err(|e| e.to_string())?;
+        return Ok(path.to_owned());
+    }
     let path = path.trim().trim_matches('/').to_owned();
     if path.is_empty() || !valid_folder(&path) || !path.split('/').all(portable_name) {
         return Err(NOT_A_FOLDER_NAME.into());
@@ -1043,6 +1055,14 @@ fn from_template(body: &str, date: &str) -> String {
     out
 }
 
+/// Write a new document in `dir`, named from its title; its file's name.
+fn new_doc_in(dir: &Path, body: String) -> Result<String, String> {
+    let slug = title_of(&body).map(|t| slugify(&t)).unwrap_or_else(|| "untitled".into());
+    let name = free_name(dir, &slug, None);
+    write_atomic(&dir.join(&name), body)?;
+    Ok(name)
+}
+
 /// Create a document, optionally from a template (`{{date}}` is filled in),
 /// optionally as a new template itself. Returns the new id.
 #[tauri::command(async)]
@@ -1057,7 +1077,14 @@ pub fn create_doc(template: Option<String>, as_template: bool, today: Option<Str
     let date = today.filter(|d| d.len() == 10).unwrap_or_else(self::today);
     let body = if as_template { body } else { from_template(&body, &date) };
     // A new document goes in the folder being looked at.
-    let folder = folder.unwrap_or_default().trim_matches('/').to_owned();
+    let folder = folder.unwrap_or_default();
+    if !as_template && crate::outside::is_outside(&folder) {
+        // In a linked folder, beside what is there (linked.rs).
+        let (linked, rel) = crate::linked::folder(&folder)?;
+        let name = new_doc_in(&linked.join(&rel), body)?;
+        return Ok(crate::linked::id_of(&linked, &if rel.is_empty() { name } else { format!("{rel}/{name}") }));
+    }
+    let folder = folder.trim_matches('/').to_owned();
     if !valid_folder(&folder) {
         return Err(format!("invalid folder: {folder}"));
     }
@@ -1069,10 +1096,7 @@ pub fn create_doc(template: Option<String>, as_template: bool, today: Option<Str
         (root.join(&folder), format!("{folder}/"))
     };
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let slug = title_of(&body).map(|t| slugify(&t)).unwrap_or_else(|| "untitled".into());
-    let name = free_name(&dir, &slug, None);
-    write_atomic(&dir.join(&name), body)?;
-    Ok(format!("{prefix}{name}"))
+    Ok(format!("{prefix}{}", new_doc_in(&dir, body)?))
 }
 
 /// What a save did: the document's (possibly new) id, or, when its file
@@ -1107,6 +1131,12 @@ pub fn heading_links(id: String, names: std::collections::HashMap<String, String
 pub fn save_doc(id: String, content: String, base: Option<String>) -> Result<Saved, String> {
     // A file outside the library: saved where it is, under its own name,
     // with no history (outside.rs).
+    if let Some((root, rel)) = crate::outside::is_outside(&id).then(|| crate::linked::doc(&id)).flatten() {
+        // In a linked folder: named from its title as a library document
+        // is, or every note started there would stay "untitled" (linked.rs).
+        let saved = save_doc_now(&root, &rel, content, base.as_deref())?;
+        return Ok(Saved { id: crate::linked::id_of(&root, &saved.id), ..saved });
+    }
     if crate::outside::is_outside(&id) {
         return crate::outside::save(&crate::outside::path(&id)?, &id, content, base.as_deref());
     }
@@ -1199,6 +1229,9 @@ pub fn delete_doc(id: String) -> Result<(), String> {
 /// another editor) is kept. Whether it was removed.
 #[tauri::command(async)]
 pub fn discard_new_doc(id: String, text: String) -> Result<bool, String> {
+    if let Some((root, rel)) = crate::outside::is_outside(&id).then(|| crate::linked::doc(&id)).flatten() {
+        return Ok(discard_new_in(&root, &rel, &text));
+    }
     doc_path(&id)?; // a valid document id
     Ok(discard_new_in(&library_dir()?, &id, &text))
 }

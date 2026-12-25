@@ -40,7 +40,7 @@ function screenWords(l: Layout): string {
 function overWords(l: Layout): string {
   const s = l.screen;
   const files = s.kind === "document" && s.place !== "outside" && s.files ? "files" : null;
-  const left = s.kind === "document" && s.place !== "outside" && s.left ? `left ${s.left.kind}` : null;
+  const left = s.kind === "document" && s.place !== "outside" && s.place !== "linked" && s.left ? `left ${s.left.kind}` : null;
   const right = (s.kind === "document" || s.kind === "guestDocument") && s.right ? `right ${s.right.kind}` : null;
   const windows = l.windows.length ? `windows ${l.windows.map((w) => (w.kind === "settings" ? `settings (${w.section})` : w.kind === "confirm" ? `confirm (${w.about})` : w.kind)).join(" › ")}` : null;
   const menu = l.menu ? `menu ${l.menu.kind}` : null;
@@ -95,7 +95,7 @@ const MENUS: Menu[] = [...(["sort", "import", "more", "mode", "pageLayout", "cla
  *  machine tells apart: [the variant's name, the event]. */
 const TRIED: [string, LayoutEvent][] = [
   // What a person does.
-  ...(["library", "template", "outside"] as const).map((place): [string, LayoutEvent] => [place, { kind: "openDocument", doc: DOC, place }]),
+  ...(["library", "template", "linked", "outside"] as const).map((place): [string, LayoutEvent] => [place, { kind: "openDocument", doc: DOC, place }]),
   ["", { kind: "openGuide" }],
   ["document", { kind: "newDocument", template: false }],
   ["template", { kind: "newDocument", template: true }],

@@ -55,7 +55,8 @@ function panelNow(slot: Side): Panel | null {
   if (screen.kind !== "document") return null;
   if (slot === "right") return screen.right;
   if (screen.place === "outside") return null;
-  return slot === "files" ? screen.files : screen.left;
+  if (slot === "files") return screen.files;
+  return screen.place === "linked" ? null : screen.left;
 }
 
 export function closePanel(slot: Side) {

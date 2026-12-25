@@ -253,6 +253,7 @@ src/
 ├── settings.ts: preferences and the Settings window
 ├── side-panel.ts: the panels beside a document, each on its chosen side
 ├── file-tree.ts: the files tree (its rows: file-tree-model.ts)
+├── linked.ts: folders outside the library shown with its own (adding one: local-folder.ts)
 ├── library-actions.ts: moving, renaming and trashing documents and folders
 ├── library-menus.ts: a document's and a folder's menu, the same in the tree and on the home page
 ├── resizing.ts: while a panel's edge is dragged, the measuring a new width sets off waits until it is let go
@@ -593,6 +594,7 @@ src-tauri/
     ├── lib.rs: start-up, the background loop, every command
     ├── library.rs: the library folder, ids, saving, trash
     ├── search.rs: searching the text of every document
+    ├── linked.rs: folders outside the library shown with its own
     ├── watch.rs: the folder watcher
     ├── history.rs: version history, beside the library
     ├── sync.rs: sync with a git remote

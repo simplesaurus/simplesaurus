@@ -43,6 +43,7 @@ import { fillIn, setPartlyOpen } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
 import { KINDS } from "./diagrams/render";
 import { homeTab, isOutside } from "./folder-tabs";
+import { isLinked, linkedRead, onLinked, readLinked } from "./linked";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, docMoved, settings, zenHides, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
 import { baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
@@ -329,7 +330,7 @@ const flush = () => saves.flush();
 // the next screen (doc-saves.ts `leave`), so leaving never waits and never
 // asks, unless people are in it or its file has gone.
 
-const placeOf = (id: string): Place => (isOutside(id) ? "outside" : id.startsWith("Templates/") ? "template" : "library");
+const placeOf = (id: string): Place => (isLinked(id) ? "linked" : isOutside(id) ? "outside" : id.startsWith("Templates/") ? "template" : "library");
 
 /** One of the two questions about leaving. */
 const asksAboutLeaving = (w: Window | undefined): w is LeavingQuestion => w?.kind === "peoplePresent" || w?.kind === "unsaved";
@@ -534,7 +535,7 @@ function retitleOpen(title: string) {
 // (document-name.ts) ask of the open document.
 const treeHost: TreeHost = {
   open: (id) => void openEditor(id),
-  openId: () => (crepe && !guest && saves.id && !isOutside(saves.id) ? saves.id : null),
+  openId: () => (crepe && !guest && saves.id && placeOf(saves.id) !== "outside" ? saves.id : null),
   newDocument: (folder) => void newDocument(null, false, folder),
   renameOpen: retitleOpen,
   trashOpen: () => void trashOpen(!!saves.id?.startsWith("Templates/")),
@@ -956,7 +957,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   const corners = { left: h("div", { class: "corner-group corner-left" }), right: h("div", { class: "corner-group corner-right" }) };
   // A guest has no add-ons: they run on the host's computer.
   const tools: [Side, HTMLElement][] = guest ? [] : [["right", toolsBtn]];
-  const cornerButtons: [Side, HTMLElement][] = builtIn ? [] : outside ? [["right", citesBtn], ...tools] : [["files", filesBtn], ["left", attachBtn], ["right", citesBtn], ...tools];
+  const cornerButtons: [Side, HTMLElement][] = builtIn ? [] : outside ? [...(isLinked(id) ? [["files", filesBtn] as [Side, HTMLElement]] : []), ["right", citesBtn], ...tools] : [["files", filesBtn], ["left", attachBtn], ["right", citesBtn], ...tools];
   /** Each button in the corner of its panel's side, the outermost panel's
    *  nearest the window's edge. */
   const placeCorners = () => {
@@ -1796,7 +1797,7 @@ document.addEventListener("keydown", (e) => {
   } else if (mod && e.altKey && e.key.toLowerCase() === "m" && crepe) {
     e.preventDefault();
     noteAtCursor();
-  } else if (mod && e.altKey && k === "b" && crepe && !guest && saves.id && !isOutside(saves.id)) {
+  } else if (mod && e.altKey && k === "b" && crepe && !guest && saves.id && placeOf(saves.id) !== "outside") {
     e.preventDefault();
     toggleFiles();
   } else if (mod && e.altKey && k === "z" && crepe && !guest) {
@@ -1931,6 +1932,7 @@ async function onLibraryChanged(ids: string[]) {
   // A file changed: what was read ahead of opening one may be the old text.
   forgetAhead("text");
   forgetAhead("history");
+  if (ids.some(isOutside)) void readLinked();
   if (!crepe) {
     // Home page: refresh the lists (debounced: one change is often several events).
     clearTimeout(homeRefresh);
@@ -2001,6 +2003,20 @@ async function tookOutsideChange(id: string, text: string, base: string | null) 
   })();
 }
 
+/** Open what another program asked for. A file outside the library may be in
+ *  a linked folder that hasn't been read yet: waited for a moment, so that
+ *  it opens with the files tree beside it. */
+async function openFromOutside(id: string) {
+  if (isOutside(id) && !linkedRead()) await Promise.race([readLinked(), new Promise((r) => setTimeout(r, 1500))]);
+  await openEditor(id);
+}
+
+// What is in the linked folders arrived, or changed: the home page and the
+// files tree are drawn with it.
+onLinked(() => {
+  if (!crepe && homeInView()) void showHome();
+  else if (isFilesOpen()) refreshFiles();
+});
 void listen<string[]>("library-changed", (e) => void onLibraryChanged(e.payload));
 // An event on the calendar started or ended: the home page's note for it
 // comes or goes (calendar.ts).
@@ -2040,7 +2056,7 @@ void listen<string>("history-failed", (e) => {
   if (e.payload !== lastHistoryError) toast(`Version history couldn't keep a version: ${errorText(e.payload)}. Your documents are saved; it will try again.`);
   lastHistoryError = e.payload;
 });
-void listen<string>("open-doc", (e) => void openEditor(e.payload));
+void listen<string>("open-doc", (e) => void openFromOutside(e.payload));
 // `simplesaurus share <doc>` (from a terminal or another editor): the
 // document, with its Share window open. Sharing starts when Share is
 // pressed there, as when the window is opened by hand.
@@ -2093,7 +2109,7 @@ export async function start() {
   }
   // A document requested (`simplesaurus open`) before the window was ready.
   const id = await invoke<string | null>("take_open_request").catch(() => null);
-  if (id) await openEditor(id);
+  if (id) await openFromOutside(id);
   // A Markdown file the app was opened with (a double click, Open with).
   const launched = await invoke<[string, boolean] | null>("take_launch_file").catch(() => null);
   // The first run on this computer: the welcome (welcome.ts), unless a
@@ -2103,5 +2119,5 @@ export async function start() {
   const crash = await invoke<string | null>("take_crash").catch(() => null);
   if (crash) void import("./report").then((r) => r.openReportDialog({ crash }));
   // One from outside the library opens where it is, and is listed under Other files.
-  if (launched) await openEditor(launched[0]);
+  if (launched) await openFromOutside(launched[0]);
 }

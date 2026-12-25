@@ -41,6 +41,7 @@ const OPENED: { doc: typeof A; place: Place }[] = [
   { doc: A, place: "library" },
   { doc: B, place: "template" },
   { doc: B, place: "outside" },
+  { doc: B, place: "linked" },
 ];
 const ROLES: GuestRole[] = ["edit", "suggest", "view"];
 const REFUSALS: JoinRefusal[] = ["linkDead", "notShared", "full"];
@@ -314,7 +315,7 @@ describe("every layout the machine can reach", () => {
   it("is one of a limited number, found by a walk that ends", () => {
     expect(layouts.length).toBeLessThan(LIMIT);
     if (process.env.LAYOUT_WALK_TIME) console.info(`walk: ${layouts.length} layouts in ${walkTook.toFixed(0)} ms (${walkCpu.toFixed(0)} ms of processor time)`);
-    expect(layouts.length).toBe(35751);
+    expect(layouts.length).toBe(39735);
   });
 
   it("never makes step throw, whatever the event", () => {
@@ -489,7 +490,7 @@ describe("every layout the machine can reach", () => {
           if (w.kind === "memberKey") return windowsOf(layout)[i - 1]?.kind === "admin";
           if (w.kind === "syncLocation") return windowsOf(layout)[i - 1]?.kind === "settings" || (i === 0 && (screen === "home" || (layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.files !== null)));
           if (w.kind === "share") return layout.screen.kind === "document" && layout.screen.place === "library";
-          if (w.kind === "attachmentName") return layout.screen.kind === "document" && layout.screen.place !== "outside" && layout.screen.left !== null;
+          if (w.kind === "attachmentName") return layout.screen.kind === "document" && (layout.screen.place === "library" || layout.screen.place === "template") && layout.screen.left !== null;
           if (w.kind === "unsaved" && w.then.kind === "closeApp") return true;
           if (document.includes(w.kind)) return screen === "document" || screen === "guestDocument" || (screen === "guide" && (w.kind === "export" || w.kind === "wordCount" || w.kind === "wholeDocument"));
           return true;

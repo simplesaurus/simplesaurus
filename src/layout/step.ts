@@ -105,6 +105,8 @@ function opened(doc: Destination & { kind: "document" }, files: FilesPanel | nul
       return { kind: "document", place, doc: doc.doc, saves: "saved", sharing: { kind: "private" }, files, left: null, right: null };
     case "template":
       return { kind: "document", place, doc: doc.doc, saves: "saved", files, left: null, right: null };
+    case "linked":
+      return { kind: "document", place, doc: doc.doc, saves: "saved", files, right: null };
     case "outside":
       return { kind: "document", place, doc: doc.doc, saves: "saved", right: null };
     default: {
@@ -217,8 +219,11 @@ function carryOn(l: LibraryLayout, then: EndsSharing): LibraryLayout {
 
 // ------------------------------------------------ what may open, and where
 
+/** Is this document the library's own, with its history and attachments? */
+const inLibrary = (screen: DocumentScreen): screen is DocumentScreen & { place: "library" | "template" } => screen.place === "library" || screen.place === "template";
+
 const filesOpen = (screen: LibraryScreen) => filesOf(screen) !== null;
-const attachmentsOpen = (screen: LibraryScreen) => screen.kind === "document" && screen.place !== "outside" && screen.left !== null;
+const attachmentsOpen = (screen: LibraryScreen) => screen.kind === "document" && inLibrary(screen) && screen.left !== null;
 const citationsOpen = (screen: LibraryScreen | GuestScreen) => (screen.kind === "document" || screen.kind === "guestDocument") && screen.right?.kind === "citations";
 
 /** May a yes-or-no question about `about` be asked here? */
@@ -367,10 +372,10 @@ function openPanel(l: LibraryLayout, panel: FilesPanel | LeftPanel | RightPanel)
       if (screen.place === "outside" || samePanel(screen.files, panel)) return l;
       return { ...l, menu: null, screen: { ...screen, files: panel } };
     case "attachments":
-      if (screen.place === "outside" || samePanel(screen.left, panel)) return l;
+      if (!inLibrary(screen) || samePanel(screen.left, panel)) return l;
       return { ...l, menu: null, screen: { ...screen, left: panel } };
     case "history":
-      if (screen.place === "outside" || samePanel(screen.right, panel)) return l;
+      if (!inLibrary(screen) || samePanel(screen.right, panel)) return l;
       return { ...l, menu: null, screen: { ...screen, right: panel } };
     case "citations":
     case "source":
@@ -433,7 +438,7 @@ function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
     case "closePanel": {
       if (screen.kind !== "document" || top !== null) return l;
       if (e.side === "files") return screen.place !== "outside" && screen.files !== null ? { ...l, menu: null, screen: { ...screen, files: null } } : l;
-      if (e.side === "left") return screen.place !== "outside" && screen.left !== null ? { ...l, menu: null, screen: { ...screen, left: null } } : l;
+      if (e.side === "left") return inLibrary(screen) && screen.left !== null ? { ...l, menu: null, screen: { ...screen, left: null } } : l;
       return screen.right !== null ? { ...l, menu: null, screen: { ...screen, right: null } } : l;
     }
     case "openWindow":
@@ -468,7 +473,7 @@ function stepLibrary(l: LibraryLayout, e: LayoutEvent): Layout {
     case "closeMenu":
       return l.menu === null ? l : { ...l, menu: null };
     case "trashDocument":
-      if (screen.kind !== "document" || screen.place === "outside" || top !== null) return l;
+      if (screen.kind !== "document" || !inLibrary(screen) || top !== null) return l;
       if (cutsPeopleOff(screen, false)) return { ...l, windows: [{ kind: "peoplePresent", then: { kind: "trashDocument", tab: e.tab } }], menu: null };
       return show(home(e.tab));
     case "stopSharing":

@@ -2617,6 +2617,10 @@ body.has-overlay .trash-bin { display: none; }
 /* A folder that syncs with a git location of its own: a cloud. */
 .folder-tab-place { display: inline-block; flex: none; width: 15px; height: 15px; margin-right: 5px; vertical-align: -2px; background: var(--muted); -webkit-mask: var(--sync-icon) center / contain no-repeat; mask: var(--sync-icon) center / contain no-repeat; }
 :root { --sync-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 18.5a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.6 1.4 3.8 3.8 0 0 1-.2 7.5z'/%3E%3C/svg%3E"); }
+/* A folder outside the library, shown with its own: an arrow out of a folder. */
+.folder-tab-linked { display: inline-block; flex: none; width: 15px; height: 15px; margin-right: 5px; vertical-align: -2px; background: var(--muted); -webkit-mask: var(--linked-icon) center / contain no-repeat; mask: var(--linked-icon) center / contain no-repeat; }
+:root { --linked-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6.5a1 1 0 0 1 1-1h4.2l1.8 2h9a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z'/%3E%3Cpath d='M9.5 15.5l5-5M11 10.5h3.5V14'/%3E%3C/svg%3E"); }
+.folder-tab.missing, .desk-row.missing { opacity: 0.6; }
 /* Settings: the library's sync location, and each folder's own. */
 .sync-places { display: grid; gap: 14px; width: min(420px, 100%); }
 .sync-place { display: grid; gap: 5px; }

@@ -10,6 +10,7 @@
 // results are beside them. With nothing searched for, a click elsewhere puts them away (once
 // it has done what it was for, so what was pressed doesn't move first).
 
+import { chainOf, trail } from "./linked";
 import { ICON } from "./icons";
 import { el, h, iconButton } from "./ui";
 import { emptySearch, forgetSearches, isChanged, isSearching, keepSearch, recentSearches, THINGS, UNITS, type DateOf, type Search, type Unit, type When } from "./library-search";
@@ -160,7 +161,7 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
     };
     const top = rows.scrollTop;
     rows.replaceChildren(
-      ...fit.slice(0, ROWS).map((f) => h("li", {}, h("span", { class: "search-folder", textContent: f.split("/").join(" › "), title: f }), pick(f, "onlyIn", "Only"), pick(f, "notIn", "Leave out"))),
+      ...fit.slice(0, ROWS).map((f) => h("li", {}, h("span", { class: "search-folder", textContent: trail(f), title: f }), pick(f, "onlyIn", "Only"), pick(f, "notIn", "Leave out"))),
       ...(fit.length > ROWS ? [h("li", { class: "search-hint", textContent: `${fit.length - ROWS} more: type part of a name to find one` })] : []),
       ...(fit.length ? [] : [h("li", { class: "search-hint", textContent: library.length ? "No folder has that name" : "The library has no folders yet" })]),
     );
@@ -168,7 +169,7 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
   }
   function drawChosen() {
     const one = (folder: string, label: string) => {
-      const b = chip(`${label} ${folder} ✕`, `${label} ${folder}: press to take this away`, () => {
+      const b = chip(`${label} ${trail(folder)} ✕`, `${label} ${trail(folder)}: press to take this away`, () => {
         mark(folder, null);
         choose.focus();
       });
@@ -329,7 +330,7 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
       const sorted = [...all].sort(byName.compare);
       if (sorted.length === library.length && sorted.every((f, i) => f === library[i])) return;
       library = sorted;
-      const depth = (f: string) => f.split("/").length;
+      const depth = (f: string) => chainOf(f).length;
       byDepth = sorted.map((f) => ({ f, d: depth(f) })).sort((a, b) => a.d - b.d).map((x) => x.f);
       // One that has gone (renamed, or removed) can't be looked in.
       const still = (chosen: string[]) => chosen.filter((f) => all.includes(f));

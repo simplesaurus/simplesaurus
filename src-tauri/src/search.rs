@@ -128,7 +128,12 @@ static NEWEST: AtomicU64 = AtomicU64::new(0);
 #[specta::specta]
 pub fn search_docs(query: SearchQuery) -> Result<Vec<Found>, String> {
     let mine = NEWEST.fetch_add(1, Ordering::Relaxed) + 1;
-    let files = if query.outside { crate::outside::files() } else { doc_files(&library_dir()?) };
+    let files = if query.outside { crate::outside::files() } else {
+        // The linked folders are searched with the library (linked.rs).
+        let mut all = doc_files(&library_dir()?);
+        all.extend(crate::linked::files());
+        all
+    };
     let found = search_files(&files, &query, &|| NEWEST.load(Ordering::Relaxed) != mine);
     READY.tidy(files.len());
     found

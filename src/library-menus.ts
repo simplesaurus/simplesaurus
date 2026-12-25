@@ -7,12 +7,13 @@
 // library-actions.ts's.
 
 import type { Menu } from "./layout/layout";
-import { showMenu, type MenuItem } from "./ui";
+import { showMenu, type MenuItem, toast } from "./ui";
 import { settings } from "./settings";
 import { agentName, agentToStart, runnableAgents } from "./ai-actions";
 import { locationOf, openLocationDialog, shortAddress, type SyncLocation } from "./sync-locations";
 import { folderMayGo, folderOfDoc } from "./file-tree-model";
-import { copyPath, duplicateDocument, holdsShared, keepHere, moveDocument, moveFolder, saveAsTemplate, showInFileManager, startAgentHere } from "./library-actions";
+import { copyPath, duplicateDocument, holdsShared, keepHere, moveDocument, moveFolder, saveAsTemplate, showInFileManager, startAgentHere, removeLocalFolder } from "./library-actions";
+import { isLinked, linked, readLinked } from "./linked";
 
 /** What the library holds that the menus need, as last read. */
 export interface LibraryNow {
@@ -73,11 +74,43 @@ function folderChoices(folders: readonly string[], allowed: (folder: string) => 
   ];
 }
 
+// In a linked folder (linked.ts) there is no history or trash to take
+// anything back from, and its files are another program's to sync: they are
+// opened, started and found here, and moved or deleted in the file manager.
+
+const linkedDocumentMenu = (d: { id: string }, place: MenuPlace): MenuItem[] => [
+  { label: "Open", disabled: place.openId?.() === d.id ? "It's open" : false, run: () => place.open(d.id) },
+  { label: "New document here", run: () => place.newDocument(folderOfDoc(d.id)) },
+  "sep",
+  { label: "Copy path", run: () => copyPath(d.id) },
+  { label: "Show in file manager", run: () => showInFileManager(d.id) },
+];
+
+const linkedFolderMenu = (f: string, place: MenuPlace, extra: MenuItem[] = []): MenuItem[] => [
+  { label: "New document", run: () => place.newDocument(f) },
+  { label: "New folder", run: () => place.newFolder(f) },
+  ...(extra.length ? (["sep", ...extra] as MenuItem[]) : []),
+  "sep",
+  { label: "Copy path", run: () => copyPath(f) },
+  { label: "Show in file manager", run: () => showInFileManager(f) },
+  ...(linked().roots.includes(f) ? (["sep", removeItem(f)] as MenuItem[]) : []),
+];
+
+const removeItem = (f: string): MenuItem => ({ label: "Remove from Simplesaurus", hint: "Leaves files unchanged", run: () => void removeLocalFolder(f) });
+
+/** A local folder that isn't there now. */
+const missingFolderMenu = (f: string): MenuItem[] => [
+  { label: "Look again", hint: "Not available now", run: () => void readLinked().then(() => linked().missing.includes(f) && toast(`${f} still isn't available. Is its drive connected?`)) },
+  "sep",
+  removeItem(f),
+];
+
 /** A document's menu. `rename` edits its name where it is shown; `trash`
  *  moves it to the trash (the open document by its own way), and so does
  *  `move`, if it is open; `saved` writes its changes to its file, before
  *  the file is copied. */
 export function documentMenu(d: { id: string; title: string; kept: boolean }, at: HTMLElement | { x: number; y: number }, place: MenuPlace, own: { rename: () => void; renameBlocked?: string | false; trash: () => void; move?: (folder: string) => Promise<string | null>; saved?: () => Promise<unknown> }): MenuItem[] {
+  if (isLinked(d.id)) return linkedDocumentMenu(d, place);
   const lib = place.library();
   const here = folderOfDoc(d.id);
   const isOpen = place.openId?.() === d.id;
@@ -118,6 +151,8 @@ export function folderMenu(
   place: MenuPlace,
   own: { rename: () => void; remove: () => void; removeBlocked?: string | false; top?: boolean; extra?: MenuItem[] },
 ): MenuItem[] {
+  if (linked().missing.includes(f)) return missingFolderMenu(f);
+  if (isLinked(f)) return linkedFolderMenu(f, place, own.extra);
   const lib = place.library();
   const fixed = f !== "" && holdsShared(f) ? "The organisation's folder is everyone's" : false;
   const changeable = f !== "" && !own.top;
