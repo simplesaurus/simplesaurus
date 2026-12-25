@@ -1892,6 +1892,10 @@ function noteProblem(text: string, error: unknown) {
 // Agents (the `simplesaurus` command), text editors and sync tools write to the
 // library folder; the backend watches it.
 let homeRefresh = 0;
+/** Whether the home page is what the person is looking at, with nothing
+ *  over it. (A document on its way has no editor yet, but the layout moved
+ *  to it at the press: drawing the home page then would take its place.) */
+const homeInView = () => !crepe && layoutNow().screen.kind === "home" && !layoutNow().windows.length && !layoutNow().menu;
 async function onLibraryChanged(ids: string[]) {
   // A file changed: what was read ahead of opening one may be the old text.
   forgetAhead("text");
@@ -1900,7 +1904,7 @@ async function onLibraryChanged(ids: string[]) {
     // Home page: refresh the lists (debounced: one change is often several events).
     clearTimeout(homeRefresh);
     homeRefresh = window.setTimeout(() => {
-      if (!crepe && !layoutNow().windows.length && !layoutNow().menu) void showHome();
+      if (homeInView()) void showHome();
     }, 250);
     return;
   }
@@ -1970,7 +1974,7 @@ void listen<string[]>("library-changed", (e) => void onLibraryChanged(e.payload)
 // An event on the calendar started or ended: the home page's note for it
 // comes or goes (calendar.ts).
 window.addEventListener("simplesaurus:calendar", () => {
-  if (!crepe && !layoutNow().windows.length && !layoutNow().menu) void showHome();
+  if (homeInView()) void showHome();
 });
 // Background syncs: say when documents came in from elsewhere, or when
 // overlapping edits became suggestions; say a failure once, not every time.
@@ -2051,7 +2055,7 @@ export async function start() {
   if (settings.serverUrl && settings.serverKey) {
     const before = JSON.stringify(settings.org);
     void refreshOrg().then(
-      (org) => (JSON.stringify(org) !== before && !crepe ? void showHome() : undefined),
+      (org) => (JSON.stringify(org) !== before && !crepe && layoutNow().screen.kind === "home" ? void showHome() : undefined),
       () => {},
     );
   }

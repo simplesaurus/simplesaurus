@@ -9,6 +9,7 @@ now, in the app's words (STYLE.md: Words).
 ## Unreleased
 
 - **Live editing keeps your last words:** what you typed just before a live document's connection dropped is saved even if you leave the document straight away. Before, it could be lost.
+- **Opening a document always opens it:** a file changed by Claude, sync or another program just before you opened a document could put you back on the home page.
 
 ## 0.3.3 (2026-12-20)
 

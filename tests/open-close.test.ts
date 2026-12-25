@@ -326,9 +326,13 @@ describe("opening a second document before the first has finished", () => {
 });
 
 describe("a change from outside the app", () => {
-  // The home page's redraw is asked for with no document open, and still
-  // happens when one is on its way (`homeRefresh` in app.ts).
-  it.fails("to another file, just before a document is opened, doesn't stop it opening", async () => {
+  it("on the home page draws its list again", async () => {
+    emit("library-changed", ["a.md"]);
+    await until(() => sent("list_docs").length > 0);
+    await until(atHome);
+  });
+
+  it("to another file, just before a document is opened, doesn't stop it opening", async () => {
     // The home page draws itself again a quarter of a second after a change.
     emit("library-changed", ["a.md"]);
     const go = hold("read_doc", "b.md");
