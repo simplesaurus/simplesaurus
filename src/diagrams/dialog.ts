@@ -15,14 +15,14 @@ import { NOTHING_TO_DRAW, parseDelimited, sourceFromCells, tableLink, takesTable
 import { captionWords } from "./plugin";
 import { creditChart } from "./credit";
 
-const MODE_KEY = "simplesaurus.diagramMode";
-const savedMode = (): "form" | "text" => {
-  try {
-    return localStorage.getItem(MODE_KEY) === "text" ? "text" : "form";
-  } catch {
-    return "form";
-  }
-};
+// The dialog opens on the form every time: Text is a click away. (The
+// choice was remembered until 0.3.3, so Text, picked once, stayed the way
+// every diagram opened.)
+try {
+  localStorage.removeItem("simplesaurus.diagramMode");
+} catch {
+  /* nothing to take away */
+}
 
 /** The kinds charting numbers rather than drawing things: listed apart. */
 const CHARTS = new Set<DiagramKind>(["bar", "line", "progress"]);
@@ -100,7 +100,7 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
   const treeTools = $(".tree-tools");
   const treeStatus = $(".tree-status");
   const form = $(".diagram-form");
-  let mode = savedMode();
+  let mode: "form" | "text" = "form";
   let lastFolder: string | null = null;
 
   const generateTree = async (pick: boolean) => {
@@ -228,11 +228,6 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
   dialog.querySelectorAll<HTMLButtonElement>(".mode-switch button").forEach((b) =>
     b.addEventListener("click", () => {
       mode = b.dataset.mode as "form" | "text";
-      try {
-        localStorage.setItem(MODE_KEY, mode);
-      } catch {
-        /* per-viewer preference only */
-      }
       showMode();
       (mode === "text" ? src : form.querySelector<HTMLElement>("input"))?.focus();
     }),
@@ -372,7 +367,8 @@ captionIn.value = existing ? captionWords(existing.caption) : "";
   const chosen = addon && addonChoices.find((c) => c.block.language === addon.language);
   if (chosen) selectAddon(chosen.name, chosen.block);
   else selectKind(kind);
-  if (mode === "text") {
+  // On the form, or on the text when there is no form (an add-on's block).
+  if (form.hidden) {
     src.focus();
     // A new diagram starts from an example: select it so typing replaces it.
     if (!link) src.select();
