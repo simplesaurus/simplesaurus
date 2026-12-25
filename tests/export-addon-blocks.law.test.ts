@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 import JSZip from "jszip";
+import { forPandoc } from "../src/pandoc";
 import { BLOCK_FORM, FORMATS, embedImagesInHtml } from "../src/export";
 import { blockKey, pictureSize, placeBlocks, readDrawings, type Drawings } from "../src/addons/export-blocks";
 import { TARGETS, compatFor } from "../src/format/targets";
@@ -34,6 +35,7 @@ async function exported(format: keyof typeof BLOCK_FORM, drawings: Drawings, add
     return p.md;
   });
   if (format === "markdown") return md;
+  if (format === "other") return forPandoc(md, { authorDate: true, embeds: true, images });
   if (format === "word") {
     const { markdownToWord } = await import("../src/word");
     const bytes = await markdownToWord(md, {
@@ -60,8 +62,15 @@ describe("add-ons' blocks in exports", () => {
       if (format === "markdown") expect(drawn).toContain(`![A bar of 1](${LINK})`);
       if (format === "html" || format === "pdf") expect(drawn).toContain('src="data:image/svg+xml;base64,');
       if (format === "word") expect(drawn).toContain("<w:drawing>");
+      if (format === "other") expect(drawn).toContain("](data:image/png;base64,");
     });
   }
+
+  it("Markdown with its citations as [@key] shows them the same way", () => {
+    const out = exportMarkdown(FILE, "apa", { ...compatFor("pandoc") }, (m) => placeBlocks(m, ["widget"], full, "link").md);
+    expect(out).toContain(`![A bar of 1](${LINK})`);
+    expect(out).not.toContain("SECRET-SOURCE-LINE");
+  });
 
   it("Markdown without links, and for every target, shows the text drawing", async () => {
     expect(await exported("markdown", full, false)).toContain("```text\nA bar of 1\n```");

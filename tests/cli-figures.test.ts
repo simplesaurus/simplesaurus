@@ -105,17 +105,18 @@ describe("figures from the command line", () => {
     expect(run("", "replace", "report", "--old", "Done.", "--new", "Done, see [[fig:fig-the-steps]].").code).toBe(0);
     expect(run("", "export", "report", "--pandoc", "--style", "apa").out).toBe(
       [
+        // The source as data, which the caption cites by its key.
+        '---\nreferences:\n  - {"id":"valkey","type":"webpage","title":"Valkey","author":[{"literal":"Linux Foundation"}],"issued":{"date-parts":[[2024]]},"URL":"https://valkey.io"}\nreference-section-title: References\n---',
         "# Report",
         "## Results",
         "As @fig-a shows.",
-        `![Latency by size. From *Valkey*, Linux Foundation (2024)[^valkey].](${IMG}){#fig-a}`,
+        `![Latency by size. From *Valkey*, @valkey.](${IMG}){#fig-a}`,
         "## End",
         "Done, see @fig-the-steps.",
         "::: {#fig-the-steps}",
         ART,
         "The steps.",
         ":::",
-        REFS,
       ].join("\n\n") + "\n",
     );
     // Without --pandoc, as before.

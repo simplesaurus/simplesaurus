@@ -20,7 +20,7 @@ import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/
 import { Fragment, Slice, type Node as PMNode, type Schema } from "@milkdown/kit/prose/model";
 import { suggest, textBeforeCursor, type SuggestItem } from "./suggest";
 import { settings } from "./settings";
-import { inText, isAuthorDate, sourceInfos, type CitationStyle, type SourceInfo, entryParts, citesAddress, sourceLinks, type EntryLink, freeKeyAmong, keyForUrl, type Citation } from "./citestyle";
+import { inText, isAuthorDate, sourceInfos, type CitationStyle, type SourceInfo, entryParts, entryFieldsOf, citesAddress, sourceLinks, type EntryLink, freeKeyAmong, keyForUrl, type Citation } from "./citestyle";
 import { FIGREF, NARRATIVE, mapTextblocks } from "./review/model";
 import { figuresOf } from "./figure-plugin";
 import { numberedOf } from "./numbered-plugin";
@@ -28,6 +28,8 @@ import { sectionsOf } from "./headings-plugin";
 import { openSourcePanel } from "./source-panel";
 import { archivedCopy } from "./archive-store";
 import { originalOf } from "./format/archived-url";
+import { withSourceDetails } from "./format/source-details";
+import { findMeta, replaceMeta } from "./meta-blocks";
 import { scrolling } from "./ui";
 import { widget } from "./a11y/widgets";
 
@@ -97,40 +99,7 @@ export function entryFields(def: PMNode): Citation | null {
     text += n.text;
     return false;
   });
-  text = text.trim();
-  const accessed = /\(accessed ([^)]+)\)\s*$/.exec(text)?.[1];
-  // A source pinned to a version (an organisation document) ends with it.
-  const version = /\(version ([0-9a-f]{4,40})\)\s*$/.exec(text)?.[1];
-  const url = href || /(https?:\/\/\S+|10\.\d{4,}\/\S+)/.exec(text)?.[1]?.replace(/[>.,;]+$/, "") || "";
-  const yearM = /\((\d{4})[a-z]?\)|\((n\.d\.)\)/.exec(text);
-  if (!yearM || !url) return null;
-  const year = yearM[1] ?? "";
-  const titleFirst = !!title && text.startsWith(title);
-  const who = titleFirst ? "" : text.slice(0, yearM.index).trim();
-  // After "(year). " and the title: an internal record's kind ("[Jira
-  // issue]"), then the site, up to the address.
-  let rest = text.slice(yearM.index + yearM[0].length).replace(/^\.\s*/, "");
-  if (title && rest.startsWith(title)) rest = rest.slice(title.length);
-  const kind = /^\s*\[([^\]]+)\]/.exec(rest)?.[1];
-  if (kind) rest = rest.slice(rest.indexOf("]") + 1);
-  rest = rest.replace(/^\.?\s*/, "");
-  const shown = label && label !== url ? label : url;
-  const atUrl = rest.indexOf(shown);
-  const site = (atUrl > 0 ? rest.slice(0, atUrl) : "").replace(/\.\s*$/, "").trim();
-  const doi = /^https:\/\/doi\.org\/(10\..+)$/.exec(url)?.[1];
-  return {
-    authors: who ? who.split(/,\s*&\s*|\s&\s|(?<=\.),\s+(?=[A-Z][^,]*,)/).map((a) => a.trim()).filter(Boolean) : [],
-    date: year,
-    title: title || undefined,
-    container: site || undefined,
-    url: doi ? "" : url,
-    doi,
-    accessed,
-    ...(kind ? { kind } : {}),
-    ...(shown !== url ? { label: shown } : {}),
-    ...(version ? { version } : {}),
-    source: "none",
-  };
+  return entryFieldsOf({ text, title, href, label });
 }
 
 /** Put a citation in the document. New (`insert`): the marker at the
@@ -163,7 +132,7 @@ function setEntry(view: EditorView, label: string, nodes: PMNode[]) {
 export async function lookUp(url: string): Promise<Citation> {
   const c = await commands.citeUrl(url, settings.useCitoid);
   const found: Citation = { authors: c.authors, url: c.url, source: c.source as NonNullable<Citation["source"]> };
-  for (const key of ["title", "container", "publisher", "date", "doi"] as const) {
+  for (const key of ["title", "container", "publisher", "date", "doi", "type", "volume", "issue", "pages", "isbn", "issn", "place"] as const) {
     const value = c[key];
     if (value != null) found[key] = value;
   }
@@ -182,6 +151,21 @@ export async function fillFromUrl(view: EditorView, label: string, url: string) 
   }
   if (view.isDestroyed) return;
   setEntry(view, label, citationNodes(schema, cite));
+  keepSourceDetails(view, cite);
+}
+
+/** Keep what a lookup found of a source beyond what its entry shows (full
+ *  names, the volume and pages…), in the document's hidden block of them
+ *  (format/source-details.ts), for exports that need it. */
+export function keepSourceDetails(view: EditorView, c: Citation) {
+  const { doc } = view.state;
+  const was = findMeta(doc, "sources").map((f) => f.meta);
+  const entries = [...analyze(doc).defs.values()].map((d) => sourceLinks(entryLinks(d.node)).map((l) => l.href));
+  const block = withSourceDetails(was, c, (address) => entries.some((links) => citesAddress(links, address)));
+  if (block === null) return;
+  // Not an edit of the writer's: undoing the citation is one step, and
+  // details with no entry are passed over and dropped at the next change.
+  view.dispatch(replaceMeta(view.state.tr, "sources", block).setMeta("addToHistory", false));
 }
 
 /** Insert a citation at `from..to`. With `createEntry`, also add an empty

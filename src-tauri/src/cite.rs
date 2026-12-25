@@ -24,6 +24,18 @@ pub struct Citation {
     pub date: Option<String>,
     pub url: String,
     pub doi: Option<String>,
+    // What an entry doesn't show, for exports that write sources as data
+    // (src/format/source-details.ts).
+    /// The kind of work, as Zotero names it ("journalArticle", "book").
+    #[serde(rename = "type")]
+    pub item_type: Option<String>,
+    pub volume: Option<String>,
+    pub issue: Option<String>,
+    pub pages: Option<String>,
+    pub isbn: Option<String>,
+    pub issn: Option<String>,
+    /// Where it was published ("Cambridge, MA").
+    pub place: Option<String>,
     /// "citoid", "page" or "none" — which source produced this.
     pub source: &'static str,
 }
@@ -41,6 +53,12 @@ fn client() -> reqwest::Client {
 
 fn s(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+/// A field Citoid gives as text, or as a list of which the first will do
+/// (a book's ISBNs).
+fn first_of(v: &Value) -> Option<String> {
+    s(v).or_else(|| v.as_array()?.iter().find_map(s))
 }
 
 async fn from_citoid(client: &reqwest::Client, url: &str) -> Option<Citation> {
@@ -86,12 +104,19 @@ async fn from_citoid(client: &reqwest::Client, url: &str) -> Option<Citation> {
         title: Some(title),
         authors,
         container,
-        publisher: s(&item["publisher"]).or_else(|| s(&item["institution"])),
+        publisher: s(&item["publisher"]).or_else(|| s(&item["institution"])).or_else(|| s(&item["university"])),
         date: s(&item["date"]),
         // The address given, not Citoid's canonical one, which may drop a
         // version ("/3.12/" -> "/3/") and so cite a different page.
         url: if url.starts_with("http") { url.to_owned() } else { s(&item["url"]).unwrap_or_else(|| url.to_owned()) },
         doi: s(&item["DOI"]),
+        item_type: s(&item["itemType"]),
+        volume: s(&item["volume"]),
+        issue: s(&item["issue"]),
+        pages: s(&item["pages"]),
+        isbn: first_of(&item["ISBN"]),
+        issn: first_of(&item["ISSN"]),
+        place: s(&item["place"]),
         source: "citoid",
     })
 }
@@ -158,9 +183,20 @@ pub fn from_html(url: &str, html: &str) -> Citation {
         "date",
     ])
     .map(|d| d.chars().take(10).collect());
+    let pages = match (first(&["citation_firstpage"]), first(&["citation_lastpage"])) {
+        (Some(a), Some(b)) if a != b => Some(format!("{a}-{b}")),
+        (a, _) => a,
+    };
     Citation {
         title,
         authors,
+        item_type: first(&["citation_journal_title"]).map(|_| "journalArticle".to_owned()),
+        volume: first(&["citation_volume"]),
+        issue: first(&["citation_issue"]),
+        pages,
+        isbn: first(&["citation_isbn"]),
+        issn: first(&["citation_issn"]),
+        place: None,
         container: first(&["citation_journal_title", "og:site_name", "application-name"]),
         publisher: first(&["citation_publisher", "dc.publisher"]),
         date,
@@ -217,8 +253,8 @@ async fn internal(url: &str) -> Option<Citation> {
         publisher: owner,
         date: Some(year.to_string()),
         url: url.to_owned(),
-        doi: None,
         source: "internal",
+        ..Default::default()
     })
 }
 
@@ -288,12 +324,16 @@ mod tests {
             <meta name="citation_author" content="Shazeer, Noam">
             <meta name="citation_publication_date" content="2017/06/12">
             <meta name="citation_journal_title" content="arXiv">
+            <meta name="citation_volume" content="30">
+            <meta name="citation_firstpage" content="5998">
+            <meta name="citation_lastpage" content="6008">
             </head></html>"#;
         let c = from_html("https://arxiv.org/abs/1706.03762", html);
         assert_eq!(c.title.as_deref(), Some("Attention Is All You Need"));
         assert_eq!(c.authors, ["Vaswani, Ashish", "Shazeer, Noam"]);
         assert_eq!(c.date.as_deref(), Some("2017/06/12"));
         assert_eq!(c.container.as_deref(), Some("arXiv"));
+        assert_eq!((c.item_type.as_deref(), c.volume.as_deref(), c.pages.as_deref()), (Some("journalArticle"), Some("30"), Some("5998-6008")));
     }
 
     #[test]

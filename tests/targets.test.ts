@@ -123,8 +123,8 @@ describe("Markdown for a target", () => {
   });
 
   it("says which settings would change a document", () => {
-    expect([...applies(DOC)].sort()).toEqual(["footnotesAsList", "imagesAsLinks", "mathsAsCode", "noFrontMatter", "pandoc", "plainDiagrams", "plainTasks", "shallowHeadings", "tablesAsLists", "underlinedHeadings"]);
-    expect([...applies("# Just\n\nText.\n")]).toEqual(["pandoc", "underlinedHeadings"]);
-    expect([...applies("Just\n\n### Deep\n\nText.\n")]).toEqual(["pandoc"]);
+    expect([...applies(DOC)].sort()).toEqual(["citeKeys", "footnotesAsList", "imagesAsLinks", "mathsAsCode", "noFrontMatter", "pandoc", "plainDiagrams", "plainTasks", "shallowHeadings", "tablesAsLists", "underlinedHeadings"]);
+    expect([...applies("# Just\n\nText.\n")]).toEqual(["pandoc", "citeKeys", "underlinedHeadings"]);
+    expect([...applies("Just\n\n### Deep\n\nText.\n")]).toEqual(["pandoc", "citeKeys"]);
   });
 });

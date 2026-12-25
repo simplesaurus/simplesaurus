@@ -28,6 +28,15 @@ export type Citation = {
 	date: string | null,
 	url: string,
 	doi: string | null,
+	/**  The kind of work, as Zotero names it ("journalArticle", "book"). */
+	type: string | null,
+	volume: string | null,
+	issue: string | null,
+	pages: string | null,
+	isbn: string | null,
+	issn: string | null,
+	/**  Where it was published ("Cambridge, MA"). */
+	place: string | null,
 	/**  "citoid", "page" or "none" — which source produced this. */
 	source: string,
 };
