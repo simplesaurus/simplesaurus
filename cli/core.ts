@@ -572,8 +572,9 @@ export function setArchive(md: string, url: string, copy: string): string {
  *  them as Pandoc and Quarto write them (figures.ts pandocFigures).
  *  `citeKeys`: citations as [@key], the sources in the front matter, or in
  *  the file `bibliography` it then names (`exportSources` is that file).
- *  `blocks`: add-ons' blocks as the export shows them (src/addons/export-blocks.ts). */
-export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Compat> & { bibliography?: string } = {}, blocks: (clean: string) => string = (m) => m): string {
+ *  `blocks`: add-ons' blocks as the export shows them (src/addons/export-blocks.ts).
+ *  `ink`: drawings kept as they are, for a file that shows them as pictures. */
+export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Compat> & { bibliography?: string } = {}, blocks: (clean: string) => string = (m) => m, ink = false): string {
   let out = o.pandoc ? pandocNumbered(tieNumbered(pandocFigures(figuresToEnd(md)))) : md;
   if (o.citeKeys) return forTarget(blocks(cleanMarkdown(pandocCitations(out, o.bibliography ?? null).md)), o);
   if (isAuthorDate(style)) {
@@ -603,7 +604,7 @@ export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Comp
       out = out.replace(re, (_m, a: string, y: string, b: string) => `${a}${y}${y === "n.d." ? "-" : ""}${letter[2]}${b}`);
     }
   }
-  return forTarget(blocks(cleanMarkdown(out)), o, { authorDate: isAuthorDate(style) });
+  return forTarget(blocks(cleanMarkdown(out, ink)), o, { authorDate: isAuthorDate(style) });
 }
 
 /** A document's sources as data: a BibTeX file, or CSL JSON. */

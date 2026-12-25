@@ -23,6 +23,8 @@ vi.mock("../src/open-external", () => ({ mayOpen: () => true, openExternal: asyn
 
 import { cantImport, droppedForImport, importFiles, importSummary, pandocMarkdown } from "../src/import";
 import { onDocument } from "./on-screen";
+import { diagramFence } from "../src/diagrams/chart-file";
+import { INK_EXAMPLE } from "../src/diagrams/ink";
 import { BIB_MARK } from "../src/format/csl";
 import { PANDOC_PAGE, forPandoc, lookForPandoc } from "../src/pandoc";
 
@@ -200,5 +202,25 @@ describe("where it shows", () => {
     expect(calls.at(-1)).toEqual(["pandoc_status", { again: true }]);
     expect(box.textContent).toContain("Pandoc 3.5 is installed");
     expect(link.hidden).toBe(true);
+  });
+});
+
+describe("a drawing made by hand", () => {
+  const md = `# T\n\nBefore.\n\n${diagramFence("drawing", INK_EXAMPLE)}\n\n*Figure 1.* A pump.\n\nAfter.\n`;
+  const made = (embeds: boolean) => forPandoc(md, { authorDate: false, embeds, images: null });
+
+  it("is a picture in a file that holds its images", () => {
+    const out = made(true);
+    const data = /\n\n!\[[^\][]+\]\(data:image\/png;base64,([A-Za-z0-9+/=]+)\)\n\n\*Figure 1/.exec(out)?.[1];
+    expect(atob(data ?? "").slice(1, 4)).toBe("PNG");
+    expect(out).not.toContain("```");
+    expect(out).toContain("After.");
+  });
+
+  it("is characters in the others, with none of its strokes", () => {
+    const out = made(false);
+    expect(out).toMatch(/```text\n[^`]*[\u2801-\u28ff]/);
+    expect(out).not.toMatch(/── source ──|^pen /m);
+    expect(out).not.toContain("data:image");
   });
 });

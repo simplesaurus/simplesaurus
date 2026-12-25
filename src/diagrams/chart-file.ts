@@ -270,10 +270,12 @@ export function redrawCharts(md: string): string {
 // --------------------------------------------------------------- writing
 
 /** The file with each diagram that has its source in view as its drawing
- *  alone, in a ```text block: for Markdown given to other tools (export). */
-export function drawingsOnly(md: string): string {
+ *  alone, in a ```text block: for Markdown given to other tools (export).
+ *  `ink`: drawings made by hand stay as they are, for a page or a Word file
+ *  to draw from their strokes. */
+export function drawingsOnly(md: string, ink = false): string {
   let out = md;
-  for (const c of chartsIn(md).reverse()) if (c.sourced) out = out.slice(0, c.start) + "```text\n" + c.art + "\n```" + out.slice(c.end);
+  for (const c of chartsIn(md).reverse()) if (c.sourced && !(ink && c.kind === "drawing")) out = out.slice(0, c.start) + "```text\n" + c.art + "\n```" + out.slice(c.end);
   return out;
 }
 

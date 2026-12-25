@@ -5,7 +5,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { aiSupported, type Settings } from "./settings";
-import { confirm, el } from "./ui";
+import { confirm, el, errorText } from "./ui";
+import { deleteModel, downloadModel, MODEL_CREDIT, modelStatus } from "./equations/reader";
 
 export interface ModelStatus {
   id: string;
@@ -138,6 +139,38 @@ function modelControl(id: string, usedBy: string[], onChange: () => void): HTMLE
   return box;
 }
 
+/** The model that reads handwritten equations: it has no switch, being used
+ *  only in the Equation window (equations/), which offers it too. */
+function equationTool(): HTMLElement {
+  const card = el("section", "ai-tool");
+  const head = el("div", "ai-tool-head");
+  head.append(el("div", "ai-tool-title", "Handwritten equations"));
+  const line = el("div", "ai-model-line");
+  const note = el("div", "ai-model-note");
+  note.hidden = true;
+  const draw = async () => {
+    const m = await modelStatus().catch(() => null);
+    if (!m) return void (card.hidden = true);
+    const b = el("button", m.downloaded ? "ghost" : "primary", m.downloaded ? "Delete" : m.downloading ? "Downloading…" : m.done ? "Resume" : "Download");
+    b.disabled = m.downloading;
+    b.addEventListener("click", () => {
+      b.disabled = true;
+      if (!m.downloaded) b.textContent = "Downloading…";
+      note.hidden = true;
+      void (m.downloaded ? deleteModel() : downloadModel())
+        .catch((e) => {
+          note.textContent = errorText(e);
+          note.hidden = false;
+        })
+        .then(draw);
+    });
+    line.replaceChildren(el("span", "ai-model-name", `ink2latex · ${gb(m.size)}`), ...(m.downloaded ? [el("span", "ai-model-state ok", "Downloaded")] : []), b);
+  };
+  card.append(head, el("p", "ai-tool-what", `Turns an equation written by hand into LaTeX (Drawing → Equation). The model is ${MODEL_CREDIT}.`), line, note);
+  void draw();
+  return card;
+}
+
 /** The section's body. `settings`: as the person chose them (settings.ts `chosenSettings`), since
  *  every switch here shows and changes a choice. */
 export function localAiSection(settings: Settings, update: (p: Partial<Settings>) => Promise<void>): HTMLElement {
@@ -146,6 +179,7 @@ export function localAiSection(settings: Settings, update: (p: Partial<Settings>
     wrap.append(
       el("p", "ai-tool-what", "This computer's processor can't run the local AI tools. They need a processor with AVX2: most made since 2013 have it, but not the Celeron and Pentium Silver or N-series chips in many budget laptops."),
       el("p", "ai-tool-hint", "Everything else in Simplesaurus works as usual, including spelling and grammar, word completion and Check for uncited claims."),
+      equationTool(),
     );
     return wrap;
   }
@@ -228,7 +262,8 @@ export function localAiSection(settings: Settings, update: (p: Partial<Settings>
     extra: [accurateRow, accurateModel],
   });
 
-  const foot = el("p", "ai-tools-foot", "Models are Qwen2.5 (Apache 2.0), downloaded from Hugging Face and kept in Simplesaurus's data folder, not your library. They run on this computer: nothing you write or read is sent anywhere.");
+  wrap.append(equationTool());
+  const foot = el("p", "ai-tools-foot", "The other models are Qwen2.5 (Apache 2.0), downloaded from Hugging Face. All are kept in Simplesaurus's data folder, not your library, and run on this computer: nothing you write or read is sent anywhere.");
   wrap.append(foot);
   void refreshModels().then(redrawAll);
   return wrap;

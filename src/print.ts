@@ -34,6 +34,8 @@ import { mathHtml, mathSyntax } from "./format/maths";
 import { cssLeading, fontById, type FontId, type TextSettings } from "./text-settings";
 import { noteKeys } from "./citestyle";
 import { EXPORT_MONO, familiesIn, type ExportFamily } from "./export-fonts";
+import { inkSvg } from "./diagrams/ink";
+import { splitBlock } from "./diagrams/source-line";
 import { drawingSvg, type DiagramTheme } from "./diagrams/vector";
 
 export type PresetId = "simplesaurus" | "school" | "report" | "book" | "compact" | "word" | "docs" | "latex";
@@ -768,6 +770,12 @@ export function polish(html: string, drawn?: DiagramTheme, dropCaps = false): st
   const t = document.createElement("template");
   t.innerHTML = html;
   for (const pre of t.content.querySelectorAll("pre")) {
+    // Drawn by hand: its ink, in the colours for a light page.
+    if (pre.querySelector("code.language-drawing")) {
+      pre.classList.add("diagram", "drawn", "ink");
+      pre.innerHTML = inkSvg(splitBlock(pre.textContent ?? "").source);
+      continue;
+    }
     if (!DIAGRAM.test(pre.textContent ?? "")) continue;
     pre.classList.add("diagram");
     // For a style, the drawing is redrawn as shapes in the style's look.

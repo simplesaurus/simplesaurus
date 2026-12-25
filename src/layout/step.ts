@@ -344,6 +344,7 @@ function menuFits(screen: LibraryScreen, top: Window | null, menu: Menu): boolea
       return screen.kind === "document" || screen.kind === "guide";
     case "mode":
     case "pageLayout":
+    case "drawing":
     case "context":
       return screen.kind === "document";
     case "claude":
@@ -570,6 +571,7 @@ function guestMenu(menu: Menu): GuestMenu | null {
     case "more":
     case "mode":
     case "pageLayout":
+    case "drawing":
     case "context":
       return menu;
     case "sort":
@@ -624,6 +626,7 @@ function guestMenuFits(screen: GuestScreen, menu: GuestMenu): boolean {
   if (screen.kind !== "guestDocument") return false;
   switch (menu.kind) {
     case "more":
+    case "drawing":
     case "context":
       return true;
     case "mode":
