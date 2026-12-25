@@ -41,6 +41,7 @@ mod sync;
 mod source_view;
 mod figures;
 mod table_import;
+mod touch_delete;
 mod public_check;
 mod quiet;
 mod search;
@@ -856,6 +857,7 @@ pub fn run() {
                 // Its web process, lost, is started again (the window is
                 // drawn by its page: without it there is nothing to close).
                 web_process::recover(&main);
+                touch_delete::press_backspace(&main);
             }
             // Version history: a commit once the library has been quiet, and
             // with a remote, a sync after it and every few minutes.
