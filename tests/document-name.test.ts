@@ -23,10 +23,12 @@ const host = {
   moveOpen: vi.fn(async (folder: string) => `${folder}/plan.md`),
   saveOpen: vi.fn(async () => {}),
 };
+let outsideAt = "";
 const show = (id: string, outside = false) => {
+  outsideAt = id;
   openDoc = outside ? null : id;
   send({ kind: "openDocument", doc: docId(id), place: outside ? "outside" : "library" });
-  const name = documentName({ title: "Plan", host, outside: outside ? id : null, renameBlocked: false, changed: () => {} });
+  const name = documentName({ title: "Plan", host, outside: outside ? () => outsideAt : null, renameBlocked: false, changed: () => {} });
   document.body.replaceChildren(name);
   return name;
 };

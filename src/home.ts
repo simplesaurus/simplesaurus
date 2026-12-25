@@ -16,7 +16,7 @@ import { makeDraggable, type Dragged } from "./card-drag";
 import { showTrash, BIN_ICON } from "./trash-view";
 import { cloudLocationsMenu } from "./cloud-locations-menu";
 import { bringingNote } from "./addons/locations";
-import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, isOutside, NEW, OTHER, renameInPlace, name as folderName, NAME_FOLDER } from "./folder-tabs";
+import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, NEW, OTHER, renameInPlace, name as folderName, NAME_FOLDER } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { makeQuickNote, onNow, quickNoteText } from "./calendar";
 import type { Happening } from "./ics";
@@ -54,7 +54,7 @@ interface Nav {
   /** Make a document's screen ahead of opening it (app.ts). */
   prepare?: (id: string, title: string, builtIn?: boolean) => void;
   /** Show a new document's screen while its file is made (app.ts). */
-  opening?: (title: string, template?: boolean) => void;
+  opening?: (title: string, template?: boolean, folder?: string) => void;
   /** Open a document at the `nth` place it has `words` (app.ts). */
   openAt?: (id: string, words: string, nth: number) => Promise<void>;
 }
@@ -230,9 +230,9 @@ export async function newDocument(template: string | null, asTemplate = false, f
   if (template && !asTemplate) noteTemplateUse(template);
   // Its screen at once; the document once its file is made.
   send({ kind: "newDocument", template: asTemplate });
-  nav.opening?.(asTemplate ? "New template" : "Untitled document", asTemplate);
   // A new document goes in the folder asked for, or the one chosen on the home page.
   const into = folder ?? (currentFolder() === NEW ? "" : currentFolder());
+  nav.opening?.(asTemplate ? "New template" : "Untitled document", asTemplate, into);
   let id: string;
   try {
     id = await invoke<string>("create_doc", { template, asTemplate, today: localDate(), folder: asTemplate || into === OTHER ? null : into || null });
@@ -895,8 +895,8 @@ let started = false;
 const makeDesk = (): Desk =>
   deskHome({
     open: (id) => void nav.open(id),
-    card: (d) => (isOutside(d.id) ? otherCard(d) : cardFor(d, "", "desk")),
-    documentMenu: (d, at, label) => (isOutside(d.id) ? otherMenu(d, at) : docMenu(d, at, label)),
+    card: (d) => (inFolder(d.id, OTHER) ? otherCard(d) : cardFor(d, "", "desk")),
+    documentMenu: (d, at, label) => (inFolder(d.id, OTHER) ? otherMenu(d, at) : docMenu(d, at, label)),
     folderMenu: (f, at, label) => {
       const org = settings.org;
       const extra: MenuItem[] = [
