@@ -42,6 +42,7 @@ now, in the app's words (STYLE.md: Words).
 - **Add-on pages in dark mode:** add-ons are given the colours for words on a button and for errors, warnings and success, so their pages can be read in dark mode. An add-on needs an update to use them.
 - **Choose the documents' font:** Settings → Appearance → **Document font** has twelve, all shipped with Simplesaurus. Sans serif: Arimo (as before), Inter, Onest, Roboto, Figtree, IBM Plex Sans, Source Sans 3, Atkinson Hyperlegible Next and Carlito. Serif: Source Serif 4 (as before), Tinos and Latin Modern Roman, the font of LaTeX. Each is sized so a page holds about as much text in any of them. Exports keep their style's fonts.
 - **Settings → Appearance** holds the theme, colour scheme, fonts, UI scale, skin and sea theme, which were in General.
+- **More text sizes and margins in Export:** Text → **Size** runs from 8 to 18 pt, with 10.5 and 11.5, and **Margins** from 1 cm to 4 cm, with Word's ½ inch, ¾ inch, 1 inch, 1¼ inch and 2 inches.
 
 ## 0.3.3 (2026-12-20)
 
