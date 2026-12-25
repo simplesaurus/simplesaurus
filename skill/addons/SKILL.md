@@ -107,7 +107,7 @@ await ctx.insert("P68871 is haemoglobin beta[^uniprot].", {
       container: "UniProtKB",      // the database, journal or site
       publisher: "UniProt Consortium",
       date: "2026",                // when it was published, if known
-      version: "release 2026_04",  // in place of the date it was accessed
+      version: "2026_04",          // in place of the date it was accessed
     },
   },
   // Where: section: "The target" (the end of that heading's section, inside
@@ -144,8 +144,8 @@ const r = await ctx.insert(
 
 - A line `[[diagram:name]]` is replaced by `diagrams.name`, drawn as the file
   keeps it. The kinds are those of `simplesaurus diagram`: `flow`, `state`,
-  `sequence`, `tree`, `layers`, `timeline`, `events`, `bar`, `line`,
-  `progress`, `box` (`simplesaurus diagram --help` has each one's source).
+  `sequence`, `bar`, `line` and the rest (`simplesaurus diagram --help` has
+  each one's source).
 - With a `caption`, the diagram is a numbered figure ("*Figure 2.* How a step
   runs."). `[[fig:name]]` in the text refers to it, and `[[fig:<id>]]` to a
   figure already in the document (its id is in `document/read`'s text, in
@@ -217,7 +217,7 @@ simplesaurus addon <id> skill                             # the skill agents get
 
 There is no check of a folder without installing it. Test the program with the commands above once it is installed, or by sending it JSON-RPC lines on standard input: `initialize`, then `block/render`, `command/run` or `panel/message`.
 
-To install it, point the person to **Settings → Add-ons → Install from a folder…** (or a `.zip` with `addon.json` at its top or in one top folder), then turn it on there. The panel's page shows under the **Tools** button at the bottom right of a document. After changing `addon.json`, use **Look again** in Settings; after changing the program, turn the add-on off and on.
+To install it, point the person to **Settings → Add-ons → Install from a folder…** (or **Install from a file…** for a `.zip` with `addon.json` at its top or in one top folder). Installing copies the folder in and turns it on. The panel's page shows under the **Tools** button at the bottom right of a document. After changing anything in your own folder, install it again: Simplesaurus runs its copy.
 
 ## Publishing
 

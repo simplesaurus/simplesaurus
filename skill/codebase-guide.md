@@ -59,7 +59,7 @@ Their answers shape the guide more than anything else you can find. A guide shap
 
 Fill sections 1 to 13 in order. The template's italic text under each heading says what it must answer; follow it, then replace it. Under *5. The parts*, copy the part's `####` subsections for every part.
 
-To change a diagram already in the guide, change its source with `simplesaurus replace <id> --old "…" --new "…" --all`, which redraws it. Rewriting the section with a new drawing leaves the old source behind, and `check` reports it.
+To change a diagram already in the guide, change its source with `simplesaurus replace <id> --old "…" --new "…" --all`, which redraws it.
 
 Diagrams per guide, at least:
 
@@ -119,7 +119,7 @@ Fix everything both report: fill each gap, fix each error, add the missing quest
 
 - **unpinned code:** a code citation at a commit other than the guide's, or of uncommitted lines
 - **codemap rows without lines:** a codemap row that cites nothing
-- **unintroduced names:** a diagram box that is neither in *Words you'll meet* nor a part's heading
+- **unintroduced names:** a box in a `layers` or `sequence` diagram (look over the other kinds yourself) that is neither in *Words you'll meet* nor a part's heading
 - **missing part subsections:** a part without *Its job*, *Where to start reading* or *Rules it keeps*
 - **unanswered questions:** a question in section 11 that doesn't link to a section
 
@@ -127,7 +127,7 @@ Fix them as for any other problem. Then run `simplesaurus claims` and read the g
 
 ## A large codebase: one document, split when it grows
 
-A guide starts as one document. When it passes about 15,000 words, or one part's section passes about 2,000, split it. Use `simplesaurus folder new "<guide title>"` and `simplesaurus move` the guide into it. Then give each part its own document in that folder, titled with the part's name, holding the part's `####` subsections as `##` sections. Move the part's text there with `section --write`, then replace the part's section in the guide with a one-paragraph summary and a link (`[[<Part>]]`). Point codemap rows and answers at the part document's headings (`[[<Part>#Where to start reading]]`). Keep the glossary, the big picture, the request, the codemap and the question bank in the main guide.
+A guide starts as one document. When it passes about 15,000 words, or one part's section passes about 2,000, split it. Use `simplesaurus folder new "Codebase guide - <name>"` (a folder's name can't have a colon) and `simplesaurus move` the guide into it. Then give each part its own document in that folder, titled with the part's name, holding the part's `####` subsections as `##` sections. Move the part's text there with `section --write`, then replace the part's section in the guide with a one-paragraph summary and a link (`[[<Part>]]`). Point codemap rows and answers at the part document's headings (`[[<Part>#Where to start reading]]`). Keep the glossary, the big picture, the request, the codemap and the question bank in the main guide.
 
 For a codebase too big to read in one context, start one subagent per part (or pair of small parts) to read that part's code, in parallel. You write the guide from their reports, so the naming and voice stay one. Give each the same brief:
 

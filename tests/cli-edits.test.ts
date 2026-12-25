@@ -106,4 +106,14 @@ describe("a heading named by the heading above it", () => {
     expect(body("A > B")).toBe("Both.");
     expect(() => findHeading(md, "Editor > Missing")).toThrow("no heading");
   });
+
+  it("finds a heading by its words as they are read, and lists only the first ten in an error", () => {
+    const md = `# Changes\n\n## [v0.8.40](https://a.example/40)\n\nx\n\n## [0.8.4](https://a.example/4) - 2026-01-02\n\ny\n\n## **Bold** \`code\`\n\nz\n${Array.from({ length: 12 }, (_, i) => `\n### Part ${i}\n\nw\n`).join("")}`;
+    expect(findHeading(md, "0.8.4").text).toBe("[0.8.4](https://a.example/4) - 2026-01-02");
+    expect(findHeading(md, "0.8.40").text).toBe("[v0.8.40](https://a.example/40)");
+    expect(findHeading(md, "Bold code").text).toBe("**Bold** `code`");
+    expect(() => findHeading(md, "0.8")).toThrow("no heading");
+    expect(() => findHeading(md, "Missing")).toThrow("… and 6 more: simplesaurus outline lists them all");
+    expect(() => findHeading(md, "Part")).toThrow(/matches 12 headings[^]*… and 2 more\n/);
+  });
 });

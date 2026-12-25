@@ -24,6 +24,12 @@ now, in the app's words (STYLE.md: Words).
 - **The `simplesaurus` command never writes over a document whose name differs only in capitals** (`Case.md` and `case.md` are one file on Windows and macOS).
 - **Smaller fixes to the command:** `suggest --delete` works; `decide` takes an option's title as well as its letter; an option that takes no value can come before the document; reading the last section leaves out the AI use line; and exporting to a Word file that is open says so.
 - **Fewer freezes on a busy computer:** opening a document, reading a source and changing settings no longer hold the window up while the disk is busy, and syncing and searching leave more of the computer to the window.
+- **Choose the folders a search looks in:** the search settings have **Choose folders**, to look only in some folders or leave some out.
+- **The `simplesaurus` command finds its way round a large library:** `search` and `list` take `--folder` and `--not-folder`, as often as you like, and sort and show results a page at a time, with each document's date and length. A search shows the heading each line is under, finds documents that have the words in different lines, and says which word nothing has. `folders --depth 1` lists only the top folders, with how many documents are in each.
+- **Searches from the command that find nothing help more:** they name the documents that come closest. A page that says it is out of date, or is in an archive, comes last and is marked.
+- **`simplesaurus check` finds links that lead nowhere:** a `[[link]]` to a document or heading that isn't there.
+- **`simplesaurus section` finds a heading by the words you see:** `0.8.4` finds a changelog's heading that is a link.
+- **The command says when an option isn't one:** `list` with a misspelled option used to list the whole library. `--help` after any command shows that command's help.
 
 ## 0.3.3 (2026-12-20)
 

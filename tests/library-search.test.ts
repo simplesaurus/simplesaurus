@@ -2,6 +2,8 @@
 // it: library-search.ts. (Looking inside them is search.rs, tested there.)
 import { describe, expect, it, vi } from "vitest";
 import { described, emptySearch, isFiltered, isSearching, look, looksInside, matching, spanOf, type Search } from "../src/library-search";
+import { inChosen } from "../src/search-folders";
+import cases from "./search-folders.json";
 import type { Found, SearchQuery } from "../src/bindings";
 
 const asked = (patch: Partial<Search>): Search => ({ ...emptySearch(), ...patch });
@@ -74,7 +76,7 @@ describe("looking inside the documents", () => {
   it("asks once when something is as typed, without what the backend doesn't know", async () => {
     const ask = vi.fn(async () => [found("a.md")]);
     expect((await look(asked({ words: "plan" }), true, ask)).near).toBe(false);
-    expect(ask).toHaveBeenCalledExactlyOnceWith({ words: "plan", how: "all", place: "everywhere", typos: false, matchCase: false, wholeWords: false, contains: [], outside: true });
+    expect(ask).toHaveBeenCalledExactlyOnceWith({ words: "plan", how: "all", place: "everywhere", typos: false, matchCase: false, wholeWords: false, contains: [], onlyIn: [], notIn: [], outside: true });
   });
 
   it("gives the reason when it can't", async () => {
@@ -95,4 +97,21 @@ it("is said in words", () => {
   expect(described(asked({ when: { kind: "last", n: 7, unit: "days" }, contains: ["images", "tasks"] }))).toBe("edited in the last 7 days, with images and unfinished tasks");
   expect(described(asked({ dateOf: "opened", when: { kind: "last", n: 1, unit: "months" } }))).toBe("opened in the last month");
   expect(described(asked({ dateOf: "created", when: { kind: "between", from: "2026-01-05", to: "" } }))).toMatch(/^created since .*2026/);
+});
+
+describe("folders", () => {
+  it("the nearest one chosen counts", () => {
+    for (const c of cases) {
+      for (const id of c.in) expect(inChosen(id, c), `${id} ${JSON.stringify(c)}`).toBe(true);
+      for (const id of c.out) expect(inChosen(id, c), `${id} ${JSON.stringify(c)}`).toBe(false);
+    }
+  });
+
+  it("say where to look, without starting a search", () => {
+    const s = asked({ notIn: ["Confluence"] });
+    expect(isSearching(s)).toBe(false);
+    expect(described(s)).toBe("not in Confluence");
+    const docs = ["a.md", "Confluence/b.md"].map((id) => ({ id, modified: now.getTime(), created: 0 }));
+    expect(matching(docs, { ...s, when: { kind: "today" } }, null, {}, now).map((d) => d.id)).toEqual(["a.md"]);
+  });
 });

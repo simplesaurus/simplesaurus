@@ -19,6 +19,8 @@ const PLACES: Record<Place, string> = { everywhere: "in titles and text", title:
 const DATES: Record<DateOf, string> = { edited: "Last edited", created: "Created", opened: "Last opened" };
 const WHENS: Record<When["kind"], string> = { any: "any time", today: "today", last: "in the last…", between: "between dates…" };
 
+const byName = new Intl.Collator();
+
 export interface SearchBar {
   bar: HTMLElement;
   panel: HTMLElement;
@@ -28,6 +30,8 @@ export interface SearchBar {
   /** The words were used (a result was opened): keep them. */
   used: () => void;
   focus: () => void;
+  /** The library's folders, to choose from. */
+  folders: (all: string[]) => void;
   /** Put both in a page just drawn, the cursor where it was. */
   keepFocus: (place: () => void) => void;
 }
@@ -101,6 +105,75 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
     chip: chip(THINGS[t], `Only documents with ${THINGS[t].toLowerCase()} in them`, () => set({ contains: search.contains.includes(t) ? search.contains.filter((c) => c !== t) : [...search.contains, t] })),
   }));
 
+  // Folders: those chosen, each a chip that takes it away again, and a list
+  // to choose from. The list is in the panel, with a field to narrow it: a
+  // synced Confluence space can have hundreds.
+  let library: string[] = [];
+  let byDepth: string[] = [];
+  const chosen = h("span", { class: "search-part" });
+  const choose = chip("Choose folders", "Look only in some folders, or leave some out", () => openList(list.hidden));
+  const narrow = h("input", { type: "search", class: "search-narrow", placeholder: "Find a folder", spellcheck: false, autocomplete: "off" });
+  narrow.setAttribute("aria-label", "Find a folder");
+  const rows = h("ul", { class: "search-folder-rows" });
+  const list = h("div", { class: "search-folders", id: "search-folders", hidden: true }, narrow, rows);
+  choose.setAttribute("aria-controls", list.id);
+  narrow.addEventListener("input", () => drawRows());
+  const openList = (open: boolean) => {
+    list.hidden = !open;
+    choose.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    narrow.value = "";
+    drawRows();
+    narrow.focus();
+  };
+  /** Choose `folder` for one of the two lists, or for neither. */
+  const mark = (folder: string, as: "onlyIn" | "notIn" | null) => {
+    const without = (all: string[]) => all.filter((f) => f !== folder);
+    const next = { onlyIn: without(search.onlyIn), notIn: without(search.notIn) };
+    if (as) next[as] = [...next[as], folder];
+    set(next);
+  };
+  const ROWS = 100;
+  function drawRows() {
+    const typed = narrow.value.trim().toLowerCase();
+    // Until a name is typed, the folders nearest the top come first: only so
+    // many are drawn, and one big folder's would fill them all.
+    const fit = typed ? library.filter((f) => f.toLowerCase().includes(typed)) : byDepth;
+    const pick = (folder: string, as: "onlyIn" | "notIn", label: string) => {
+      const b = chip(label, "", () => {
+        mark(folder, search[as].includes(folder) ? null : as);
+        // (Drawn again: the keyboard stays on the button pressed.)
+        [...rows.querySelectorAll<HTMLElement>("button")].find((x) => x.dataset.folder === folder && x.dataset.as === as)?.focus();
+      });
+      Object.assign(b.dataset, { folder, as });
+      b.removeAttribute("title");
+      b.setAttribute("aria-label", `${label}: ${folder}`);
+      on(b, search[as].includes(folder));
+      return b;
+    };
+    const top = rows.scrollTop;
+    rows.replaceChildren(
+      ...fit.slice(0, ROWS).map((f) => h("li", {}, h("span", { class: "search-folder", textContent: f.split("/").join(" › "), title: f }), pick(f, "onlyIn", "Only"), pick(f, "notIn", "Leave out"))),
+      ...(fit.length > ROWS ? [h("li", { class: "search-hint", textContent: `${fit.length - ROWS} more: type part of a name to find one` })] : []),
+      ...(fit.length ? [] : [h("li", { class: "search-hint", textContent: library.length ? "No folder has that name" : "The library has no folders yet" })]),
+    );
+    rows.scrollTop = top;
+  }
+  function drawChosen() {
+    const one = (folder: string, label: string) => {
+      const b = chip(`${label} ${folder} ✕`, `${label} ${folder}: press to take this away`, () => {
+        mark(folder, null);
+        choose.focus();
+      });
+      b.classList.add("search-chosen");
+      b.setAttribute("aria-label", `${label} ${folder}: take away`);
+      return b;
+    };
+    chosen.replaceChildren(...search.onlyIn.map((f) => one(f, "Only")), ...search.notIn.map((f) => one(f, "Not")));
+    chosen.hidden = !chosen.childElementCount;
+    if (!list.hidden) drawRows();
+  }
+
   const clear = h("button", { class: "text-button", type: "button", textContent: "Clear settings" });
   clear.addEventListener("click", () => {
     set({ ...emptySearch(), words: search.words });
@@ -115,6 +188,7 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
       { class: "search-panel-inner" },
       recent,
       row("Match", how, place, typos, matchCase, wholeWords),
+      row("Folders", chosen, choose, list),
       row("Date", dateOf, when, lastPart, betweenPart),
       row("Contains", ...things.map((t) => t.chip)),
       h("div", { class: "search-foot" }, hint, clear),
@@ -138,6 +212,7 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
     lastPart.hidden = search.when.kind !== "last";
     betweenPart.hidden = search.when.kind !== "between";
     for (const t of things) on(t.chip, search.contains.includes(t.thing));
+    drawChosen();
     clear.hidden = !isChanged(search);
     hint.textContent = search.how === "all" || search.how === "any" ? "“In quotes” finds a phrase. -word leaves out documents with that word." : "";
     const open = !panel.hidden;
@@ -171,6 +246,7 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
   const show = (open: boolean) => {
     if (panel.hidden === !open) return;
     panel.hidden = !open;
+    if (!open) openList(false);
     draw();
   };
 
@@ -199,7 +275,10 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
     if (e.key !== "Escape") return;
     e.preventDefault();
     e.stopPropagation();
-    if (!panel.hidden) {
+    if (!list.hidden) {
+      openList(false);
+      choose.focus();
+    } else if (!panel.hidden) {
       box.focus();
       show(false);
     } else if (search.words) set({ words: "" });
@@ -224,6 +303,18 @@ export function searchBar(changed: (s: Search) => void, toResults: () => void): 
     focus: () => {
       box.focus();
       box.select();
+    },
+    folders: (all) => {
+      // (Told each time the home page is drawn; there may be 10,000.)
+      const sorted = [...all].sort(byName.compare);
+      if (sorted.length === library.length && sorted.every((f, i) => f === library[i])) return;
+      library = sorted;
+      const depth = (f: string) => f.split("/").length;
+      byDepth = sorted.map((f) => ({ f, d: depth(f) })).sort((a, b) => a.d - b.d).map((x) => x.f);
+      // One that has gone (renamed, or removed) can't be looked in.
+      const still = (chosen: string[]) => chosen.filter((f) => all.includes(f));
+      search = { ...search, onlyIn: still(search.onlyIn), notIn: still(search.notIn) };
+      draw();
     },
     keepFocus: (put) => {
       const had = document.activeElement;

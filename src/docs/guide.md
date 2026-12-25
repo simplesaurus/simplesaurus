@@ -109,6 +109,7 @@ Simplesaurus has 33 built-in templates in four groups:
 - **In the search bar:** every word has to be in the document, in any order. `"words in quotes"` are found together, and `-word` leaves out documents with that word. When nothing has the words as you typed them, words spelled nearly the same are shown, and the heading says so. Enter or the down arrow goes to the first result; Escape closes the settings, then empties the bar.
 - **Search settings** open under the bar when you press it; the button at its right end shows or hides them, and is coloured while any is changed.
   - **Match:** all of the words, any of them, the exact phrase or a regular expression; in titles, text or both. **Allow typos** also finds words with a few letters wrong, missing, added or swapped: one mistake in a word of four to seven letters, two up to eleven, three in a longer one. **Match case** and **Whole words** are stricter.
+  - **Folders:** press **Choose folders** to look **Only** in some folders, or **Leave out** others; each goes for the folders inside it too. The nearest choice counts: leave out `Work` and choose only `Work/Plans`, and just the plans are searched. They stay chosen between searches until you press the ✕ on one, **Clear settings**, or close Simplesaurus.
   - **Date:** when a document was last edited, created or last opened: today, in the last few hours, days, weeks, months or years, or between two dates. Leave one of the two empty for everything since, or up to, the other.
   - **Contains:** only documents with notes and suggestions, unfinished tasks, citations, images, tables, diagrams or code in them. Choose several for documents with all of them.
   - Dates and **Contains** work without any words: everything edited today, or every document with unfinished tasks.
@@ -940,15 +941,15 @@ Simplesaurus is built to work the way a screen reader already works with a web p
 | Command | Does |
 | --- | --- |
 | `simplesaurus path` | Print the library folder. |
-| `simplesaurus list [--templates] [--json]` | List documents, newest first, as tab-separated id and title or as JSON. |
-| `simplesaurus folders` | List the library's folders, parents first. |
+| `simplesaurus list [--folder F]… [--not-folder F]… [--sort modified\|title\|words] [--limit N] [--page N] [--templates] [--json]` | List documents, newest first, as tab-separated id, title, day last changed and length, or as JSON. |
+| `simplesaurus folders [--depth N] [--json]` | List the library's folders, parents first. With `--depth`, only that many levels, and how many documents are in each. |
 | `simplesaurus folder new <path>` | Make a folder, with its parents (`Clients/Acme`). Prints its path. Names follow the app's rules: not empty, not starting with `.`, not `Templates`. |
 | `simplesaurus folder rename <path> <name>` | Rename a folder (its last part) and print its new path. The organisation's folder, or a folder holding it, can't be renamed. |
 | `simplesaurus folder move <path> --to <folder>` | Move a folder into another (`""` for the library itself), with everything in it, and print its new path. Links to its documents follow. Never into itself or a folder inside it; the organisation's folder can't be moved. |
 | `simplesaurus move <doc> --to <folder>` | Move a document into a folder. `""` is the top of the library. Prints the new id. |
 | `simplesaurus templates` | List template names for `new --template`, each with its purpose. |
 | `simplesaurus read <doc>` | Print the document's Markdown. |
-| `simplesaurus search <words> [--folder F] [--json]` | The documents with a line holding every word (any order, capitals ignored; `"in quotes"` as a phrase), best first: a title that has them, then the most lines. Each shows its first three lines found, with their line numbers. Hidden blocks and front matter aren't searched. |
+| `simplesaurus search <words> [--folder F]… [--not-folder F]… [--whole-words] [--sort best\|modified\|title\|words] [--limit N] [--page N] [--json]` | The documents that have every word (any order, capitals ignored, a plural finds its singular; `'"in quotes"'` as a phrase), best first: a title that has them, then the most lines with them all, then those with the words in different lines. Each shows the day it last changed, its length and its first three lines found, with their numbers and the heading they are under. 20 to a page, with how many there are and in which folders. `--folder` looks only in a folder and those inside it, `--not-folder` leaves one out. When nothing has every word, it says how many documents have each. Hidden blocks and front matter aren't searched. |
 | `simplesaurus new [--title T] [--template NAME] [--folder F] [--stdin]` | Create a document and print its id. `--folder` puts it in that folder, creating it if needed. `--stdin` reads the body from standard input. |
 | `simplesaurus write <doc> [--file F]` | Replace the whole text and print the id. A new title changes the id. Front matter at the top is kept unless the new text has its own. |
 | `simplesaurus append <doc> [--file F]` | Add Markdown at the end of the body, before the hidden blocks. |

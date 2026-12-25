@@ -76,6 +76,41 @@ describe("the search settings", () => {
     expect(s.now().when).toEqual({ kind: "last", n: 3, unit: "weeks" });
   });
 
+  it("choose folders to look in or leave out, and take them away again", () => {
+    s.folders(["Work", "Work/Old", "Home"]);
+    const pick = (name: string) => s.panel.querySelector<HTMLButtonElement>(`.search-folders button[aria-label="${name}"]`)!;
+    box().focus();
+    button("Choose folders").click();
+    pick("Only: Work").click();
+    pick("Leave out: Work/Old").click();
+    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ onlyIn: ["Work"], notIn: ["Work/Old"] }));
+    // One folder is one or the other, and the keyboard stays where it was.
+    pick("Leave out: Work").click();
+    expect(s.now()).toMatchObject({ onlyIn: [], notIn: ["Work/Old", "Work"] });
+    expect(document.activeElement).toBe(pick("Leave out: Work"));
+    // Its chip takes it away; one that has gone from the library goes too.
+    s.panel.querySelector<HTMLButtonElement>('[aria-label="Not Work: take away"]')!.click();
+    expect(s.now().notIn).toEqual(["Work/Old"]);
+    s.folders(["Work", "Home"]);
+    expect(s.now().notIn).toEqual([]);
+  });
+
+  it("the folder list is narrowed by typing, and closed first by Escape", () => {
+    s.folders(["Work", ...Array.from({ length: 300 }, (_, i) => `Space/Page ${i}`)]);
+    box().focus();
+    button("Choose folders").click();
+    const rows = () => [...s.panel.querySelectorAll(".search-folder")].map((f) => f.textContent);
+    expect(rows()).toHaveLength(100);
+    expect(rows()[0]).toBe("Work");
+    expect(s.panel.textContent).toContain("201 more");
+    const narrow = s.panel.querySelector<HTMLInputElement>(".search-narrow")!;
+    narrow.value = "page 299";
+    narrow.dispatchEvent(new Event("input"));
+    expect(rows()).toEqual(["Space › Page 299"]);
+    key("Escape", narrow);
+    expect([s.panel.querySelector<HTMLElement>(".search-folders")!.hidden, s.panel.hidden]).toEqual([true, false]);
+  });
+
   it("every control has a name", () => {
     for (const c of [...s.bar.querySelectorAll("input, button"), ...s.panel.querySelectorAll("input, select, button")]) expect(c.getAttribute("aria-label") || c.textContent, c.outerHTML).toBeTruthy();
   });

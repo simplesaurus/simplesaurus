@@ -70,6 +70,10 @@ export type SearchQuery = {
 	wholeWords: boolean,
 	/**  Only documents with all of these in them. */
 	contains: Thing[],
+	/**  Look only in these folders, and what is inside them; everywhere if empty. */
+	onlyIn: string[],
+	/**  Leave these folders out, and what is inside them. */
+	notIn: string[],
 	/**  Search the files outside the library instead (outside.rs). */
 	outside: boolean,
 };
