@@ -46,6 +46,7 @@ now, in the app's words (STYLE.md: Words).
 - **Diagrams open on the form:** the Diagram window starts on Form every time, with Text a click away. It used to remember Text once picked, and every diagram opened as text after that.
 - **A code block's Copy button works,** and says "Code copied": pressing it was taken for the start of a drag across code blocks, so the button never heard its click.
 - **Wide tables fit:** a table wider than the text scrolls sideways in its own box instead of running off the page, its columns wide enough to read; on A4 pages its text is smaller so it fits. Agents are told when they write a table too wide for the page, and `simplesaurus check` lists it, so they make narrower ones.
+- **The files tree starts with its folders closed:** each folder a document had ever been opened from stayed open, so the tree came up with most of them open. Now only the folders down to the open document are, and the ones you open stay open until Simplesaurus closes.
 
 ## 0.3.3 (2026-12-20)
 
