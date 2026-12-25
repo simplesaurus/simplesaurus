@@ -45,7 +45,7 @@ import { openDrawingEditor } from "./diagrams/drawing-dialog";
 import { openEquationEditor } from "./equations/equation-dialog";
 import { KINDS } from "./diagrams/render";
 import { homeTab, isOutside } from "./folder-tabs";
-import { isLinked, linkedRead, onLinked, readLinked } from "./linked";
+import { isLinked, linked, linkedRead, onLinked, readLinked } from "./linked";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { syncSummary, addToDictionary, loadSettings, openSettings, onLibraryMoved, recordOpened, docMoved, settings, zenHides, inOrgFolder, refreshOrg, update as updateSettings } from "./settings";
 import { baseOnJoin, followRename, joinOrgDocument, roomIsEmpty, stayLive, whenFilled } from "./org-live";
@@ -2042,10 +2042,11 @@ async function openFromOutside(id: string) {
 
 // What is in the linked folders arrived, or changed: the home page and the
 // files tree are drawn with it.
-onLinked(() => {
+function showLinked() {
   if (!crepe && homeInView()) void showHome();
   else if (isFilesOpen()) refreshFiles();
-});
+}
+onLinked(showLinked);
 void listen<string[]>("library-changed", (e) => void onLibraryChanged(e.payload));
 // An event on the calendar started or ended: the home page's note for it
 // comes or goes (calendar.ts).
@@ -2118,6 +2119,9 @@ if (guestToken) {
 /** After main.ts has drawn the home page. */
 export async function start() {
   void loadAddons().then(startLocations);
+  // The first home page is drawn before this code is in (main.ts), and what
+  // is in the linked folders may have come since: no one was told.
+  if (linked().roots.length || linked().missing.length) showLinked();
   // Updating restarts the app: the open document is saved first.
   onBeforeRestart(savedBeforeRestart);
   // The library's folder isn't being watched (the system's limit on

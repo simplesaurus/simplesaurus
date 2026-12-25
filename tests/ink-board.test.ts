@@ -226,7 +226,7 @@ describe("drawing on the paper", () => {
       expect(board.strokes()).toHaveLength(0);
       // Twice 100, less what it took to tell.
       const y = dotAt(500, 100)?.y ?? 0;
-      expect(y).toBeLessThanOrEqual(-50);
+      expect(y).toBeLessThanOrEqual(-20);
       expect(y).toBeGreaterThanOrEqual(-100);
     });
 
@@ -238,6 +238,40 @@ describe("drawing on the paper", () => {
       for (const id of [1, 2]) send("pointerup", "touch", id * 200 - 100, 200, { id, at: 1700 });
       expect(board.strokes()).toHaveLength(1);
       expect(dotAt(500, 100)?.y).toBeLessThan(50);
+    });
+
+    it("sliding along with the strokes, it costs one of them at the most", () => {
+      const five = (stroke: number, slide: number, took: number) => {
+        const before = board.strokes().length;
+        send("pointerdown", "touch", 400, 300, { id: 1, at: 1000 });
+        for (let n = 0; n < 5; n++) {
+          const at = 2000 + n * 1000;
+          send("pointerdown", "touch", 100, 100, { id: 2, at });
+          for (let i = 1; i <= 10; i++) {
+            send("pointermove", "touch", 100 + (stroke * i) / 10, 100, { id: 2, at: at + (took * i) / 10 });
+            send("pointermove", "touch", 400 + (slide * i) / 10, 300, { id: 1, at: at + (took * i) / 10 + 2 });
+          }
+          send("pointerup", "touch", 100 + stroke, 100, { id: 2, at: at + took + 5 });
+          send("pointermove", "touch", 400, 300, { id: 1, at: at + took + 100 });
+        }
+        send("pointerup", "touch", 400, 300, { id: 1, at: 9000 });
+        return board.strokes().length - before;
+      };
+      for (const took of [150, 300, 600]) for (const stroke of [16, 24, 40, 60, 100]) for (const slide of [10, 20, 25]) expect(five(stroke, slide, took), `${stroke} px, the hand ${slide}`).toBe(5);
+      // One that slides as far as the finger goes can't be told from a
+      // finger, till a stroke of another length has shown what it is.
+      expect(five(16, 40, 300)).toBe(5);
+    });
+
+    it("once it has slid too far, the next stroke is drawn all the same", () => {
+      send("pointerdown", "touch", 400, 300, { id: 1, at: 1000 });
+      send("pointerdown", "touch", 100, 100, { id: 2, at: 2000 });
+      for (let i = 1; i <= 5; i++) for (const id of [1, 2]) send("pointermove", "touch", (id === 1 ? 400 : 100) + i * 10, id === 1 ? 300 : 100, { id, at: 2000 + i * 30 });
+      send("pointerup", "touch", 150, 100, { id: 2, at: 2200 });
+      expect(board.strokes()).toHaveLength(0);
+      line(3, 200, 3000);
+      line(4, 200, 4000);
+      expect(board.strokes()).toHaveLength(2);
     });
 
     it("sliding a little behind a long stroke, it doesn't stop it", () => {

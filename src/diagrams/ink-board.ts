@@ -63,9 +63,10 @@ const SETTLED = 24;
 const RESTING = 10;
 /** Two fingers that came down apart move the paper after all when, this soon
  *  after the second, both have gone this far, neither twice as far as the
- *  other. (A hand resting while a finger writes stays about where it is.) */
+ *  other. (A hand resting while a finger writes stays about where it is, or
+ *  slides less than this.) */
 const ALONG_TIME = 600;
-const ALONG = 18;
+const ALONG = 30;
 /** The space between the paper's dots, in the drawing's units, and the least
  *  there may be on screen, in pixels. */
 const DOT_GAP = 40;
@@ -338,12 +339,15 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
   /** The touches on the screen: where each is, where and when it came down,
    *  the furthest it has been from there, where it was when the last one came
    *  down, and whether it has moved the paper (one that has goes on doing so
-   *  with the next, and never draws). */
-  const fingers = new Map<number, { at: Spot; from: Spot; mark: Spot; since: number; far: number; moves: boolean }>();
+   *  with the next, and never draws), or is a hand: something was drawn
+   *  while it was down. */
+  const fingers = new Map<number, { at: Spot; from: Spot; mark: Spot; since: number; far: number; moves: boolean; hand: boolean }>();
   /** When the last touch came down. */
   let landed = 0;
   /** The two moving the paper. */
   let two: [number, number] | null = null;
+  /** They came down apart (`along`), so one could be a hand after all. */
+  let unsure = false;
   let space = false;
   /** Where and when a finger last lifted. */
   let lifted: { at: Spot; time: number } | null = null;
@@ -410,9 +414,10 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
   const along = (id: number, time: number): number | null => {
     if (two || time - landed > ALONG_TIME || (doing && (doing.kind === "move" || !doing.touch))) return null;
     const gone = (f: { at: Spot; mark: Spot } | undefined) => (f ? Math.hypot(f.at.x - f.mark.x, f.at.y - f.mark.y) : 0);
+    if (fingers.get(id)?.hand) return null;
     const mine = gone(fingers.get(id));
     for (const [other, f] of fingers) {
-      if (other === id || (doing && doing.id !== id && doing.id !== other)) continue;
+      if (other === id || f.hand || (doing && doing.id !== id && doing.id !== other)) continue;
       const its = gone(f);
       if (Math.min(mine, its) >= ALONG && Math.max(mine, its) <= 2 * Math.min(mine, its)) return other;
     }
@@ -428,7 +433,7 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
     if (touch) {
       const at = spot(e);
       const other = [...fingers].reverse().find(([id, f]) => id !== e.pointerId && (f.moves || (e.timeStamp - f.since < TOGETHER && f.far < SETTLED)));
-      const finger = { at, from: at, mark: at, since: e.timeStamp, far: 0, moves: false };
+      const finger = { at, from: at, mark: at, since: e.timeStamp, far: 0, moves: false, hand: false };
       landed = e.timeStamp;
       for (const f of fingers.values()) f.mark = f.at;
       fingers.set(e.pointerId, finger);
@@ -437,6 +442,7 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
       if (other) {
         if (doing) abandon();
         two = [other[0], e.pointerId];
+        unsure = false;
         finger.moves = other[1].moves = true;
         return;
       }
@@ -483,6 +489,7 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
       const other = along(e.pointerId, e.timeStamp);
       if (other !== null) {
         two = [other, e.pointerId];
+        unsure = true;
         for (const id of two) fingers.get(id)!.moves = true;
         return abandon();
       }
@@ -506,7 +513,12 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
   const up = (e: PointerEvent) => {
     if (e.pointerType === "touch") lifted = { at: spot(e), time: e.timeStamp };
     fingers.delete(e.pointerId);
-    if (two?.includes(e.pointerId)) two = null;
+    if (two?.includes(e.pointerId)) {
+      // If it was a hand that slid, one stroke is lost, and not each one
+      // until it lifts.
+      if (unsure) for (const f of fingers.values()) f.moves = false;
+      two = null;
+    }
     if (!doing || doing.id !== e.pointerId) return;
     const was = doing;
     doing = null;
@@ -515,6 +527,7 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
       doing = was;
       return abandon();
     }
+    if (was.kind !== "move" && was.touch) for (const f of fingers.values()) f.hand = true;
     if (was.kind === "draw") {
       const stroke = { ...was.stroke, points: simplify(was.stroke.points) };
       const lined = lines();
