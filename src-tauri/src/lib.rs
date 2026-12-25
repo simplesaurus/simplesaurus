@@ -18,6 +18,7 @@ mod claude;
 mod config;
 mod file_cache;
 mod library;
+mod linked;
 mod links;
 mod share;
 mod trash;
@@ -1136,6 +1137,7 @@ pub fn run() {
             synced_folders::open_synced_markdown,
             synced_folders::save_vault_note,
             synced_folders::close_vault_note,
+            linked::list_linked,
             outside::list_other_docs,
             outside::forget_other_doc,
             config::first_run,

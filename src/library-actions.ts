@@ -13,6 +13,7 @@ import { agentName, agentToStartSoon } from "./ai-actions";
 import { docMoved, settings } from "./settings";
 import { send } from "./layout-driver";
 import { folderPath } from "./layout/kinds";
+import { isWhole, readLinked } from "./linked";
 
 /** Today as YYYY-MM-DD in the local time zone (not UTC). */
 export function localDate(d = new Date()): string {
@@ -190,9 +191,22 @@ export async function saveAsTemplate(id: string): Promise<boolean> {
 
 /** Where `path` (a document or folder in the library; "" for the library) is on disk. */
 const onDisk = async (path: string) => {
+  if (isWhole(path)) return path;
   const root = await invoke<string>("library_path");
   return path ? `${root}/${path}` : root;
 };
+
+/** Stop showing a local folder with the library. Nothing in it changes. */
+export async function removeLocalFolder(folder: string) {
+  try {
+    await invoke("forget_synced_folder", { folder });
+  } catch (e) {
+    toast(errorText(e));
+    return;
+  }
+  toast(`${nameOf(folder)} was removed from Simplesaurus. Its files are unchanged.`);
+  await readLinked();
+}
 
 /** Show a document or folder in the system's file manager. */
 export const showInFileManager = (path: string) =>

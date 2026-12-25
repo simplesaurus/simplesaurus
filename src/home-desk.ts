@@ -28,6 +28,7 @@ import { ICON } from "./icons";
 import { thumbnail } from "./thumb";
 import { dropTargets, makeDraggable, type Dragged } from "./card-drag";
 import { dropPlace, inFolder, name, NEW, OTHER, parentOf } from "./folder-tabs";
+import { isLinked, linked, trail } from "./linked";
 import { byDay, chain, libraryTree, namedInside, recentDocs, usedFolders, type Folder } from "./home-tree";
 import { linesOf } from "./text-lines";
 import { pickList, type PickList } from "./pick-list";
@@ -105,7 +106,7 @@ const REMEMBERED = 60;
 
 const own = (folder: string) => folder !== NEW && folder !== OTHER;
 const label = (folder: string) => (folder === "" ? "All folders" : folder === NEW ? "Not in a folder" : folder === OTHER ? "Other files" : name(folder));
-const written = (folder: string) => (own(folder) ? folder.split("/").join(" › ") : label(folder));
+const written = (folder: string) => (own(folder) ? trail(folder) : label(folder));
 const many = (n: number) => `${n.toLocaleString()} document${n === 1 ? "" : "s"}`;
 /** The folders from the library in to `folder`, itself included. */
 const columnsTo = (folder: string) => ["", ...(own(folder) ? chain(folder) : [folder])];
@@ -188,7 +189,7 @@ export function deskHome(host: DeskHost): Desk {
     // Filtered: from every folder inside this one too.
     if (!own(folder)) return inOrder(docsIn(folder)).filter((d) => d.title.toLowerCase().includes(words().toLowerCase())).map((doc): Item => ({ kind: "doc", doc }));
     const found = namedInside(tree, now.docs, folder, words());
-    const within = (path: string) => written(parentOf(path).slice(folder.length + 1));
+    const within = (path: string) => chain(parentOf(path)).slice(chain(folder).length).map(name).join(" › ");
     return [...found.folders.map((p) => ({ ...folderItem(p), within: within(p) })), ...inOrder(found.docs).map((doc): Item => ({ kind: "doc", doc, within: within(doc.id) }))];
   };
 
@@ -201,6 +202,9 @@ export function deskHome(host: DeskHost): Desk {
     return linesOf(item.kind === "doc" ? item.doc.title : item.name, width - beside, 13.5, 2) + (item.within ? 1 : 0);
   };
 
+  /** A local folder that isn't there now. */
+  const missing = (path: string) => linked().missing.includes(path);
+
   const rowFor = (item: Item): HTMLElement => {
     const within = item.within ? h("span", { class: "desk-within", textContent: item.within }) : null;
     if (item.kind === "doc") {
@@ -208,21 +212,22 @@ export function deskHome(host: DeskHost): Desk {
       const row = h("div", { class: "desk-row", title: d.title }, h("span", { class: "desk-icon", html: ICON.doc }), h("span", { class: "desk-about" }, h("span", { class: "desk-name", textContent: d.title }), within), h("span", { class: "desk-of", textContent: host.date(d) }));
       host.ready(row, d);
       whenPointerRests(row, () => show(d));
-      if (inFolder(d.id, "")) makeDraggable(row, { kind: "doc", id: d.id }, () => null);
+      if (inFolder(d.id, "") && !isLinked(d.id)) makeDraggable(row, { kind: "doc", id: d.id }, () => null);
       return row;
     }
     const shared = own(item.path) && host.shared(item.path);
     const kept = own(item.path) && !shared && host.kept(item.path);
+    if (missing(item.path)) return h("div", { class: "desk-row missing", title: `${item.path} isn't available now. Is its drive connected?` }, h("span", { class: "desk-icon", html: ICON.linkedFolder }), h("span", { class: "desk-about" }, h("span", { class: "desk-name", textContent: item.name })), h("span", { class: "desk-of", textContent: "Not available" }));
     const row = h(
       "div",
       { class: "desk-row", title: kept ? `${item.name}: cloud sync is disabled, so it stays on this computer` : shared ? `${item.name}: shared with your organisation` : `${written(item.path)}: ${many(item.count)}`, dataset: { folder: item.path } },
-      h("span", { class: "desk-icon", html: own(item.path) ? (shared ? ICON.sharedFolder : ICON.folder) : ICON.doc }),
+      h("span", { class: "desk-icon", html: own(item.path) ? (shared ? ICON.sharedFolder : linked().roots.includes(item.path) ? ICON.linkedFolder : ICON.folder) : ICON.doc }),
       h("span", { class: "desk-about" }, h("span", { class: "desk-name", textContent: item.name }), within),
       kept ? h("span", { class: "folder-tab-kept", role: "img", ariaLabel: "Not synced" }) : null,
       h("span", { class: "desk-of", textContent: item.count.toLocaleString() }),
       h("span", { class: "desk-into", html: ICON.chevron }),
     );
-    if (own(item.path) && !shared) makeDraggable(row, { kind: "folder", path: item.path }, () => null);
+    if (own(item.path) && !shared && !isLinked(item.path)) makeDraggable(row, { kind: "folder", path: item.path }, () => null);
     return row;
   };
 
@@ -233,6 +238,10 @@ export function deskHome(host: DeskHost): Desk {
       row: rowFor,
       lines: (item, width) => linesFor(item, width, folder, col.classList.contains("last")),
       pick: (item) => {
+        if (item.kind === "folder" && missing(item.path)) {
+          const row = list.rowOf(keyOf(item));
+          return row ? host.folderMenu(item.path, row, () => null) : undefined;
+        }
         if (item.kind === "folder") return choose(item.path);
         // (Marked, so that coming back finds the place.)
         picked = item.doc.id;
@@ -247,7 +256,7 @@ export function deskHome(host: DeskHost): Desk {
       },
       onKey: (e, item) => {
         const here = columns.findIndex((c) => c.list === list);
-        if (e.key === "ArrowRight" && item?.kind === "folder") {
+        if (e.key === "ArrowRight" && item?.kind === "folder" && !missing(item.path)) {
           e.preventDefault();
           if (columns[here + 1]?.folder !== item.path) choose(item.path);
           columns.find((c) => c.folder === item.path)?.list.focus();

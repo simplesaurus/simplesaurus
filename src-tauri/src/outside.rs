@@ -62,8 +62,12 @@ fn add_in(list: &Path, file: &Path) -> Result<String, String> {
 }
 
 /// The file an outside id is, if it's on the list.
+/// Or one in a linked folder, which needn't have been opened before (linked.rs).
 pub(crate) fn path(id: &str) -> Result<PathBuf, String> {
     crate::synced_folders::check_file(Path::new(id))?;
+    if let Some((root, rel)) = crate::linked::doc(id) {
+        return Ok(root.join(rel));
+    }
     path_in(&list_file().ok_or("no config directory")?, id)
 }
 

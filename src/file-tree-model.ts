@@ -9,6 +9,8 @@
 // closing folders never changes the workspace: only "Set as workspace" on
 // a folder, and widening it to the folder that holds it, do.
 
+import { chainOf, isLinked, parentOf } from "./linked";
+
 /** A document as the tree needs it. */
 export interface TreeDoc {
   id: string;
@@ -18,7 +20,7 @@ export interface TreeDoc {
 export type Row =
   /** The workspace itself. */
   | { kind: "root"; path: string; name: string; level: 1; open: boolean }
-  | { kind: "folder"; path: string; name: string; level: number; open: boolean; shared: boolean; empty: boolean }
+  | { kind: "folder"; path: string; name: string; level: number; open: boolean; shared: boolean; empty: boolean; /** In a folder outside the library (linked.ts). */ linked: boolean }
   | { kind: "doc"; id: string; title: string; level: number; folder: string };
 
 /** The name a workspace's row shows for the whole library. */
@@ -27,8 +29,8 @@ export const LIBRARY = "Library";
 /** The folder a document is in ("" for none). */
 export const folderOfDoc = (id: string) => (id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : "");
 
-/** The folder that holds `path` ("" for the library). */
-export const parentFolder = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+/** The folder that holds `path` ("" for the library, and for a linked folder). */
+export const parentFolder = parentOf;
 
 /** A folder's own name: the last part of its path. */
 export const folderName = (path: string) => (path ? path.slice(path.lastIndexOf("/") + 1) : LIBRARY);
@@ -79,9 +81,9 @@ export function rows(o: { folders: readonly string[]; docs: readonly TreeDoc[]; 
   const open = o.open.has(o.workspace);
   const out: [Row, ...Row[]] = [{ kind: "root", path: o.workspace, name: folderName(o.workspace), level: 1, open }];
   const add = (folder: string, level: number) => {
-    for (const f of [...(kids.get(folder) ?? [])].sort((a, b) => byName.compare(folderName(a), folderName(b)))) {
+    for (const f of [...(kids.get(folder) ?? [])].sort((a, b) => Number(isLinked(a)) - Number(isLinked(b)) || byName.compare(folderName(a), folderName(b)))) {
       const open = o.open.has(f);
-      out.push({ kind: "folder", path: f, name: folderName(f), level, open, shared: f === o.shared, empty: !kids.has(f) && !docsIn.has(f) });
+      out.push({ kind: "folder", path: f, name: folderName(f), level, open, shared: f === o.shared, empty: !kids.has(f) && !docsIn.has(f), linked: isLinked(f) });
       if (open) add(f, level + 1);
     }
     for (const d of [...(docsIn.get(folder) ?? [])].sort((a, b) => byName.compare(a.title, b.title) || byName.compare(a.id, b.id))) {
@@ -103,9 +105,7 @@ export function movedOpen(open: ReadonlySet<string>, from: string, to: string): 
 export function toReveal(id: string, workspace: string): string[] {
   const folder = folderOfDoc(id);
   if (!within(folder, workspace) || (workspace && !id.startsWith(`${workspace}/`))) return [];
-  const out = [workspace];
-  for (let f = folder; f && f !== workspace; f = parentFolder(f)) out.push(f);
-  return out;
+  return [workspace, ...chainOf(folder).filter((f) => f !== workspace && within(f, workspace)).reverse()];
 }
 
 /** Where something dropped on `row` goes: a folder or the workspace into
@@ -114,4 +114,4 @@ export const dropFolder = (row: Row) => (row.kind === "doc" ? row.folder : row.p
 
 /** May folder `path` be dropped into `into`? Not into itself or a folder
  *  inside it, nor where it already is. */
-export const folderMayGo = (path: string, into: string) => !within(into, path) && parentFolder(path) !== into;
+export const folderMayGo = (path: string, into: string) => !isLinked(path) && !isLinked(into) && !within(into, path) && parentFolder(path) !== into;
