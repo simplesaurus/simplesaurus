@@ -45,6 +45,7 @@ now, in the app's words (STYLE.md: Words).
 - **More text sizes and margins in Export:** Text → **Size** runs from 8 to 18 pt, with 10.5 and 11.5, and **Margins** from 1 cm to 4 cm, with Word's ½ inch, ¾ inch, 1 inch, 1¼ inch and 2 inches.
 - **Diagrams open on the form:** the Diagram window starts on Form every time, with Text a click away. It used to remember Text once picked, and every diagram opened as text after that.
 - **A code block's Copy button works,** and says "Code copied": pressing it was taken for the start of a drag across code blocks, so the button never heard its click.
+- **Wide tables fit:** a table wider than the text scrolls sideways in its own box instead of running off the page, its columns wide enough to read; on A4 pages its text is smaller so it fits. Agents are told when they write a table too wide for the page, and `simplesaurus check` lists it, so they make narrower ones.
 
 ## 0.3.3 (2026-12-20)
 

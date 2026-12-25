@@ -13,8 +13,9 @@ import { remarkStringifyOptionsCtx } from "@milkdown/kit/core";
 import { gfmToMarkdown } from "mdast-util-gfm";
 import type { Handle } from "mdast-util-to-markdown";
 
-/** The longest line a lined-up table may have. */
-export const TABLE_WIDTH = 100;
+/** The longest line a lined-up table may have (format/wide-tables.ts). */
+export { TABLE_WIDTH } from "./format/wide-tables";
+import { TABLE_WIDTH } from "./format/wide-tables";
 
 /** The table writer of GitHub's Markdown, lining columns up or not. */
 function writer(align: boolean): Handle {

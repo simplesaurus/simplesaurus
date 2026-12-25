@@ -37,6 +37,7 @@ import { keepSourceDetails } from "../src/format/source-details";
 import { type SourceImage, addSourceFrom, checkQuote, checkReceipt, htmlToText, listSources, loadSource, sourcePages, renderPage, saveSource, type Source } from "./sources";
 import { STYLES, isAuthorDate, type CitationStyle } from "../src/citestyle";
 import { TARGETS, compatFor, type Target } from "../src/format/targets";
+import { wideTableProblem, wideTables } from "../src/format/wide-tables";
 import { plainArt } from "../src/diagrams/ascii";
 import { compareArt, compareWarnings } from "../src/diagrams/compare";
 import { strWidth } from "../src/diagrams/canvas";
@@ -765,6 +766,10 @@ function save(doc: Doc, text: string, seen?: string): string {
     throw e;
   }
   if (name !== current) fs.renameSync(doc.file, path.join(dir, name));
+  // A table too wide for the page that this write made or changed (one
+  // that was there before is the author's): said now, as `check` would.
+  const had = new Set(wideTables(before).map((t) => JSON.stringify(t)));
+  for (const t of wideTables(body)) if (!had.has(JSON.stringify(t))) process.stderr.write(`warning: ${wideTableProblem(t)}\n`);
   // Nothing in the library links to a file outside it by id.
   if (doc.outside) return id;
   // Links written with its title as it was follow a new one too.
