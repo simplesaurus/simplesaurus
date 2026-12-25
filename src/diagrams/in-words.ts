@@ -11,6 +11,7 @@ import { stackInWords } from "./stack";
 import { boardInWords } from "./board";
 import { gitgraphInWords } from "./gitgraph";
 import { scatterInWords } from "./scatter";
+import { inkInWords } from "./ink";
 import { markInWords, marksUsed, outsideBraces, readBoxMark, type Marked } from "./marks";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -250,6 +251,7 @@ export const IN_WORDS: Record<DiagramKind, (source: string) => string> = {
   board: boardInWords,
   gitgraph: gitgraphInWords,
   scatter: scatterInWords,
+  drawing: inkInWords,
 };
 
 /** A diagram of `kind` in plain English. */

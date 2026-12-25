@@ -1634,7 +1634,7 @@ if (!docs.length) return void process.stderr.write("There are no templates in th
         const p = placeBlocks(m, languages, drawings, "png");
         pictures = p.images;
         return p.md;
-      });
+      }, true);
       const bytes = await markdownToWord(text, {
         title: titleOf(md) ?? path.basename(doc.file, ".md"),
         paper: landscape ? { width: 297, height: 210 } : { width: 210, height: 297 },

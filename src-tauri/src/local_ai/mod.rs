@@ -184,7 +184,7 @@ struct Progress {
 }
 
 /// Download `url` to `to`, resuming a `.part` file. `on` gets the bytes so far.
-async fn fetch(url: &str, to: &std::path::Path, size: u64, stop: &AtomicBool, mut on: impl FnMut(u64)) -> Result<(), String> {
+pub(crate) async fn fetch(url: &str, to: &std::path::Path, size: u64, stop: &AtomicBool, mut on: impl FnMut(u64)) -> Result<(), String> {
     use futures_util::StreamExt;
     use std::io::Write;
     let part = to.with_extension(format!("{}.part", to.extension().and_then(|e| e.to_str()).unwrap_or("")));

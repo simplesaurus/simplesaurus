@@ -463,22 +463,23 @@ class MathBlockView implements NodeView {
 const inMathBlock = (state: EditorState) => state.selection.$head.parent.type.name === MATH_BLOCK && state.selection.$anchor.parent === state.selection.$head.parent;
 
 /** A maths block in place of an empty paragraph, or after the block the
- *  cursor is in; the cursor in it. */
-export function insertMathBlock(view: EditorView) {
+ *  cursor is in; the cursor in it. `tex`: what it says already. */
+export function insertMathBlock(view: EditorView, tex = "") {
   const { state } = view;
   const type = state.schema.nodes[MATH_BLOCK];
   const $h = state.selection.$head;
   const empty = $h.parent.type.name === "paragraph" && $h.parent.content.size === 0;
   const tr = state.tr;
+  const block = type.create(null, tex ? state.schema.text(tex) : null);
   let at: number;
   if (empty) {
     at = $h.before();
-    tr.replaceWith(at, $h.after(), type.create());
+    tr.replaceWith(at, $h.after(), block);
   } else {
     at = $h.depth > 0 ? $h.after(1) : state.selection.to;
-    tr.insert(at, type.create());
+    tr.insert(at, block);
   }
-  tr.setSelection(TextSelection.create(tr.doc, at + 1)).scrollIntoView();
+  tr.setSelection(TextSelection.create(tr.doc, at + 1 + tex.length)).scrollIntoView();
   view.dispatch(tr);
   view.focus();
 }

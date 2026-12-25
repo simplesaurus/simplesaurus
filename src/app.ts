@@ -41,6 +41,8 @@ import { obsidianStringify } from "./obsidian";
 import { splitForOpening } from "./format/opening";
 import { fillIn, setPartlyOpen } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
+import { openDrawingEditor } from "./diagrams/drawing-dialog";
+import { openEquationEditor } from "./equations/equation-dialog";
 import { KINDS } from "./diagrams/render";
 import { homeTab, isOutside } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -766,6 +768,14 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   });
 
   const diagramBtn = toolButton(ICON.diagram, "Diagram", "Insert a box-drawing diagram", () => openDiagramEditor(editorView(), null));
+  const drawBtn = toolButton(ICON.draw, "Drawing", "Write or draw by hand, with a pen, a finger or a mouse", (e) => {
+    e.stopPropagation();
+    showMenu({ kind: "drawing" }, drawBtn, [
+      { label: "Handwriting", hint: "Written on ruled lines", run: () => openDrawingEditor(editorView(), null, true) },
+      { label: "Equation", hint: "Written by hand, turned into LaTeX", run: () => openEquationEditor(editorView()) },
+      { label: "Diagram", hint: "A sketch with a name, as a numbered figure", run: () => openDrawingEditor(editorView(), null) },
+    ]);
+  });
   // Claude: review, or deal with notes and suggestions (ai-actions.ts).
   const claudeBtn =
     readOnly || guest || isTemplate
@@ -1009,7 +1019,7 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
         // The guide is read-only: no editing tools. Suggesting guests can't
         // switch to editing; page layout is the host's (or an editor's).
         ...(claudeBtn ? [claudeBtn.button] : []),
-        ...(readOnly ? [] : [citeInput, citeBtn, diagramBtn, commentBtn, h("span", { class: "bar-divider" }), ...(role === "suggest" ? [] : [modeBtn, layoutBtn])]),
+        ...(readOnly ? [] : [citeInput, citeBtn, diagramBtn, drawBtn, commentBtn, h("span", { class: "bar-divider" }), ...(role === "suggest" ? [] : [modeBtn, layoutBtn])]),
         ...(publish ? [publish.button] : []),
         ...(builtIn || guest || isTemplate || outside ? [] : [shareBtn]),
         exportBtn,
@@ -1220,8 +1230,8 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
         const group = builder.addGroup("diagrams", "Diagrams");
         for (const k of KINDS) {
           group.addItem(`diagram-${k.kind}`, {
-            label: `${k.name} diagram`,
-            icon: ICON.diagram.replace(/width="20" height="20"/, 'width="24" height="24"'),
+            label: k.kind === "drawing" ? "Drawing by hand" : `${k.name} diagram`,
+            icon: (k.kind === "drawing" ? ICON.draw : ICON.diagram).replace(/width="20" height="20"/, 'width="24" height="24"'),
             onRun: (ctx) => {
               const view = ctx.get(editorViewCtx);
               clearSlashText(view);
@@ -1229,6 +1239,24 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
             },
           });
         }
+        group.addItem("handwritten-equation", {
+          label: "Equation by hand",
+          icon: ICON.draw.replace(/width="20" height="20"/, 'width="24" height="24"'),
+          onRun: (ctx) => {
+            const view = ctx.get(editorViewCtx);
+            clearSlashText(view);
+            openEquationEditor(view);
+          },
+        });
+        group.addItem("handwriting", {
+          label: "Handwriting",
+          icon: ICON.draw.replace(/width="20" height="20"/, 'width="24" height="24"'),
+          onRun: (ctx) => {
+            const view = ctx.get(editorViewCtx);
+            clearSlashText(view);
+            openDrawingEditor(view, null, true);
+          },
+        });
         // What the add-ons turned on add (Settings → Add-ons).
         const fromAddons = addonMenuItems();
         if (fromAddons.length && !readOnly) {
@@ -1512,7 +1540,7 @@ function currentText(): string {
 /** The open document as Markdown for other tools (Copy as Markdown, Export):
  *  citations written out in `style`, no Simplesaurus metadata. In a page
  *  layout, each page break can become an empty line. */
-function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggestions: "original" | "accepted"; pandoc?: boolean; citeKeys?: boolean; bibliography?: string }): string {
+function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggestions: "original" | "accepted"; pandoc?: boolean; citeKeys?: boolean; bibliography?: string; ink?: boolean }): string {
   return crepe!.editor.action((ctx) => {
     const state = ctx.get(editorViewCtx).state;
     let doc = o.pageBreaks && isPaged() ? withPageBreaks(state.doc, pageBreaks(state)) : state.doc;
@@ -1520,7 +1548,7 @@ function exportMarkdown(o: { style: CitationStyle; pageBreaks: boolean; suggesti
     const md = fileMarkdown(ctx, o.citeKeys ? doc : withInTextCitations(doc, o.style));
     // Pandoc or Quarto: figures and references to them as they number them.
     const out = o.pandoc ? pandocNumbered(tieNumbered(pandocFigures(figuresToEnd(md)))) : md;
-    return cleanMarkdown(o.citeKeys ? pandocCitations(out, o.bibliography ?? null).md : out);
+    return cleanMarkdown(o.citeKeys ? pandocCitations(out, o.bibliography ?? null).md : out, o.ink);
   });
 }
 

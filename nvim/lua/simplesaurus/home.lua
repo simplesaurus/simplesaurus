@@ -34,9 +34,13 @@ function M.when(iso, now)
     return ""
   end
   now = now or os.time()
-  -- os.time reads the table as local time, and the command's is UTC.
-  local offset = os.time(os.date("*t", now)) - os.time(os.date("!*t", now))
-  local at = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = s }) + offset
+  -- os.time reads the table as local time, and the command's is UTC. The
+  -- UTC table says it isn't summer time: left in, that puts a place on
+  -- summer time an hour out.
+  local at = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = s })
+  local utc = os.date("!*t", at)
+  utc.isdst = nil
+  at = at + at - os.time(utc)
   local day = function(t)
     return os.time({ year = os.date("%Y", t), month = os.date("%m", t), day = os.date("%d", t), hour = 12 })
   end

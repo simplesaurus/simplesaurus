@@ -206,6 +206,8 @@ export type Menu =
   | { kind: "more" }
   | { kind: "mode" }
   | { kind: "pageLayout" }
+  /** What to make by hand: the bar's Drawing button. */
+  | { kind: "drawing" }
   | { kind: "claude" }
   | { kind: "attachment" }
   /** A document's or a folder's menu in the files tree. */
@@ -216,7 +218,7 @@ export type Menu =
   | { kind: "member" };
 
 /** The menus a guest can open: the ones in a document's bar and its text. */
-export type GuestMenu = Extract<Menu, { kind: "more" | "mode" | "pageLayout" | "context" }>;
+export type GuestMenu = Extract<Menu, { kind: "more" | "mode" | "pageLayout" | "drawing" | "context" }>;
 
 // ------------------------------------------------------------------ layout
 
