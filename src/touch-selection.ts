@@ -3,10 +3,7 @@
 // app there, has neither. Windows, Macs and the browsers guests use have
 // their own.
 //
-// Whether a selection was made with a finger is known from the last press:
-// `pointerType` says "touch". But WebKitGTK follows a tap, and a long press,
-// with a mouse's press of its own, so one that comes while a finger is down
-// or just after is the finger's (`finger`).
+// Whether a selection was made with a finger: finger.ts.
 //
 // The handles are beside the pages, not in the document (as the minimap is),
 // so drawing them changes nothing the editor watches.
@@ -14,33 +11,16 @@
 import { $prose } from "@milkdown/kit/utils";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
+import { Finger } from "./finger";
 import { wordAt } from "./review/model";
 
 /** Whether this is a web engine that draws no handles: WebKit on Linux. */
 export const drawsNone = (agent: string) => /Linux/.test(agent) && /AppleWebKit/.test(agent) && !/Android|Chrom(e|ium)/.test(agent);
 
-/** A mouse's press this long after a finger lifted (ms) is the tap's own. */
-const TAP = 500;
 /** How near the top or bottom of the pages a drag scrolls them (px). */
 const EDGE = 48;
 /** How fast, at the very edge (px a second), however slowly it is drawn. */
 const SPEED = 900;
-
-/** Tells whether the last press was a finger's. */
-export class Finger {
-  private down = new Set<number>();
-  private lifted = -Infinity;
-  last = false;
-  pressed(e: { pointerId: number; pointerType: string; timeStamp: number }) {
-    if (e.pointerType === "touch") this.down.add(e.pointerId);
-    this.last = e.pointerType === "touch" || this.down.size > 0 || e.timeStamp - this.lifted < TAP;
-  }
-  up(e: { pointerId: number; pointerType: string; timeStamp: number }) {
-    if (e.pointerType !== "touch") return;
-    this.down.delete(e.pointerId);
-    this.lifted = e.timeStamp;
-  }
-}
 
 /** The selection as it is once the end being dragged is at `pos`: never
  *  empty, so the handles can't be lost under the finger. Null: no change. */

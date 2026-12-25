@@ -61,6 +61,11 @@ const TOGETHER = 250;
 const SETTLED = 24;
 /** A touch that has gone no further than this is resting, not drawing. */
 const RESTING = 10;
+/** Two fingers that came down apart move the paper after all when, this soon
+ *  after the second, both have gone this far, neither twice as far as the
+ *  other. (A hand resting while a finger writes stays about where it is.) */
+const ALONG_TIME = 600;
+const ALONG = 18;
 /** The space between the paper's dots, in the drawing's units, and the least
  *  there may be on screen, in pixels. */
 const DOT_GAP = 40;
@@ -331,9 +336,12 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
     | { kind: "move"; id: number; at: Spot };
   let doing: Doing | null = null;
   /** The touches on the screen: where each is, where and when it came down,
-   *  the furthest it has been from there, and whether it has moved the
-   *  paper (one that has goes on doing so with the next, and never draws). */
-  const fingers = new Map<number, { at: Spot; from: Spot; since: number; far: number; moves: boolean }>();
+   *  the furthest it has been from there, where it was when the last one came
+   *  down, and whether it has moved the paper (one that has goes on doing so
+   *  with the next, and never draws). */
+  const fingers = new Map<number, { at: Spot; from: Spot; mark: Spot; since: number; far: number; moves: boolean }>();
+  /** When the last touch came down. */
+  let landed = 0;
   /** The two moving the paper. */
   let two: [number, number] | null = null;
   let space = false;
@@ -396,6 +404,21 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
     return a && b ? [a.at, b.at] : null;
   };
 
+  /** The finger going along with this one, if one is: then the two were put
+   *  down to move the paper. One of them may have begun to draw; with a pen
+   *  about, neither has. */
+  const along = (id: number, time: number): number | null => {
+    if (two || time - landed > ALONG_TIME || (doing && (doing.kind === "move" || !doing.touch))) return null;
+    const gone = (f: { at: Spot; mark: Spot } | undefined) => (f ? Math.hypot(f.at.x - f.mark.x, f.at.y - f.mark.y) : 0);
+    const mine = gone(fingers.get(id));
+    for (const [other, f] of fingers) {
+      if (other === id || (doing && doing.id !== id && doing.id !== other)) continue;
+      const its = gone(f);
+      if (Math.min(mine, its) >= ALONG && Math.max(mine, its) <= 2 * Math.min(mine, its)) return other;
+    }
+    return null;
+  };
+
   const down = (e: PointerEvent) => {
     const touch = e.pointerType === "touch";
     if (e.pointerType === "pen") penSeen();
@@ -405,7 +428,9 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
     if (touch) {
       const at = spot(e);
       const other = [...fingers].reverse().find(([id, f]) => id !== e.pointerId && (f.moves || (e.timeStamp - f.since < TOGETHER && f.far < SETTLED)));
-      const finger = { at, from: at, since: e.timeStamp, far: 0, moves: false };
+      const finger = { at, from: at, mark: at, since: e.timeStamp, far: 0, moves: false };
+      landed = e.timeStamp;
+      for (const f of fingers.values()) f.mark = f.at;
       fingers.set(e.pointerId, finger);
       // A third finger, or a hand while a pen or a mouse is drawing.
       if (two || (doing && !(doing.kind !== "move" && doing.touch))) return;
@@ -455,6 +480,12 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
       finger.far = Math.max(finger.far, Math.hypot(finger.at.x - finger.from.x, finger.at.y - finger.from.y));
       const is = pair();
       if (was && is && two?.includes(e.pointerId)) return look(pinched(view, was, is));
+      const other = along(e.pointerId, e.timeStamp);
+      if (other !== null) {
+        two = [other, e.pointerId];
+        for (const id of two) fingers.get(id)!.moves = true;
+        return abandon();
+      }
     }
     if (!doing || doing.id !== e.pointerId) return;
     if (doing.kind === "move") {

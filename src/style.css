@@ -2799,10 +2799,11 @@ body.has-overlay .trash-bin { display: none; }
    along the window's top edge. The pointer there, or the keyboard in the
    bar, brings it back until the pointer leaves it. It stays in its usual
    place where it has something to say (a save that failed, a bar of
-   choices under it) and where there is no pointer to bring it back (a
-   touch screen). */
+   choices under it) and where there is no pointer to bring it back: a
+   touch screen, or a computer with both while a finger is what was last
+   used (finger.ts). */
 @media (hover: hover) {
-  :root[data-zen-hides~="bar"] .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar)) {
+  :root[data-zen-hides~="bar"]:not([data-touch]) .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar)) {
     position: absolute;
     top: 0;
     left: 0;
@@ -2814,7 +2815,7 @@ body.has-overlay .trash-bin { display: none; }
     pointer-events: none;
     transition: opacity 0.12s;
   }
-  :root[data-zen-hides~="bar"] .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar))::before {
+  :root[data-zen-hides~="bar"]:not([data-touch]) .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar))::before {
     content: "";
     position: absolute;
     inset: 0 0 auto 0;
@@ -2822,8 +2823,8 @@ body.has-overlay .trash-bin { display: none; }
     pointer-events: auto;
   }
   /* (The same selector and more, so that it wins over the rule above.) */
-  :root[data-zen-hides~="bar"] .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar)):is(:hover, :focus-within, :has([aria-expanded="true"])) { opacity: 1; pointer-events: auto; }
-  :root[data-zen-hides~="bar"] .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar)) ~ .editor-root { border-top: 0; }
+  :root[data-zen-hides~="bar"]:not([data-touch]) .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar)):is(:hover, :focus-within, :has([aria-expanded="true"])) { opacity: 1; pointer-events: auto; }
+  :root[data-zen-hides~="bar"]:not([data-touch]) .doc-bar:not(:has(.status.failed), :has(+ .conflict-bar)) ~ .editor-root { border-top: 0; }
 }
 /* (A save that failed is still said.) */
 :root[data-zen-hides~="status"] .doc-heading-sub > .status:not(.failed),
