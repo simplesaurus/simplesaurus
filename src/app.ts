@@ -41,6 +41,8 @@ import { obsidianStringify } from "./obsidian";
 import { splitForOpening } from "./format/opening";
 import { fillIn, setPartlyOpen } from "./open-in-pieces";
 import { openDiagramEditor } from "./diagrams/dialog";
+import { openDrawingEditor } from "./diagrams/drawing-dialog";
+import { openEquationEditor } from "./equations/equation-dialog";
 import { KINDS } from "./diagrams/render";
 import { homeTab, isOutside } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -757,7 +759,14 @@ function buildScreen(id: string, o: { builtIn: boolean; guest: GuestSession | nu
   });
 
   const diagramBtn = toolButton(ICON.diagram, "Diagram", "Insert a box-drawing diagram", () => openDiagramEditor(editorView(), null));
-  const drawBtn = toolButton(ICON.draw, "Drawing", "Draw a diagram by hand, with a pen, a finger or a mouse", () => openDiagramEditor(editorView(), null, "drawing"));
+  const drawBtn = toolButton(ICON.draw, "Drawing", "Write or draw by hand, with a pen, a finger or a mouse", (e) => {
+    e.stopPropagation();
+    showMenu({ kind: "drawing" }, drawBtn, [
+      { label: "Handwriting", hint: "Written on ruled lines", run: () => openDrawingEditor(editorView(), null, true) },
+      { label: "Equation", hint: "Written by hand, turned into LaTeX", run: () => openEquationEditor(editorView()) },
+      { label: "Diagram", hint: "A sketch with a name, as a numbered figure", run: () => openDrawingEditor(editorView(), null) },
+    ]);
+  });
   // Claude: review, or deal with notes and suggestions (ai-actions.ts).
   const claudeBtn =
     readOnly || guest || isTemplate
@@ -1208,6 +1217,24 @@ async function openEditorNow(asked: Asked, id: string, builtIn?: { markdown: str
             },
           });
         }
+        group.addItem("handwritten-equation", {
+          label: "Equation by hand",
+          icon: ICON.draw.replace(/width="20" height="20"/, 'width="24" height="24"'),
+          onRun: (ctx) => {
+            const view = ctx.get(editorViewCtx);
+            clearSlashText(view);
+            openEquationEditor(view);
+          },
+        });
+        group.addItem("handwriting", {
+          label: "Handwriting",
+          icon: ICON.draw.replace(/width="20" height="20"/, 'width="24" height="24"'),
+          onRun: (ctx) => {
+            const view = ctx.get(editorViewCtx);
+            clearSlashText(view);
+            openDrawingEditor(view, null, true);
+          },
+        });
         // What the add-ons turned on add (Settings → Add-ons).
         const fromAddons = addonMenuItems();
         if (fromAddons.length && !readOnly) {

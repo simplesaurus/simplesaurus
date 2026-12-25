@@ -141,7 +141,7 @@ export const KINDS: KindInfo[] = [
   {
     kind: "drawing",
     name: "Drawing",
-    help: "Drawn by hand in the app, one stroke per line: tool colour width: x,y x,y … The tool is pen or highlighter; the colour black, grey, blue, red, green, orange, purple or yellow. A point may end with how hard the pen pressed, 0 to 100 (x,y,60). First, name: what it shows, and size: 1600 x 600.",
+    help: "Drawn by hand in the app, one stroke per line: tool colour width: x,y x,y … The tool is pen or highlighter; the colour black, grey, blue, red, green, orange, purple or yellow. A point may end with how hard the pen pressed, 0 to 100 (x,y,60). First, name: what it shows, and size: 1600 x 600. Handwriting has lines: 2 (how many ruled lines) in place of a name.",
     example: INK_EXAMPLE,
   },
 ];

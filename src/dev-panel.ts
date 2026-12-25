@@ -62,6 +62,7 @@ const CONTROLS: [string, string, string][] = [
   ['.doc-bar button[title^="Insert a box-drawing"]', "openWindow", "diagram"],
   [".mode-button", "openMenu", "mode"],
   ['.doc-bar button[title="Page layout"]', "openMenu", "pageLayout"],
+  ['.doc-bar button[title^="Write or draw"]', "openMenu", "drawing"],
   [".share-button", "openWindow", "share"],
   ['.doc-bar button[title^="Export as"]', "openWindow", "export"],
   ['.doc-bar button[title="More"]', "openMenu", "more"],

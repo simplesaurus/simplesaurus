@@ -4,9 +4,12 @@
 // was drawn (chart-file.ts has the block both are kept in):
 //
 //   name: Pump circuit
-//   size: 1600 x 600
+//   size: 1600 x 600        (its ink's, with a margin: cropInk)
 //   pen blue 4: 120,120 120,440 400,440
 //   highlighter yellow 28: 800,90,40 1240,90,65
+//
+// Handwriting has `lines: 2` in place of a name: it is written on ruled
+// lines as wide as the page's text, and isn't a figure.
 //
 // A stroke is its tool, colour and width, then its points as x,y in the
 // drawing's own units, with how hard the pen pressed (0 to 100) after them
@@ -31,6 +34,8 @@ export interface Ink {
   width: number;
   height: number;
   strokes: InkStroke[];
+  /** How many ruled lines handwriting has; 0 for a diagram. */
+  lines: number;
   /** Lines that aren't a name, a size or a stroke: kept as they are, so
    *  changing a drawing never loses something typed into it. */
   unread: string[];
@@ -38,8 +43,20 @@ export interface Ink {
 
 export const INK_WIDTH = 1600;
 export const INK_HEIGHT = 600;
+/** From one ruled line to the next, and the room under the last for the
+ *  tails of its letters. */
+export const LINE = 160;
+/** How wide handwriting's sheet is. It is shown as wide as the page's text,
+ *  so this is how much fits on a line: on a tablet's screen its lines are
+ *  about 7 mm apart, as on narrow lined paper. */
+export const SHEET = 5400;
+export const TAILS = 60;
+/** How tall capitals and small letters are on a line, for its guides. */
+export const CAPITALS = 104;
+export const SMALL = 58;
 const MIN_SIDE = 50;
 const MAX_SIDE = 10_000;
+export const MOST_LINES = Math.floor((MAX_SIDE - TAILS) / LINE);
 
 /** Each colour on a light page and on a dark one. */
 export const INK_COLOURS: Record<string, { light: string; dark: string }> = {
@@ -59,7 +76,7 @@ export const HIGHLIGHT_OPACITY = 0.4;
 
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
 
-export const emptyInk = (): Ink => ({ name: "", width: INK_WIDTH, height: INK_HEIGHT, strokes: [], unread: [] });
+export const emptyInk = (): Ink => ({ name: "", width: INK_WIDTH, height: INK_HEIGHT, strokes: [], lines: 0, unread: [] });
 
 const STROKE = /^(pen|highlighter)\s+([a-z]+)\s+(\d+(?:\.\d+)?)\s*:\s*(\S.*)$/i;
 const POINT = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?))?$/;
@@ -88,7 +105,9 @@ export function readInk(source: string): Ink {
     if (!line) continue;
     const name = /^name\s*:\s*(.*)$/i.exec(line);
     const size = /^size\s*:\s*(\d+)\s*[x×]\s*(\d+)$/i.exec(line);
-    if (name && !named) {
+    const lines = /^lines\s*:\s*(\d+)$/i.exec(line);
+    if (lines && !ink.lines) ink.lines = clamp(Number(lines[1]), 1, MOST_LINES);
+    else if (name && !named) {
       ink.name = name[1] ?? "";
       named = true;
     } else if (size && !sized) {
@@ -113,6 +132,7 @@ export function writeInk(ink: Ink): string {
   const name = ink.name.replace(/\s+/g, " ").trim();
   return [
     ...(name ? [`name: ${name}`] : []),
+    ...(ink.lines ? [`lines: ${ink.lines}`] : []),
     `size: ${ink.width} x ${ink.height}`,
     ...ink.strokes.map((s) => `${s.tool} ${s.colour} ${s.width}: ${s.points.map(pointText).join(" ")}`),
     ...ink.unread,
@@ -172,11 +192,74 @@ export function touches(stroke: InkStroke, at: { x: number; y: number }, r: numb
   return stroke.points.some((a, i) => offLine(at, a, stroke.points[i + 1] ?? a) <= reach);
 }
 
+// ---------------------------------------------------------------- its size
+
+/** Room left round the ink. */
+const MARGIN = 20;
+/** A narrow drawing has room either side, up to this width (about half a
+ *  page's text), so it is never a sliver, nor made big to fill a page. */
+const LEAST_WIDTH = 800;
+
+/** Where the ink is: its strokes with their thickness (null: there is none). */
+export function inkBounds(strokes: InkStroke[]): { x: number; y: number; width: number; height: number } | null {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const s of strokes) {
+    // Half its thickness, and as thick as a hard press makes it.
+    const r = Math.ceil(widthAt(s, s.points.some((p) => p.p !== undefined) ? 100 : undefined) / 2);
+    for (const { x, y } of s.points) {
+      left = Math.min(left, x - r);
+      top = Math.min(top, y - r);
+      right = Math.max(right, x + r);
+      bottom = Math.max(bottom, y + r);
+    }
+  }
+  return left > right ? null : { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** The drawing cut to its ink with a margin round it. It is drawn on paper
+ *  with no edges, so its points can be anywhere, before 0 too; one too big
+ *  for a file is made smaller. */
+export function cropInk(ink: Ink): Ink {
+  const wide = inkBounds(ink.strokes);
+  if (!wide) return ink;
+  // Made a little smaller than it need be, so rounding never leaves it too
+  // big and made smaller again each time it is changed.
+  const most = MAX_SIDE - 2 * MARGIN;
+  const long = Math.max(wide.width, wide.height);
+  const k = long <= most ? 1 : (most * 0.98) / long;
+  const strokes = ink.strokes.map((s) => ({
+    ...s,
+    width: k === 1 ? s.width : Math.max(1, Math.round(s.width * k * 10) / 10),
+    points: s.points.map((p) => ({ ...p, x: Math.round(p.x * k), y: Math.round(p.y * k) })),
+  }));
+  const b = inkBounds(strokes)!;
+  if (ink.lines) return onLines({ ...ink, strokes }, b);
+  const width = Math.max(LEAST_WIDTH, b.width + 2 * MARGIN);
+  const [dx, dy] = [Math.floor((width - b.width) / 2) - b.x, MARGIN - b.y];
+  return {
+    ...ink,
+    width,
+    height: clamp(b.height + 2 * MARGIN, MIN_SIDE, MAX_SIDE),
+    strokes: strokes.map((s) => ({ ...s, points: s.points.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })) })),
+  };
+}
+
+/** How many ruled lines ink that goes down to `bottom` needs. */
+export const linesFor = (bottom: number) => clamp(Math.ceil((bottom - TAILS) / LINE), 1, MOST_LINES);
+
+/** Handwriting's size: whole lines, as wide as the page's text. */
+function onLines(ink: Ink, b: { y: number; height: number }): Ink {
+  const lines = linesFor(b.y + b.height);
+  return { ...ink, lines, width: SHEET, height: clamp(Math.max(lines * LINE + TAILS, b.y + b.height), MIN_SIDE, MAX_SIDE) };
+}
+
 // --------------------------------------------------------- the text drawing
 
-/** The drawing's width in characters, and its most rows. */
+/** The preview's most columns and rows. */
 const COLUMNS = 72;
-const MOST_ROWS = 200;
+/** Handwriting's: its letters are small beside its width. */
+const WRITTEN_COLUMNS = 100;
+const MOST_ROWS = 40;
 const BLANK = 0x2800;
 /** The bit of each dot of a braille character, by row then column. */
 const DOTS = [[1, 8], [2, 16], [4, 32], [64, 128]] as const;
@@ -188,7 +271,7 @@ export function inkArt(source: string): string {
   const pens = ink.strokes.filter((s) => s.tool === "pen");
   const strokes = pens.length ? pens : ink.strokes;
   if (!strokes.length) return "";
-  const scale = Math.min((COLUMNS * 2) / ink.width, (MOST_ROWS * 4) / ink.height);
+  const scale = Math.min(((ink.lines ? WRITTEN_COLUMNS : COLUMNS) * 2) / ink.width, (MOST_ROWS * 4) / ink.height);
   const columns = Math.max(1, Math.ceil((ink.width * scale) / 2));
   const rows = Math.max(1, Math.ceil((ink.height * scale) / 4));
   const cells = Array.from({ length: rows }, () => new Array<number>(columns).fill(0));
@@ -294,12 +377,13 @@ export function inkSvg(source: string, colour: (name: string) => string = lightI
 
 /** The drawing in plain English (in-words.ts). */
 export function inkInWords(source: string): string {
-  const { name, strokes } = readInk(source);
-  const called = name ? ` called ${name.replace(/[.]+$/, "")}` : " with no name";
-  if (!strokes.length) return `Drawing${called}, with nothing in it.`;
+  const { name, strokes, lines } = readInk(source);
+  const what = lines ? "Handwriting" : "Drawing";
+  const called = lines ? ` on ${lines} ${lines === 1 ? "line" : "lines"}` : name ? ` called ${name.replace(/[.]+$/, "")}` : " with no name";
+  if (!strokes.length) return `${what}${called}, with nothing in it.`;
   const colours = [...new Set(strokes.map((s) => s.colour))];
   const said = colours.length > 1 ? `${colours.slice(0, -1).join(", ")} and ${colours.at(-1)}` : (colours[0] ?? "");
-  return `Drawing${called}, made by hand with ${strokes.length} ${strokes.length === 1 ? "stroke" : "strokes"} in ${said}.`;
+  return `${what}${called}, made by hand with ${strokes.length} ${strokes.length === 1 ? "stroke" : "strokes"} in ${said}.`;
 }
 
 export const INK_EXAMPLE = [

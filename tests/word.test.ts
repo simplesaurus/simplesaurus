@@ -86,6 +86,12 @@ describe("Word export", () => {
     expect(xml("word/document.xml")).toContain("[Gone]");
   });
 
+  it("a small drawing by hand is as small in Word as in the app", async () => {
+    const bytes = await markdownToWord("```drawing\nname: Box\nsize: 800 x 200\npen blue 5: 300,30 500,170\n```\n", { title: "T", paper: { width: 210, height: 297 } });
+    // 400 × 100 pixels, in Word's units.
+    expect(strFromU8(unzipSync(bytes)["word/document.xml"]!)).toContain('cx="3810000" cy="952500"');
+  });
+
   it("knows an image's size from its file", () => {
     expect(imageInfo(PNG)).toEqual({ type: "png", width: 2, height: 3 });
     expect(imageInfo(new Uint8Array([1, 2, 3]))).toBeNull();

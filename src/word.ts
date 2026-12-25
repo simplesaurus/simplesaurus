@@ -289,12 +289,14 @@ function blocks(nodes: RootContent[], ctx: Ctx, quote = 0): (Paragraph | WordTab
       }
       case "code":
         if (n.lang === "drawing") {
-          // Drawn by hand: a picture of its ink (ink-png.ts), as a figure.
+          // Drawn by hand: a picture of its ink (ink-png.ts), as a figure,
+          // at half its size as in the app (inkSvg).
           const { source } = splitBlock(n.value);
           const bytes = inkPng(source);
+          const ink = readInk(source);
           const info = imageInfo(bytes);
           if (info) {
-            out.push(new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 120, after: 120 }, children: [imageRun({ bytes, ...info }, readInk(source).name || "Drawing", ctx)] }));
+            out.push(new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 120, after: 120 }, children: [imageRun({ bytes, ...info, width: ink.width / 2, height: ink.height / 2 }, ink.name || (ink.lines ? "Handwriting" : "Drawing"), ctx)] }));
             break;
           }
         }

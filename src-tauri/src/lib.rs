@@ -1,6 +1,7 @@
 //! Simplesaurus's backend: a folder of Markdown files (library.rs), its
 //! history and sync, and the app's commands.
 
+mod equation_model;
 mod tls;
 mod addon_packages;
 mod addon_skills;
@@ -798,6 +799,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(share::Share::default())
         .manage(local_ai::LocalAi::default())
+        .manage(equation_model::EquationModel::default())
         // One copy of the app: opening a file while it runs (a double
         // click, Open with) opens it in the window already there.
         .plugin(tauri_plugin_deep_link::init())
@@ -991,6 +993,11 @@ pub fn run() {
             images::image_find,
             attachments::save_attachment_text,
             attachments::open_attachment,
+            equation_model::equation_model,
+            equation_model::equation_model_download,
+            equation_model::equation_model_stop,
+            equation_model::equation_model_delete,
+            equation_model::equation_model_file,
             local_ai::ai_models,
             local_ai::ai_download,
             local_ai::ai_cancel,
