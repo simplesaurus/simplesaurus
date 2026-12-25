@@ -209,6 +209,48 @@ describe("drawing on the paper", () => {
       expect(board.strokes()).toHaveLength(2);
     });
 
+    it("two fingers that came down apart move the paper once both go along, and leave no mark", () => {
+      for (const first of [120, 180]) {
+        // The first already drawing, or resting, when the second lands.
+        const at = first * 100;
+        send("pointerdown", "touch", 100, 100, { id: 1, at });
+        send("pointermove", "touch", first, 100, { id: 1, at: at + 200 });
+        send("pointerdown", "touch", 300, 100, { id: 2, at: at + 400 });
+        for (let i = 1; i <= 10; i++) {
+          send("pointermove", "touch", first, 100 + i * 10, { id: 1, at: at + 400 + i * 16 });
+          send("pointermove", "touch", 300, 100 + i * 10, { id: 2, at: at + 404 + i * 16 });
+        }
+        send("pointerup", "touch", first, 200, { id: 1, at: at + 700 });
+        send("pointerup", "touch", 300, 200, { id: 2, at: at + 710 });
+      }
+      expect(board.strokes()).toHaveLength(0);
+      // Twice 100, less what it took to tell.
+      const y = dotAt(500, 100)?.y ?? 0;
+      expect(y).toBeLessThanOrEqual(-50);
+      expect(y).toBeGreaterThanOrEqual(-100);
+    });
+
+    it("nor does it matter with a pen about, when one finger does nothing", () => {
+      drag("pen", [400, 50], [420, 50]);
+      send("pointerdown", "touch", 100, 100, { id: 1, at: 1000 });
+      send("pointerdown", "touch", 300, 100, { id: 2, at: 1500 });
+      for (let i = 1; i <= 10; i++) for (const id of [1, 2]) send("pointermove", "touch", id * 200 - 100, 100 + i * 10, { id, at: 1500 + i * 16 });
+      for (const id of [1, 2]) send("pointerup", "touch", id * 200 - 100, 200, { id, at: 1700 });
+      expect(board.strokes()).toHaveLength(1);
+      expect(dotAt(500, 100)?.y).toBeLessThan(50);
+    });
+
+    it("sliding a little behind a long stroke, it doesn't stop it", () => {
+      send("pointerdown", "touch", 300, 300, { id: 1, at: 1000 });
+      send("pointerdown", "touch", 100, 100, { id: 2, at: 2000 });
+      for (let i = 1; i <= 20; i++) {
+        send("pointermove", "touch", 100 + i * 10, 100, { id: 2, at: 2000 + i * 25 });
+        send("pointermove", "touch", 300 + i * 2, 300, { id: 1, at: 2004 + i * 25 });
+      }
+      send("pointerup", "touch", 300, 100, { id: 2, at: 2600 });
+      expect(board.strokes()).toHaveLength(1);
+    });
+
     it("two fingers put down together still move the paper, and one lifted and put back goes on with it", () => {
       send("pointerdown", "touch", 100, 100, { id: 1, at: 1000 });
       send("pointerdown", "touch", 200, 100, { id: 2, at: 1150 });
