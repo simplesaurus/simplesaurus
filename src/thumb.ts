@@ -44,7 +44,7 @@ function getWorker(): Worker | null {
       worker.onmessage = (e: MessageEvent<{ text: string; html: string }>) => {
         const { text, html: out } = e.data;
         remember(text, out);
-        for (const inner of waiting.get(text) ?? []) inner.innerHTML = out;
+        for (const inner of waiting.get(text) ?? []) if (!away.has(inner)) inner.innerHTML = out;
         waiting.delete(text);
       };
       // Broken (or refused): the rest on the page.
@@ -75,6 +75,7 @@ function* drawAll(): Steps<void> {
     const notYet: typeof queue = [];
     while (queue.length) {
       const t = queue.shift()!;
+      if (away.has(t.inner)) continue;
       if (t.inner.isConnected) t.inner.innerHTML = html(t.text);
       // Not on the page yet: try again shortly; still not: it's gone.
       else if (++t.tries < 5) notYet.push(t);
@@ -87,6 +88,44 @@ function* drawAll(): Steps<void> {
 }
 const schedule = () => void work("thumbnails", drawAll, { keep: "always" });
 
+// ------------------------------------------------------ only those in view
+
+/** Thumbnails scrolled away from, by their inner sheet: left empty. */
+const away = new WeakSet<HTMLElement>();
+/** Each thumbnail's text, to draw it from when it comes near. */
+const texts = new WeakMap<Element, string>();
+/** How far outside the view a thumbnail is drawn, so it's there first. */
+const NEAR = "600px 0px";
+let observer: IntersectionObserver | null | undefined;
+
+/** Draws a thumbnail as it comes near the view and empties it as it goes.
+ *  A thumbnail is dozens of elements: a library of 1,500 documents had
+ *  50,000 of them on the home page, and every change to the page paid for
+ *  them all. */
+function getObserver(): IntersectionObserver | null {
+  if (observer !== undefined) return observer;
+  if (typeof IntersectionObserver === "undefined") return (observer = null);
+  // (`scrollMargin` is the margin inside a scrolling area, as the home page
+  // is; an engine without it draws a thumbnail as its edge comes into view.)
+  const near: IntersectionObserverInit & { scrollMargin: string } = { rootMargin: NEAR, scrollMargin: NEAR };
+  return (observer = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const inner = e.target.firstElementChild as HTMLElement | null;
+      const text = texts.get(e.target);
+      if (!inner || text === undefined) continue;
+      if (e.isIntersecting) {
+        away.delete(inner);
+        if (!inner.firstChild) fill(inner, text);
+      } else if (!e.target.closest(".parked")) {
+        // (Behind an open document the home page keeps what it shows, so
+        // that coming back to it is at once.)
+        away.add(inner);
+        inner.replaceChildren();
+      }
+    }
+  }, near));
+}
+
 export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
   const page = document.createElement("div");
   page.className = `thumb ${extraClass}`.trim();
@@ -96,6 +135,21 @@ export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
   // Up to a line's end, so a line isn't cut in two.
   const end = markdown.indexOf("\n", SHOWN);
   const text = end < 0 ? markdown : markdown.slice(0, end);
+  page.append(inner);
+  const seen = getObserver();
+  if (seen) {
+    texts.set(page, text);
+    // Drawn before: shown in the first frame.
+    const known = drawn.get(text);
+    if (known !== undefined) inner.innerHTML = known;
+    seen.observe(page);
+  } else fill(inner, text);
+  return page;
+}
+
+/** Put a thumbnail's text in: at once if it was drawn before, or when it
+ *  has been. */
+function fill(inner: HTMLElement, text: string) {
   const known = drawn.get(text);
   const w = known === undefined ? getWorker() : null;
   if (known !== undefined) inner.innerHTML = known;
@@ -110,6 +164,4 @@ export function thumbnail(markdown: string, extraClass = ""): HTMLElement {
     queue.push({ inner, text, tries: 0 });
     schedule();
   }
-  page.append(inner);
-  return page;
 }

@@ -86,6 +86,8 @@ Simplesaurus has 33 built-in templates in four groups:
 
 ### 2.4 The home page
 
+**Settings → General → Home page** chooses between two. **All documents** shows every document as a card, and is described first. **Desk and columns** suits a large library, and is at the end of this section.
+
 - **Start a new document** shows Blank document, four templates and **All templates**. The four are those you used most recently, then your own, then Essay, Lecture notes, Meeting notes, Memo, Project plan and Design proposal.
 - **All templates** opens a gallery with a search box, grouped into Your templates, Study, Work, Engineering and Blog. Each card shows a thumbnail of the first 1,500 characters and what the template is for. **Edit** opens the template.
 - **Documents** lists every document, with this documentation's card last. The menu beside the heading sets the order, and the date on each card matches it:
@@ -107,7 +109,7 @@ Simplesaurus has 33 built-in templates in four groups:
 - On disk the trash is the library's `.trash` folder. `.trash/.index.json` records where each item came from. `simplesaurus delete` also writes it.
 - **Search** (press the bar at the top of the home page, or **Ctrl+F** there) looks in the titles and the whole text of every document, whatever the capitals and accents. Each result shows up to three places the words were found: press one to open the document there, with the find bar on it, or the card to open it as usual. The folder tabs count what matches in each folder, and choosing one narrows the results to it. Results are ordered by **Best match**; the menu at the top right of the list has the other orders. Link addresses, properties and hidden comments aren't searched. Files under **Other files** are searched on that tab.
 - **In the search bar:** every word has to be in the document, in any order. `"words in quotes"` are found together, and `-word` leaves out documents with that word. When nothing has the words as you typed them, words spelled nearly the same are shown, and the heading says so. Enter or the down arrow goes to the first result; Escape closes the settings, then empties the bar.
-- **Search settings** open under the bar when you press it; the button at its right end shows or hides them, and is coloured while any is changed.
+- **Search settings** open at the left when you press it, in place of the desk's folders; the button at its right end shows or hides them, and is coloured while any is changed.
   - **Match:** all of the words, any of them, the exact phrase or a regular expression; in titles, text or both. **Allow typos** also finds words with a few letters wrong, missing, added or swapped: one mistake in a word of four to seven letters, two up to eleven, three in a longer one. **Match case** and **Whole words** are stricter.
   - **Folders:** press **Choose folders** to look **Only** in some folders, or **Leave out** others; each goes for the folders inside it too. The nearest choice counts: leave out `Work` and choose only `Work/Plans`, and just the plans are searched. They stay chosen between searches until you press the ✕ on one, **Clear settings**, or close Simplesaurus.
   - **Date:** when a document was last edited, created or last opened: today, in the last few hours, days, weeks, months or years, or between two dates. Leave one of the two empty for everything since, or up to, the other.
@@ -117,6 +119,22 @@ Simplesaurus has 33 built-in templates in four groups:
 - The list refreshes 250 ms after the library folder changes.
 - **Import…** brings files from outside the library in as documents: Markdown and text files as they are, Word files (`.docx`) turned into Markdown with their images and footnotes, or a whole folder of them, which keeps its folders. The files you chose stay where they were.
 - **Other files.** Opening a Markdown file (`.md` or `.markdown`) with Simplesaurus from the file manager, by double-clicking it or with **Open with**, opens it where it is; it isn't copied into the library. One already in the library opens as that document. Each one opened from outside is added to the top of the **Other files** tab, at the end of the first row of tabs, which appears once there is one. Saving writes to the file itself and never renames it to match its title. Other files have no version history, attachments, sharing, templates or trash, which belong to the library. Pasted images go in an `images` folder beside the file. Their cards show the file's folder. **Show in folder** opens it in the file manager, and **Remove from Other files** takes it off the list without touching the file. The list is kept on this computer only, in `other-files.json` beside the settings.
+
+**Desk and columns:**
+
+- **Desk** is where it starts at each launch: the four documents you opened last as pages, then the 24 before them as a list, under the day you opened them. Each shows the folder it is in.
+- **Folders you use**, at the left, are the five folders whose documents you open most, however deep they are. Folders at the top of your library aren't repeated there.
+- **All folders**, under them, has your library's own folders, then **Not in a folder** and, if there are any, **Other files**. Press a folder to look in it. The path to it is at the top: press a folder in the path to go back to it. A name too long for its line goes on to a second.
+- **Columns.** The folder you are looking at has the most room. The folders on the way to it are columns to its left, as many as fit.
+- **Minimising a column:** press **«** at its top to make it a thin strip with its name on it, and press the strip to open it again. The folders at the left and the preview (**»**) minimise too. Each stays as you left it, at the next launch as well.
+- **Opening a document** takes one press, on the desk and in a folder. Rest the pointer on one, or go to it with the arrow keys, to see its start at the right. In a narrow window there is no preview.
+- **Filter** finds documents and folders by name in the folder you are looking at and in every folder inside it.
+- **Pressing the folder name** under a page on the desk, or in search results, goes to that folder with the document marked.
+- **Back to the desk:** press **Desk** at the top left, or Esc.
+- **Keyboard:** the up and down arrows, Page Up, Page Down, Home and End move in a column, the left and right arrows move between columns, and Enter does what a press does.
+- **Menus and moving:** right-click a document or a folder for its menu, or use **⋮** at the top right for the folder you are looking at. The order documents are listed in is beside it. Drag a document or a folder onto a folder, or onto a folder in the path, to move it there.
+- **+ New** at the top has a blank document, templates, a new folder and importing. What it makes goes in the folder you are looking at.
+- Search, its settings and the trash work as above, and take the desk's place while they are showing.
 
 ### 2.5 The files tree
 
@@ -766,6 +784,7 @@ The sections are listed at the left of the Settings window. A section with sever
 | Section | Setting | Values |
 | --- | --- | --- |
 | General | Documents folder | Any folder |
+| General | Home page | **All documents** (the default) or **Desk and columns**, for a large library (section 2.4) |
 | General | Interface font | The font of menus, buttons and panels: Inter (the default), Onest, Roboto, Figtree, IBM Plex Sans, Source Sans 3, Atkinson Hyperlegible Next (made to be easy to read with low vision) or Arimo. They all come with Simplesaurus. Letters a font doesn't have are drawn in Inter. Documents and exports have their own fonts |
 | General | Skin | How the window around your documents is drawn. Simplesaurus is the usual look. Workbench has square corners, edged buttons, grey title bars and a plain blue, like laboratory software. It works in light and dark, and a colour scheme's colours go over it. Nothing moves or changes size, and documents and exports stay as they are |
 | General | Theme | System, Light, Dark |

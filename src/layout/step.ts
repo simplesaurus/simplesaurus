@@ -330,6 +330,7 @@ function menuFits(screen: LibraryScreen, top: Window | null, menu: Menu): boolea
     case "folder":
       return screen.kind === "home" && screen.showing === "documents";
     case "import":
+    case "new":
     case "templateCard":
       return screen.kind === "home";
     case "more":
@@ -566,6 +567,7 @@ function guestMenu(menu: Menu): GuestMenu | null {
       return menu;
     case "sort":
     case "import":
+    case "new":
     case "documentCard":
     case "moveTo":
     case "templateCard":

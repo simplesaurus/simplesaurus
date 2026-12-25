@@ -195,6 +195,8 @@ export type GuestWindow = Extract<Window, { kind: "export" | "cite" | "wordCount
 export type Menu =
   | { kind: "sort" }
   | { kind: "import" }
+  /** The desk's "New": a document, from a template or not, or an import. */
+  | { kind: "new" }
   | { kind: "documentCard"; doc: DocId }
   | { kind: "moveTo"; doc: DocId }
   | { kind: "templateCard"; doc: DocId }
