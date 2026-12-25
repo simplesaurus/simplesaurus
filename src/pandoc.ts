@@ -5,6 +5,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { isNote } from "./citestyle";
+import { readInk } from "./diagrams/ink";
+import { inkPng } from "./diagrams/ink-png";
+import { chartsIn, drawingsOnly } from "./diagrams/chart-file";
 import { mapProse } from "./format/prose";
 import { withoutFrontMatter } from "./format/meta";
 
@@ -58,7 +61,8 @@ const IMAGE = /!\[([^\][]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
  *  turn into another kind of file: without front matter; in an author-date
  *  style (`authorDate`), its sources a References section at the end and
  *  not footnotes, as the text already names them; and its images, where
- *  the file holds them (`embeds`), as the data in `images`. No other image
+ *  the file holds them (`embeds`), as the data in `images`, with drawings
+ *  made by hand as pictures (elsewhere, as characters). No other image
  *  is left for Pandoc to go and read: it becomes a link, or its words. */
 export function forPandoc(md: string, o: { authorDate: boolean; embeds: boolean; images: Map<string, string> | null }): string {
   let out = withoutFrontMatter(md);
@@ -88,8 +92,23 @@ export function forPandoc(md: string, o: { authorDate: boolean; embeds: boolean;
         })
         .replace(/!(?=\[)(?!\[[^\][]*\]\(data:image\/)/g, ""),
     );
+  out = o.embeds ? drawnByHand(out) : drawingsOnly(out);
   // (A line of dashes first in the text would start new front matter.)
   return out.replace(/^\s*---/, "***");
+}
+
+/** Drawings made by hand (their strokes, in a code block) as pictures. */
+function drawnByHand(md: string): string {
+  let out = md;
+  for (const c of chartsIn(md).reverse()) {
+    if (c.kind !== "drawing" || !c.sourced) continue;
+    const { name, lines } = readInk(c.source);
+    let bytes = "";
+    for (const b of inkPng(c.source)) bytes += String.fromCharCode(b);
+    const words = (name || (lines ? "Handwriting" : "Drawing")).replace(/[[\]\\]/g, "");
+    out = `${out.slice(0, c.start)}![${words}](data:image/png;base64,${btoa(bytes)})${out.slice(c.end)}`;
+  }
+  return out;
 }
 
 /** `md` with each line outside a code block changed, or (null) taken out. */
