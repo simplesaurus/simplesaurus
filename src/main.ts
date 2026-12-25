@@ -45,6 +45,7 @@ import { installFastPress, installSideScroll, nextPaint, placeholder } from "./u
 import { watchForFreezes } from "./freeze-log";
 import { startDevPanel } from "./dev-panel";
 import { guardLinks } from "./link-guard";
+import { watchTouchKeyboard } from "./touch-keyboard";
 
 /** A step of the launch, for the launch log (src-tauri launch_log.rs);
  *  `last` writes the launch's line. */
@@ -66,6 +67,7 @@ const page = document.getElementById("app")!;
 installWindowFrame();
 installFastPress();
 installSideScroll();
+if (!guestToken) watchTouchKeyboard();
 
 /** The interface's and documents' fonts loaded (files in the app, so a
  *  moment), for the first frame to be drawn with them; at most 300 ms. */
