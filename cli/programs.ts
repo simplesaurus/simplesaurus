@@ -94,13 +94,25 @@ export function programEnv(box: Box, from: NodeJS.ProcessEnv = process.env): Rec
 
 const BWRAP = ["/usr/bin/bwrap", "/usr/local/bin/bwrap", "/bin/bwrap"];
 
-/** bubblewrap's arguments for `cmd` in `box`. */
-export function bwrapArgs(box: Box, cmd: string[], exists: (p: string) => boolean = fs.existsSync): string[] {
+/** The system's own folders at the top of the disk. Any other there may be
+ *  someone's files: a second drive at /data, /srv. */
+const SYSTEM = ["bin", "boot", "dev", "etc", "gnu", "lib", "lib32", "lib64", "libx32", "nix", "opt", "proc", "run", "sbin", "snap", "sys", "tmp", "usr", "var"];
+const notTheSystems = (): string[] =>
+  fs
+    .readdirSync("/", { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !SYSTEM.includes(d.name))
+    .map((d) => `/${d.name}`)
+    .sort();
+
+/** bubblewrap's arguments for `cmd` in `box`. `others`: the folders at the
+ *  top of the disk that aren't the system's. */
+export function bwrapArgs(box: Box, cmd: string[], exists: (p: string) => boolean = fs.existsSync, others: string[] = notTheSystems()): string[] {
   const a = ["--die-with-parent", "--new-session", "--unshare-all", ...(box.network ? ["--share-net"] : [])];
   a.push("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp");
   // Everyone's files, and a session's keys and sockets (D-Bus, the keyring).
   const hide = ["/home", "/root", "/run/user", "/media", "/mnt", "/var/home"];
   if (box.home && box.home !== "/" && !hide.some((h) => box.home === h || box.home.startsWith(h + "/"))) hide.push(box.home);
+  for (const h of others) if (!hide.includes(h)) hide.push(h);
   for (const h of hide) if (exists(h)) a.push("--tmpfs", h);
   a.push("--ro-bind", box.addonDir, box.addonDir, "--ro-bind", box.data, box.data, "--bind", box.own, box.own);
   if (box.docFolder) a.push("--bind", box.docFolder, box.docFolder);

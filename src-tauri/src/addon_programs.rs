@@ -136,8 +136,26 @@ pub fn program_env(b: &Sandbox) -> Vec<(String, String)> {
     env
 }
 
-/// bubblewrap's arguments for `cmd` in `b`. As `bwrapArgs`.
-pub fn bwrap_args(b: &Sandbox, cmd: &[String], exists: impl Fn(&str) -> bool) -> Vec<String> {
+/// The system's own folders at the top of the disk. Any other there may be
+/// someone's files: a second drive at /data, /srv. As `SYSTEM`.
+const SYSTEM: [&str; 19] = ["bin", "boot", "dev", "etc", "gnu", "lib", "lib32", "lib64", "libx32", "nix", "opt", "proc", "run", "sbin", "snap", "sys", "tmp", "usr", "var"];
+
+fn not_the_systems() -> std::io::Result<Vec<String>> {
+    let mut out = Vec::new();
+    for d in fs::read_dir("/")? {
+        let d = d?;
+        let name = d.file_name().to_string_lossy().into_owned();
+        if d.file_type()?.is_dir() && !SYSTEM.contains(&name.as_str()) {
+            out.push(format!("/{name}"));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// bubblewrap's arguments for `cmd` in `b`. `others`: the folders at the
+/// top of the disk that aren't the system's. As `bwrapArgs`.
+pub fn bwrap_args(b: &Sandbox, cmd: &[String], exists: impl Fn(&str) -> bool, others: &[String]) -> Vec<String> {
     let s = |p: &Path| p.display().to_string();
     let mut a: Vec<String> = ["--die-with-parent", "--new-session", "--unshare-all"].map(String::from).to_vec();
     if b.network {
@@ -148,6 +166,11 @@ pub fn bwrap_args(b: &Sandbox, cmd: &[String], exists: impl Fn(&str) -> bool) ->
     if let Some(h) = b.home.as_ref().map(|h| s(h)) {
         if h != "/" && !hide.iter().any(|x| h == *x || h.starts_with(&format!("{x}/"))) {
             hide.push(h);
+        }
+    }
+    for o in others {
+        if !hide.contains(o) {
+            hide.push(o.clone());
         }
     }
     for h in hide {
@@ -196,7 +219,7 @@ pub fn launch(b: &Sandbox, cmd: &[String]) -> Result<(String, Vec<String>, Vec<(
     let env = program_env(b);
     if cfg!(target_os = "linux") && b.linux {
         let bwrap = BWRAP.iter().find(|p| Path::new(p).exists()).ok_or("starting programs needs bubblewrap, which keeps them in a sandbox: install it (on Ubuntu or Debian: sudo apt install bubblewrap)")?;
-        return Ok((bwrap.to_string(), bwrap_args(b, cmd, |p| Path::new(p).exists()), env));
+        return Ok((bwrap.to_string(), bwrap_args(b, cmd, |p| Path::new(p).exists(), &not_the_systems().map_err(|e| e.to_string())?), env));
     }
     if cfg!(target_os = "macos") {
         let mut args = vec!["-p".to_owned(), mac_profile(b)];
@@ -379,12 +402,12 @@ mod tests {
 
     #[test]
     fn bubblewrap_hides_every_home_and_gives_only_the_programs_folders() {
-        let a = bwrap_args(&sandbox(), &["/bin/sh".into(), "x".into()], |p| ["/home", "/run/user"].contains(&p)).join(" ");
+        let a = bwrap_args(&sandbox(), &["/bin/sh".into(), "x".into()], |p| ["/home", "/run/user", "/data"].contains(&p), &["/data".into(), "/home".into()]).join(" ");
         assert!(!a.contains("--share-net"));
-        assert!(a.contains("--tmpfs /home --tmpfs /run/user"), "{a}");
+        assert!(a.contains("--tmpfs /home --tmpfs /run/user --tmpfs /data --ro-bind"), "each once, before its own folders: {a}");
         assert!(a.contains("--ro-bind /cfg/addons/a /cfg/addons/a --ro-bind /cfg/addon-data/a /cfg/addon-data/a --bind /cfg/addon-programs/a /cfg/addon-programs/a --bind /lib/Notes /lib/Notes"), "{a}");
         assert!(a.ends_with("--chdir /lib/Notes -- /bin/sh x"), "{a}");
-        let net = bwrap_args(&Sandbox { network: true, ..sandbox() }, &[], |_| false);
+        let net = bwrap_args(&Sandbox { network: true, ..sandbox() }, &[], |_| false, &[]);
         assert!(net.contains(&"--share-net".to_string()));
     }
 

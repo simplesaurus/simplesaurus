@@ -166,9 +166,9 @@ describe("an add-on's programs", () => {
 
   it("hide every home and keep the program's folders as they should be", () => {
     const box: Box = { platform: "linux", addonDir: "/cfg/addons/a", data: "/cfg/addon-data/a", own: "/cfg/addon-programs/a", docFolder: "/lib/Notes", network: false, cwd: "/lib/Notes", home: "/home/me" };
-    const a = bwrapArgs(box, ["/bin/sh", "x"], (p) => ["/home", "/run/user"].includes(p));
+    const a = bwrapArgs(box, ["/bin/sh", "x"], (p) => ["/home", "/run/user", "/data"].includes(p), ["/data", "/home"]);
     expect(a).not.toContain("--share-net");
-    expect(a.join(" ")).toContain("--tmpfs /home --tmpfs /run/user");
+    expect(a.join(" ")).toContain("--tmpfs /home --tmpfs /run/user --tmpfs /data --ro-bind");
     expect(a.join(" ")).toContain("--ro-bind /cfg/addons/a /cfg/addons/a --ro-bind /cfg/addon-data/a /cfg/addon-data/a --bind /cfg/addon-programs/a /cfg/addon-programs/a --bind /lib/Notes /lib/Notes");
     expect(a.slice(-3)).toEqual(["--", "/bin/sh", "x"]);
     expect(bwrapArgs({ ...box, network: true }, ["x"], () => false)).toContain("--share-net");

@@ -142,7 +142,9 @@ A program runs in a sandbox of its own, stricter than the add-on's:
 
 - it reads the computer's own folders (its programs and libraries), and
   the add-on's folder and data folder (`ctx.storage`, read-only, so the
-  add-on can hand it files there), and **no one's home folder**;
+  add-on can hand it files there), and **no one's home folder**, nor any
+  other folder at the top of the disk that isn't the system's (a second
+  drive at `/data`, say);
 - it writes only a home of its own (`HOME`, with its temporary folder, kept
   apart from the add-on's data folder, so the add-on never follows a link a
   program made there), and, with `"access": ["document-folder"]`, the open
