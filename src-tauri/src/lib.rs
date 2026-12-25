@@ -47,6 +47,7 @@ mod source_view;
 mod figures;
 mod table_import;
 mod touch;
+mod touch_delete;
 mod public_check;
 mod quiet;
 mod search;
@@ -1023,6 +1024,7 @@ pub fn run() {
                 web_process::recover(&main);
                 touch::ask_only(&main);
                 touch::no_pinch_zoom(&main);
+                touch_delete::press_backspace(&main);
             }
             // Version history: a commit once the library has been quiet, and
             // with a remote, a sync after it and every few minutes.
