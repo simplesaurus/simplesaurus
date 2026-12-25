@@ -10,6 +10,7 @@ import { diagramFigure, insertDiagram, setDiagramCaption, updateDiagram, type Li
 import { FORMS } from "./forms";
 import { addonBlockKinds, drawForFile, renderAddonBlock } from "../addons/app";
 import { insertAddonDiagram, updateAddonDiagram, type AddonLink } from "../addons/diagram-plugin";
+import { openDrawingEditor } from "./drawing-dialog";
 import type { BlockKind } from "../addons/manifest";
 import { NOTHING_TO_DRAW, parseDelimited, sourceFromCells, tableLink, takesTable } from "./import-data";
 import { captionWords } from "./plugin";
@@ -31,6 +32,8 @@ const CHARTS = new Set<DiagramKind>(["bar", "line", "progress"]);
  *  existing one, its `link`. */
 export function openDiagramEditor(view: EditorView, link: Link | null, initialKind: DiagramKind = "flow", addon?: { language: string; link?: AddonLink }) {
   let kind: DiagramKind = link?.kind ?? initialKind;
+  // One made by hand has a window of its own.
+  if (kind === "drawing" && !addon) return openDrawingEditor(view, link);
   /** An add-on's kind of block, when one is chosen instead of `kind`. */
   let addonKind: BlockKind | null = null;
   const addonSources = new Map<string, string>();
@@ -287,7 +290,7 @@ export function openDiagramEditor(view: EditorView, link: Link | null, initialKi
     head.textContent = name;
     tabs.append(head, ...buttons);
   };
-  group("Diagrams", KINDS.filter((k) => !CHARTS.has(k.kind)).map((k) => button(k.kind, k.name, () => selectKind(k.kind))));
+  group("Diagrams", KINDS.filter((k) => !CHARTS.has(k.kind) && k.kind !== "drawing").map((k) => button(k.kind, k.name, () => selectKind(k.kind))));
   group("Charts", KINDS.filter((k) => CHARTS.has(k.kind)).map((k) => button(k.kind, k.name, () => selectKind(k.kind))));
   // An existing diagram is updated as one of its kind: no add-on kinds then
   // (nor, for an add-on's block, any other kind).

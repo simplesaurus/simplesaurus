@@ -130,11 +130,12 @@ export function stripMeta(md: string): string {
 
 /** Markdown for other tools: no hidden blocks, no pending suggestions or
  *  notes, no figure markers, decisions as plain text (decisions/format.ts),
- *  diagrams as their drawings. Front matter stays at the top. */
-export function cleanMarkdown(md: string): string {
+ *  diagrams as their drawings. Front matter stays at the top. `ink`: drawings
+ *  made by hand keep their strokes (chart-file.ts drawingsOnly). */
+export function cleanMarkdown(md: string, ink = false): string {
   const { front, body } = splitFrontMatter(metaToEnd(md));
   // Diagrams as their drawings alone: their sources are for Simplesaurus.
-  const clean = drawingsOnly(stripDecisions(stripContentsMark(stripNumbered(stripFigures(stripReview(stripMeta(body))))))).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+  const clean = drawingsOnly(stripDecisions(stripContentsMark(stripNumbered(stripFigures(stripReview(stripMeta(body)))))), ink).replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
   if (!front) return clean;
   const rest = clean.replace(/^\n+/, "");
   return rest.trim() ? `${front}${/^\n*/.exec(body)![0] || "\n"}${rest}` : `${front}\n`;

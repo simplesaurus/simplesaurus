@@ -673,6 +673,8 @@ export const FORMS: Record<DiagramKind, (root: HTMLElement, src: string, change:
     // The axis names are rows of their own: x and y.
     lineForm(root, src, change, { xs: "", xsHint: "", xsEg: "", rows: "Points", rowsHint: "A row called x names what runs across, one called y what runs up; then one per point: its name, then x, y.", add: "Add point", name: "Point" });
   },
+  // Drawn by hand, in a window of its own (drawing-dialog.ts).
+  drawing: (root) => root.replaceChildren(el("p", "f-hint", "Drawings are made in the Drawing window.")),
   gitgraph: (root, src, change) =>
     lineForm(root, src, change, { xs: "", xsHint: "", xsEg: "", rows: "Branches", rowsHint: "One per row: the branch's name, then its items, comma-separated: commit names, from X, merge X, ..., here.", add: "Add branch", name: "Branch" }),
   board: (root, src, change) =>

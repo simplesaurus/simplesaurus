@@ -25,6 +25,7 @@
   --lagoon: #5fb3b3;
   --on-accent: #ffffff;
   --danger: #c5221f;
+  --ink-black: #202124; --ink-grey: #6f757a; --ink-blue: #1a56c4; --ink-red: #c5221f; --ink-green: #1e7d34; --ink-orange: #b85c00; --ink-purple: #7b2fbf; --ink-yellow: #f5c400;
   --shadow-page: 0 1px 3px rgb(60 64 67 / 0.15), 0 1px 1px rgb(60 64 67 / 0.08);
   --shadow-pop: 0 2px 6px 2px rgb(60 64 67 / 0.15), 0 1px 2px rgb(60 64 67 / 0.3);
   /* The roundest a corner may be: every radius is min(its own, this), so a
@@ -87,6 +88,7 @@
   --logo: #f4f8f7;
   --on-accent: #06262e;
   --danger: #f28b82;
+  --ink-black: #e8eaed; --ink-grey: #9aa0a6; --ink-blue: #8ab4f8; --ink-red: #f28b82; --ink-green: #81c995; --ink-orange: #fcad70; --ink-purple: #c58af9; --ink-yellow: #fdd663;
   --shadow-page: 0 1px 3px rgb(0 0 0 / 0.5);
   --shadow-pop: 0 4px 16px rgb(0 0 0 / 0.5);
   --window-edge: rgb(255 255 255 / 0.1);
@@ -2847,6 +2849,32 @@ body.has-overlay .trash-bin { display: none; }
 .diagram-sourced-art { font: 13px/1.15 var(--font-mono); margin: 0; padding: 12px 14px; background: var(--app-bg); border: 1px solid var(--border); border-radius: min(6px, var(--corner)); overflow-x: auto; cursor: default; }
 /* ProseMirror wraps ordinary pre elements. A drawing must keep each row intact. */
 .ProseMirror .diagram-sourced-art { white-space: pre; }
+
+/* A drawing made by hand (diagrams/ink.ts): its ink, in the theme's colours. */
+.diagram-ink { padding: 8px; background: var(--page); border: 1px solid var(--border); border-radius: min(6px, var(--corner)); cursor: default; }
+.diagram-ink svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+
+/* The Drawing window (diagrams/drawing-dialog.ts): the paper has all the
+   room there is. */
+.drawing-dialog { width: min(1500px, 100%); height: 100%; }
+.drawing-head { display: flex; align-items: center; gap: 18px; padding: 12px 18px 8px; }
+.drawing-head h2 { margin: 0; font-size: 17px; font-weight: 500; }
+.drawing-name-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.drawing-name { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 6px 10px; color: var(--text); background: var(--app-bg); border: 1px solid var(--border); border-radius: min(6px, var(--corner)); }
+.drawing-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 4px 18px 10px; }
+.drawing-tools [hidden] { display: none; }
+.drawing-colours { display: flex; gap: 4px; }
+.drawing-colour { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-radius: min(16px, var(--corner)); }
+.drawing-colour::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--swatch); }
+.drawing-colour[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.drawing-tools button:disabled { opacity: 0.45; cursor: default; }
+.drawing-paper { flex: 1; min-height: 160px; padding: 0 18px; display: flex; }
+.ink-board { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--canvas); border: 1px solid var(--border); border-radius: min(6px, var(--corner)); cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ink-board canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ink-board.erasing { cursor: cell; }
+.ink-board.can-move { cursor: grab; }
+.ink-board.moving { cursor: grabbing; }
+.drawing-dialog .dialog-foot { flex-wrap: wrap; }
 
 /* The Tools panel (addons/panel.ts): an add-on's own page, in a frame. */
 .corner-tools[hidden] { display: none; }

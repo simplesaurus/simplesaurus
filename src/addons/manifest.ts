@@ -95,7 +95,7 @@ const NAME = /^[a-z][a-z0-9-]{0,39}$/;
 
 /** Languages Simplesaurus itself draws or colours; an add-on can't take them. */
 export const RESERVED_LANGUAGES = new Set([
-  "text", "diff", "bar", "line", "progress", "flow", "state", "sequence", "tree", "layers", "timeline",
+  "text", "diff", "bar", "line", "progress", "flow", "state", "sequence", "tree", "layers", "timeline", "drawing",
   "math", "latex", "tex", "markdown", "md",
 ]);
 

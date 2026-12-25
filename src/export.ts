@@ -46,6 +46,9 @@ export interface ExportOptions extends Compat {
   /** In A4 layouts: an empty line at each page break (Markdown), or a page
    *  break (HTML, PDF). */
   pageBreaks: boolean;
+  /** Drawings made by hand keep their strokes, to be drawn on a page (all
+   *  but Markdown; worked out from the format). */
+  ink?: boolean;
   /** HTML and PDF: the look (see PRESETS). */
   preset: PresetId;
   /** PDF: the paper. "document" follows the document's page layout. */
@@ -332,6 +335,7 @@ export function openExportDialog(src: ExportSource, citations: { style: Citation
     // A Markdown setting: HTML and PDF are made from Markdown too, and
     // Quarto's {#fig-id} and @fig-id would show in the page as written.
     pandoc: o.pandoc && o.format === "markdown",
+    ink: o.format !== "markdown",
   });
   // Images from this computer: read once, then written into HTML and PDF,
   // and into Markdown when asked.

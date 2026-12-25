@@ -10,10 +10,11 @@ import { stackChart, stackWarnings } from "./stack";
 import { boardChart, boardWarnings } from "./board";
 import { gitgraphChart, gitgraphWarnings } from "./gitgraph";
 import { scatterChart, scatterWarnings } from "./scatter";
+import { INK_EXAMPLE, inkArt, inkWarnings } from "./ink";
 import { borderOf, markKey, markedLabel, outsideBraces, readBoxMark, type Marked } from "./marks";
 import { barChart, barWarnings, heatChart, heatWarnings, lineChart, lineWarnings, progressChart, progressWarnings } from "./charts";
 
-export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes" | "diff" | "stack" | "board" | "gitgraph" | "scatter";
+export type DiagramKind = "flow" | "state" | "sequence" | "tree" | "layers" | "timeline" | "bar" | "line" | "progress" | "events" | "heatmap" | "treemap" | "grid" | "lanes" | "diff" | "stack" | "board" | "gitgraph" | "scatter" | "drawing";
 
 export interface KindInfo {
   kind: DiagramKind;
@@ -137,6 +138,12 @@ export const KINDS: KindInfo[] = [
     help: "x: what runs across, y: what runs up, then one point per line — Name: x, y. Each point is drawn as a letter, named in a key underneath with its values. For trade-offs: cost against gain.",
     example: "x: share of words read %\ny: score\nNo GLiNER: 0, 0.892\nWhere unsure: 61, 0.907\nEverywhere: 100, 0.911",
   },
+  {
+    kind: "drawing",
+    name: "Drawing",
+    help: "Drawn by hand in the app, one stroke per line: tool colour width: x,y x,y … The tool is pen or highlighter; the colour black, grey, blue, red, green, orange, purple or yellow. A point may end with how hard the pen pressed, 0 to 100 (x,y,60). First, name: what it shows, and size: 1600 x 600.",
+    example: INK_EXAMPLE,
+  },
 ];
 
 const lines = (src: string) =>
@@ -174,6 +181,7 @@ export function render(kind: DiagramKind, src: string): string {
     case "board": return boardChart(src);
     case "gitgraph": return gitgraphChart(src);
     case "scatter": return scatterChart(src);
+    case "drawing": return inkArt(src);
   }
 }
 
@@ -219,6 +227,7 @@ export function diagramWarnings(kind: DiagramKind, src: string): string[] {
   if (kind === "gitgraph") return gitgraphWarnings(src);
   if (kind === "scatter") return scatterWarnings(src);
   if (kind === "tree") return treeWarnings(src);
+  if (kind === "drawing") return inkWarnings(src);
   if (kind === "events") {
     const w = Math.max(0, ...eventsAcross(src).split("\n").map(strWidth));
     return lines(src)

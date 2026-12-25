@@ -33,6 +33,7 @@ import { RENDERER, hash, makeComment, parseComment, type Source } from "./format
 import { chartTableSource, drawnChartSource, hasTable, isPlainKind } from "./chart-file";
 import { blockText, hasSourceLine, splitBlock } from "./source-line";
 import { sourceOfArt } from "./read-art";
+import { inkSvg } from "./ink";
 import { isRemote } from "../collab";
 import { NARRATIVE } from "../review/model";
 import { widget } from "../a11y/widgets";
@@ -409,6 +410,7 @@ export function diagrams(openEditor: OpenEditor) {
               // block, drawing and source, is in the file).
               decos.push(Decoration.node(link.block, link.block + block.nodeSize, { class: link.sourced ? "diagram-block diagram-sourced" : "diagram-block" }));
               const name = KINDS.find((k) => k.kind === link.kind)!.name;
+              const called = /chart|^drawing$/i.test(name) ? name : `${name} diagram`;
               decos.push(
                 widget("diagram-bar", link.block,
                   (view, getPos) => {
@@ -416,7 +418,7 @@ export function diagrams(openEditor: OpenEditor) {
                     bar.className = "diagram-bar";
                     bar.contentEditable = "false";
                     const label = document.createElement("span");
-                    label.textContent = `◇ ${/chart/i.test(name) ? name : `${name} diagram`}${link.handEdited ? (link.sourced ? " · its drawing differs from its source" : " · edited by hand") : ""}`;
+                    label.textContent = `◇ ${called}${link.handEdited ? (link.sourced ? " · its drawing differs from its source" : " · edited by hand") : ""}`;
                     if (link.handEdited) label.title = link.sourced ? "Edit draws it again from its source." : "Editing it again will regenerate it from its source.";
                     const edit = document.createElement("button");
                     edit.textContent = "Edit";
@@ -442,15 +444,18 @@ export function diagrams(openEditor: OpenEditor) {
                       if (l) detachDiagram(view, l);
                     });
                     // A drawing kept as itself that can't be read back has no source to edit.
-                    if (link.comment < 0 && !link.source) label.textContent = `◇ ${name}${/chart/i.test(name) ? "" : " diagram"} · changed by hand, can't be edited as one`;
+                    if (link.comment < 0 && !link.source) label.textContent = `◇ ${called} · changed by hand, can't be edited as one`;
                     bar.append(...(link.comment < 0 && !link.source ? [label, detach] : [label, edit, detach]));
                     if (!link.sourced) return bar;
                     const box = document.createElement("div");
                     box.className = "diagram-sourced-view";
                     box.contentEditable = "false";
-                    const pre = document.createElement("pre");
-                    pre.className = "diagram-sourced-art";
-                    pre.textContent = splitBlock(view.state.doc.nodeAt(link.block)?.textContent ?? "").art ?? "";
+                    // A drawing made by hand shows as its ink, not its preview in characters.
+                    const drawing = link.kind === "drawing";
+                    const pre = document.createElement(drawing ? "div" : "pre");
+                    pre.className = drawing ? "diagram-ink" : "diagram-sourced-art";
+                    if (drawing) pre.innerHTML = inkSvg(link.source, (c) => `var(--ink-${c})`);
+                    else pre.textContent = splitBlock(view.state.doc.nodeAt(link.block)?.textContent ?? "").art ?? "";
                     pre.title = "Double-click to edit";
                     pre.addEventListener("dblclick", () => {
                       const l = current();

@@ -14,6 +14,9 @@
 //   ==highlight==                                       highlighted; %%comments%% left out
 //   images from this computer                           embedded, fitted to the page
 
+import { readInk } from "./diagrams/ink";
+import { inkPng } from "./diagrams/ink-png";
+import { splitBlock } from "./diagrams/source-line";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfm } from "micromark-extension-gfm";
 import { gfmFromMarkdown } from "mdast-util-gfm";
@@ -285,6 +288,16 @@ function blocks(nodes: RootContent[], ctx: Ctx, quote = 0): (Paragraph | WordTab
         break;
       }
       case "code":
+        if (n.lang === "drawing") {
+          // Drawn by hand: a picture of its ink (ink-png.ts), as a figure.
+          const { source } = splitBlock(n.value);
+          const bytes = inkPng(source);
+          const info = imageInfo(bytes);
+          if (info) {
+            out.push(new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 120, after: 120 }, children: [imageRun({ bytes, ...info }, readInk(source).name || "Drawing", ctx)] }));
+            break;
+          }
+        }
         out.push(codeBlock(n.value, { font: MONO, textWidth: ctx.textWidth }));
         break;
       case "math": {

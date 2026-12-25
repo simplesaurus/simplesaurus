@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **Draw by hand:** **Drawing** in the top bar (or **/** then Drawing) opens paper to sketch a diagram on, with a pen, a finger or a mouse. Two fingers move and zoom it; once you use a pen, only the pen draws, so your hand can rest on the screen. With a mouse, hold Ctrl to move the paper and turn the wheel with Ctrl to zoom. A drawing has a name, and becomes a numbered figure you can refer to. It is kept in the document as text, with a preview other editors show, and is drawn smoothly in PDFs, web pages and Word files.
+
 ## 0.3.3 (2026-12-20)
 
 - **Search looks inside your documents:** the home page's search now reads the whole text of every document, not only its title and first lines, and shows the places it found. Press one to open the document there. When nothing is spelled as you typed it, close spellings are shown.

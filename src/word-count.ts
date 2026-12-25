@@ -45,6 +45,8 @@ export function countWords(doc: PMNode, style: CitationStyle, range?: { from: nu
     }
     if (metaOf(node)) return false;
     if (!node.isTextblock) return true;
+    // A drawing made by hand is points, not words.
+    if (node.type.name === "code_block" && node.attrs.language === "drawing") return false;
     if (node.type.name === "math_block") {
       if (node.textContent.trim()) n.text++;
       return false;

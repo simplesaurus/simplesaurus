@@ -1415,7 +1415,7 @@ async function main() {
       const landscape = parseLayout(readMeta(md, "layout").at(-1)) === "a4-landscape";
       const dir = path.dirname(doc.file);
       const lib = path.resolve(library());
-      const bytes = await markdownToWord(exportMarkdown(md, citationStyle(), compat), {
+      const bytes = await markdownToWord(exportMarkdown(md, citationStyle(), compat, true), {
         title: titleOf(md) ?? path.basename(doc.file, ".md"),
         paper: landscape ? { width: 297, height: 210 } : { width: 210, height: 297 },
         authorDate: isAuthorDate(citationStyle()),

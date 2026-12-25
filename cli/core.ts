@@ -555,7 +555,7 @@ export function setArchive(md: string, url: string, copy: string): string {
  *  `pandoc`: figures and references to them as Pandoc and Quarto write
  *  them (figures.ts pandocFigures). */
 /** Clean Markdown with citations in `style`, for its target (`o`: format/targets.ts). */
-export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Compat> = {}): string {
+export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Compat> = {}, ink = false): string {
   let out = o.pandoc ? pandocNumbered(tieNumbered(pandocFigures(figuresToEnd(md)))) : md;
   if (isAuthorDate(style)) {
     const defs = entries(md);
@@ -584,7 +584,7 @@ export function exportMarkdown(md: string, style: CitationStyle, o: Partial<Comp
       out = out.replace(re, (_m, a: string, y: string, b: string) => `${a}${y}${y === "n.d." ? "-" : ""}${letter[2]}${b}`);
     }
   }
-  return forTarget(cleanMarkdown(out), o, { authorDate: isAuthorDate(style) });
+  return forTarget(cleanMarkdown(out, ink), o, { authorDate: isAuthorDate(style) });
 }
 
 // ----------------------------------------------------------------- tree
