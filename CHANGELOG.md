@@ -50,6 +50,7 @@ now, in the app's words (STYLE.md: Words).
 - **Find marks matches inside code blocks:** the find bar counted them but didn't show them, and going to one showed nothing. They are highlighted like the rest, and going to one scrolls to it.
 - **On-screen keyboard on Linux tablets:** it comes up when you tap in a document or a text box, the first time you tap, and stays away when you press buttons and move around the app.
 - **No accidental zooming on Linux:** pinching no longer scales the whole window. To change its size, use Settings → UI scale.
+- **Select text with a finger on Linux:** press and hold a word to select it, then drag the handle at either end. Press and hold the selected text for its menu.
 
 ## 0.3.3 (2026-12-20)
 
