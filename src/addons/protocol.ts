@@ -11,7 +11,8 @@
 //
 //   Simplesaurus asks the add-on
 //     initialize   { api, app, theme, storage }                -> { sdk? }
-//     block/render { language, source, theme }                 -> { svg?, text?, error? }
+//     block/render { language, source, theme, want? }          -> { svg?, text?, error?, link?, png? }
+//                  (want: ["link", "png"], for exports: an add-on may ignore it)
 //     command/run  { command, args, document: string | null }  -> { message? }
 //     panel/message { data, document: string | null } -> anything  (its panel page asked: panel.ts)
 //     shutdown     {}                                           -> {}
@@ -24,7 +25,8 @@
 //                   markdown citing [^ref] for each sources.ref, placing
 //                   [[diagram:name]] for each diagrams.name, referring to
 //                   figures as [[fig:name]]: put in as a block with proper
-//                   citations, diagrams and figures (format/insert.ts)
+//                   citations, diagrams and figures (format/insert.ts); a
+//                   diagram's kind may be one of the add-on's own blocks
 //     notify        { message }                      -> {}                       (notify)
 //
 //   The add-on tells Simplesaurus
@@ -66,6 +68,7 @@
 
 import type { Permission } from "./manifest";
 import { InsertError, insertMarkdown } from "../format/insert";
+import { dropDeletedFigures, renumberFigures } from "../figures";
 
 export const ERRORS = {
   PARSE: -32700,
@@ -244,12 +247,19 @@ export interface RenderParams {
 
 /** A block's drawing: `svg` for the screen, `text` (box-drawing art or
  *  words) for where there is no picture, `error` to say what is wrong with
- *  the source. */
+ *  the source. For exports, when asked (`want`): `link`, a public https
+ *  address of the picture, for Markdown that other sites show (GitHub,
+ *  GitLab); `png`, the picture as base64 PNG, for Word. */
 export interface RenderResult {
   svg?: string;
   text?: string;
   error?: string;
+  link?: string;
+  png?: string;
 }
+
+/** What an export may ask a block's drawing for, besides its SVG. */
+export type RenderWant = "link" | "png";
 
 export interface RunParams {
   command: string;
@@ -341,7 +351,12 @@ export function allowed(permissions: readonly Permission[], handlers: Record<str
 
 /** The document side of an add-on's requests, over a text that can be read
  *  and replaced: the open document in the app, a file in the command. */
-export function documentHandlers(doc: { name: () => string | null; read: () => string; write: (text: string) => void }, notify: (message: string) => void): Record<string, Handler> {
+export function documentHandlers(
+  doc: { name: () => string | null; read: () => string; write: (text: string) => void },
+  notify: (message: string) => void,
+  /** The add-on's own block languages, which it may insert as diagrams. */
+  ownKinds: readonly string[] = [],
+): Record<string, Handler> {
   const open = () => {
     const name = doc.name();
     if (name === null) throw new RpcError(ERRORS.NO_DOCUMENT, "no document is open");
@@ -358,7 +373,10 @@ export function documentHandlers(doc: { name: () => string | null; read: () => s
       const p = (params ?? {}) as Partial<EditParams>;
       const text = doc.read();
       if (p.version !== versionOf(text)) throw new RpcError(ERRORS.STALE, "the document changed since it was read: read it again");
-      const next = applyEdits(text, p.edits);
+      // A figure whose caption the edit took out goes with it, and the rest
+      // are numbered again, as a save in the window does.
+      const edited = applyEdits(text, p.edits);
+      const next = edited === text ? text : renumberFigures(dropDeletedFigures(text, edited));
       if (next !== text) doc.write(next);
       return { version: versionOf(next) };
     },
@@ -375,6 +393,7 @@ export function documentHandlers(doc: { name: () => string | null; read: () => s
           section: typeof p.section === "string" ? p.section : undefined,
           after: typeof p.after === "string" ? p.after : undefined,
           nth: typeof p.nth === "number" ? p.nth : undefined,
+          ownKinds,
         });
         doc.write(r.text);
         return { version: versionOf(r.text), keys: r.keys, figures: r.figures, warnings: r.warnings };

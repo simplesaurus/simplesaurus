@@ -7,6 +7,13 @@
 //     commands: { sort: async (ctx) => { const d = await ctx.read(); … } },
 //   });
 //
+// A block's draw function gets { source, theme, language, want } and gives
+// { svg, text } (or { error }). For an export, `want` may list "link" (a
+// public https address of the picture, for Markdown on GitHub and the
+// like) and "png" (the picture as base64 PNG, for Word): give those you
+// can, and leave out the rest. Simplesaurus draws a PNG from your SVG when
+// you give none, and writes your text where there is no link.
+//
 // SDK_VERSION is this copy's version: Simplesaurus warns when an add-on's
 // copy is older than the one it ships, so copy the new file over it.
 //
@@ -36,7 +43,10 @@
 //                       A line [[diagram:name]] is Simplesaurus's diagram
 //                       diagrams[name] = { kind: "flow" | "tree" | "bar" |
 //                       …, source, caption }: with a caption, a numbered
-//                       figure. [[fig:name]] refers to it ("Figure 2"), or
+//                       figure. The kind may also be one of your own block
+//                       languages (contributes.blocks): source only, drawn
+//                       when shown, and numbered when captioned.
+//                       [[fig:name]] refers to it ("Figure 2"), or
 //                       [[fig:<id>]] to a figure already in the document.
 //                       Gives { version, keys: { ref: key }, figures:
 //                       { name: id }, warnings }.
@@ -109,7 +119,7 @@ import { createInterface } from "node:readline";
 
 export const API = 4;
 /** Counted up with each option or method added (Simplesaurus SDK_VERSION). */
-export const SDK_VERSION = 5;
+export const SDK_VERSION = 6;
 
 let askHost = null; // set by addon(): a request to Simplesaurus
 const programs = new Map(); // handle -> { onOutput, end }
@@ -267,7 +277,8 @@ export function addon({ blocks = {}, commands = {}, locations = {}, panel, init 
     "block/render": async (p) => {
       const draw = blocks[p.language];
       if (!draw) throw Object.assign(new Error(`this add-on doesn't draw ${p.language}`), { code: -32602 });
-      return (await draw({ source: String(p.source ?? ""), theme: p.theme === "dark" ? "dark" : "light", language: p.language })) ?? {};
+      const want = Array.isArray(p.want) ? p.want.filter((w) => w === "link" || w === "png") : [];
+      return (await draw({ source: String(p.source ?? ""), theme: p.theme === "dark" ? "dark" : "light", language: p.language, want })) ?? {};
     },
     "command/run": async (p) => {
       const run = commands[p.command];

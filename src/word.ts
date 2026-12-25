@@ -48,8 +48,9 @@ import { mathSyntax } from "./format/maths";
 import { noteKeys } from "./citestyle";
 import { wordMaths } from "./word-maths";
 
-/** An image's file, for embedding. */
-export type ImageFile = { bytes: Uint8Array };
+/** An image's file, for embedding; `size`, in pixels, when it is drawn
+ *  at more than its size (an add-on's drawing, made sharp for print). */
+export type ImageFile = { bytes: Uint8Array; size?: { width: number; height: number } };
 
 export interface WordOptions {
   title: string;
@@ -207,11 +208,12 @@ function runs(nodes: PhrasingContent[], ctx: Ctx, style: Style = {}): ParagraphC
 function imageRun(img: ImageFile & NonNullable<ReturnType<typeof imageInfo>>, alt: string, ctx: Ctx): ImageRun {
   // At its own size (taken as 96 dots an inch), narrowed to the page.
   // (And never taller than the page has room for, with its caption.)
-  const scale = Math.min(1, ctx.textWidth / img.width, (ctx.textHeight * 0.86) / img.height);
+  const { width, height } = img.size ?? img;
+  const scale = Math.min(1, ctx.textWidth / width, (ctx.textHeight * 0.86) / height);
   return new ImageRun({
     type: img.type,
     data: img.bytes,
-    transformation: { width: Math.round(img.width * scale), height: Math.round(img.height * scale) },
+    transformation: { width: Math.round(width * scale), height: Math.round(height * scale) },
     altText: { name: alt || "Image", description: alt, title: alt },
   });
 }

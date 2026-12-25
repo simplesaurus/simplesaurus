@@ -11,6 +11,8 @@
 // as the file keeps it (chart-file.ts); with a caption it is a numbered
 // figure. "[[fig:name]]" refers to such a figure, or "[[fig:<id>]]" to
 // one already in the document: each becomes "Figure N", kept numbered.
+// An add-on's own block languages (`ownKinds`) are diagram kinds too: the
+// block is written as all source (file-form.ts), and drawn when shown.
 //
 // No editor and no Node here: the window and the command both use it.
 
@@ -82,6 +84,9 @@ export interface InsertParts {
   after?: string | undefined;
   /** With `section`: which of several headings with that text, from 1. */
   nth?: number | undefined;
+  /** Block languages of the add-on inserting, which it may give as a
+   *  diagram's kind: its own blocks, captioned as figures like ours. */
+  ownKinds?: readonly string[];
 }
 
 /** A place in the text, and the level of the heading whose section it is
@@ -185,12 +190,20 @@ export function insertMarkdown(text: string, markdown: string, parts: InsertPart
     const raw = given[name];
     const o = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
     const kind = o.kind;
-    if (typeof kind !== "string" || !KINDS.some((k) => k.kind === kind)) throw new InsertError(`diagram ${name}: kind must be one of ${KINDS.map((k) => k.kind).join(", ")}`);
+    const own = parts.ownKinds ?? [];
+    if (typeof kind !== "string" || !(KINDS.some((k) => k.kind === kind) || own.includes(kind)))
+      throw new InsertError(`diagram ${name}: kind must be one of ${[...KINDS.map((k) => k.kind), ...own].join(", ")}`);
     if (typeof o.source !== "string" || !o.source.trim()) throw new InsertError(`diagram ${name} needs its source`);
-    const d = diagramMarkdown(kind as DiagramKind, o.source);
-    if (!d) throw new InsertError(`diagram ${name}: its source draws nothing`);
-    warnings.push(...diagramWarnings(kind as DiagramKind, o.source).map((w) => `diagram ${name}: ${w}`));
-    let block = d.markdown;
+    let block: string;
+    if (own.includes(kind)) {
+      if (/^ {0,3}(`{3,}|~{3,})/m.test(o.source)) throw new InsertError(`diagram ${name}: its source has a line that would end the code block`);
+      block = "```" + kind + "\n" + o.source.replace(/\s+$/, "") + "\n```";
+    } else {
+      const d = diagramMarkdown(kind as DiagramKind, o.source);
+      if (!d) throw new InsertError(`diagram ${name}: its source draws nothing`);
+      warnings.push(...diagramWarnings(kind as DiagramKind, o.source).map((w) => `diagram ${name}: ${w}`));
+      block = d.markdown;
+    }
     if (o.caption !== undefined) {
       if (typeof o.caption !== "string" || !o.caption.trim() || /\n/.test(o.caption.trim())) throw new InsertError(`diagram ${name}: caption must be one line of text`);
       const id = figureId(o.caption, [...taken, ...Object.values(figures)]);

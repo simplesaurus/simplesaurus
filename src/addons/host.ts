@@ -12,7 +12,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { API_VERSION, ManifestError, sdkBehind, blockOwner, parseManifest, type Manifest } from "./manifest";
-import { Connection, allowed, documentHandlers, type RenderResult, type RunResult, type Theme } from "./protocol";
+import { Connection, allowed, documentHandlers, type RenderResult, type RenderWant, type RunResult, type Theme } from "./protocol";
 import { programHandlers, type Runner, type Started } from "./programs";
 
 export interface Addon {
@@ -224,6 +224,7 @@ export class AddonHost {
     return documentHandlers(
       { name: () => this.doc?.name ?? null, read: () => this.doc!.read(), write: (t) => this.doc!.write(t) },
       (m) => this.hooks.notify(`${addon.manifest.name}: ${m}`),
+      addon.manifest.blocks.map((b) => b.language),
     );
   }
 
@@ -238,11 +239,12 @@ export class AddonHost {
     return blockOwner(this.on(), language);
   }
 
-  async render(language: string, source: string): Promise<RenderResult> {
+  /** Draw a block, in the window's theme unless told (an export is light). */
+  async render(language: string, source: string, theme: Theme = this.hooks.theme(), want: RenderWant[] = []): Promise<RenderResult> {
     const addon = this.blockAddon(language);
     if (!addon) return { error: `No add-on draws ${language} blocks` };
     const c = await this.process(addon).ready();
-    return c.request<RenderResult>("block/render", { language: language.trim().toLowerCase(), source, theme: this.hooks.theme() });
+    return c.request<RenderResult>("block/render", { language: language.trim().toLowerCase(), source, theme, ...(want.length ? { want } : {}) });
   }
 
   private readonly panels = new Map<string, (data: unknown) => void>();
