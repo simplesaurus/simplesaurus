@@ -2,7 +2,7 @@
   "id": "gantt",
   "name": "Gantt charts",
   "version": "0.1.0",
-  "api": 1,
+  "api": 2,
   "main": "main.mjs",
   "description": "Plans as bars along time, written as one line a task.",
   "permissions": [

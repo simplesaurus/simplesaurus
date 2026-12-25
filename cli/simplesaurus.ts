@@ -1646,6 +1646,7 @@ if (!docs.length) return void process.stderr.write("There are no templates in th
           seen = text;
         },
         notify: (m: string) => void process.stderr.write(`${addon.manifest.name}: ${m}\n`),
+        file: () => doc?.file ?? null,
       };
       try {
         if (what === "render") {

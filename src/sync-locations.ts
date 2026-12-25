@@ -8,6 +8,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { el, openOverlay, placeholder, toast } from "./ui";
 import { settings, syncSummary, update } from "./settings";
+import { bridgeRemoved, bridgeSummary, locationSaid, syncBridge, type Bridge } from "./addons/locations";
 
 export interface SyncOutcome { result: string; changed: string[]; with_suggestions: string[] }
 
@@ -19,6 +20,8 @@ export interface SyncLocation {
   at: number | null;
   result: SyncOutcome | null;
   error: string | null;
+  /** What it is connected to, when it syncs through an add-on. */
+  bridge?: Bridge | null;
 }
 
 export const syncLocations = () => invoke<SyncLocation[] | null>("sync_locations").then((l) => l ?? []).catch(() => [] as SyncLocation[]);
@@ -36,13 +39,16 @@ export function locationOf(all: SyncLocation[], folder: string): SyncLocation | 
   return all.find((l) => l.folder && (folder === l.folder || folder.startsWith(`${l.folder}/`)));
 }
 
+/** Where a location is, for a menu or a tooltip. */
+export const placeName = (l: SyncLocation) => l.bridge?.title ?? shortAddress(l.url);
+
 /** How a location's last sync went, in a line. */
 export function statusText(l: SyncLocation): string {
   if (!l.url) return l.folder ? "No address yet." : "Not syncing.";
   if (l.error) return `Couldn't sync: ${l.error}`;
   if (!l.result || l.at == null) return "Syncs a minute after changes, and every five minutes.";
   const at = new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return `${syncSummary(l.result)} (${at})`;
+  return `${l.bridge ? bridgeSummary(l.bridge, l.result) : syncSummary(l.result)} (${at})`;
 }
 
 const HELP = "A git address: a GitHub or GitLab repository (make it private), your own server, or a folder on a drive. Uses this computer's git sign-in.";
@@ -153,7 +159,8 @@ function locationRow(l: SyncLocation, redraw: () => void): HTMLElement {
   const url = el("input");
   url.placeholder = l.folder ? "git@github.com:acme/notes.git" : "git@github.com:you/notes.git";
   url.setAttribute("aria-label", l.folder ? `Git address for ${l.folder}` : "Git address for the library");
-  url.value = l.url;
+  url.value = l.bridge?.title ?? l.url;
+  url.readOnly = !!l.bridge;
   url.spellcheck = false;
   const now = el("button", "text-button", "Sync now");
   const status = el("div", `sync-status${l.error ? " warning" : ""}`, statusText(l));
@@ -163,6 +170,7 @@ function locationRow(l: SyncLocation, redraw: () => void): HTMLElement {
   };
   /** Saves a changed address. False: it couldn't be. */
   const save = async () => {
+    if (l.bridge) return true;
     const v = url.value.trim();
     if (v === l.url) return true;
     try {
@@ -188,7 +196,8 @@ function locationRow(l: SyncLocation, redraw: () => void): HTMLElement {
     now.disabled = true;
     say("Syncing…");
     try {
-      say(syncSummary(await invoke<SyncOutcome>("sync_location_now", { folder: l.folder })));
+      say(l.bridge ? bridgeSummary(l.bridge, await syncBridge(l.folder, l.bridge, true)) : syncSummary(await invoke<SyncOutcome>("sync_location_now", { folder: l.folder })));
+      drawSaid();
     } catch (e) {
       say(String(e), true);
     }
@@ -204,7 +213,10 @@ function locationRow(l: SyncLocation, redraw: () => void): HTMLElement {
     // Gone from the list at the press; back, with why, if it couldn't be.
     remove.addEventListener("click", () => {
       box.hidden = true;
-      void invoke("sync_location_remove", { folder: l.folder }).then(redraw, (e) => {
+      void invoke("sync_location_remove", { folder: l.folder }).then(() => {
+        if (l.bridge) bridgeRemoved(l.bridge);
+        redraw();
+      }, (e) => {
         box.hidden = false;
         say(String(e), true);
       });
@@ -221,7 +233,15 @@ function locationRow(l: SyncLocation, redraw: () => void): HTMLElement {
     });
     line.append(use);
   }
-  box.append(head, line, status);
+  // What the add-on said about its last sync: a page it left alone, and why.
+  const said = el("ul", "sync-said");
+  const drawSaid = () => {
+    const all = l.bridge ? locationSaid(l.bridge.id) : [];
+    said.hidden = !all.length;
+    said.replaceChildren(...all.map((m) => el("li", undefined, m.path ? `${m.path.replace(/\.md$/, "")}: ${m.text}` : m.text)));
+  };
+  drawSaid();
+  box.append(head, line, status, said);
   return box;
 }
 

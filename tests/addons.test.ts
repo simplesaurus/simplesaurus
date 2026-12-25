@@ -11,6 +11,9 @@ import { API_VERSION, ManifestError, blockOwner, parseManifest } from "../src/ad
 import { Connection, ERRORS, RpcError, allowed, applyEdits, documentHandlers, lineSplitter, versionOf } from "../src/addons/protocol";
 import { findAddons, render, run, skillText, startAddon, withAddon, type Answers } from "../cli/addons";
 import { homeFor } from "./cli-home";
+import { blocksNetwork } from "../cli/sandbox";
+
+const networkWarning = `it isn't allowed the internet, and the Node.js it would run with (${process.version}) can't keep it off: that needs Node.js 25 or newer`;
 // @ts-expect-error: plain JavaScript, as add-ons are written
 import { blocks, parse, sorted } from "../addons/gantt/gantt.mjs";
 import { addonBlocksIn, fenced } from "../src/addons/file-form";
@@ -364,7 +367,8 @@ describe("simplesaurus addon", () => {
     expect(drawn.stdout).toBe("   2027-01-04                    2027-01-08\nA  ████████████████████████████████████████\n");
 
     const sorted = ss(["addon", "gantt", "sort", "--doc", "plan.md"]);
-    expect(sorted.stderr).toBe("");
+    // On a Node.js before 25 the command says it couldn't keep Gantt offline (cli/sandbox.ts).
+    expect(sorted.stderr).toBe(blocksNetwork(process.version) ? "" : `warning: Gantt charts: ${networkWarning}, so it can reach the network.\n`);
     expect(sorted.stdout).toBe("Sorted 1 gantt chart.\n");
     const file = () => fs.readFileSync(path.join(lib, "plan.md"), "utf8");
     expect(charts(file()).map((d) => d.source)).toEqual(["Design: 2027-01-04 -> 2027-01-15\nTest: 2027-02-01 -> 2027-02-12"]);

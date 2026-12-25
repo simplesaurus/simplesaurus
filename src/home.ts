@@ -1,7 +1,7 @@
 // The home page: start a document (blank or from a template), folders, and
 // every document, with search and the trash.
 
-import { syncLocations, locationOf, shortAddress, withChange, type SyncLocation } from "./sync-locations";
+import { syncLocations, locationOf, placeName, withChange, type SyncLocation } from "./sync-locations";
 import { invoke } from "@tauri-apps/api/core";
 import { commands } from "./bindings";
 import { h, iconButton, toast, showMenu, whenPointerRests, scrolling, type MenuItem } from "./ui";
@@ -15,6 +15,7 @@ import { fillInPieces, PIECE } from "./in-pieces";
 import { makeDraggable, type Dragged } from "./card-drag";
 import { showTrash, BIN_ICON } from "./trash-view";
 import { cloudLocationsMenu } from "./cloud-locations-menu";
+import { bringingNote } from "./addons/locations";
 import { folderTabs, currentFolder, setCurrentFolder, homeTab, inFolder, isOutside, NEW, OTHER, renameInPlace, name as folderName } from "./folder-tabs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { makeQuickNote, onNow, quickNoteText } from "./calendar";
@@ -691,7 +692,9 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
     if (!shown.length && !(searching && looksInside(s) && !answer)) {
       const empty = problem ? `${problem}.` : searching ? `No documents ${folder ? "here " : ""}match${words ? ` “${words}”` : ""}${words && described(s) ? ", " : " "}${described(s)}`.trimEnd() + "." : folder === OTHER ? "No other files. Markdown files you open with Simplesaurus from outside your library are listed here." : folder === NEW ? "Nothing unsorted: every document is in a folder. New documents start here." : folder ? "No documents in this folder yet. Start one above: it will be made here." : docs.length ? "" : "No documents of your own yet. Start one above.";
       if (empty && !guideShown) {
-        const box = h("div", { class: "empty", textContent: empty });
+        // A folder just connected: its documents are on their way.
+        const coming = !searching && !problem && folder && folder !== OTHER && folder !== NEW ? bringingNote(folder, empty) : null;
+        const box = coming ?? h("div", { class: "empty", textContent: empty });
         if (elsewhere && !problem) {
           const all = h("button", { class: "text-button", type: "button", textContent: `Show ${elsewhere} in all files` });
           all.addEventListener("click", () => (setCurrentFolder(""), renderGrid()));
@@ -723,7 +726,7 @@ export async function renderHome(app: HTMLElement, listed?: () => void) {
             }
           : undefined,
         kept: (f) => !!keptIn(f),
-        place: (f) => ((at) => (at ? shortAddress(at.url) || "its own location (no address yet)" : undefined))(locationOf(places, f)),
+        place: (f) => ((at) => (at ? placeName(at) || "its own location (no address yet)" : undefined))(locationOf(places, f)),
         // While searching, how many of each folder's match. (Other files are
         // searched on their own tab.)
         counts: (f) => {

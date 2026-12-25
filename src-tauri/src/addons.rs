@@ -12,7 +12,8 @@
 //! Each runs sandboxed, as the command runs them (cli/sandbox.ts says how
 //! and why): Node.js's permission model lets it read its own folder, read
 //! and write its data folder (<config>/simplesaurus/addon-data/<id>), and
-//! reach the network, and nothing else; its environment has none of the
+//! reach the network only if its addon.json asks and the person hasn't
+//! kept it offline, and nothing else; its environment has none of the
 //! person's; and one whose folders hold a link isn't started.
 
 use crate::quiet::background;
@@ -125,14 +126,61 @@ pub fn link_in(dir: &Path) -> Option<PathBuf> {
 }
 
 /// Node.js's arguments for the sandbox: as `sandboxArgs` in cli/sandbox.ts.
-pub fn sandbox_args(dir: &Path, data: &Path, program: &Path) -> Vec<String> {
-    vec![
+pub fn sandbox_args(dir: &Path, data: &Path, program: &Path, network: &[String]) -> Vec<String> {
+    let mut args = vec![
         "--permission".into(),
         format!("--allow-fs-read={}", dir.display()),
         format!("--allow-fs-read={}", data.display()),
         format!("--allow-fs-write={}", data.display()),
-        program.display().to_string(),
-    ]
+    ];
+    args.extend(network.iter().cloned());
+    args.push(program.display().to_string());
+    args
+}
+
+/// Whether Node.js `version` (as `node --version` says it) can keep a
+/// program off the network: from 25. As `blocksNetwork` in cli/sandbox.ts.
+pub fn blocks_network(version: &str) -> bool {
+    let v = version.trim().trim_start_matches('v');
+    v.split('.').next().and_then(|m| m.parse::<u32>().ok()).is_some_and(|m| m >= 25)
+}
+
+/// The network's part of the arguments, as `networkArgs` in cli/sandbox.ts:
+/// --allow-net if it may connect and Node.js knows the flag; an error if it
+/// may not connect and this Node.js can't stop it.
+pub fn network_args(network: bool, version: &str) -> Result<Vec<String>, String> {
+    if blocks_network(version) {
+        return Ok(if network { vec!["--allow-net".into()] } else { vec![] });
+    }
+    if network {
+        return Ok(vec![]);
+    }
+    Err(format!("it isn't allowed the internet, and the Node.js it would run with ({}) can't keep it off: that needs Node.js 25 or newer", version.trim()))
+}
+
+/// Whether the add-on asks for the network: it lists "network", or it was
+/// written for API 1, when every add-on could (src/addons/manifest.ts).
+pub fn asks_network(manifest: &serde_json::Value) -> bool {
+    manifest.get("api").and_then(|a| a.as_u64()) == Some(1)
+        || manifest.get("permissions").and_then(|p| p.as_array()).is_some_and(|p| p.iter().any(|x| x.as_str() == Some("network")))
+}
+
+/// Whether the person kept the add-on `id` offline, in its Settings page.
+pub(crate) fn kept_offline(id: &str) -> bool {
+    crate::config::read_config().get("addonsOffline").and_then(|o| o.as_array()).is_some_and(|o| o.iter().any(|x| x.as_str() == Some(id)))
+}
+
+/// What `node --version` says, asked once for each Node.js.
+fn node_version(node: &str) -> String {
+    static SEEN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let seen = seen.get_or_insert_with(HashMap::new);
+    if let Some(v) = seen.get(node) {
+        return v.clone();
+    }
+    let v = background(Command::new(node)).arg("--version").stdin(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    seen.insert(node.to_owned(), v.clone());
+    v
 }
 
 /// The add-on's environment: as `sandboxEnv` in cli/sandbox.ts.
@@ -161,7 +209,7 @@ fn real(p: &Path) -> Result<PathBuf, String> {
 
 /// The add-on's folders made ready: its data folder made, both as their
 /// real paths, and refused if either holds a link.
-fn prepare(dir: &Path, data: &Path) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn prepare(dir: &Path, data: &Path) -> Result<(PathBuf, PathBuf), String> {
     fs::create_dir_all(data.join("tmp")).map_err(|e| format!("couldn't make its data folder: {e}"))?;
     let (dir, data) = (real(dir)?, real(data)?);
     for d in [&dir, &data] {
@@ -236,12 +284,12 @@ const LINE_MAX: usize = 16 * 1024 * 1024;
 /// Start the add-on `id` (already running: nothing to do). Gives its data
 /// folder, which the window tells it of.
 #[tauri::command(async)]
-pub fn addon_start(app: AppHandle, running: State<'_, Running>, id: String) -> Result<String, String> {
+pub fn addon_start(app: AppHandle, running: State<'_, Running>, programs: State<'_, crate::addon_programs::Programs>, id: String) -> Result<String, String> {
     let root = folder().ok_or("no settings folder")?;
-    start(app, running.inner(), &root, &id, &node()?)
+    start(app, running.inner(), programs.inner().clone(), &root, &id, &node()?)
 }
 
-fn start(app: AppHandle, running: &Running, root: &Path, id: &str, node: &str) -> Result<String, String> {
+fn start(app: AppHandle, running: &Running, programs: crate::addon_programs::Programs, root: &Path, id: &str, node: &str) -> Result<String, String> {
     if !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') || id.is_empty() {
         return Err(format!("no add-on {id}"));
     }
@@ -255,11 +303,12 @@ fn start(app: AppHandle, running: &Running, root: &Path, id: &str, node: &str) -
     let dir = root.join(id);
     let manifest: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join("addon.json")).map_err(|_| format!("no add-on {id}"))?).map_err(|_| "its addon.json isn't JSON".to_string())?;
     let program = program_in(&dir, manifest.get("main").and_then(|m| m.as_str()).unwrap_or(""))?;
+    let network = network_args(asks_network(&manifest) && !kept_offline(id), &node_version(node))?;
     let (dir, data) = prepare(&dir, &data_dir(root, id))?;
     // Below the app's priority (quiet.rs), so typing comes first; in its
     // sandbox, with an environment of its own.
     let mut cmd = background(Command::new(node));
-    cmd.args(sandbox_args(&dir, &data, &program)).env_clear().envs(sandbox_env(&data));
+    cmd.args(sandbox_args(&dir, &data, &program, &network)).env_clear().envs(sandbox_env(&data));
     cmd.current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("couldn't start it: {e}"))?;
     let stdin = child.stdin.take().ok_or("no input")?;
@@ -319,6 +368,7 @@ fn start(app: AppHandle, running: &Running, root: &Path, id: &str, node: &str) -
                 let _ = child.kill();
                 child.wait().ok().and_then(|s| s.code())
             });
+            programs.stop_addon(&id); // its programs stop with it
             std::thread::sleep(std::time::Duration::from_millis(50)); // the last of its log
             let log = log.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let _ = app.emit("addon-exit", Exit { id, code, log });
@@ -339,7 +389,8 @@ pub fn addon_send(running: State<'_, Running>, id: String, line: String) -> Resu
 /// Stop the add-on `id`: its input is closed, which tells it to finish
 /// (the add-on library exits then), and after a moment it is ended.
 #[tauri::command(async)]
-pub fn addon_stop(running: State<'_, Running>, id: String) {
+pub fn addon_stop(running: State<'_, Running>, programs: State<'_, crate::addon_programs::Programs>, id: String) {
+    programs.stop_addon(&id);
     let taken = running.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     if let Some(Process { mut child, stdin, .. }) = taken {
         drop(stdin);
@@ -382,12 +433,29 @@ mod tests {
 
     #[test]
     fn the_sandbox_gives_only_the_addons_folders_and_none_of_the_persons_environment() {
-        let args = sandbox_args(Path::new("/a/probe"), Path::new("/a/data/probe"), Path::new("/a/probe/main.mjs"));
+        let args = sandbox_args(Path::new("/a/probe"), Path::new("/a/data/probe"), Path::new("/a/probe/main.mjs"), &[]);
         assert_eq!(args, ["--permission", "--allow-fs-read=/a/probe", "--allow-fs-read=/a/data/probe", "--allow-fs-write=/a/data/probe", "/a/probe/main.mjs"]);
+        let args = sandbox_args(Path::new("/a/probe"), Path::new("/a/data/probe"), Path::new("/a/probe/main.mjs"), &["--allow-net".into()]);
+        assert_eq!(args[4..], ["--allow-net", "/a/probe/main.mjs"]);
         let env = sandbox_env(Path::new("/d"));
         assert!(env.iter().any(|(k, v)| k == "HOME" && v == "/d"));
         assert!(env.iter().all(|(k, _)| ["HOME", "USERPROFILE", "TMPDIR", "TMP", "TEMP", "NODE_OPTIONS", "SystemRoot", "SYSTEMROOT", "windir", "WINDIR", "LANG", "LC_ALL", "TZ"].contains(&k.as_str())), "{env:?}");
         assert_eq!(data_dir(Path::new("/c/simplesaurus/addons"), "gantt"), Path::new("/c/simplesaurus/addon-data/gantt"));
+    }
+
+    #[test]
+    fn the_network_is_given_only_to_an_addon_that_asks_and_kept_off_where_nodejs_can() {
+        // Node.js 25 and later keep it off unless --allow-net is given.
+        assert_eq!(network_args(true, "v26.15.1").unwrap(), ["--allow-net"]);
+        assert!(network_args(false, "v26.15.1").unwrap().is_empty());
+        // Older ones can't, and don't know the flag.
+        assert!(network_args(true, "v24.18.0").unwrap().is_empty());
+        assert!(network_args(false, "v24.18.0").unwrap_err().contains("Node.js 25 or newer"));
+        assert!(network_args(false, "").is_err());
+        // API 1 add-ons could always connect; from API 2, only if they ask.
+        assert!(asks_network(&serde_json::json!({ "api": 1, "permissions": [] })));
+        assert!(!asks_network(&serde_json::json!({ "api": 2, "permissions": ["document:read"] })));
+        assert!(asks_network(&serde_json::json!({ "api": 2, "permissions": ["network"] })));
     }
 
     #[cfg(unix)]

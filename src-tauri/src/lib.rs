@@ -3,6 +3,7 @@
 
 mod tls;
 mod addon_packages;
+mod addon_programs;
 mod addon_skills;
 mod addons;
 mod archive;
@@ -30,6 +31,7 @@ mod freeze_log;
 mod launch_log;
 mod attachments;
 mod bindings;
+mod bridges;
 mod images;
 mod import;
 mod outside;
@@ -168,8 +170,26 @@ fn record_place_remotes() {
     if read_config()[PLACE_REMOTES].is_object() {
         return;
     }
-    let known: serde_json::Map<String, serde_json::Value> = library_dir().map(|root| places::all(&root).into_iter().map(|p| (p.id.clone(), places::url(&root, &p).into())).collect()).unwrap_or_default();
+    let known: serde_json::Map<String, serde_json::Value> = library_dir().map(|root| places::all(&root).into_iter().map(|p| (p.id.clone(), if bridges::of(&root, &p).is_some() { THROUGH_ADDON.into() } else { places::url(&root, &p).into() })).collect()).unwrap_or_default();
     let _ = update_config(|v| v[PLACE_REMOTES] = known.into());
+}
+
+/// What is kept in place of an address for a folder connected through an
+/// add-on: its repository is in the library folder, which may be moved.
+const THROUGH_ADDON: &str = "through an add-on";
+
+/// Whether a folder may sync: with the address chosen for it on this
+/// computer, or through the add-on it was connected with on this computer.
+/// (An add-on's repository is inside the library, and a push to it runs the
+/// hooks it has: one that came with someone else's folder is left alone.)
+fn place_chosen(chosen: &str, through_addon: bool, found: &str) -> Result<(), String> {
+    if !through_addon {
+        return not_chosen(chosen, found);
+    }
+    if chosen == THROUGH_ADDON {
+        return Ok(());
+    }
+    Err("This folder says it syncs through an add-on, but it wasn't connected on this computer, so nothing was sent. To sync it here, remove its location in Settings → History & sync, then connect a new folder.".into())
 }
 
 /// An address in the library folder that isn't the one chosen in this app.
@@ -271,8 +291,9 @@ fn run_place_sync(place: &places::Place) -> Result<sync::Outcome, String> {
         return Err("Version history is off, so there is nothing to sync.".into());
     }
     let root = library_dir()?;
+    bridges::point(&root, place)?;
     let remote = places::url(&root, place);
-    not_chosen(config[PLACE_REMOTES][&place.id].as_str().unwrap_or(""), &remote)?;
+    place_chosen(config[PLACE_REMOTES][&place.id].as_str().unwrap_or(""), bridges::of(&root, place).is_some(), &remote)?;
     let key = config["serverKey"].as_str().filter(|_| sync::on_server(config["serverUrl"].as_str().unwrap_or(""), &remote));
     let h = history::Hist::place(&root, place);
     let mut outcome = sync::sync_at(&h, config["shareName"].as_str().unwrap_or(""), key)?;
@@ -293,6 +314,8 @@ struct Location {
     at: Option<i64>,
     result: Option<sync::Outcome>,
     error: Option<String>,
+    /// What it is connected to, when it syncs through an add-on.
+    bridge: Option<bridges::Bridge>,
 }
 
 #[tauri::command(async)]
@@ -305,10 +328,10 @@ fn sync_locations() -> Result<Vec<Location>, String> {
             Some((at, Err(e))) => (Some(*at), None, Some(e.clone())),
             None => (None, None, None),
         };
-        Location { folder, url, at, result, error }
+        Location { folder, url, at, result, error, bridge: None }
     };
     let mut all = vec![location(String::new(), read_config()["historyRemote"].as_str().unwrap_or("").trim().to_owned())];
-    all.extend(places::all(&root).into_iter().map(|p| location(p.folder.clone(), places::url(&root, &p))));
+    all.extend(places::all(&root).into_iter().map(|p| Location { bridge: bridges::of(&root, &p), ..location(p.folder.clone(), places::url(&root, &p)) }));
     Ok(all)
 }
 
@@ -318,6 +341,9 @@ fn sync_locations() -> Result<Vec<Location>, String> {
 fn sync_location_set(folder: String, url: String) -> Result<(), String> {
     let root = library_dir()?;
     let _one = lock(&HISTORY);
+    if places::at(&root, &folder).is_some_and(|p| bridges::of(&root, &p).is_some()) {
+        return Err("That folder syncs through an add-on. Remove its location first.".into());
+    }
     let place = places::set(&root, &folder, &url)?;
     update_config(|v| v[PLACE_REMOTES][&place.id] = url.trim().into())?;
     COMMITTER.touch();
@@ -329,10 +355,72 @@ fn sync_location_set(folder: String, url: String) -> Result<(), String> {
 fn sync_location_remove(folder: String) -> Result<(), String> {
     let root = library_dir()?;
     let _one = lock(&HISTORY);
-    places::remove(&root, &folder)?;
+    match places::at(&root, &folder).filter(|p| bridges::of(&root, p).is_some()) {
+        Some(p) => {
+            bridges::remove(&root, &p)?;
+            bridges::secrets::delete(&p.id);
+        }
+        None => places::remove(&root, &folder)?,
+    }
     lock(&LAST_SYNC).get_or_insert_with(Default::default).remove(folder.trim_matches('/'));
     COMMITTER.touch();
     Ok(())
+}
+
+/// Connect a folder through an add-on (bridges.rs). `secrets` go to the
+/// keychain and are in no file of the library.
+#[tauri::command(async)]
+fn bridge_add(folder: String, bridge: bridges::Bridge, secrets: serde_json::Value) -> Result<bridges::Bridge, String> {
+    let root = library_dir()?;
+    let _one = lock(&HISTORY);
+    let made = bridges::add(&root, &folder, bridge)?;
+    let kept = bridges::secrets::set(&made.id, &secrets).and_then(|()| update_config(|v| v[PLACE_REMOTES][&made.id] = THROUGH_ADDON.into()));
+    if let Err(e) = kept {
+        if let Some(p) = places::at(&root, &folder) {
+            let _ = bridges::remove(&root, &p);
+        }
+        return Err(e);
+    }
+    COMMITTER.touch();
+    Ok(made)
+}
+
+/// A location's secrets, for its add-on.
+#[tauri::command(async)]
+fn bridge_secrets(id: String) -> serde_json::Value {
+    bridges::secrets::get(&id)
+}
+
+#[tauri::command(async)]
+fn bridge_pulled(id: String, files: Vec<bridges::Pulled>) -> Result<(), String> {
+    let _one = lock(&HISTORY);
+    bridges::pulled(&library_dir()?, &id, &files)
+}
+
+#[tauri::command(async)]
+fn bridge_changes(id: String) -> Result<Vec<bridges::Change>, String> {
+    let _one = lock(&HISTORY);
+    bridges::changes(&library_dir()?, &id)
+}
+
+/// The document's changes that aren't on the other side of its folder's
+/// add-on; none for any other document.
+#[tauri::command(async)]
+fn bridge_draft(id: String) -> Result<Option<bridges::Draft>, String> {
+    library::doc_path(&id)?;
+    bridges::draft(&library_dir()?, &id)
+}
+
+#[tauri::command(async)]
+fn bridge_outgoing(id: String, path: String, was: String, text: String) -> Result<String, String> {
+    let _one = lock(&HISTORY);
+    bridges::outgoing(&library_dir()?, &id, &path, &was, &text)
+}
+
+#[tauri::command(async)]
+fn bridge_sent(id: String, files: Vec<bridges::Sent>) -> Result<(), String> {
+    let _one = lock(&HISTORY);
+    bridges::sent(&library_dir()?, &id, &files)
 }
 
 /// Sync one location now: a folder's own, or the library's (folder "").
@@ -856,6 +944,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(addons::Running::default())
+        .manage(addon_programs::Programs::default())
         .manage(updates::Pending::default())
         .manage(updates::Downloaded::default())
         .on_page_load(|_, p| {
@@ -1051,6 +1140,13 @@ pub fn run() {
             sync_location_set,
             sync_location_remove,
             sync_location_now,
+            bridge_add,
+            bridge_secrets,
+            bridge_pulled,
+            bridge_changes,
+            bridge_draft,
+            bridge_outgoing,
+            bridge_sent,
             history_versions,
             history_read,
             library::delete_folder,
@@ -1072,6 +1168,10 @@ pub fn run() {
             addons::addon_send,
             addons::addon_stop,
             addons::addon_panel_page,
+            addon_programs::addon_program_start,
+            addon_programs::addon_program_write,
+            addon_programs::addon_program_close,
+            addon_programs::addon_program_kill,
             addon_packages::addon_inspect_file,
             addon_packages::addon_install_file,
             addon_packages::addon_uninstall,
@@ -1089,6 +1189,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 use tauri::Manager;
                 app.state::<addons::Running>().stop_all();
+                app.state::<addon_programs::Programs>().stop_all();
             }
             // macOS gives a file opened with the app (Finder's Open With, a
             // double click) as an event, never as a program argument.
@@ -1104,6 +1205,17 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_folder_syncs_only_as_it_was_connected_on_this_computer() {
+        use super::{THROUGH_ADDON, place_chosen};
+        let repo = "/library/.simplesaurus/bridges/ab.git";
+        assert!(place_chosen(THROUGH_ADDON, true, repo).is_ok(), "wherever the library is now");
+        assert!(place_chosen("", true, repo).is_err(), "it came with the folder");
+        assert!(place_chosen(repo, true, repo).is_err());
+        assert!(place_chosen("https://git.example/a", false, "https://git.example/a").is_ok());
+        assert!(place_chosen(THROUGH_ADDON, false, "https://git.example/a").is_err(), "not an add-on's any more");
+    }
+
     #[test]
     fn an_address_that_opens_the_app_carries_only_an_invitation_link() {
         let link = "https://docs.example.nz/join#psi_ab12";

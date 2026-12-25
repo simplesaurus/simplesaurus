@@ -131,6 +131,8 @@ export type ConfirmTopic =
   | "removeConflictPart"
   | "disconnectOrganisation"
   | "deleteModel"
+  /** What an add-on's location asks before it changes the other side. */
+  | "sendToLocation"
   /** Restarting to update while something still isn't saved. */
   | "restartUnsaved"
   /** The server's administration: a member's key removed, a member

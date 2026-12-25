@@ -139,6 +139,16 @@ pub struct Clash {
 
 /// Merge `ours` and `theirs`, both descended from `base`.
 pub fn merge3(base: &str, ours: &str, theirs: &str) -> Merged {
+    merge_by(base, ours, theirs, suggest)
+}
+
+/// The same, with our text alone where both changed the same lines.
+pub fn merge3_ours(base: &str, ours: &str, theirs: &str) -> String {
+    merge_by(base, ours, theirs, |ours, _| ours.to_vec()).text
+}
+
+/// The merge, with `clash` giving the lines where both sides changed the same.
+fn merge_by(base: &str, ours: &str, theirs: &str, clash: impl Fn(&[String], &[String]) -> Vec<String>) -> Merged {
     if ours == theirs || theirs == base {
         return Merged { text: ours.to_owned(), conflicts: 0, clashes: vec![] };
     }
@@ -166,7 +176,7 @@ pub fn merge3(base: &str, ours: &str, theirs: &str) -> Merged {
             out.extend_from_slice(oc);
         } else {
             conflicts += 1;
-            let merged = suggest(oc, tc);
+            let merged = clash(oc, tc);
             clashes.push(Clash { base: bc.join("\n"), ours: oc.join("\n"), theirs: tc.join("\n"), merged: merged.join("\n") });
             out.extend(merged);
         }

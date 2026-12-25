@@ -251,9 +251,10 @@ pub fn uninstall_in(root: &Path, id: &str, keep_data: bool) -> Result<(), String
         fs::remove_dir_all(&dir).map_err(|e| format!("couldn't remove it: {e}"))?;
     }
     if !keep_data {
-        let data = data_dir(root, id);
-        if data.exists() {
-            fs::remove_dir_all(&data).map_err(|e| format!("couldn't remove its data: {e}"))?;
+        for data in [data_dir(root, id), crate::addon_programs::program_home(root, id)] {
+            if data.exists() {
+                fs::remove_dir_all(&data).map_err(|e| format!("couldn't remove its data: {e}"))?;
+            }
         }
     }
     Ok(())
