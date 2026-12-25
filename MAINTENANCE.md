@@ -80,7 +80,7 @@ it caught the old version's AppImage runtime staying alive after a restart
   freeze log's, and the app's memory and processor use each second. Use it
   to look for what to make faster, and after a change that could cost
   people with slow computers.
-- **Commands that write to disk are async** (`#[tauri::command(async)]`):
+- **Commands that use the disk are async** (`#[tauri::command(async)]`):
   a command that isn't runs on the main thread, and an `fsync` on a busy
   disk froze the window for seconds (November 2026). Make new writing
   commands async too (a test in `src-tauri/src/lib.rs`, `MAIN_THREAD`,
@@ -88,6 +88,15 @@ it caught the old version's AppImage runtime staying alive after a restart
   `inOrder` (`src/in-order.ts`), since async commands can finish in any
   order. Files the app can make again (the page map) use `write_cache`,
   which doesn't wait for the disk.
+- **Reading counts too.** Until December 2026 commands that only read a file
+  could stay on the main thread, as quick. On a busy laptop, half the main
+  thread's freezes in the freeze log (52 of 97 in one day) had it waiting
+  for the disk. A lock held during a write is the same wait: reading the
+  settings waited for them to be saved.
+- **Work behind the window gives way** (`src-tauri/src/quiet.rs`): programs
+  started through `background` (git's syncing, the local AI helper, add-ons)
+  run at low priority, and the search uses one thread fewer than the
+  computer has cores, at low priority on Linux.
 - **What we found** (November 2026): in WebKitGTK, each font the styles
   name but the computer hasn't got made the first frame slower, the more
   fonts installed the slower (a second on a laptop with many). So the

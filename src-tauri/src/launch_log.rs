@@ -35,11 +35,15 @@ pub fn launch_mark(name: String, last: Option<bool>) {
     if last == Some(true) {
         let marks = std::mem::take(&mut *lock(&MARKS));
         let when = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        if let Some(path) = dirs::data_dir().map(|d| d.join("simplesaurus/launch.log")) {
-            let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
-            let before = std::fs::read_to_string(&path).unwrap_or_default();
-            let _ = std::fs::write(&path, with_line(&before, &line(when, &marks), KEEP));
-        }
+        // The step is noted here, in the order the steps came; the disk is
+        // waited for elsewhere.
+        std::thread::spawn(move || {
+            if let Some(path) = dirs::data_dir().map(|d| d.join("simplesaurus/launch.log")) {
+                let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+                let before = std::fs::read_to_string(&path).unwrap_or_default();
+                let _ = std::fs::write(&path, with_line(&before, &line(when, &marks), KEEP));
+            }
+        });
     }
 }
 

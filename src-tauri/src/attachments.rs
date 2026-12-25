@@ -115,7 +115,7 @@ fn opens(file: &Path) -> bool {
 
 /// Open it in the computer's own app for that kind of file; one that might
 /// run is shown in its folder instead, for the person to decide.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_attachment(app: tauri::AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let file = resolve(&crate::library::library_dir()?, &path)?;

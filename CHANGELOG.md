@@ -23,6 +23,7 @@ now, in the app's words (STYLE.md: Words).
 - **The `simplesaurus` command, with files from other programs:** text saved by PowerShell as UTF-16 is read properly, a document saved by Notepad keeps its line endings when it is edited and its title shows in `outline`, and on Windows documents are found by any form of their path.
 - **The `simplesaurus` command never writes over a document whose name differs only in capitals** (`Case.md` and `case.md` are one file on Windows and macOS).
 - **Smaller fixes to the command:** `suggest --delete` works; `decide` takes an option's title as well as its letter; an option that takes no value can come before the document; reading the last section leaves out the AI use line; and exporting to a Word file that is open says so.
+- **Fewer freezes on a busy computer:** opening a document, reading a source and changing settings no longer hold the window up while the disk is busy, and syncing and searching leave more of the computer to the window.
 
 ## 0.3.3 (2026-12-20)
 

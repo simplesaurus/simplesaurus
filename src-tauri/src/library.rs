@@ -915,7 +915,7 @@ fn kept_file(id: &str) -> Result<PathBuf, String> {
     Ok(library_dir()?.join(".simplesaurus-kept").join(format!("{}.md", id.replace('/', "__"))))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kept_baseline(id: String) -> Result<Option<String>, String> {
     match fs::read_to_string(kept_file(&id)?) {
         Ok(text) => Ok(Some(text)),
@@ -940,7 +940,7 @@ pub fn set_kept(id: String, text: Option<String>) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn library_path() -> Result<String, String> {
     Ok(library_dir()?.display().to_string())
 }
@@ -959,7 +959,7 @@ pub fn set_library_path(app: tauri::AppHandle, path: String) -> Result<String, S
 
 /// A document someone asked to open (`simplesaurus open`) before the window
 /// was ready.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn take_open_request() -> Option<String> {
     watch::take_open_request(&library_dir().ok()?)
 }
@@ -1023,7 +1023,7 @@ pub(crate) fn read_text(path: &Path) -> std::io::Result<String> {
     Ok(text)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_doc(id: String) -> Result<String, String> {
     // A file outside the library, opened where it is (outside.rs).
     if crate::outside::is_outside(&id) {
