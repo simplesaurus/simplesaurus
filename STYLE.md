@@ -83,7 +83,8 @@ Rules:
   button with `iconButton`/`toolButton`, or wire it with `onPress`, and
   return the action's promise. The button dims and ignores clicks until
   it's done (`aria-busy`).
-- **Disabled:** `--faint` text, no hover, no fill change.
+- **Disabled:** `--faint` text and no hover. A primary button's fill turns grey
+  (`--surface-2`) too, so it doesn't look ready to press.
 - **Danger:** `primary danger` for a confirm-to-delete button, `danger-text`
   for a text button. Never a red outline.
 - **Destructive actions ask once** (a dialog or a confirm step) unless

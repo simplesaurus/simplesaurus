@@ -37,3 +37,9 @@ describe("the style sheet's tokens", () => {
     expect([...used].filter((t) => !defined.has(t) && !theirs(t)).sort()).toEqual([]);
   });
 });
+
+describe("the kinds of button", () => {
+  it("each look different when disabled", () => {
+    for (const kind of ["primary", "secondary", "text-button", "ghost", "icon-button", "tool-button"]) expect(css, kind).toMatch(new RegExp(`\\.${kind}:disabled[^{}]*\\{[^}]*color: var\\(--faint\\)`));
+  });
+});

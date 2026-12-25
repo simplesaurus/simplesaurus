@@ -16,7 +16,7 @@
 //   simplesaurus.onPost(f)          <-   panel/post { data } (a notification)
 //
 // Data goes through as JSON. The page gets the window's colours as CSS
-// variables (--text, --muted, --bg, --surface, --border, --accent, --font)
+// variables (PANEL_COLOURS in panel-page.ts, and --font)
 // and data-theme="light" | "dark" on its <html>.
 
 import type { Addon } from "./host";
@@ -24,15 +24,14 @@ import { addonHost, currentTheme, loadAddons } from "./app";
 import { el } from "../ui";
 import { closePanel, openPanel, panelOn, turnPanel } from "../side-panel";
 import { invoke } from "@tauri-apps/api/core";
-import { pageDocument } from "./panel-page";
+import { pageDocument, panelColours } from "./panel-page";
 
 /** As JSON allows: what goes between the page and its add-on. */
 const plain = (v: unknown): unknown => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 
-const VARS = ["--text", "--muted", "--bg", "--surface", "--border", "--accent", "--hover"] as const;
 function themeMessage() {
   const style = getComputedStyle(document.documentElement);
-  const vars: Record<string, string> = Object.fromEntries(VARS.map((v) => [v, style.getPropertyValue(v).trim()]));
+  const vars = panelColours((token) => style.getPropertyValue(token));
   vars["--font"] = getComputedStyle(document.body).fontFamily;
   return { kind: "theme", theme: currentTheme(), vars };
 }
