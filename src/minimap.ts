@@ -126,6 +126,10 @@ const LANE = 4;
 /** Minimap pixels per document pixel: the whole document fits the strip. */
 export const fit = (scrollHeight: number, stripHeight: number) => (scrollHeight > 0 ? Math.min(MAX_SCALE, stripHeight / scrollHeight) : MAX_SCALE);
 
+/** How tall the picture is: all the room there is, or less for a document
+ *  short enough to be drawn at its cap. */
+export const pictureHeight = (scrollHeight: number, room: number) => Math.min(room, Math.ceil(scrollHeight * fit(scrollHeight, room)));
+
 /** The box over the part of the document on screen, in minimap pixels. */
 export const viewBox = (scrollTop: number, clientHeight: number, scale: number) => ({ top: scrollTop * scale, height: clientHeight * scale });
 
@@ -382,20 +386,25 @@ class Minimap {
     const top = rr.top - hr.top + bar + GAP;
     const bottom = hr.bottom - rr.bottom + BOTTOM;
     const edge = side === "left" ? { left: `${rr.left - hr.left + at.inset}px`, right: "" } : { right: `${hr.right - rr.right + at.inset}px`, left: "" };
-    Object.assign(this.strip.style, { ...edge, top: `${top}px`, bottom: `${bottom}px`, width: `${w}px` });
+    Object.assign(this.strip.style, { ...edge, top: `${top}px`, bottom: `${bottom}px`, height: "", width: `${w}px` });
     return true;
   }
 
   private paint(state: EditorState, colWidth: number, lineHeight: number, fontSize: number) {
     const W = this.strip.clientWidth;
-    const H = this.strip.clientHeight;
-    if (!W || !H) return;
+    // (All the height there is: `place` has just let the strip have it.)
+    const room = this.strip.clientHeight;
+    if (!W || !room) return;
     const scrollHeight = this.root.scrollHeight;
     // The whole document fits the strip's height; with pages, the pages
     // (one, or two side by side in book layout) fill its width.
     const sheets = this.sheets;
     const pagesWidth = sheets ? Math.max(...sheets.map((p) => p.left + p.width)) : 0;
-    const scale = fit(scrollHeight, H);
+    const scale = fit(scrollHeight, room);
+    // The strip is as tall as its picture: beneath a short document's, the
+    // window is the document's to press and scroll.
+    const H = pictureHeight(scrollHeight, room);
+    this.strip.style.height = `${H}px`;
     this.geom = { scale, scrollHeight, clientHeight: this.root.clientHeight };
     const dpr = window.devicePixelRatio || 1;
     if (this.canvas.width !== Math.round(W * dpr) || this.canvas.height !== Math.round(H * dpr)) {
