@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+## 0.3.4 (2026-12-28)
+
 - **Folders outside your library, beside it:** **+ → Add local folder…**, after the folder tabs, shows a folder on this computer on the home page, in the files tree and in searches, and you can start documents and folders in it. Your files stay where they are, so another app can go on syncing them. It replaces **+ Cloud → Add synced folder…**, which opened one file at a time; folders added there are shown too.
 - **Files other programs use too are saved as they were:** a document opened from outside your library keeps its line endings (Windows files) and its permissions, and one that is read-only is left alone, with a message saying why it can't be saved.
 - **The minimap ends where its picture does:** in a short document, the empty space under the minimap no longer acts as part of it. Pressing or scrolling there does what it does anywhere else beside the page.
