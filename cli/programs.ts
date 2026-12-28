@@ -132,7 +132,8 @@ export function macProfile(box: Box): string {
     "(allow default)",
     "(deny file-write*)",
     `(allow file-write* (subpath "/dev") ${writable.map((p) => `(subpath ${sb(p)})`).join(" ")})`,
-    '(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/root"))',
+    // /private/var/folders: each person's temporary files and caches; /private/tmp: everyone's.
+    '(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/root") (subpath "/private/var/folders") (subpath "/private/tmp"))',
     `(allow file-read* ${own.map((p) => `(subpath ${sb(p)})`).join(" ")})`,
     "(allow file-read-metadata)",
     ...(box.network ? [] : ["(deny network-outbound (remote ip))", "(deny network-inbound (local ip))"]),
@@ -176,8 +177,9 @@ export class CliRunner implements Runner {
     const cwd = req.cwd === "document-folder" ? docFolder! : own;
     const box: Box = {
       platform: process.platform,
-      addonDir: this.addon.dir,
-      data: this.addon.data,
+      // Their real paths, as the profile's are matched to (a Mac's /var is /private/var).
+      addonDir: fs.realpathSync(this.addon.dir),
+      data: fs.existsSync(this.addon.data) ? fs.realpathSync(this.addon.data) : this.addon.data,
       own,
       docFolder: req.program.access.includes("document-folder") ? docFolder : null,
       network: this.addon.network,

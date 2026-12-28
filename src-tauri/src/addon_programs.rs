@@ -201,7 +201,8 @@ pub fn mac_profile(b: &Sandbox) -> String {
         "(allow default)".into(),
         "(deny file-write*)".into(),
         format!("(allow file-write* (subpath \"/dev\") {})", writable.iter().map(|w| format!("(subpath {})", sb(w))).collect::<Vec<_>>().join(" ")),
-        "(deny file-read* (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private/var/root\"))".into(),
+        // /private/var/folders: each person's temporary files and caches; /private/tmp: everyone's.
+        "(deny file-read* (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private/var/root\") (subpath \"/private/var/folders\") (subpath \"/private/tmp\"))".into(),
         format!("(allow file-read* {})", own.iter().map(|w| format!("(subpath {})", sb(w))).collect::<Vec<_>>().join(" ")),
         "(allow file-read-metadata)".into(),
     ];
@@ -415,6 +416,7 @@ mod tests {
     fn a_macs_profile_keeps_homes_unread_and_the_network_off_unless_allowed() {
         let p = mac_profile(&sandbox());
         assert!(p.contains("(deny file-read* (subpath \"/Users\")"));
+        assert!(p.contains("(subpath \"/private/var/folders\") (subpath \"/private/tmp\"))"), "{p}");
         assert!(p.contains("(allow file-write* (subpath \"/dev\") (subpath \"/cfg/addon-programs/a\") (subpath \"/lib/Notes\"))"), "{p}");
         assert!(p.contains("(deny network-outbound (remote ip))"));
         assert!(!mac_profile(&Sandbox { network: true, ..sandbox() }).contains("deny network"));
