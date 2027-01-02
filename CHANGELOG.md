@@ -8,6 +8,8 @@ now, in the app's words (STYLE.md: Words).
 
 ## Unreleased
 
+- **The home page keeps up while something is over it:** documents that arrive while Settings or a menu is open (from **Sync now**, say) are on the home page as soon as you close it. Before, they could stay missing until you had opened and closed a document. The same goes for local folders and the calendar's note.
+
 ## 0.3.4 (2026-12-28)
 
 - **Folders outside your library, beside it:** **+ → Add local folder…**, after the folder tabs, shows a folder on this computer on the home page, in the files tree and in searches, and you can start documents and folders in it. Your files stay where they are, so another app can go on syncing them. It replaces **+ Cloud → Add synced folder…**, which opened one file at a time; folders added there are shown too.
