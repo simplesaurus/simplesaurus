@@ -101,7 +101,7 @@ describe("the AI-use line from the command line", () => {
     const id = run(null, "", "new", "--title", "Queue choice");
     run(A, DRAFT, "write", id);
     const md = read(id);
-    expect(md).toContain("we pick Valkey.\n\n*AI use:* Claude (Anthropic) drafted text in this document[^ai-5fa0040a].\n\n[^ai-5fa0040a]: Anthropic (2026). *Claude* [Large language model]. Claude Code session 5fa0040a.");
+    expect(md).toContain(`we pick Valkey.\n\n*AI use:* Claude (Anthropic) drafted text in this document[^ai-5fa0040a].\n\n[^ai-5fa0040a]: Anthropic (${new Date().getFullYear()}). *Claude* [Large language model]. Claude Code session 5fa0040a.`);
     expect(md).toContain(`Not public: open it again with \`claude --resume ${A}\`.`);
     expect(parseAiSessions(readMeta(md, "ai").at(-1)?.body)).toMatchObject([{ id: A, reviews: 0 }]);
     expect(parseAiSessions(readMeta(md, "ai").at(-1)?.body)[0].words).toBeGreaterThan(10);
