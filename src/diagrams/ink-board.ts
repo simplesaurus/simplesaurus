@@ -2,9 +2,9 @@
 // edges: the drawing is cut to its ink when it goes in (ink.ts cropInk).
 //
 // What draws and what moves the paper:
-//   - with no pen, one finger draws and two put down together move and
-//     zoom. A hand resting on the screen comes down before or after the
-//     finger, not with it, and doesn't stop it writing;
+//   - with no pen, one finger draws and two move and zoom, whenever the
+//     second comes down. Nothing guesses at a hand resting on the screen:
+//     it was taken for one when it was a finger, and the paper stuck;
 //   - once a pen has been near the screen, only the pen draws: one finger
 //     (or a resting palm) does nothing, and two still move and zoom;
 //   - a mouse draws. Ctrl, Space or the middle button held moves the paper,
@@ -55,18 +55,17 @@ const RUBBER = 10;
  *  within this long (ms) and this far (pixels), a press is the tap again. */
 const ECHO_TIME = 500;
 const ECHO_FAR = 24;
-/** Two fingers this close in time (ms) came down together, to move the
- *  paper, unless the first has gone further (pixels) by then: it is drawing. */
-const TOGETHER = 250;
+/** A second finger drops what the first has drawn, unless that is a line by
+ *  now: it has gone on this long (ms) and this far (pixels). */
+const BEGUN = 250;
 const SETTLED = 24;
-/** A touch that has gone no further than this is resting, not drawing. */
-const RESTING = 10;
-/** Two fingers that came down apart move the paper after all when, this soon
- *  after the second, both have gone this far, neither twice as far as the
- *  other. (A hand resting while a finger writes stays about where it is, or
- *  slides less than this.) */
-const ALONG_TIME = 600;
-const ALONG = 30;
+/** A touch not heard from for this long (ms) when another comes down has
+ *  gone, and its lifting was missed: a busy computer or the touchscreen's
+ *  driver can lose it. (One held quite still says nothing either: it is
+ *  back as soon as it moves.) */
+const SILENT = 2000;
+/** The same, when the page is told the new touch is the only one. */
+const SILENT_ALONE = 300;
 /** The space between the paper's dots, in the drawing's units, and the least
  *  there may be on screen, in pixels. */
 const DOT_GAP = 40;
@@ -337,17 +336,10 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
     | { kind: "move"; id: number; at: Spot };
   let doing: Doing | null = null;
   /** The touches on the screen: where each is, where and when it came down,
-   *  the furthest it has been from there, where it was when the last one came
-   *  down, and whether it has moved the paper (one that has goes on doing so
-   *  with the next, and never draws), or is a hand: something was drawn
-   *  while it was down. */
-  const fingers = new Map<number, { at: Spot; from: Spot; mark: Spot; since: number; far: number; moves: boolean; hand: boolean }>();
-  /** When the last touch came down. */
-  let landed = 0;
+   *  when it was last heard from, and the furthest it has been from there. */
+  const fingers = new Map<number, { at: Spot; from: Spot; since: number; heard: number; far: number }>();
   /** The two moving the paper. */
   let two: [number, number] | null = null;
-  /** They came down apart (`along`), so one could be a hand after all. */
-  let unsure = false;
   let space = false;
   /** Where and when a finger last lifted. */
   let lifted: { at: Spot; time: number } | null = null;
@@ -408,20 +400,50 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
     return a && b ? [a.at, b.at] : null;
   };
 
-  /** The finger going along with this one, if one is: then the two were put
-   *  down to move the paper. One of them may have begun to draw; with a pen
-   *  about, neither has. */
-  const along = (id: number, time: number): number | null => {
-    if (two || time - landed > ALONG_TIME || (doing && (doing.kind === "move" || !doing.touch))) return null;
-    const gone = (f: { at: Spot; mark: Spot } | undefined) => (f ? Math.hypot(f.at.x - f.mark.x, f.at.y - f.mark.y) : 0);
-    if (fingers.get(id)?.hand) return null;
-    const mine = gone(fingers.get(id));
-    for (const [other, f] of fingers) {
-      if (other === id || f.hand || (doing && doing.id !== id && doing.id !== other)) continue;
-      const its = gone(f);
-      if (Math.min(mine, its) >= ALONG && Math.max(mine, its) <= 2 * Math.min(mine, its)) return other;
+  const capture = (e: PointerEvent) => {
+    try {
+      root.setPointerCapture(e.pointerId);
+    } catch {
+      /* it has gone already */
     }
-    return null;
+  };
+
+  /** Touch `id` is no longer on the screen. */
+  const gone = (id: number) => {
+    fingers.delete(id);
+    if (two?.includes(id)) two = null;
+  };
+  /** Whether this engine says which touches aren't the first: then one
+   *  that is the first is the only one. */
+  let tells = false;
+  /** Touch `e` came down: those that lifted without our hearing of it are
+   *  forgotten, or each would be taken for its partner, and no finger would
+   *  draw or move the paper again. What one was drawing is kept. */
+  const forgetGone = (e: PointerEvent) => {
+    if (e.isPrimary === false) tells = true;
+    const silent = tells && e.isPrimary ? SILENT_ALONE : SILENT;
+    for (const [id, f] of [...fingers]) {
+      // (A touch with its number: the number is free again.)
+      if (id !== e.pointerId && e.timeStamp - f.heard < silent) continue;
+      gone(id);
+      // (One that never moved may only be held still: no dot for it.)
+      if (doing?.id === id) f.far > 0 ? finish() : abandon();
+    }
+  };
+  /** Touch `e` is on the screen: true if it isn't to draw. With another
+   *  there, the two move the paper from here on. */
+  const landed = (e: PointerEvent) => {
+    const at = spot(e);
+    const other = [...fingers.keys()].at(-1);
+    fingers.set(e.pointerId, { at, from: at, since: e.timeStamp, heard: e.timeStamp, far: 0 });
+    // A third finger, or a hand while a pen or a mouse is drawing.
+    if (two || (doing && (doing.kind === "move" || !doing.touch))) return true;
+    if (other === undefined) return penPresent();
+    const first = doing && fingers.get(doing.id);
+    if (first && e.timeStamp - first.since > BEGUN && first.far > SETTLED) finish();
+    else if (doing) abandon();
+    two = [other, e.pointerId];
+    return true;
   };
 
   const down = (e: PointerEvent) => {
@@ -431,34 +453,15 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
     root.focus({ preventScroll: true });
     if (echo(e)) return;
     if (touch) {
-      const at = spot(e);
-      const other = [...fingers].reverse().find(([id, f]) => id !== e.pointerId && (f.moves || (e.timeStamp - f.since < TOGETHER && f.far < SETTLED)));
-      const finger = { at, from: at, mark: at, since: e.timeStamp, far: 0, moves: false, hand: false };
-      landed = e.timeStamp;
-      for (const f of fingers.values()) f.mark = f.at;
-      fingers.set(e.pointerId, finger);
-      // A third finger, or a hand while a pen or a mouse is drawing.
-      if (two || (doing && !(doing.kind !== "move" && doing.touch))) return;
-      if (other) {
-        if (doing) abandon();
-        two = [other[0], e.pointerId];
-        unsure = false;
-        finger.moves = other[1].moves = true;
-        return;
-      }
-      if (penPresent()) return;
-      // The hand rested first, and this is the finger that writes; or this
-      // is the hand, coming down while a finger writes.
-      if (doing && (fingers.get(doing.id)?.far ?? 0) < RESTING) abandon();
+      forgetGone(e);
+      // Its lifting is heard of wherever it happens, over the buttons too.
+      capture(e);
+      if (landed(e)) return;
     }
     // The pen takes over from a palm that touched first.
     if (doing && !(e.pointerType === "pen" && doing.kind !== "move" && doing.touch)) return;
     if (doing) abandon();
-    try {
-      root.setPointerCapture(e.pointerId);
-    } catch {
-      /* it has gone already */
-    }
+    capture(e);
     const mouse = e.pointerType === "mouse";
     if (mouse && (e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey || space)))) {
       doing = { kind: "move", id: e.pointerId, at: spot(e) };
@@ -483,16 +486,14 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
     if (finger) {
       const was = pair();
       finger.at = spot(e);
+      finger.heard = e.timeStamp;
       finger.far = Math.max(finger.far, Math.hypot(finger.at.x - finger.from.x, finger.at.y - finger.from.y));
       const is = pair();
       if (was && is && two?.includes(e.pointerId)) return look(pinched(view, was, is));
-      const other = along(e.pointerId, e.timeStamp);
-      if (other !== null) {
-        two = [other, e.pointerId];
-        unsure = true;
-        for (const id of two) fingers.get(id)!.moves = true;
-        return abandon();
-      }
+    } else if (e.pointerType === "touch") {
+      // One taken for gone was only still.
+      landed(e);
+      return;
     }
     if (!doing || doing.id !== e.pointerId) return;
     if (doing.kind === "move") {
@@ -512,22 +513,17 @@ export function inkBoard(o: { ink: Ink; tool: () => BoardTool; colour: (name: st
 
   const up = (e: PointerEvent) => {
     if (e.pointerType === "touch") lifted = { at: spot(e), time: e.timeStamp };
-    fingers.delete(e.pointerId);
-    if (two?.includes(e.pointerId)) {
-      // If it was a hand that slid, one stroke is lost, and not each one
-      // until it lifts.
-      if (unsure) for (const f of fingers.values()) f.moves = false;
-      two = null;
-    }
+    gone(e.pointerId);
     if (!doing || doing.id !== e.pointerId) return;
-    const was = doing;
-    doing = null;
     root.classList.remove("moving");
-    if (e.type === "pointercancel") {
-      doing = was;
-      return abandon();
-    }
-    if (was.kind !== "move" && was.touch) for (const f of fingers.values()) f.hand = true;
+    if (e.type === "pointercancel") return abandon();
+    finish();
+  };
+  /** What is going on is done: a stroke goes in, or a rubbing out. */
+  const finish = () => {
+    const was = doing;
+    if (!was) return;
+    doing = null;
     if (was.kind === "draw") {
       const stroke = { ...was.stroke, points: simplify(was.stroke.points) };
       const lined = lines();
