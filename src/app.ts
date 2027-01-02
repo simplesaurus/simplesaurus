@@ -221,6 +221,8 @@ async function showHomeNow(asked: Asked) {
   // down, which takes a moment); then as the library is now.
   if (crepe && showLastHome(app)) await nextPaint();
   await closeEditor();
+  // Drawn as the library is from here on: nothing before this is missing.
+  homeMissed = false;
   await renderHome(app);
 }
 
@@ -1959,6 +1961,26 @@ let homeRefresh = 0;
  *  over it. (A document on its way has no editor yet, but the layout moved
  *  to it at the press: drawing the home page then would take its place.) */
 const homeInView = () => !crepe && layoutNow().screen.kind === "home" && !layoutNow().windows.length && !layoutNow().menu;
+/** Something on the home page changed while it wasn't in view (Settings or
+ *  a menu was over it): it is drawn again when it next is. */
+let homeMissed = false;
+/** What the home page shows has changed: draw it again, now if it is in
+ *  view, else once what is over it has closed. The one way to redraw it for
+ *  a change nobody pressed for, so that none is lost. */
+function homeChanged() {
+  homeMissed = !homeInView();
+  if (!homeMissed) void showHome();
+}
+/** The same in `ms`, together with any other change by then. */
+function homeChangedSoon(ms: number) {
+  clearTimeout(homeRefresh);
+  homeRefresh = window.setTimeout(homeChanged, ms);
+}
+// (Not at once: what closed may be making way for something else, as a menu
+// does for the window its item opens.)
+onLayout(() => {
+  if (homeMissed && homeInView()) homeChangedSoon(0);
+});
 async function onLibraryChanged(ids: string[]) {
   // A file changed: what was read ahead of opening one may be the old text.
   forgetAhead("text");
@@ -1966,10 +1988,7 @@ async function onLibraryChanged(ids: string[]) {
   if (ids.some(isOutside)) void readLinked();
   if (!crepe) {
     // Home page: refresh the lists (debounced: one change is often several events).
-    clearTimeout(homeRefresh);
-    homeRefresh = window.setTimeout(() => {
-      if (homeInView()) void showHome();
-    }, 250);
+    homeChangedSoon(250);
     return;
   }
   if (isFilesOpen()) refreshFiles();
@@ -2045,7 +2064,7 @@ async function openFromOutside(id: string) {
 // What is in the linked folders arrived, or changed: the home page and the
 // files tree are drawn with it.
 function showLinked() {
-  if (!crepe && homeInView()) void showHome();
+  if (!crepe) homeChanged();
   else if (isFilesOpen()) refreshFiles();
 }
 onLinked(showLinked);
@@ -2055,9 +2074,7 @@ window.addEventListener("focus", () => void (linked().missing.length && readLink
 void listen<string[]>("library-changed", (e) => void onLibraryChanged(e.payload));
 // An event on the calendar started or ended: the home page's note for it
 // comes or goes (calendar.ts).
-window.addEventListener("simplesaurus:calendar", () => {
-  if (homeInView()) void showHome();
-});
+window.addEventListener("simplesaurus:calendar", homeChanged);
 // Background syncs: say when documents came in from elsewhere, or when
 // overlapping edits became suggestions; say a failure once, not every time.
 let lastSyncError = "";

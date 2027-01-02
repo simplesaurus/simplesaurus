@@ -385,6 +385,70 @@ describe("a change from outside the app", () => {
   });
 });
 
+// Each thing that changes what the home page shows, under each thing that can
+// be over it: the change waits, and isn't lost (a sync run from Settings left
+// the list as it was until a document had been opened and closed).
+describe("a change to the home page while something is over it", () => {
+  // (The page drawn again as the app starts isn't one of these.)
+  beforeAll(() => wait(400));
+  const changes: Record<string, () => unknown> = {
+    "documents changed": () => emit("library-changed", ["a.md"]),
+    "a local folder changed": async () => {
+      const { linked, setLinked } = await import("../src/linked");
+      setLinked({ ...linked(), roots: linked().roots.length ? [] : ["/data/uni"] });
+    },
+    "a calendar event started": () => window.dispatchEvent(new Event("simplesaurus:calendar")),
+  };
+  const covers: Record<string, () => Promise<() => void>> = {
+    Settings: async () => {
+      await (await import("../src/settings")).openSettings();
+      return () => document.querySelector<HTMLElement>('.dialog-overlay [title="Close"]')!.click();
+    },
+    "a menu": async () => {
+      const { showMenu, closeMenu } = await import("../src/ui");
+      showMenu({ kind: "new" }, { x: 0, y: 0 }, [{ label: "Nothing", run: () => {} }]);
+      return closeMenu;
+    },
+  };
+  const covered = async () => {
+    const { windows, menu } = (await import("../src/layout-driver")).layoutNow();
+    return windows.length > 0 || menu !== null;
+  };
+
+  for (const [what, change] of Object.entries(changes))
+    for (const [over, open] of Object.entries(covers))
+      it(`${what}, under ${over}: drawn again once it closes`, async () => {
+        expect(atHome()).toBe(true);
+        const close = await open();
+        expect(await covered()).toBe(true);
+        calls = [];
+        await change();
+        await wait(350);
+        expect(sent("list_docs")).toHaveLength(0);
+        close();
+        expect(await covered()).toBe(false);
+        await until(() => sent("list_docs").length > 0, 2000);
+      });
+
+  it("a document that arrived by sync is on the page when Settings closes", async () => {
+    const close = await covers.Settings!();
+    files["synced.md"] = "# From the other computer\n";
+    emit("library-changed", ["synced.md"]);
+    await wait(350);
+    close();
+    await until(() => document.querySelector(".home")?.textContent?.includes("synced.md"), 2000);
+    delete files["synced.md"];
+  });
+
+  it("closing something with nothing changed under it draws nothing", async () => {
+    const close = await covers["a menu"]!();
+    calls = [];
+    close();
+    await wait(350);
+    expect(sent("list_docs")).toHaveLength(0);
+  });
+});
+
 describe("a live room in the organisation's folder", () => {
   /** Open the plan and be let into its room. */
   async function join() {
